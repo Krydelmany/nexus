@@ -1,0 +1,12 @@
+# Logs
+services/nexus-core/logs/
+
+# Node
+node_modules/
+.npm/
+
+# Python
+venv/
+__pycache__/
+*.pyc
+.env
