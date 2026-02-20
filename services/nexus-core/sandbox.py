@@ -1,5 +1,6 @@
 import ast
 import typing
+import concurrent.futures
 from logger import setup_logger
 
 logger = setup_logger()
@@ -18,7 +19,7 @@ def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
         raise ImportError(f"Import of module '{name}' is blocked by security policy.")
     return __import__(name, globals, locals, fromlist, level)
 
-# Allowed builtins for the sandbox environment
+# Allowed builtins for the sandbox environment (Removed getattr, hasattr, type, object, issubclass)
 ALLOWED_BUILTINS = {
     '__import__': safe_import,
     'abs': abs,
@@ -39,14 +40,11 @@ ALLOWED_BUILTINS = {
     'float': float,
     'format': format,
     'frozenset': frozenset,
-    'getattr': getattr,
-    'hasattr': hasattr,
     'hash': hash,
     'hex': hex,
     'id': id,
     'int': int,
     'isinstance': isinstance,
-    'issubclass': issubclass,
     'iter': iter,
     'len': len,
     'list': list,
@@ -54,7 +52,6 @@ ALLOWED_BUILTINS = {
     'max': max,
     'min': min,
     'next': next,
-    'object': object,
     'oct': oct,
     'ord': ord,
     'pow': pow,
@@ -70,12 +67,13 @@ ALLOWED_BUILTINS = {
     'str': str,
     'sum': sum,
     'tuple': tuple,
-    'type': type,
     'zip': zip,
     'False': False,
     'True': True,
     'None': None,
 }
+
+BLOCKED_CALLS = {'eval', 'exec', 'open', 'compile', '__import__', 'breakpoint', 'globals', 'locals', 'vars', 'dir'}
 
 class SecurityVisitor(ast.NodeVisitor):
     def __init__(self):
@@ -93,11 +91,9 @@ class SecurityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         
     def visit_Call(self, node):
-        # Prevent calling `eval`, `exec`, `open`, `__import__` even if somehow injected
         if isinstance(node.func, ast.Name):
-            if node.func.id not in ALLOWED_BUILTINS:
-                # E.g., if someone tries to call `open` which is not in ALLOWED_BUILTINS
-                pass # The restricted globals will catch it at runtime, but we can also block it here if we want strictly allowed functions
+            if node.func.id in BLOCKED_CALLS:
+                self.errors.append(f"Call to '{node.func.id}' is blocked by security policy.")
         self.generic_visit(node)
         
     def visit_Attribute(self, node):
@@ -128,9 +124,9 @@ def execute_safely(code_str: str, local_context: dict = None) -> dict:
     """
     errors = validate_code(code_str)
     if errors:
-        error_msg = "\\n".join(errors)
-        logger.warning(f"Sandbox rejected code execution:\\n{error_msg}")
-        raise SecurityError(f"AST Sandbox Violation:\\n{error_msg}")
+        error_msg = "\n".join(errors)
+        logger.warning(f"Sandbox rejected code execution:\n{error_msg}")
+        raise SecurityError(f"AST Sandbox Violation:\n{error_msg}")
         
     # Create the heavily restricted globals namespace
     safe_globals = {
@@ -147,19 +143,24 @@ def execute_safely(code_str: str, local_context: dict = None) -> dict:
     
     safe_locals = local_context or {}
     
-    try:
+    if local_context and 'call_plugin' in local_context:
+        safe_globals['call_plugin'] = local_context.pop('call_plugin')
+        
+    def _run():
         logger.info("Executing safe code within AST Sandbox...")
-        # If the local context provides a call_plugin wrapper, inject it into globals
-        if local_context and 'call_plugin' in local_context:
-            safe_globals['call_plugin'] = local_context.pop('call_plugin')
-
-        # Note: Even with these precautions, Python process-isolation (like containers) 
-        # is recommended for true untrusted code, but AST + restricted dicts is a great start for Nexus MVP.
         exec(code_str, safe_globals, safe_locals)
         return safe_locals
-    except Exception as e:
-        logger.error(f"Sandbox execution crashed: {str(e)}")
-        raise e
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(_run)
+        try:
+            return future.result(timeout=5.0)  # mata após 5s
+        except concurrent.futures.TimeoutError:
+            logger.error("Sandbox execution timed out after 5 seconds.")
+            raise SecurityError("Execution timed out (5s limit exceeded).")
+        except Exception as e:
+            logger.error(f"Sandbox execution crashed: {str(e)}")
+            raise e
 
 class SecurityError(Exception):
     pass

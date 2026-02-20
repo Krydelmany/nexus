@@ -19,17 +19,16 @@ class AiDynamicPlugin(BasePlugin):
                 # to call registered System plugins safely from inside the generated script.
                 def plugin_bridge(namespace_action: str, plugin_args: dict = None):
                     import asyncio
-                    from plugins import AVAILABLE_PLUGINS
+                    from main import plugins
                     ns, act = namespace_action.split('.')
-                    for P in AVAILABLE_PLUGINS:
-                        plugin = P()
-                        if plugin.namespace == ns:
-                            # Because execute is async and sandbox is sync, we run it in the current loop
-                            loop = asyncio.get_event_loop()
-                            if loop.is_running():
-                                import nest_asyncio
-                                nest_asyncio.apply()
-                            return loop.run_until_complete(plugin.execute(act, plugin_args or {}))
+                    if ns in plugins:
+                        plugin = plugins[ns]
+                        # Because execute is async and sandbox is sync, we run it in the current loop
+                        loop = asyncio.get_event_loop()
+                        if loop.is_running():
+                            import nest_asyncio
+                            nest_asyncio.apply()
+                        return loop.run_until_complete(plugin.execute(act, plugin_args or {}))
                     raise ValueError(f"Plugin namespace '{ns}' not found or action '{act}' invalid.")
 
                 sandbox_args = args.copy()
