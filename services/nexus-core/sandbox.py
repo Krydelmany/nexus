@@ -33,7 +33,6 @@ ALLOWED_BUILTINS = {
     'chr': chr,
     'complex': complex,
     'dict': dict,
-    'dir': dir,
     'divmod': divmod,
     'enumerate': enumerate,
     'filter': filter,

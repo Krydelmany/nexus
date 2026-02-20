@@ -19,6 +19,8 @@ class AiDynamicPlugin(BasePlugin):
                 # to call registered System plugins safely from inside the generated script.
                 def plugin_bridge(namespace_action: str, plugin_args: dict = None):
                     import asyncio
+                    # Late import to avoid circular dependency — main.py is
+                    # guaranteed to be fully loaded by the time this executes
                     from main import plugins
                     ns, act = namespace_action.split('.')
                     if ns in plugins:
