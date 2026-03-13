@@ -17,11 +17,18 @@ class BasePlugin(abc.ABC):
         pass
 
     @abc.abstractmethod
+    def get_tool_schema(self) -> dict:
+        """
+        Returns the JSON Schema of this tool in the format expected by the LLM (Function Calling).
+        """
+        pass
+
+    @abc.abstractmethod
     async def execute(self, action: str, args: dict) -> dict:
         """
-        Executes the requested action.
-        :param action: The specific action within the namespace (e.g., 'echo' in 'system.echo')
+        Executes the requested action and returns the widget structure.
+        :param action: The specific action within the namespace
         :param args: Dictionary of arguments for the action
-        :return: A dictionary containing the result of the execution containing at least a 'status' key
+        :return: A dictionary containing the UI widget configuration to be added to pending approvals
         """
         pass
