@@ -27,7 +27,18 @@ class SystemPlugin(BasePlugin):
         if action == 'echo':
             msg = args.get('msg', 'No message provided')
             self.logger.info(f"[SYSTEM ECHO]: {msg}")
-            return {"status": "success", "message": msg}
+            
+            widget = {
+                "type": "text",
+                "id": "sys_message",
+                "label": "Aviso do Sistema",
+                "content": msg,
+                "action": {
+                    "command": "system.ping"
+                }
+            }
+            
+            return {"status": "success", "message": msg, "widget": widget}
             
         elif action == 'ping':
             return {"status": "success", "message": "pong"}

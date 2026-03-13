@@ -16,7 +16,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer'
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat'
 
 export interface BaseWidget {
     type: WidgetType
@@ -43,8 +43,24 @@ export interface TextWidget extends BaseWidget {
     content: string
 }
 
+export interface TimerWidget extends BaseWidget {
+    type: 'timer'
+    mode: 'countdown' | 'pomodoro' | 'alarm'
+    duration: number
+    remaining: number
+    running: boolean
+}
+
+export interface StatWidget extends BaseWidget {
+    type: 'stat'
+    value: string
+    unit?: string
+    last_updated?: string | null
+    interval: number
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | SliderWidget | TextWidget
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget
 
 // ==========================================
 // 3. Layout Structure

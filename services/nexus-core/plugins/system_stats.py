@@ -10,7 +10,7 @@ class SystemStatsPlugin(BasePlugin):
     def get_tool_schema(self) -> dict:
         return {
             "name": "system_stats_get",
-            "description": "Retrieves the current CPU and Memory usage of the host machine.",
+            "description": "Retrieves the current CPU and Memory usage of the host machine. Use this when the user asks for system monitoring, performance stats, resource usage, or anything related to checking the computer's status.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {

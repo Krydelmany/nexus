@@ -105,6 +105,10 @@ function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction: (actio
       )
     case 'text':
       return <TextWidgetRenderer widget={widget} />
+    case 'timer':
+      return <TimerWidgetRenderer widget={widget as any} onAction={onAction} />
+    case 'stat':
+      return <StatWidgetRenderer widget={widget as any} />
     default:
       return (
         <div className="p-4 bg-red-900/40 text-red-200 border border-red-800 rounded-xl">
@@ -147,6 +151,64 @@ function TextWidgetRenderer({ widget }: { widget: any }) {
     <div className="flex flex-col p-6 bg-neutral-800 rounded-xl border border-neutral-700 justify-center min-h-[120px]">
       <h3 className="text-sm font-semibold text-neutral-400 mb-1">{widget.label}</h3>
       <p className="text-xl font-medium text-emerald-300">{content}</p>
+    </div>
+  )
+}
+
+function TimerWidgetRenderer({ widget, onAction }: { widget: any, onAction: (action: ActionPayload) => void }) {
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60)
+    const secs = seconds % 60
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+  }
+
+  return (
+    <div 
+      onClick={() => onAction({ command: 'timer.toggle', args: { widget_state: widget } })}
+      className={`flex flex-col p-6 rounded-xl border justify-center min-h-[120px] relative overflow-hidden cursor-pointer transition-colors ${widget.running ? 'bg-neutral-800 border-neutral-700 hover:bg-neutral-700' : 'bg-neutral-900 border-neutral-600 hover:bg-neutral-800'}`}
+    >
+      <div 
+        className={`absolute bottom-0 left-0 h-1 transition-all duration-1000 ease-linear ${widget.running ? 'bg-amber-500' : 'bg-neutral-500'}`}
+        style={{ width: `${(widget.remaining / widget.duration) * 100}%` }}
+      />
+      <h3 className="text-sm font-semibold text-neutral-400 mb-1 uppercase tracking-wider">{widget.label}</h3>
+      <div className="flex justify-between items-end">
+        <p className={`text-4xl font-mono ${widget.remaining <= 10 && widget.remaining > 0 ? 'text-red-400 animate-pulse' : 'text-amber-300'}`}>
+          {formatTime(widget.remaining)}
+        </p>
+        <span className="text-xs font-bold px-2 py-1 bg-neutral-700 rounded text-neutral-300 mb-1">
+          {widget.mode}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function StatWidgetRenderer({ widget }: { widget: any }) {
+  const isLoading = widget.value === '--'
+
+  return (
+    <div className="flex flex-col p-6 bg-neutral-800 rounded-xl border border-neutral-700 justify-center min-h-[120px] relative overflow-hidden">
+      <div className="absolute top-0 right-0 mt-2 mr-3">
+        <span className="relative flex h-2 w-2">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
+        </span>
+      </div>
+      <h3 className="text-sm font-semibold text-neutral-400 mb-2 uppercase tracking-wider">{widget.label}</h3>
+      <div className="flex items-baseline gap-2">
+        <p className={`text-3xl font-bold ${isLoading ? 'text-neutral-500 animate-pulse' : 'text-cyan-300'}`}>
+          {widget.value}
+        </p>
+        {widget.unit && !isLoading && (
+          <span className="text-sm text-neutral-400 font-medium">{widget.unit}</span>
+        )}
+      </div>
+      {widget.last_updated && (
+        <span className="text-[10px] text-neutral-500 mt-2">
+          Atualizado às {widget.last_updated}
+        </span>
+      )}
     </div>
   )
 }

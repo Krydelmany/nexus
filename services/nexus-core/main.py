@@ -1,11 +1,13 @@
 import socketio
 import uvicorn
+import asyncio
 from fastapi import FastAPI
+from typing import List
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from logger import setup_logger
 from plugins import AVAILABLE_PLUGINS
-from llm import get_action_from_prompt
+from llm import get_action_from_history
 
 logger = setup_logger()
 
@@ -30,6 +32,39 @@ app.add_middleware(
 
 sio = socketio.AsyncServer(cors_allowed_origins='*', async_mode='asgi')
 socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
+
+current_layout = None
+
+# Maps widget types to the plugin namespace that handles their on_tick
+WIDGET_TYPE_TO_PLUGIN = {
+    'timer': 'timer',
+    'stat': 'http_monitor',
+}
+
+async def tick_loop():
+    while True:
+        await asyncio.sleep(1)
+        if current_layout and 'widgets' in current_layout:
+            changed = False
+            for i, widget in enumerate(current_layout['widgets']):
+                widget_type = widget.get('type')
+                plugin_namespace = WIDGET_TYPE_TO_PLUGIN.get(widget_type)
+                if plugin_namespace and plugin_namespace in plugins and hasattr(plugins[plugin_namespace], 'on_tick'):
+                    try:
+                        new_state = await plugins[plugin_namespace].on_tick(widget)
+                        if new_state is not widget:  # Identity check — plugin returns same obj if no change
+                            current_layout['widgets'][i] = new_state
+                            changed = True
+                    except Exception as e:
+                        logger.error(f"Error in on_tick for {plugin_namespace}: {str(e)}")
+            
+            if changed:
+                await sio.emit('config_update', {'layout': current_layout})
+
+@app.on_event("startup")
+async def startup_event():
+    logger.info("Starting background tick loop...")
+    asyncio.create_task(tick_loop())
 
 @sio.event
 async def connect(sid, environ):
@@ -69,6 +104,15 @@ async def button_press(sid, data):
         try:
             result = await plugins[namespace].execute(action, args)
             logger.info(f"Plugin Output -> {result}")
+            
+            if result and result.get("status") == "widget_update":
+                updated_widget = result.get("widget")
+                if current_layout and updated_widget:
+                    for i, w in enumerate(current_layout['widgets']):
+                        if w['id'] == updated_widget['id']:
+                            current_layout['widgets'][i] = updated_widget
+                            await sio.emit('config_update', {'layout': current_layout})
+                            break
         except Exception as e:
             logger.error(f"Plugin Execution Failed: {str(e)}")
     else:
@@ -77,40 +121,66 @@ async def button_press(sid, data):
 @app.post("/api/update_config")
 async def update_config(payload: dict):
     # This REST endpoint allows the Desktop to trigger an approved global layout update to the Devices
+    global current_layout
     logger.info("Broadcasting config_update to devices...")
+    current_layout = payload.get('layout')
     await sio.emit('config_update', payload)
     return {"status": "ok", "message": "Broadcast sent"}
 
-class PromptRequest(BaseModel):
-    prompt: str
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+class ChatRequest(BaseModel):
+    history: List[ChatMessage]
 
 @app.post("/api/chat")
-async def process_chat(req: PromptRequest):
-    logger.info(f"Received LLM chat prompt: {req.prompt}")
+async def process_chat(req: ChatRequest):
+    logger.info(f"Received LLM chat history with {len(req.history)} messages")
     try:
-        # LLM decides which plugin and what arguments
-        action_data = await get_action_from_prompt(req.prompt)
+        # LLM decides which plugin and what arguments based on history
+        history_dicts = [msg.dict() for msg in req.history]
+        action_data = await get_action_from_history(history_dicts)
         
         if action_data.get("status") == "success":
-            namespace = action_data["plugin"]
-            action = action_data["action"]
-            args = action_data["args"]
+            text_response = action_data.get("text_response")
+            fc_data = action_data.get("function_call")
             
-            # Now we ask the matching plugin to convert this action info into a Widget architecture
-            if namespace in plugins:
-                result = await plugins[namespace].execute(action, args)
-                # We return this widget payload to the Desktop app for manual Approval (Pending View)
-                return {
-                    "status": "success",
-                    "plugin_namespace": namespace,
-                    "action": action,
-                    "generated_widget": result.get("widget", None),
-                    "plugin_response": result
-                }
-            else:
-                return {"error": f"Plugin {namespace} not found."}
+            result_payload = {
+                "status": "success",
+                "text_response": text_response
+            }
+            
+            if fc_data:
+                namespace = fc_data["plugin"]
+                action = fc_data["action"]
+                args = fc_data["args"]
+                
+                # Now we ask the matching plugin to convert this action info into a Widget architecture
+                if namespace in plugins:
+                    plugin_result = await plugins[namespace].execute(action, args)
+                    
+                    # Check if the plugin returned an error
+                    if plugin_result.get("status") == "error":
+                        error_msg = plugin_result.get("message", "Plugin execution failed.")
+                        logger.warning(f"Plugin {namespace} returned error: {error_msg}")
+                        # Send the error as a text response so the user sees it in chat
+                        existing_text = result_payload.get("text_response", "") or ""
+                        result_payload["text_response"] = f"{existing_text}\n⚠️ {error_msg}".strip()
+                    else:
+                        # We return this widget payload to the Desktop app for manual Approval (Pending View)
+                        result_payload.update({
+                            "plugin_namespace": namespace,
+                            "action": action,
+                            "generated_widget": plugin_result.get("widget", None),
+                            "plugin_response": plugin_result
+                        })
+                else:
+                    return {"error": f"Plugin {namespace} not found."}
+                    
+            return result_payload
         else:
-            return {"error": action_data.get("message")}
+            return {"error": action_data.get("message", "Unknown error")}
             
     except Exception as e:
         logger.error(f"Failed to process chat: {str(e)}")

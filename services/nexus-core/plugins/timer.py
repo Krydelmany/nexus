@@ -48,11 +48,19 @@ class TimerPlugin(BasePlugin):
                 "mode": mode,
                 "duration": duration,
                 "remaining": duration,
-                "running": True
+                "running": False
             }
             
             self.logger.info(f"[TIMER CREATED]: {label} for {duration}s")
             return {"status": "success", "widget": widget}
+            
+        elif action == 'toggle':
+            widget_state = args.get('widget_state')
+            if widget_state:
+                # Toggle the running state
+                widget_state['running'] = not widget_state.get('running', False)
+                return {"status": "widget_update", "widget": widget_state}
+            return {"status": "error", "message": "No widget state provided"}
             
         else:
             self.logger.warning(f"TimerPlugin: Unknown action '{action}'")
@@ -66,20 +74,19 @@ class TimerPlugin(BasePlugin):
         if not widget_state.get('running', False):
             return widget_state
             
-        remaining = widget_state.get('remaining', 0)
-        mode = widget_state.get('mode', 'countdown')
+        new_state = widget_state.copy()
+        remaining = new_state.get('remaining', 0)
+        mode = new_state.get('mode', 'countdown')
         
         if remaining > 0:
-            widget_state['remaining'] = remaining - 1
+            new_state['remaining'] = remaining - 1
         else:
             if mode == 'pomodoro':
-                # Switch phases (very basic implementation for MVP)
-                # Production would need more complex state tracking
-                is_break = 'Break' in widget_state.get('label', '')
-                widget_state['label'] = "Focus Time" if is_break else "Break Time"
-                widget_state['duration'] = 25 * 60 if is_break else 5 * 60
-                widget_state['remaining'] = widget_state['duration']
+                is_break = 'Break' in new_state.get('label', '')
+                new_state['label'] = "Focus Time" if is_break else "Break Time"
+                new_state['duration'] = 25 * 60 if is_break else 5 * 60
+                new_state['remaining'] = new_state['duration']
             else:
-                widget_state['running'] = False
+                new_state['running'] = False
                 
-        return widget_state
+        return new_state

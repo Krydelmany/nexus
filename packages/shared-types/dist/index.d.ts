@@ -6,7 +6,7 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer';
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat';
 export interface BaseWidget {
     type: WidgetType;
     id: string;
@@ -28,7 +28,21 @@ export interface TextWidget extends BaseWidget {
     type: 'text';
     content: string;
 }
-export type Widget = ButtonWidget | SliderWidget | TextWidget;
+export interface TimerWidget extends BaseWidget {
+    type: 'timer';
+    mode: 'countdown' | 'pomodoro' | 'alarm';
+    duration: number;
+    remaining: number;
+    running: boolean;
+}
+export interface StatWidget extends BaseWidget {
+    type: 'stat';
+    value: string;
+    unit?: string;
+    last_updated?: string | null;
+    interval: number;
+}
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget;
 export interface DeviceLayout {
     widgets: Widget[];
     columns: 2 | 3 | 4;

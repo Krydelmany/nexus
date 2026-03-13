@@ -1,0 +1,214 @@
+from .base import BasePlugin
+import uuid
+import re
+import requests
+import asyncio
+from datetime import datetime
+
+
+def _resolve_path(data, path: str):
+    """
+    Navigates a nested JSON object using dot notation with array index support.
+    Examples: "bpi.USD.rate", "results[0].price", "data[2].name"
+    Returns None on any KeyError/IndexError instead of raising.
+    """
+    if not path or data is None:
+        return None
+
+    # Split on dots, but keep array indices attached to their key
+    # e.g. "results[0].price" -> ["results[0]", "price"]
+    parts = path.split('.')
+    current = data
+
+    for part in parts:
+        try:
+            # Check for array index pattern like "results[0]"
+            match = re.match(r'^(.+?)\[(\d+)\]$', part)
+            if match:
+                key = match.group(1)
+                index = int(match.group(2))
+                if key:
+                    current = current[key]
+                current = current[index]
+            elif part.startswith('[') and part.endswith(']'):
+                # Pure index like [0]
+                index = int(part[1:-1])
+                current = current[index]
+            else:
+                current = current[part]
+        except (KeyError, IndexError, TypeError):
+            return None
+
+    return current
+
+
+class HttpMonitorPlugin(BasePlugin):
+    @property
+    def namespace(self) -> str:
+        return 'http_monitor'
+
+    def get_tool_schema(self) -> dict:
+        return {
+            "name": "http_monitor_create",
+            "description": "Creates a live data monitor widget that periodically fetches data from a public REST API and displays a specific value. The AI should determine the correct URL and JSON path automatically based on user intent. Use this for live data like cryptocurrency prices, weather, ISS position, exchange rates, or any public API data.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "url": {
+                        "type": "STRING",
+                        "description": "The public REST API URL to fetch data from (e.g. 'https://api.coindesk.com/v1/bpi/currentprice.json')"
+                    },
+                    "json_path": {
+                        "type": "STRING",
+                        "description": "Dot notation path to extract the value from the JSON response (e.g. 'bpi.USD.rate', 'data[0].price')"
+                    },
+                    "label": {
+                        "type": "STRING",
+                        "description": "Display label for the widget (e.g. 'Bitcoin (USD)', 'Temperatura SP')"
+                    },
+                    "interval": {
+                        "type": "INTEGER",
+                        "description": "Update interval in seconds (minimum 30, default 60)"
+                    },
+                    "unit": {
+                        "type": "STRING",
+                        "description": "Optional unit of measurement displayed next to the value (e.g. 'USD', '°C', '%')"
+                    }
+                },
+                "required": ["url", "json_path", "label"]
+            }
+        }
+
+    async def execute(self, action: str, args: dict) -> dict:
+        self.logger.info(f"HttpMonitorPlugin executing -> Action: {action} | Args: {args}")
+
+        if action == 'create':
+            url = args.get('url')
+            json_path = args.get('json_path')
+            label = args.get('label', 'HTTP Monitor')
+            interval = max(args.get('interval', 60), 30)  # Minimum 30s
+            unit = args.get('unit', '')
+
+            if not url or not json_path:
+                return {"status": "error", "message": "URL and json_path are required."}
+
+            # Guard: detect auth placeholders in URL
+            blocked_patterns = ['YOUR_API_KEY', '{API_KEY}', 'api_key=YOUR', 'appid=YOUR', '{token}', '{key}']
+            for pattern in blocked_patterns:
+                if pattern in url or pattern.lower() in url.lower():
+                    self.logger.warning(f"Blocked URL with auth placeholder: {url}")
+                    return {
+                        "status": "error",
+                        "message": f"Esta API requer autenticação ({pattern} detectado na URL). Use apenas APIs públicas sem chave."
+                    }
+
+            # Guard: block known dead APIs
+            dead_apis = ['api.coindesk.com', 'open-notify.org', 'openweathermap.org']
+            for dead in dead_apis:
+                if dead in url:
+                    self.logger.warning(f"Blocked dead API: {url}")
+                    return {
+                        "status": "error",
+                        "message": f"A API '{dead}' está descontinuada ou requer autenticação. Peça uma alternativa pública."
+                    }
+
+            # Pre-flight check: test if the URL actually works
+            try:
+                test_response = await asyncio.to_thread(requests.get, url, timeout=8)
+                test_response.raise_for_status()
+                test_data = test_response.json()
+                test_value = _resolve_path(test_data, json_path)
+                if test_value is None:
+                    self.logger.warning(f"Pre-flight: json_path '{json_path}' returned None for {url}")
+                    return {
+                        "status": "error",
+                        "message": f"O caminho '{json_path}' não encontrou dados na resposta da API. Verifique o json_path."
+                    }
+                initial_value = str(test_value)
+            except requests.exceptions.RequestException as e:
+                self.logger.warning(f"Pre-flight failed for {url}: {str(e)}")
+                return {
+                    "status": "error",
+                    "message": f"A URL não respondeu corretamente: {str(e)[:100]}. Verifique se é uma API pública válida."
+                }
+
+            widget_id = f"http_monitor_{str(uuid.uuid4())[:8]}"
+
+            widget = {
+                "type": "stat",
+                "id": widget_id,
+                "label": label,
+                "value": initial_value,
+                "unit": unit,
+                "last_updated": datetime.now().strftime('%H:%M:%S'),
+                "interval": interval,
+                "_tick_counter": 0,
+                "_url": url,
+                "_json_path": json_path
+            }
+
+            self.logger.info(f"[HTTP MONITOR CREATED]: {label} -> {url} @ {json_path} every {interval}s (pre-flight value: {initial_value})")
+            return {"status": "success", "widget": widget}
+
+        else:
+            self.logger.warning(f"HttpMonitorPlugin: Unknown action '{action}'")
+            return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
+
+    async def on_tick(self, widget_state: dict) -> dict:
+        """
+        Fetches data from the configured URL at the configured interval.
+        Uses asyncio.to_thread to avoid blocking the event loop.
+        """
+        new_state = widget_state.copy()
+        interval = new_state.get('interval', 60)
+        tick_counter = new_state.get('_tick_counter', 0)
+
+        # Only fetch on the correct interval (tick_loop runs every 1s)
+        tick_counter += 1
+        new_state['_tick_counter'] = tick_counter
+
+        if tick_counter < interval and new_state.get('value', '--') != '--':
+            # Not time to fetch yet, and we already have a value
+            return widget_state  # Return SAME object to signal no change
+
+        # Reset counter
+        new_state['_tick_counter'] = 0
+
+        url = new_state.get('_url')
+        json_path = new_state.get('_json_path')
+
+        if not url or not json_path:
+            new_state['value'] = 'Config inválida'
+            return new_state
+
+        try:
+            # Run the blocking HTTP request in a thread to not block asyncio
+            response = await asyncio.to_thread(
+                requests.get, url, timeout=10
+            )
+            response.raise_for_status()
+            data = response.json()
+
+            value = _resolve_path(data, json_path)
+
+            if value is not None:
+                new_state['value'] = str(value)
+                new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+            else:
+                new_state['value'] = 'Dado não encontrado'
+                new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+
+        except requests.exceptions.Timeout:
+            self.logger.warning(f"HTTP Monitor timeout for {url}")
+            new_state['value'] = 'Timeout'
+            new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+        except requests.exceptions.RequestException as e:
+            self.logger.warning(f"HTTP Monitor request failed for {url}: {str(e)}")
+            new_state['value'] = 'Erro ao carregar'
+            new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+        except Exception as e:
+            self.logger.error(f"HTTP Monitor unexpected error: {str(e)}")
+            new_state['value'] = 'Erro inesperado'
+            new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+
+        return new_state
