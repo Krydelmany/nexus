@@ -1,0 +1,58 @@
+from .base import BasePlugin
+import psutil
+import socket
+
+class SystemStatsPlugin(BasePlugin):
+    @property
+    def namespace(self) -> str:
+        return 'system_stats'
+        
+    def get_tool_schema(self) -> dict:
+        return {
+            "name": "system_stats_get",
+            "description": "Retrieves the current CPU and Memory usage of the host machine.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "detailed": {
+                        "type": "BOOLEAN",
+                        "description": "If true, includes network and disk information."
+                    }
+                }
+            }
+        }
+        
+    async def execute(self, action: str, args: dict) -> dict:
+        self.logger.info(f"SystemStatsPlugin executing -> Action: {action} | Args: {args}")
+        
+        if action == 'get':
+            detailed = args.get('detailed', False)
+            
+            cpu_usage = psutil.cpu_percent(interval=0.5)
+            mem = psutil.virtual_memory()
+            mem_usage_mb = int(mem.used / (1024 * 1024))
+            mem_total_mb = int(mem.total / (1024 * 1024))
+            
+            content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
+            
+            if detailed:
+                hostname = socket.gethostname()
+                content += f" | Host: {hostname}"
+            
+            widget = {
+                "type": "text",
+                "id": "sys_stats_display",
+                "label": "System Performance",
+                "content": content,
+                "action": {
+                    "command": "system_stats.get",
+                    "args": {"detailed": detailed}
+                }
+            }
+            
+            self.logger.info(f"[SYSTEM STATS GATHERED]: {content}")
+            return {"status": "success", "widget": widget}
+            
+        else:
+            self.logger.warning(f"SystemStatsPlugin: Unknown action '{action}'")
+            return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}

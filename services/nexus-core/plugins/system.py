@@ -5,6 +5,22 @@ class SystemPlugin(BasePlugin):
     def namespace(self) -> str:
         return 'system'
         
+    def get_tool_schema(self) -> dict:
+        return {
+            "name": "system_echo",
+            "description": "Echoes a message back to the user or system logs.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "msg": {
+                        "type": "STRING",
+                        "description": "The message to echo"
+                    }
+                },
+                "required": ["msg"]
+            }
+        }
+        
     async def execute(self, action: str, args: dict) -> dict:
         self.logger.info(f"SystemPlugin executing -> Action: {action} | Args: {args}")
         

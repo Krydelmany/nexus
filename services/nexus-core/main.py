@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from logger import setup_logger
 from plugins import AVAILABLE_PLUGINS
-from llm import generate_layout_from_prompt
+from llm import get_action_from_prompt
 
 logger = setup_logger()
 
@@ -34,7 +34,6 @@ socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
 @sio.event
 async def connect(sid, environ):
     logger.info(f"Client connected. Awaiting registration. SID: {sid}")
-    # Don't save role yet. Wait for 'register' event.
 
 @sio.event
 async def register(sid, data):
@@ -56,7 +55,6 @@ async def button_press(sid, data):
             logger.warning(f"Unauthorized button_press from non-device. SID: {sid}")
             return
             
-    # Here is where the Generic System Plugin / Security Sandbox hooks
     logger.info(f"ActionButton Pressed -> {data}")
     command = data.get('command')
     args = data.get('args', {})
@@ -78,7 +76,7 @@ async def button_press(sid, data):
 
 @app.post("/api/update_config")
 async def update_config(payload: dict):
-    # This REST endpoint allows the Desktop (or AI) to trigger a global layout update to the Devices
+    # This REST endpoint allows the Desktop to trigger an approved global layout update to the Devices
     logger.info("Broadcasting config_update to devices...")
     await sio.emit('config_update', payload)
     return {"status": "ok", "message": "Broadcast sent"}
@@ -86,15 +84,36 @@ async def update_config(payload: dict):
 class PromptRequest(BaseModel):
     prompt: str
 
-@app.post("/api/generate_layout")
-async def generate_layout(req: PromptRequest):
-    logger.info(f"Received LLM prompt: {req.prompt}")
+@app.post("/api/chat")
+async def process_chat(req: PromptRequest):
+    logger.info(f"Received LLM chat prompt: {req.prompt}")
     try:
-        layout_json = await generate_layout_from_prompt(req.prompt)
-        logger.info("Successfully generated layout from Gemini.")
-        return layout_json
+        # LLM decides which plugin and what arguments
+        action_data = await get_action_from_prompt(req.prompt)
+        
+        if action_data.get("status") == "success":
+            namespace = action_data["plugin"]
+            action = action_data["action"]
+            args = action_data["args"]
+            
+            # Now we ask the matching plugin to convert this action info into a Widget architecture
+            if namespace in plugins:
+                result = await plugins[namespace].execute(action, args)
+                # We return this widget payload to the Desktop app for manual Approval (Pending View)
+                return {
+                    "status": "success",
+                    "plugin_namespace": namespace,
+                    "action": action,
+                    "generated_widget": result.get("widget", None),
+                    "plugin_response": result
+                }
+            else:
+                return {"error": f"Plugin {namespace} not found."}
+        else:
+            return {"error": action_data.get("message")}
+            
     except Exception as e:
-        logger.error(f"Failed to generate layout: {str(e)}")
+        logger.error(f"Failed to process chat: {str(e)}")
         return {"error": str(e)}
 
 @sio.event
