@@ -17,7 +17,7 @@ Para rodar este projeto do zero, você precisará de:
 O projeto é um monorepo que contém aplicações React (no diretório `apps/`) e um servidor Python (no diretório `services/`). Siga os passos abaixo para configurar tudo:
 
 ### 1. Instalar Dependências do Frontend (Node.js)
-Na raiz do projeto (`/nexus`), rode o comando para instalar todos os pacotes dos workspaces:
+**Importante:** Você deve rodar este comando na raiz do projeto (`/nexus`), e não dentro das pastas individuais, para que o Tailwind e os plugins compartilhados funcionem corretamente:
 ```bash
 npm install
 ```
@@ -37,10 +37,13 @@ Ative o ambiente virtual:
 *   **Windows:** `venv\Scripts\activate`
 *   **Linux/Mac:** `source venv/bin/activate`
 
-Instale os pacotes Python necessários:
+Instale os pacotes Python necessários (dentro do venv):
 ```bash
 pip install -r requirements.txt
 ```
+
+> [!TIP]
+> **No Linux (Arch/Fedora/etc):** Se receber o erro `externally-managed-environment`, é porque você esqueceu de ativar o `venv`. Certifique-se de que o nome `(venv)` aparece no seu terminal.
 
 ### 3. Configurar Variáveis de Ambiente
 Ainda na pasta `services/nexus-core`, faça uma cópia do arquivo de exemplo:
@@ -69,6 +72,9 @@ O backend é responsável por receber os comandos, rodar a IA (Gemini) e enviar 
 python main.py
 ```
 *(Você verá a mensagem: `Starting Nexus Core ASGI Server on port 8000...`)*
+
+> [!IMPORTANT]
+> Se der erro de `ModuleNotFoundError`, rode `./venv/bin/python main.py` para garantir que está usando o ambiente correto.
 
 ### Terminal 2: O Dispositivo (Tela do IoT)
 Esta é a tela "vazia" que será preenchida e reconfigurada pela IA dinamicamente.
