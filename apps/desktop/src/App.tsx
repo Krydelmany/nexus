@@ -114,29 +114,41 @@ export default function App() {
             setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
           }
 
-          if (data.generated_widget) {
+          // Handle multi-widget response (e.g. media preset='complete')
+          const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
+
+          if (allWidgets && allWidgets.length > 0) {
             if (!data.text_response) {
-              const w = data.generated_widget
-              let autoMsg = `✅ Widget gerado: ${w.label || w.type}`
-              if (w.type === 'timer') autoMsg = `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
-              else if (w.type === 'text' && data.plugin_namespace === 'system_stats') autoMsg = `✅ Monitor de sistema gerado.`
-              else if (w.type === 'slider') autoMsg = `✅ Controle gerado: ${w.label}`
-              else if (w.type === 'stat') autoMsg = `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${w.interval}s)`
+              let autoMsg: string
+              if (data.generated_widgets) {
+                autoMsg = `✅ ${allWidgets.length} widgets de mídia gerados (Volume, Play/Pause, Anterior, Próxima)`
+              } else {
+                const w = allWidgets[0]
+                autoMsg = `✅ Widget gerado: ${w.label || w.type}`
+                if (w.type === 'timer') autoMsg = `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
+                else if (w.type === 'text' && data.plugin_namespace === 'system_stats') autoMsg = `✅ Monitor de sistema gerado.`
+                else if (w.type === 'slider') autoMsg = `✅ Controle gerado: ${w.label}`
+                else if (w.type === 'stat') autoMsg = `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${w.interval}s)`
+              }
               setChatHistory(prev => [...prev, { role: 'model', content: autoMsg }])
             }
 
             const newLayout = {
               version: "1.0",
-              layout: { columns: 2, widgets: [data.generated_widget] }
+              layout: { columns: 2, widgets: allWidgets }
             }
 
             let summary = `Ação: ${data.plugin_namespace}.${data.action}`
-            const w = data.generated_widget
-            if (data.plugin_namespace === 'timer' && w) summary = `Timer de ${w.duration || 0}s — modo ${w.mode || 'countdown'}`
-            else if (data.plugin_namespace === 'system_stats') summary = 'Monitor de Performance (CPU/RAM)'
-            else if (data.plugin_namespace === 'media') summary = `Controle de Mídia — ${w?.label || data.action}`
-            else if (data.plugin_namespace === 'http_monitor' && w) summary = `📡 ${w.label} (a cada ${w.interval}s)`
-            else if (w) summary = `Widget: ${w.label || w.type || 'desconhecido'}`
+            if (data.generated_widgets) {
+              summary = `🎵 Painel de Mídia Completo (${allWidgets.length} widgets)`
+            } else {
+              const w = allWidgets[0]
+              if (data.plugin_namespace === 'timer' && w) summary = `Timer de ${w.duration || 0}s — modo ${w.mode || 'countdown'}`
+              else if (data.plugin_namespace === 'system_stats') summary = 'Monitor de Performance (CPU/RAM)'
+              else if (data.plugin_namespace === 'media') summary = `Controle de Mídia — ${w?.label || data.action}`
+              else if (data.plugin_namespace === 'http_monitor' && w) summary = `📡 ${w.label} (a cada ${w.interval}s)`
+              else if (w) summary = `Widget: ${w.label || w.type || 'desconhecido'}`
+            }
 
             setPendingActions(prev => [{
               id: String(Date.now()),

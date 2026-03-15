@@ -168,13 +168,26 @@ async def process_chat(req: ChatRequest):
                         existing_text = result_payload.get("text_response", "") or ""
                         result_payload["text_response"] = f"{existing_text}\n⚠️ {error_msg}".strip()
                     else:
-                        # We return this widget payload to the Desktop app for manual Approval (Pending View)
-                        result_payload.update({
-                            "plugin_namespace": namespace,
-                            "action": action,
-                            "generated_widget": plugin_result.get("widget", None),
-                            "plugin_response": plugin_result
-                        })
+                        # Support plugins that return multiple widgets (e.g. media preset='complete')
+                        generated_widgets = plugin_result.get("widgets")  # plural
+                        generated_widget = plugin_result.get("widget")    # singular
+
+                        if generated_widgets:
+                            # Multiple widgets — bundle into one approval action
+                            result_payload.update({
+                                "plugin_namespace": namespace,
+                                "action": action,
+                                "generated_widgets": generated_widgets,
+                                "plugin_response": plugin_result
+                            })
+                        elif generated_widget:
+                            # Single widget — existing flow
+                            result_payload.update({
+                                "plugin_namespace": namespace,
+                                "action": action,
+                                "generated_widget": generated_widget,
+                                "plugin_response": plugin_result
+                            })
                 else:
                     return {"error": f"Plugin {namespace} not found."}
                     
