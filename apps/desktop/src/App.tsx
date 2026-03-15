@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
-import { io, Socket } from 'socket.io-client'
+import { useState, useEffect, useRef } from 'react'
+import { io } from 'socket.io-client'
 import './index.css'
 
-
-
+// ============================================================
+// Types
+// ============================================================
 type PendingWidget = {
   id: string
   actionName: string
@@ -17,258 +18,556 @@ type ChatMessage = {
   isError?: boolean
 }
 
+type WidgetData = {
+  type: string
+  id: string
+  label?: string
+  [key: string]: any
+}
+
+// ============================================================
+// Plugin metadata for plugin badges
+// ============================================================
+const PLUGINS = [
+  { name: 'Timer', color: 'bg-amber-500' },
+  { name: 'System', color: 'bg-blue-500' },
+  { name: 'Media', color: 'bg-green-500' },
+  { name: 'HTTP Monitor', color: 'bg-cyan-500' },
+]
+
+const SUGGESTIONS = [
+  { icon: '⏱', text: 'Timer de 25 min', prompt: 'Crie um timer pomodoro de 25 minutos' },
+  { icon: '📊', text: 'Monitor de CPU', prompt: 'Quero ver o monitoramento do sistema' },
+  { icon: '₿', text: 'Preço do Bitcoin', prompt: 'Quero ver o preço do Bitcoin em USD' },
+  { icon: '🌡', text: 'Temperatura', prompt: 'Mostra a temperatura de São Paulo' },
+  { icon: '💱', text: 'Cotação do dólar', prompt: 'Cotação do dólar em reais' },
+]
+
+// ============================================================
+// Main App
+// ============================================================
 export default function App() {
-  const [status, setStatus] = useState('Desconectado')
+  const [connected, setConnected] = useState(false)
   const [promptInput, setPromptInput] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [pendingActions, setPendingActions] = useState<PendingWidget[]>([])
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
+  const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
 
+  const chatEndRef = useRef<HTMLDivElement>(null)
+
+  // Auto-scroll chat
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [chatHistory, isGenerating])
+
+  // Socket.IO
   useEffect(() => {
     const s = io('http://localhost:8000')
 
     s.on('connect', () => {
-      setStatus('Conectado ao Core (Control Center)')
+      setConnected(true)
       s.emit('register', { type: 'desktop' })
     })
 
-    s.on('disconnect', () => {
-      setStatus('Desconectado do Core')
+    s.on('disconnect', () => setConnected(false))
+
+    // Listen for device config updates to show in preview
+    s.on('config_update', (data: any) => {
+      if (data?.layout?.widgets) {
+        setDeviceWidgets(data.layout.widgets)
+      }
     })
 
-    return () => {
-      s.disconnect()
-    }
+    return () => { s.disconnect() }
   }, [])
 
-  const handleGenerateLayout = async () => {
-    if (!promptInput.trim() || isGenerating) return;
-    const userMsg = promptInput.trim();
-    setPromptInput('');
-    
-    const updatedHistory = [...chatHistory, { role: 'user' as const, content: userMsg }];
-    setChatHistory(updatedHistory);
-    setIsGenerating(true);
+  // ========================================
+  // Chat handler
+  // ========================================
+  const handleSend = async () => {
+    if (!promptInput.trim() || isGenerating) return
+    const userMsg = promptInput.trim()
+    setPromptInput('')
+
+    const updatedHistory = [...chatHistory, { role: 'user' as const, content: userMsg }]
+    setChatHistory(updatedHistory)
+    setIsGenerating(true)
 
     try {
-      // Limiting context window to last 20 messages, EXCLUDING error messages
       const cleanHistory = updatedHistory
         .filter(msg => !msg.isError)
-        .slice(-20);
-      
+        .slice(-20)
+
       const res = await fetch('http://localhost:8000/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ history: cleanHistory.map(({role, content}) => ({role, content})) })
-      });
-      
+        body: JSON.stringify({ history: cleanHistory.map(({ role, content }) => ({ role, content })) })
+      })
+
       if (res.ok) {
-        const actionData = await res.json();
-        if (actionData.error) {
-          setChatHistory(prev => [...prev, { role: 'model' as const, content: `⚠️ ${actionData.error}`, isError: true }]);
+        const data = await res.json()
+        if (data.error) {
+          setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ ${data.error}`, isError: true }])
         } else {
-          if (actionData.text_response) {
-            setChatHistory(prev => [...prev, { role: 'model' as const, content: actionData.text_response }]);
+          if (data.text_response) {
+            setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
           }
-          
-          if (actionData.generated_widget) {
-            // If the AI returned a widget but no text, inject a synthetic message
-            // so the model knows what it already did (prevents consecutive user messages)
-            if (!actionData.text_response) {
-              const w = actionData.generated_widget;
-              let autoMsg = `✅ Widget gerado: ${w.label || w.type}`;
-              if (w.type === 'timer') autoMsg = `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`;
-              else if (w.type === 'text' && actionData.plugin_namespace === 'system_stats') autoMsg = `✅ Monitor de sistema gerado.`;
-              else if (w.type === 'slider') autoMsg = `✅ Controle gerado: ${w.label}`;
-              else if (w.type === 'stat') autoMsg = `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${w.interval}s)`;
-              setChatHistory(prev => [...prev, { role: 'model' as const, content: autoMsg }]);
+
+          if (data.generated_widget) {
+            if (!data.text_response) {
+              const w = data.generated_widget
+              let autoMsg = `✅ Widget gerado: ${w.label || w.type}`
+              if (w.type === 'timer') autoMsg = `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
+              else if (w.type === 'text' && data.plugin_namespace === 'system_stats') autoMsg = `✅ Monitor de sistema gerado.`
+              else if (w.type === 'slider') autoMsg = `✅ Controle gerado: ${w.label}`
+              else if (w.type === 'stat') autoMsg = `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${w.interval}s)`
+              setChatHistory(prev => [...prev, { role: 'model', content: autoMsg }])
             }
+
             const newLayout = {
               version: "1.0",
-              layout: {
-                columns: 2,
-                widgets: [actionData.generated_widget]
-              }
-            };
-            
-            let summary = `Ação: ${actionData.plugin_namespace}.${actionData.action}`;
-            const w = actionData.generated_widget;
-            if (actionData.plugin_namespace === 'timer' && w) {
-               summary = `Timer de ${w.duration || 0}s — modo ${w.mode || 'countdown'}`;
-            } else if (actionData.plugin_namespace === 'system_stats') {
-               summary = 'Monitor de Performance do Sistema (CPU/RAM)';
-            } else if (actionData.plugin_namespace === 'media') {
-               const widgetLabel = w?.label || actionData.action;
-               summary = `Controle de Mídia — ${widgetLabel}`;
-            } else if (actionData.plugin_namespace === 'http_monitor' && w) {
-               summary = `📡 Monitor HTTP — ${w.label} (a cada ${w.interval}s)`;
-            } else if (w) {
-               summary = `Widget: ${w.label || w.type || 'desconhecido'}`;
+              layout: { columns: 2, widgets: [data.generated_widget] }
             }
-            
+
+            let summary = `Ação: ${data.plugin_namespace}.${data.action}`
+            const w = data.generated_widget
+            if (data.plugin_namespace === 'timer' && w) summary = `Timer de ${w.duration || 0}s — modo ${w.mode || 'countdown'}`
+            else if (data.plugin_namespace === 'system_stats') summary = 'Monitor de Performance (CPU/RAM)'
+            else if (data.plugin_namespace === 'media') summary = `Controle de Mídia — ${w?.label || data.action}`
+            else if (data.plugin_namespace === 'http_monitor' && w) summary = `📡 ${w.label} (a cada ${w.interval}s)`
+            else if (w) summary = `Widget: ${w.label || w.type || 'desconhecido'}`
+
             setPendingActions(prev => [{
               id: String(Date.now()),
               actionName: summary,
               layoutUpdate: newLayout,
               timestamp: new Date().toISOString()
-            }, ...prev]);
+            }, ...prev])
           }
         }
       } else {
-        setChatHistory(prev => [...prev, { role: 'model' as const, content: '⚠️ Falha na comunicação com o servidor.', isError: true }]);
+        setChatHistory(prev => [...prev, { role: 'model', content: '⚠️ Falha na comunicação com o servidor.', isError: true }])
       }
     } catch (e: any) {
-      setChatHistory(prev => [...prev, { role: 'model' as const, content: `⚠️ Erro de conexão: ${e.message}`, isError: true }]);
+      setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ Erro de conexão: ${e.message}`, isError: true }])
     } finally {
-      setIsGenerating(false);
+      setIsGenerating(false)
     }
   }
 
   const approveAction = async (id: string, approved: boolean) => {
     const action = pendingActions.find(a => a.id === id)
     setPendingActions(prev => prev.filter(a => a.id !== id))
-    
+
     if (approved && action) {
-        try {
-            const res = await fetch('http://localhost:8000/api/update_config', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(action.layoutUpdate)
-            })
-            if (res.ok) {
-                console.log(`Layout aprovado e enviado para o Device!`)
-            }
-        } catch (e) {
-            console.error("Failed to push update", e)
+      try {
+        const res = await fetch('http://localhost:8000/api/update_config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action.layoutUpdate)
+        })
+        if (res.ok) {
+          setDeviceWidgets(action.layoutUpdate.layout.widgets)
         }
+      } catch (e) {
+        console.error("Failed to push update", e)
+      }
     }
   }
 
+  // ========================================
+  // Render
+  // ========================================
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 p-8 font-sans">
-      <header className="flex justify-between items-center mb-8 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-3xl font-bold text-white tracking-tight">Nexus Control Center</h1>
-          <p className="text-slate-400 text-sm mt-1">Gerenciamento de Interface Adaptativa</p>
+    <>
+      {/* ============ NAVBAR ============ */}
+      <nav className="h-14 flex items-center justify-between px-6 border-b" style={{ borderColor: 'var(--border)', background: 'var(--bg)' }}>
+        <div className="flex items-center gap-8">
+          {/* Logo */}
+          <a href="#" className="flex items-center gap-2.5 no-underline" style={{ color: 'var(--text-primary)' }}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M4 18L4 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path d="M4 6L20 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path d="M20 6L20 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <circle cx="4" cy="6" r="2.5" fill="var(--accent)" stroke="var(--accent)" />
+              <circle cx="4" cy="18" r="2" fill="currentColor" />
+              <circle cx="20" cy="6" r="2" fill="currentColor" />
+              <circle cx="20" cy="18" r="2.5" fill="var(--accent)" stroke="var(--accent)" />
+            </svg>
+            <span className="text-[15px] font-semibold tracking-tight">Nexus</span>
+          </a>
+          {/* Tabs */}
+          <div className="flex gap-1">
+            <button className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium" style={{ background: 'var(--surface-2)', color: 'var(--text-primary)' }}>Dashboard</button>
+            <button className="px-3.5 py-1.5 rounded-lg text-[13px] opacity-50 cursor-not-allowed" style={{ color: 'var(--text-secondary)' }}>Dispositivo</button>
+            <button className="px-3.5 py-1.5 rounded-lg text-[13px] opacity-50 cursor-not-allowed" style={{ color: 'var(--text-secondary)' }}>Plugins</button>
+            <button className="px-3.5 py-1.5 rounded-lg text-[13px] opacity-50 cursor-not-allowed" style={{ color: 'var(--text-secondary)' }}>Console</button>
+          </div>
         </div>
-        <div className={`px-4 py-2 rounded-full text-sm font-semibold ${status.includes('Conectado') ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
-          {status}
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-tertiary)' }}>
+            <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-red-500'}`} />
+            <span>{connected ? 'Conectado' : 'Desconectado'}</span>
+          </div>
         </div>
-      </header>
+      </nav>
 
-      <main className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* ============ MAIN LAYOUT ============ */}
+      <div className="flex flex-1 overflow-hidden">
 
-        {/* Chat de IA */}
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col h-[700px]">
-          <h2 className="text-xl font-semibold mb-2">Assistente Nexus AI</h2>
-          <div className="flex justify-between items-center mb-4">
-            <p className="text-sm text-slate-400">Converse com a inteligência artificial para criar e gerenciar widgets.</p>
+        {/* ======== CHAT PANEL (Left) ======== */}
+        <div className="w-[44%] min-w-[400px] flex flex-col border-r" style={{ borderColor: 'var(--border)' }}>
+          {/* Chat Header */}
+          <div className="px-6 py-3.5 flex items-center gap-2.5 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
+            <span className="w-2 h-2 rounded-full animate-pulse-glow" style={{ background: 'var(--accent)' }} />
+            <span className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>Nexus AI</span>
+            <span className="text-xs ml-auto" style={{ color: 'var(--text-tertiary)' }}>
+              {connected ? 'Online' : 'Offline'}
+            </span>
             {chatHistory.length > 0 && (
               <button
                 onClick={() => setChatHistory([])}
-                className="text-xs text-slate-500 hover:text-rose-400 transition-colors px-2 py-1 rounded border border-slate-700 hover:border-rose-500"
+                className="text-[10px] px-2 py-0.5 rounded border hover:text-red-400 hover:border-red-500 transition-colors"
+                style={{ color: 'var(--text-disabled)', borderColor: 'var(--border)' }}
               >
-                Limpar Chat
+                Limpar
               </button>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto mb-4 border border-slate-800 rounded-xl p-4 space-y-4 bg-slate-950/50">
+          {/* Chat Messages */}
+          <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-5 nexus-scroll">
             {chatHistory.length === 0 && (
-                <div className="text-slate-500 text-sm text-center italic py-4">Nenhuma mensagem ainda. Como posso ajudar a construir sua interface hoje?</div>
+              <div className="text-center py-12" style={{ color: 'var(--text-disabled)' }}>
+                <p className="text-sm">Descreva o que deseja e a IA irá configurar o dispositivo.</p>
+              </div>
             )}
             {chatHistory.map((msg, idx) => (
-              <div key={idx} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                <span className="text-xs text-slate-500 mb-1 px-1">{msg.role === 'user' ? 'Você' : 'Nexus AI'}</span>
-                <div className={`px-4 py-2 rounded-2xl max-w-[85%] text-sm ${
-                  msg.isError
-                    ? 'bg-rose-900/40 text-rose-300 border border-rose-800 rounded-bl-none'
-                    : msg.role === 'user' 
-                      ? 'bg-purple-600 text-white rounded-br-none' 
-                      : 'bg-slate-800 text-slate-200 border border-slate-700 rounded-bl-none'
-                }`}>
-                  {msg.content}
-                </div>
+              <div key={idx} className={`flex flex-col gap-1.5 max-w-[90%] ${msg.role === 'user' ? 'self-end items-end' : 'self-start items-start'}`}>
+                <span className="text-[11px] font-medium uppercase tracking-wider flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
+                  {msg.role === 'user' ? 'Você' : <><span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: 'var(--accent)' }} /> Nexus</>}
+                </span>
+                {msg.role === 'user' ? (
+                  <div className="px-4 py-3 rounded-2xl rounded-br-sm text-sm leading-relaxed" style={{ background: 'var(--surface-2)', color: 'var(--text-primary)' }}>
+                    {msg.content}
+                  </div>
+                ) : (
+                  <div
+                    className={`px-3.5 py-3 border-l-2 text-sm leading-relaxed ${msg.isError ? 'border-red-500 text-red-400' : ''}`}
+                    style={msg.isError ? {} : { borderColor: 'var(--accent)', color: 'var(--text-secondary)' }}
+                  >
+                    {msg.content}
+                  </div>
+                )}
               </div>
             ))}
             {isGenerating && (
-              <div className="flex flex-col items-start">
-                 <span className="text-xs text-slate-500 mb-1 px-1">Nexus AI</span>
-                 <div className="px-4 py-2 rounded-2xl bg-slate-800 border border-slate-700 rounded-bl-none flex items-center gap-2 text-slate-400 text-sm">
-                   <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-pulse"></div>
-                   <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-pulse delay-75"></div>
-                   <div className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-pulse delay-150"></div>
-                 </div>
+              <div className="flex flex-col gap-1.5 self-start items-start">
+                <span className="text-[11px] font-medium uppercase tracking-wider flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
+                  <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: 'var(--accent)' }} /> Nexus
+                </span>
+                <div className="flex items-center gap-1 pl-3.5 border-l-2" style={{ borderColor: 'var(--accent)' }}>
+                  <span className="w-[5px] h-[5px] rounded-full animate-typing" style={{ background: 'var(--text-tertiary)' }} />
+                  <span className="w-[5px] h-[5px] rounded-full animate-typing-delay-1" style={{ background: 'var(--text-tertiary)' }} />
+                  <span className="w-[5px] h-[5px] rounded-full animate-typing-delay-2" style={{ background: 'var(--text-tertiary)' }} />
+                </div>
               </div>
             )}
+            <div ref={chatEndRef} />
           </div>
 
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Ex: Crie um timer..."
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all text-white placeholder-slate-600"
-              value={promptInput}
-              onChange={e => setPromptInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleGenerateLayout()}
-            />
-            <button
-              onClick={handleGenerateLayout}
-              disabled={isGenerating || !promptInput.trim()}
-              className={`px-6 font-semibold rounded-xl transition-all shadow-md focus:ring-4 text-white
-                ${isGenerating || !promptInput.trim() ? 'bg-purple-800 cursor-not-allowed opacity-50' : 'bg-purple-600 hover:bg-purple-500 focus:ring-purple-500/50'}
-              `}
+          {/* Chat Input */}
+          <div className="px-6 py-3 border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center gap-3 rounded-xl px-4 py-1 border chat-input-ring" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
+              <input
+                type="text"
+                placeholder="Descreva o que deseja configurar..."
+                className="flex-1 bg-transparent border-none outline-none text-sm py-2"
+                style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-sans)' }}
+                value={promptInput}
+                onChange={e => setPromptInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleSend()}
+              />
+              <button
+                onClick={handleSend}
+                disabled={isGenerating || !promptInput.trim()}
+                className="w-9 h-9 flex items-center justify-center rounded-lg shrink-0 transition-colors hover:translate-x-0.5"
+                style={{ color: promptInput.trim() ? 'var(--accent)' : 'var(--text-tertiary)' }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ======== RIGHT PANEL ======== */}
+        <div className="flex-1 flex flex-col overflow-y-auto nexus-scroll min-w-0">
+
+          {/* Pending Approval — Minimal Toast */}
+          {pendingActions.length > 0 && (
+            <div className="px-8 pt-4">
+              {pendingActions.map(action => (
+                <div key={action.id} className="flex items-center gap-3 px-4 py-3 rounded-xl border mb-2" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
+                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />
+                  <span className="text-sm flex-1 truncate" style={{ color: 'var(--text-secondary)' }}>{action.actionName}</span>
+                  <button
+                    onClick={() => approveAction(action.id, true)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors"
+                  >
+                    ✓ Aprovar
+                  </button>
+                  <button
+                    onClick={() => approveAction(action.id, false)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium hover:text-red-400 transition-colors"
+                    style={{ color: 'var(--text-disabled)' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Device Visualization — Fixed size to represent the real screen */}
+          <div className="flex-1 flex justify-center items-start px-8 py-6">
+            <div className="w-[560px] rounded-3xl p-2.5 relative shrink-0"
+              style={{
+                background: '#131315',
+                border: '1.5px solid rgba(255,255,255,0.06)',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.25), 0 12px 40px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.04)'
+              }}
             >
-              Enviar
-            </button>
-          </div>
-        </section>
+              {/* LED accent */}
+              <div className="absolute -bottom-px left-1/2 -translate-x-1/2 h-0.5 rounded-full animate-led-breath" style={{ background: 'var(--accent)', width: 60 }} />
 
-        {/* Painel de Aprovação de Ações */}
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col h-[700px]">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-xl font-semibold flex items-center gap-2">
-              Ações Geradas & Pendentes
-              {pendingActions.length > 0 && <span className="bg-rose-500 text-white text-xs px-2 py-1 rounded-full">{pendingActions.length}</span>}
-            </h2>
-          </div>
-
-          <div className="space-y-4 flex-1 overflow-y-auto pr-2">
-            {pendingActions.length === 0 ? (
-              <div className="text-slate-500 italic text-center py-12 border border-dashed border-slate-700 rounded-xl">
-                Nenhuma ação aguardando revisão.
-              </div>
-            ) : (
-              pendingActions.map(action => (
-                <div key={action.id} className="bg-slate-800 border-l-4 border-amber-500 p-5 rounded-lg flex flex-col shadow-sm">
-                  <div className="flex justify-between mb-2">
-                    <span className="font-semibold text-amber-300 text-lg">{action.actionName}</span>
-                    <span className="text-xs text-slate-500 mt-1">{new Date(action.timestamp).toLocaleTimeString()}</span>
-                  </div>
-                  <pre className="text-[10px] text-slate-400 bg-slate-950 p-3 rounded mb-4 overflow-x-auto border border-slate-800 max-h-40">
-                    {JSON.stringify(action.layoutUpdate.layout.widgets[0], null, 2)}
-                  </pre>
-                  <div className="flex gap-2 mt-auto">
-                    <button
-                       onClick={() => approveAction(action.id, true)}
-                       className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-medium transition-colors"
-                     >
-                       ✓ Aprovar para Tela
-                     </button>
-                     <button
-                       onClick={() => approveAction(action.id, false)}
-                       className="flex-1 bg-rose-600 hover:bg-rose-500 text-white py-2.5 rounded-lg text-sm font-medium transition-colors"
-                     >
-                       ✕ Descartar
-                     </button>
+              {/* Bezel */}
+              <div className="rounded-2xl overflow-hidden" style={{ background: '#0c0c0e', border: '1px solid #1a1a1e' }}>
+                {/* Screen — Fixed height to simulate real 7" LCD */}
+                <div className="h-[340px] overflow-y-auto overflow-x-hidden p-2.5 nexus-scroll">
+                  <div className="grid grid-cols-2 gap-2">
+                    {deviceWidgets.length === 0 ? (
+                      <div className="col-span-2 flex items-center justify-center h-[300px] text-center">
+                        <div>
+                          <div className="text-2xl mb-2">📱</div>
+                          <p className="text-xs" style={{ color: 'var(--text-disabled)' }}>Nenhum widget ativo</p>
+                          <p className="text-[10px] mt-1" style={{ color: 'var(--text-disabled)' }}>Converse com a IA para criar widgets</p>
+                        </div>
+                      </div>
+                    ) : (
+                      deviceWidgets.map(widget => (
+                        <DeviceWidget key={widget.id} widget={widget} />
+                      ))
+                    )}
                   </div>
                 </div>
-              ))
-            )}
+              </div>
+            </div>
           </div>
-        </section>
 
-      </main>
+          {/* Device Info Strip */}
+          <div className="flex justify-center px-8">
+            <div className="flex items-center gap-4 text-[11px] py-2" style={{ color: 'var(--text-disabled)' }}>
+              <div className="flex items-center gap-1.5">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg>
+                <span>Raspberry Pi 4</span>
+              </div>
+              <span style={{ color: 'var(--surface-3)' }}>·</span>
+              <span>LCD 7" · USB-C</span>
+              <span style={{ color: 'var(--surface-3)' }}>·</span>
+              <div className="flex items-center gap-1.5">
+                <span className="w-1 h-1 rounded-full" style={{ background: connected ? 'var(--success)' : 'var(--error)' }} />
+                <span>{connected ? '1.2ms' : 'offline'}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Suggestions */}
+          <div className="px-8 py-1.5 shrink-0">
+            <div className="flex gap-2 overflow-x-auto pb-0.5" style={{ scrollbarWidth: 'none' }}>
+              {SUGGESTIONS.map((s, i) => (
+                <button
+                  key={i}
+                  onClick={() => { setPromptInput(s.prompt); }}
+                  className="suggestion-chip flex items-center gap-2 px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 text-left"
+                  style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
+                >
+                  <span className="text-sm">{s.icon}</span>
+                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{s.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Plugin Badges */}
+          <div className="flex items-center gap-5 px-8 py-1 shrink-0">
+            <span className="text-[10px] font-medium uppercase tracking-widest shrink-0" style={{ color: 'var(--text-disabled)' }}>Plugins</span>
+            <div className="flex gap-1.5 flex-wrap">
+              {PLUGINS.map((p, i) => (
+                <div key={i} className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px]" style={{ background: 'rgba(255,255,255,0.02)', borderColor: 'var(--border)', color: 'var(--text-tertiary)' }}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${p.color}`} />
+                  {p.name}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <footer className="py-1.5 px-6 text-center text-[11px] border-t mt-auto shrink-0" style={{ borderColor: 'var(--border)', color: 'var(--text-disabled)', background: 'var(--bg)' }}>
+            Nexus — TCC Engenharia da Computação 2026
+          </footer>
+        </div>
+      </div>
+    </>
+  )
+}
+
+// ============================================================
+// Device Widget Renderer — renders inside the device preview
+// ============================================================
+function DeviceWidget({ widget }: { widget: WidgetData }) {
+  switch (widget.type) {
+    case 'timer':
+      return <TimerWidgetPreview widget={widget} />
+    case 'stat':
+      return <StatWidgetPreview widget={widget} />
+    case 'text':
+      return <SystemStatsPreview widget={widget} />
+    case 'slider':
+      return <SliderWidgetPreview widget={widget} />
+    default:
+      return (
+        <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
+          <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{widget.label || widget.type}</span>
+        </div>
+      )
+  }
+}
+
+// ============================================================
+// Timer Widget — Circular arc progress
+// ============================================================
+function TimerWidgetPreview({ widget }: { widget: WidgetData }) {
+  const circumference = 2 * Math.PI * 34
+  const pct = widget.duration > 0 ? widget.remaining / widget.duration : 0
+  const offset = circumference * (1 - pct)
+  const mins = Math.floor((widget.remaining || 0) / 60)
+  const secs = (widget.remaining || 0) % 60
+
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
+      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(245, 158, 11, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      <div className="flex items-center gap-1.5 mb-1">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--timer-orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" />
+        </svg>
+        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'Timer'}</span>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center gap-1.5">
+        <div className="relative w-20 h-20 flex items-center justify-center">
+          <svg className="timer-ring w-20 h-20" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="34" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
+            <circle className="timer-arc" cx="40" cy="40" r="34" fill="none" stroke="var(--timer-orange)" strokeWidth="3" strokeLinecap="round"
+              strokeDasharray={circumference} strokeDashoffset={offset} transform="rotate(-90 40 40)" />
+          </svg>
+          <span className="absolute text-base font-medium" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
+            {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+          </span>
+        </div>
+        <span className="text-[10px] font-medium uppercase tracking-widest" style={{ color: widget.running ? 'var(--timer-orange)' : 'var(--text-disabled)' }}>
+          {widget.running ? 'Em progresso' : 'Pausado'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+// ============================================================
+// Stat Widget — HTTP Monitor live value
+// ============================================================
+function StatWidgetPreview({ widget }: { widget: WidgetData }) {
+  const isLoading = widget.value === '--'
+
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col relative overflow-hidden"
+      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      {/* Live indicator */}
+      <div className="absolute top-2.5 right-3">
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5 mb-1">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--stat-cyan)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label}</span>
+      </div>
+      <div className="flex-1 flex flex-col gap-1">
+        <div className="flex items-baseline gap-1">
+          <span className={`text-2xl font-medium ${isLoading ? 'animate-pulse' : ''}`}
+            style={{ fontFamily: 'var(--font-mono)', color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)', fontFeatureSettings: '"tnum"', letterSpacing: '-0.02em' }}>
+            {widget.value}
+          </span>
+          {widget.unit && !isLoading && (
+            <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>{widget.unit}</span>
+          )}
+        </div>
+        {widget.last_updated && (
+          <span className="text-[10px]" style={{ color: 'var(--text-disabled)' }}>Atualizado às {widget.last_updated}</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ============================================================
+// System Stats Preview — CPU/RAM text widget
+// ============================================================
+function SystemStatsPreview({ widget }: { widget: WidgetData }) {
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      <div className="flex items-center gap-1.5 mb-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
+          <line x1="9" y1="2" x2="9" y2="4" /><line x1="15" y1="2" x2="15" y2="4" />
+          <line x1="9" y1="20" x2="9" y2="22" /><line x1="15" y1="20" x2="15" y2="22" />
+        </svg>
+        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'System Monitor'}</span>
+      </div>
+      <pre className="text-[10px] leading-relaxed whitespace-pre-wrap" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+        {widget.content}
+      </pre>
+    </div>
+  )
+}
+
+// ============================================================
+// Slider Widget — Media control style
+// ============================================================
+function SliderWidgetPreview({ widget }: { widget: WidgetData }) {
+  const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
+
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      <div className="flex items-center gap-1.5 mb-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+        </svg>
+        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="flex-1 h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
+          <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--spotify-green)' }} />
+        </div>
+        <span className="text-xs font-medium" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{widget.value}</span>
+      </div>
     </div>
   )
 }

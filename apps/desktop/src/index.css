@@ -1,8 +1,213 @@
 @import "tailwindcss";
 
+/* ============================================================
+   NEXUS DESIGN TOKENS — Premium Dark Theme
+   ============================================================ */
+:root {
+  /* Base Palette */
+  --bg: #111113;
+  --surface-1: #1a1a1d;
+  --surface-2: #232326;
+  --surface-3: #2d2d31;
+  --border: #2d2d31;
+  --border-hover: #3d3d42;
+
+  /* Text */
+  --text-primary: #ececef;
+  --text-secondary: #a0a0a8;
+  --text-tertiary: #6b6b73;
+  --text-disabled: #4a4a52;
+
+  /* Accent */
+  --accent: #7c6ef0;
+  --accent-hover: #6b5dd8;
+  --accent-subtle: rgba(124, 110, 240, 0.08);
+  --accent-glow: rgba(124, 110, 240, 0.15);
+
+  /* Semantic */
+  --spotify-green: #1DB954;
+  --timer-orange: #F59E0B;
+  --cpu-blue: #3B82F6;
+  --weather-purple: #A78BFA;
+  --notif-rose: #F472B6;
+  --success: #22C55E;
+  --error: #EF4444;
+  --stat-cyan: #22D3EE;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Layout */
+  --navbar-h: 56px;
+}
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+html {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg);
+  overflow: hidden;
+  height: 100vh;
   margin: 0;
+}
+
+#root {
+  height: 100vh;
   display: flex;
-  min-width: 320px;
-  min-height: 100vh;
+  flex-direction: column;
+}
+
+/* ============================================================
+   SCROLLBAR — Minimal
+   ============================================================ */
+.nexus-scroll::-webkit-scrollbar { width: 4px; }
+.nexus-scroll::-webkit-scrollbar-track { background: transparent; }
+.nexus-scroll::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 4px;
+}
+
+/* ============================================================
+   KEYFRAME ANIMATIONS (things Tailwind can't do natively)
+   ============================================================ */
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+  50% { box-shadow: 0 0 8px 3px var(--accent-glow); }
+}
+
+@keyframes typingPulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+@keyframes ledBreath {
+  0%, 100% { opacity: 0.25; width: 60px; }
+  50% { opacity: 0.6; width: 70px; }
+}
+
+@keyframes valueFlash {
+  0% { color: var(--text-primary); }
+  30% { color: var(--cpu-blue); }
+  100% { color: var(--text-primary); }
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 3s ease-in-out infinite;
+}
+
+.animate-typing {
+  animation: typingPulse 1.4s ease-in-out infinite;
+}
+
+.animate-typing-delay-1 {
+  animation: typingPulse 1.4s ease-in-out infinite;
+  animation-delay: 0.2s;
+}
+
+.animate-typing-delay-2 {
+  animation: typingPulse 1.4s ease-in-out infinite;
+  animation-delay: 0.4s;
+}
+
+.animate-led-breath {
+  animation: ledBreath 4s ease-in-out infinite;
+}
+
+.value-updated {
+  animation: valueFlash 600ms ease;
+}
+
+/* ============================================================
+   TIMER RING SVG
+   ============================================================ */
+.timer-ring {
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.15));
+}
+
+.timer-arc {
+  transition: stroke-dashoffset 1s linear;
+  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.3));
+}
+
+/* ============================================================
+   WIDGET BASE — GPU-accelerated hover lift
+   ============================================================ */
+.widget-card {
+  position: relative;
+  will-change: transform;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Pre-rendered shadow layer — only opacity changes (GPU-cheap) */
+.widget-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  opacity: 0;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.widget-card:hover {
+  transform: translateY(-2px);
+}
+
+.widget-card:hover::after {
+  opacity: 1;
+}
+
+/* ============================================================
+   CHAT INPUT FOCUS
+   ============================================================ */
+.chat-input-ring:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+/* ============================================================
+   SUGGESTION CHIP
+   ============================================================ */
+.suggestion-chip {
+  transition: border-color 250ms ease, background 250ms ease, transform 250ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.suggestion-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  transform: translateY(-1px);
+}
+
+/* ============================================================
+   SPOTIFY PROGRESS DOT
+   ============================================================ */
+.spotify-progress-dot {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.widget-spotify:hover .spotify-progress-dot {
+  opacity: 1;
+}
+
+/* ============================================================
+   REDUCED MOTION
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
