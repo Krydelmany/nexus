@@ -39,6 +39,7 @@ current_layout = None
 WIDGET_TYPE_TO_PLUGIN = {
     'timer': 'timer',
     'stat': 'http_monitor',
+    'media_player': 'media',
 }
 
 async def tick_loop():

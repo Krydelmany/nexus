@@ -16,7 +16,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat'
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
 
 export interface BaseWidget {
     type: WidgetType
@@ -59,8 +59,27 @@ export interface StatWidget extends BaseWidget {
     interval: number
 }
 
+export interface MediaPlayerWidget extends BaseWidget {
+    type: 'media_player'
+    title: string
+    artist: string
+    album: string
+    playing: boolean
+    position_s: number
+    duration_s: number
+    volume: number
+    thumbnail_b64?: string | null
+    actions: {
+        play_pause: ActionPayload
+        next: ActionPayload
+        previous: ActionPayload
+        set_volume: ActionPayload
+        seek: ActionPayload
+    }
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget
 
 // ==========================================
 // 3. Layout Structure
