@@ -1,20 +1,27 @@
 #!/bin/bash
 set -e
 
-echo "🔄 Nexus — Atualizando projeto..."
+echo "========================================"
+echo "  Nexus - Atualizando Projeto"
+echo "========================================"
+echo ""
 
 # Git pull
+echo "[1/3] Baixando atualizacoes do repositorio..."
 git pull origin main
+echo ""
 
 # Node
-echo "📦 Atualizando dependências Node..."
+echo "[2/3] Atualizando dependencias Node..."
 npm install
+npm run build --workspace=shared-types
+echo ""
 
 # Python
-echo "🐍 Atualizando dependências Python..."
-cd services/nexus-core
-source .venv/bin/activate
-pip install -r requirements.txt
+echo "[3/3] Atualizando dependencias Python..."
+services/nexus-core/.venv/bin/pip install -r services/nexus-core/requirements.txt --quiet
+echo ""
 
-cd ../..
-echo "✅ Tudo atualizado!"
+echo "========================================"
+echo "  Atualizacao completa!"
+echo "========================================"

@@ -1,28 +1,75 @@
 #!/bin/bash
 set -e
 
-echo "🔧 Nexus — Setup inicial"
+echo "========================================"
+echo "  Nexus - Setup Automatizado"
+echo "========================================"
+echo ""
 
-# Node/npm
-echo "📦 Instalando dependências Node..."
+# Verifica pré-requisitos
+echo "[1/5] Verificando pré-requisitos..."
+
+if ! command -v node &> /dev/null; then
+    echo "ERRO: Node.js não encontrado. Instale em https://nodejs.org"
+    exit 1
+fi
+
+if ! command -v python3 &> /dev/null && ! command -v python &> /dev/null; then
+    echo "ERRO: Python não encontrado. Instale Python 3.10+"
+    exit 1
+fi
+
+PYTHON_CMD=$(command -v python3 || command -v python)
+echo "   Node: $(node --version)"
+echo "   Python: $($PYTHON_CMD --version)"
+echo ""
+
+# Instala dependências Node (da raiz do monorepo)
+echo "[2/5] Instalando dependencias Node..."
 npm install
+echo ""
 
-# Python venv
-echo "🐍 Criando ambiente virtual Python..."
+# Build do shared-types (necessário para os apps)
+echo "[3/5] Compilando shared-types..."
+npm run build --workspace=shared-types
+echo ""
+
+# Configura ambiente Python
+echo "[4/5] Configurando ambiente Python..."
 cd services/nexus-core
-python -m venv .venv
 
-# Ativa venv
-source .venv/bin/activate
+if [ ! -d ".venv" ]; then
+    echo "   Criando ambiente virtual..."
+    $PYTHON_CMD -m venv .venv
+else
+    echo "   Ambiente virtual ja existe, reutilizando..."
+fi
 
-echo "📦 Instalando dependências Python..."
-pip install -r requirements.txt
+echo "   Instalando dependencias Python..."
+.venv/bin/pip install -r requirements.txt --quiet
+echo ""
 
-# Copia .env se não existir
+# Configura .env
+echo "[5/5] Configurando variaveis de ambiente..."
 if [ ! -f .env ]; then
     cp .env.example .env
-    echo "⚠️  .env criado — coloque sua GEMINI_API_KEY em services/nexus-core/.env"
+    echo ""
+    echo "========================================"
+    echo "  ACAO NECESSARIA!"
+    echo "========================================"
+    echo "  Edite o arquivo: services/nexus-core/.env"
+    echo "  Adicione sua GEMINI_API_KEY"
+    echo "========================================"
+else
+    echo "   Arquivo .env ja existe"
 fi
 
 cd ../..
-echo "✅ Setup completo! Rode ./start.sh para iniciar."
+echo ""
+echo "========================================"
+echo "  Setup completo!"
+echo "========================================"
+echo ""
+echo "  Para iniciar: ./start.sh"
+echo "  Ou: npm run start"
+echo ""
