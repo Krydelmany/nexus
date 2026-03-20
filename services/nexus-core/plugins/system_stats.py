@@ -56,3 +56,20 @@ class SystemStatsPlugin(BasePlugin):
         else:
             self.logger.warning(f"SystemStatsPlugin: Unknown action '{action}'")
             return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
+
+    async def on_tick(self, widget: dict) -> dict:
+        """Called each second by tick_loop to refresh system stats."""
+        if widget.get('type') != 'text':
+            return widget
+
+        cpu_usage = psutil.cpu_percent(interval=0)
+        mem = psutil.virtual_memory()
+        mem_usage_mb = int(mem.used / (1024 * 1024))
+        mem_total_mb = int(mem.total / (1024 * 1024))
+
+        content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
+
+        if widget.get('content') != content:
+            widget = {**widget, "content": content}
+
+        return widget

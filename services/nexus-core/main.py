@@ -41,6 +41,7 @@ WIDGET_TYPE_TO_PLUGIN = {
     'timer': 'timer',
     'stat': 'http_monitor',  # Stats podem ser de http_monitor OU weather
     'media_player': 'media',
+    'text': 'system_stats',
 }
 
 async def tick_loop():

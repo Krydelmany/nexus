@@ -1,8 +1,5 @@
-import os
-import sys
 import asyncio
 import base64
-import time
 from .base import BasePlugin
 
 
@@ -117,8 +114,6 @@ class MediaControlPlugin(BasePlugin):
     
     def _get_volume_interface(self):
         """Get Windows audio endpoint via pycaw."""
-        if sys.platform != 'win32':
-            return None
         try:
             from ctypes import cast, POINTER
             from comtypes import CLSCTX_ALL
