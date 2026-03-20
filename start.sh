@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 echo "========================================"
 echo "  Nexus - Iniciando Servicos"
@@ -23,8 +24,19 @@ echo "[Backend] Iniciando em http://localhost:8000"
 services/nexus-core/.venv/bin/uvicorn main:socket_app --reload --port 8000 --app-dir services/nexus-core &
 CORE_PID=$!
 
-# Aguarda backend subir
-sleep 2
+# Aguarda backend responder (health check)
+echo "[Backend] Aguardando backend ficar disponivel..."
+MAX_ATTEMPTS=15
+ATTEMPT=0
+until curl -sf http://localhost:8000/health &>/dev/null; do
+    ATTEMPT=$((ATTEMPT + 1))
+    if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+        echo "ERRO: Backend nao respondeu apos $MAX_ATTEMPTS tentativas"
+        kill "$CORE_PID" 2>/dev/null || true
+        exit 1
+    fi
+    sleep 1
+done
 
 # Inicia frontends (device + desktop)
 echo "[Frontend] Iniciando apps..."
@@ -44,5 +56,10 @@ echo "  Pressione Ctrl+C para encerrar"
 echo ""
 
 # Encerra processos ao sair
-trap "kill $CORE_PID $FRONT_PID 2>/dev/null" EXIT
+cleanup() {
+    echo ""
+    echo "Encerrando servicos..."
+    kill "$CORE_PID" "$FRONT_PID" 2>/dev/null || true
+}
+trap cleanup INT TERM EXIT
 wait
