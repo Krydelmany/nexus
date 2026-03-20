@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ============================================================
-   NEXUS DESIGN TOKENS — Premium Dark Theme
+   NEXUS DESIGN - Dark Theme
    ============================================================ */
 :root {
   /* Base Palette */
@@ -70,8 +70,14 @@ body {
 /* ============================================================
    SCROLLBAR — Minimal
    ============================================================ */
-.nexus-scroll::-webkit-scrollbar { width: 4px; }
-.nexus-scroll::-webkit-scrollbar-track { background: transparent; }
+.nexus-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.nexus-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .nexus-scroll::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border-radius: 4px;
@@ -81,24 +87,55 @@ body {
    KEYFRAME ANIMATIONS (things Tailwind can't do natively)
    ============================================================ */
 @keyframes pulseGlow {
-  0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
-  50% { box-shadow: 0 0 8px 3px var(--accent-glow); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-glow);
+  }
+
+  50% {
+    box-shadow: 0 0 8px 3px var(--accent-glow);
+  }
 }
 
 @keyframes typingPulse {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
+
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+
+  50% {
+    opacity: 1;
+  }
 }
 
 @keyframes ledBreath {
-  0%, 100% { opacity: 0.25; width: 60px; }
-  50% { opacity: 0.6; width: 70px; }
+
+  0%,
+  100% {
+    opacity: 0.25;
+    width: 60px;
+  }
+
+  50% {
+    opacity: 0.6;
+    width: 70px;
+  }
 }
 
 @keyframes valueFlash {
-  0% { color: var(--text-primary); }
-  30% { color: var(--cpu-blue); }
-  100% { color: var(--text-primary); }
+  0% {
+    color: var(--text-primary);
+  }
+
+  30% {
+    color: var(--cpu-blue);
+  }
+
+  100% {
+    color: var(--text-primary);
+  }
 }
 
 .animate-pulse-glow {
@@ -154,7 +191,7 @@ body {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   opacity: 0;
   transition: opacity 200ms ease;
   pointer-events: none;
@@ -206,7 +243,10 @@ body {
    REDUCED MOTION
    ============================================================ */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }

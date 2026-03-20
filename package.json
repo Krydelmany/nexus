@@ -7,9 +7,9 @@
         "dev": "npm run dev --workspaces --if-present",
         "build": "npm run build --workspaces --if-present",
         "lint": "npm run lint --workspaces --if-present",
-        "setup": "bash setup.sh",
+        "setup": "bash setup.sh || powershell -ExecutionPolicy Bypass -File setup.ps1",
         "update": "bash update.sh",
-        "start": "bash start.sh"
+        "start": "bash start.sh || powershell -ExecutionPolicy Bypass -File start.ps1"
     },
     "workspaces": [
         "apps/*",

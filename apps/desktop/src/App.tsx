@@ -199,15 +199,6 @@ export default function App() {
         <div className="flex items-center gap-8">
           {/* Logo */}
           <a href="#" className="flex items-center gap-2.5 no-underline" style={{ color: 'var(--text-primary)' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path d="M4 18L4 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              <path d="M4 6L20 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              <path d="M20 6L20 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              <circle cx="4" cy="6" r="2.5" fill="var(--accent)" stroke="var(--accent)" />
-              <circle cx="4" cy="18" r="2" fill="currentColor" />
-              <circle cx="20" cy="6" r="2" fill="currentColor" />
-              <circle cx="20" cy="18" r="2.5" fill="var(--accent)" stroke="var(--accent)" />
-            </svg>
             <span className="text-[15px] font-semibold tracking-tight">Nexus</span>
           </a>
           {/* Tabs */}
@@ -430,7 +421,7 @@ export default function App() {
 
           {/* Footer */}
           <footer className="py-1.5 px-6 text-center text-[11px] border-t mt-auto shrink-0" style={{ borderColor: 'var(--border)', color: 'var(--text-disabled)', background: 'var(--bg)' }}>
-            Nexus — TCC Engenharia da Computação 2026
+            Nexus - TCC
           </footer>
         </div>
       </div>
@@ -655,7 +646,7 @@ function MediaPlayerPreview({ widget }: { widget: WidgetData }) {
           <div className="flex items-center gap-1.5 mt-1">
             {/* Previous */}
             <button className="p-1 rounded-md transition-colors hover:bg-white/5" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
             </button>
             {/* Play/Pause */}
             <button className="w-[30px] h-[30px] rounded-full flex items-center justify-center transition-colors hover:brightness-110"
@@ -668,7 +659,7 @@ function MediaPlayerPreview({ widget }: { widget: WidgetData }) {
             </button>
             {/* Next */}
             <button className="p-1 rounded-md transition-colors hover:bg-white/5" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
             </button>
 
             {/* Volume mini */}
