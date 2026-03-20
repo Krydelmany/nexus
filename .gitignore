@@ -1,6 +1,10 @@
 # Logs
 services/nexus-core/logs/
 
+# Layout persistence (estado local - não versionar)
+services/nexus-core/layout.json
+services/nexus-core/layout.json.bak
+
 # Node
 node_modules/
 .npm/

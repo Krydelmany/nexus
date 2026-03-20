@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from logger import setup_logger
 from plugins import AVAILABLE_PLUGINS
 from llm import get_action_from_history
+from layout_store import load_layout, save_layout
 
 logger = setup_logger()
 
@@ -38,7 +39,7 @@ current_layout = None
 # Maps widget types to the plugin namespace that handles their on_tick
 WIDGET_TYPE_TO_PLUGIN = {
     'timer': 'timer',
-    'stat': 'http_monitor',
+    'stat': 'http_monitor',  # Stats podem ser de http_monitor OU weather
     'media_player': 'media',
 }
 
@@ -49,7 +50,11 @@ async def tick_loop():
             changed = False
             for i, widget in enumerate(current_layout['widgets']):
                 widget_type = widget.get('type')
-                plugin_namespace = WIDGET_TYPE_TO_PLUGIN.get(widget_type)
+                
+                # Determina qual plugin deve atualizar este widget
+                # Prioridade: campo _source_plugin > mapeamento por tipo
+                plugin_namespace = widget.get('_source_plugin') or WIDGET_TYPE_TO_PLUGIN.get(widget_type)
+                
                 if plugin_namespace and plugin_namespace in plugins and hasattr(plugins[plugin_namespace], 'on_tick'):
                     try:
                         new_state = await plugins[plugin_namespace].on_tick(widget)
@@ -64,6 +69,18 @@ async def tick_loop():
 
 @app.on_event("startup")
 async def startup_event():
+    global current_layout
+    
+    # Carrega layout salvo do disco (se existir)
+    loaded_layout = load_layout()
+    if loaded_layout:
+        current_layout = loaded_layout
+        logger.info(f"Layout restaurado: {len(current_layout.get('widgets', []))} widgets")
+        # Broadcast para clientes que já estiverem conectados
+        await sio.emit('config_update', {'layout': current_layout})
+    else:
+        logger.info("Nenhum layout salvo encontrado. Iniciando com layout vazio.")
+    
     logger.info("Starting background tick loop...")
     asyncio.create_task(tick_loop())
 
@@ -80,6 +97,11 @@ async def register(sid, data):
         
         logger.info(f"Client registered as [{client_type}]. SID: {sid}")
         await sio.emit('hello', {'msg': f'Bem vindo ao Nexus, {client_type}!'}, to=sid)
+        
+        # Envia o layout atual para o cliente recém-conectado
+        if current_layout:
+            logger.info(f"Enviando layout atual para {client_type} (SID: {sid})")
+            await sio.emit('config_update', {'layout': current_layout}, to=sid)
     else:
         logger.warning(f"Invalid registration type from {sid}: {client_type}")
 
@@ -125,6 +147,10 @@ async def update_config(payload: dict):
     global current_layout
     logger.info("Broadcasting config_update to devices...")
     current_layout = payload.get('layout')
+    
+    # Persiste o layout no disco
+    save_layout(current_layout)
+    
     await sio.emit('config_update', payload)
     return {"status": "ok", "message": "Broadcast sent"}
 

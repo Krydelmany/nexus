@@ -50,7 +50,19 @@ class HttpMonitorPlugin(BasePlugin):
     def get_tool_schema(self) -> dict:
         return {
             "name": "http_monitor_create",
-            "description": "Creates a live data monitor widget that periodically fetches data from a public REST API and displays a specific value. The AI should determine the correct URL and JSON path automatically based on user intent. Use this for live data like cryptocurrency prices, weather, ISS position, exchange rates, or any public API data.",
+            "description": """Creates a live data monitor widget that fetches data from public REST APIs. 
+            
+WORKING APIs (use these):
+- Weather: https://api.open-meteo.com/v1/forecast?latitude=LAT&longitude=LON&current_weather=true
+  Example: Araçatuba (lat=-21.21, lon=-50.43), json_path: 'current_weather.temperature', unit: '°C'
+  
+- Bitcoin price: https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd
+  json_path: 'bitcoin.usd', unit: 'USD'
+  
+- Exchange rate: https://api.exchangerate-api.com/v4/latest/USD
+  json_path: 'rates.BRL', unit: 'BRL'
+
+BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
@@ -102,14 +114,19 @@ class HttpMonitorPlugin(BasePlugin):
                         "message": f"Esta API requer autenticação ({pattern} detectado na URL). Use apenas APIs públicas sem chave."
                     }
 
-            # Guard: block known dead APIs
-            dead_apis = ['api.coindesk.com', 'open-notify.org', 'openweathermap.org']
-            for dead in dead_apis:
-                if dead in url:
+            # Guard: block known dead/broken APIs
+            dead_apis = {
+                'api.coindesk.com': 'Experimente: https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd com json_path "bitcoin.usd"',
+                'openweathermap.org': 'Experimente Open-Meteo (sem API key): https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true com json_path "current_weather.temperature"',
+                'wttr.in': 'Experimente Open-Meteo: https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true com json_path "current_weather.temperature"'
+            }
+            
+            for dead_domain, suggestion in dead_apis.items():
+                if dead_domain in url:
                     self.logger.warning(f"Blocked dead API: {url}")
                     return {
                         "status": "error",
-                        "message": f"A API '{dead}' está descontinuada ou requer autenticação. Peça uma alternativa pública."
+                        "message": f"A API '{dead_domain}' não funciona mais. {suggestion}"
                     }
 
             # Pre-flight check: test if the URL actually works
@@ -120,9 +137,15 @@ class HttpMonitorPlugin(BasePlugin):
                 test_value = _resolve_path(test_data, json_path)
                 if test_value is None:
                     self.logger.warning(f"Pre-flight: json_path '{json_path}' returned None for {url}")
+                    
+                    # Mostra a estrutura real para debugging
+                    import json as json_lib
+                    actual_structure = json_lib.dumps(test_data, indent=2, ensure_ascii=False)[:500]
+                    self.logger.info(f"Estrutura real da API (primeiros 500 chars):\n{actual_structure}")
+                    
                     return {
                         "status": "error",
-                        "message": f"O caminho '{json_path}' não encontrou dados na resposta da API. Verifique o json_path."
+                        "message": f"O caminho '{json_path}' não encontrou dados na resposta da API. Tente um caminho diferente ou use outra API pública de clima como 'https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true' com json_path 'current_weather.temperature'."
                     }
                 initial_value = str(test_value)
             except requests.exceptions.RequestException as e:
