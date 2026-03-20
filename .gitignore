@@ -14,3 +14,7 @@ venv/
 __pycache__/
 *.pyc
 .env
+
+# Local/experimental
+experimental/
+"Nexus Control Center.html"
