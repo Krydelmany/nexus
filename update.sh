@@ -8,7 +8,7 @@ echo ""
 
 # Git pull
 echo "[1/3] Baixando atualizacoes do repositorio..."
-git pull origin main
+git pull --ff-only
 echo ""
 
 # Node
