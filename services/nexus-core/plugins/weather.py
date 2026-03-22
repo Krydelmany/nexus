@@ -114,6 +114,7 @@ class WeatherPlugin(BasePlugin):
                     "unit": "°C",
                     "last_updated": datetime.now().strftime('%H:%M:%S'),
                     "interval": 300,  # Atualiza a cada 5 minutos
+                    "city": city_name,  # Armazena para referência do LLM e possível atualização
                     "_tick_counter": 0,
                     "_url": weather_url,
                     "_json_path": "current_weather.temperature",

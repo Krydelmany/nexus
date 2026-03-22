@@ -13,7 +13,178 @@ if not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-async def get_action_from_history(history: list) -> dict:
+# --- Lazy singleton: schemas + tool_name map loaded once on first call ---
+_tool_schemas: list | None = None
+_tool_name_map: dict[str, tuple[str, str]] | None = None
+
+def _load_tool_schemas():
+    """
+    Instantiates each plugin once, extracts the tool schema,
+    and builds a deterministic tool_name → (namespace, action) map.
+
+    Uses the plugin's own `namespace` property as prefix to split correctly,
+    instead of fragile `split('_')` heuristics.
+
+    Example:
+        tool_name = "http_monitor_create", namespace = "http_monitor"
+        → strips prefix "http_monitor_" → action = "create"
+    """
+    global _tool_schemas, _tool_name_map
+
+    if _tool_schemas is not None:
+        return _tool_schemas, _tool_name_map
+
+    from plugins import AVAILABLE_PLUGINS
+
+    _tool_schemas = []
+    _tool_name_map = {}
+
+    for PluginClass in AVAILABLE_PLUGINS:
+        plugin = PluginClass()
+        schema = plugin.get_tool_schema()
+        if not schema:
+            continue
+
+        tool_name = schema["name"]
+        namespace = plugin.namespace
+        prefix = namespace + "_"
+
+        if tool_name.startswith(prefix):
+            action = tool_name[len(prefix):]
+        else:
+            # Fallback: tool_name doesn't follow convention
+            action = "execute"
+            logger.warning(
+                f"Tool '{tool_name}' does not start with namespace prefix '{prefix}'. "
+                f"Falling back to action='execute'."
+            )
+
+        _tool_name_map[tool_name] = (namespace, action)
+        _tool_schemas.append(schema)
+        logger.info(f"Registered tool: {tool_name} → ({namespace}, {action})")
+
+    # --- Meta-tools de operações de layout (não são plugins, operam sobre o layout existente) ---
+    META_TOOLS = [
+        (
+            {
+                "name": "layout_change_weather_city",
+                "description": (
+                    "Atualiza a cidade de um widget de clima já existente no layout. "
+                    "Use quando o usuário pedir para mudar, trocar ou atualizar a cidade de um widget de temperatura/clima. "
+                    "Esta tool substitui o widget antigo pela nova cidade automaticamente — não use layout_remove_widget + weather_get separadamente."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "O campo 'id' do widget de clima a ser substituído (ex: 'weather_abc123')"
+                        },
+                        "new_city": {
+                            "type": "STRING",
+                            "description": "Nome da nova cidade (ex: 'Birigui', 'Campinas', 'Tokyo')"
+                        },
+                        "label": {
+                            "type": "STRING",
+                            "description": "Label opcional para o novo widget. Se omitido, usa 'Temp {cidade}'"
+                        }
+                    },
+                    "required": ["widget_id", "new_city"]
+                }
+            },
+            "layout", "change_weather_city"
+        ),
+        (
+            {
+                "name": "layout_update_widget",
+                "description": (
+                    "Atualiza um widget já existente no layout do dispositivo aplicando um JSON Patch (RFC 6902). "
+                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades de um widget existente. "
+                    "Exemplos: mudar o label de um timer, ajustar o intervalo de um monitor HTTP."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "O campo 'id' do widget a atualizar (ex: 'timer_abc123')"
+                        },
+                        "patch": {
+                            "type": "ARRAY",
+                            "description": (
+                                "Array JSON Patch (RFC 6902). Cada item é um objeto com "
+                                "'op' (replace/add/remove), 'path' ('/campo') e 'value'. "
+                                "Exemplo: [{\"op\": \"replace\", \"path\": \"/label\", \"value\": \"Pomodoro\"}]"
+                            ),
+                            "items": {"type": "OBJECT"}
+                        }
+                    },
+                    "required": ["widget_id", "patch"]
+                }
+            },
+            "layout", "update_widget"
+        ),
+        (
+            {
+                "name": "layout_remove_widget",
+                "description": (
+                    "Remove um widget do layout do dispositivo. "
+                    "Use quando o usuário pedir explicitamente para remover, deletar ou dispensar um widget."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "O campo 'id' do widget a remover"
+                        }
+                    },
+                    "required": ["widget_id"]
+                }
+            },
+            "layout", "remove_widget"
+        ),
+        (
+            {
+                "name": "layout_reorder_widget",
+                "description": (
+                    "Move um widget para uma posição diferente no grid do dispositivo. "
+                    "Posições nomeadas para grid de 2 colunas: 'top-left', 'top-right', "
+                    "'bottom-left', 'bottom-right', ou um índice numérico (base 0)."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "O campo 'id' do widget a mover"
+                        },
+                        "position": {
+                            "type": "STRING",
+                            "description": (
+                                "Posição destino. Nomes para grid de 2 colunas: "
+                                "'top-left' (índice 0), 'top-right' (índice 1), "
+                                "'bottom-left' (índice 2), 'bottom-right' (índice 3). "
+                                "Ou um número como '0', '2', '5'."
+                            )
+                        }
+                    },
+                    "required": ["widget_id", "position"]
+                }
+            },
+            "layout", "reorder_widget"
+        ),
+    ]
+
+    for schema, namespace, action in META_TOOLS:
+        _tool_schemas.append(schema)
+        _tool_name_map[schema["name"]] = (namespace, action)
+        logger.info(f"Registered meta-tool: {schema['name']} → ({namespace}, {action})")
+
+    return _tool_schemas, _tool_name_map
+
+
+async def get_action_from_history(history: list, current_layout: dict | None = None) -> dict:
     """
     Calls Gemini API with the available plugin schemas as tools,
     using a conversation history to maintain context.
@@ -21,18 +192,9 @@ async def get_action_from_history(history: list) -> dict:
     """
     if not GEMINI_API_KEY:
         raise ValueError("Gemini API key is not configured.")
-        
-    # Dynamically load tool schemas
-    from plugins import AVAILABLE_PLUGINS
-    schemas = []
-    
-    for PluginClass in AVAILABLE_PLUGINS:
-        plugin_instance = PluginClass()
-        schema = plugin_instance.get_tool_schema()
-        if schema:
-            schemas.append(schema)
-            
-    # Wrap in google genai Tool structure
+
+    schemas, tool_name_map = _load_tool_schemas()
+
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
 
     system_prompt = """
@@ -45,6 +207,10 @@ async def get_action_from_history(history: list) -> dict:
     3. You MAY respond with plain text to converse with the user, clarify requests, or explain an action you are about to take.
     4. You MAY call a tool if the user's intent is clear and you have enough information to form a useful default widget.
     5. You MAY do both: respond with text AND call a tool simultaneously.
+    6. PROACTIVE ASSUMPTION RULE: whenever you act on a generic request using default parameters (rule 2), you MUST ALSO send a short text response alongside the tool call explaining: what you created, what assumption you made, and an offer to adjust. Keep it natural and concise — one or two sentences max. Examples:
+       - "Criei um timer Pomodoro de 25 minutos — padrão pra sessões de foco. Quer ajustar a duração ou o modo?"
+       - "Adicionei o monitor de mídia completo com controles de volume e navegação. Prefere uma versão mais simples?"
+       - "Busquei a temperatura atual de São Paulo. Quer mudar a cidade ou o intervalo de atualização?"
     
     KNOWN WORKING PUBLIC APIs for http_monitor (USE THESE, they are verified):
     - Bitcoin (USD): url="https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", json_path="bitcoin.usd", unit="USD"
@@ -58,8 +224,32 @@ async def get_action_from_history(history: list) -> dict:
     
     IMPORTANT: Use ONLY free public APIs that require NO authentication.
     NEVER use: OpenWeatherMap (requires API key), api.coindesk.com (discontinued), open-notify.org (discontinued), or ANY API with {API_KEY}, YOUR_API_KEY, or token placeholders in the URL.
+
+    LAYOUT MANAGEMENT RULES:
+    - Para MODIFICAR um widget que já existe no layout, use layout_update_widget.
+    - Para REMOVER um widget que o usuário não quer mais, use layout_remove_widget.
+    - Para MOVER um widget de posição, use layout_reorder_widget.
+    - Para ADICIONAR um tipo de widget completamente novo, use as tools de plugin (timer_create, http_monitor_create, etc.).
+    - NUNCA chame uma tool de plugin para recriar um widget que já existe — use layout_update_widget.
+    - ATENÇÃO widgets de clima (weather): para mudar a CIDADE use SOMENTE layout_change_weather_city.
+      NUNCA use layout_remove_widget + weather_get separadamente para isso — use a tool dedicada.
     """
-    
+
+    # Injeta contexto do layout atual para que o LLM saiba os IDs dos widgets existentes
+    import json as _json
+    layout_context = ""
+    if current_layout and current_layout.get('widgets'):
+        widgets_summary = [
+            {"id": w.get("id"), "type": w.get("type"), "label": w.get("label")}
+            for w in current_layout.get("widgets", [])
+        ]
+        layout_context = (
+            "\n\nCURRENT LAYOUT WIDGETS (use these IDs for update/remove/reorder):\n"
+            + _json.dumps(widgets_summary, ensure_ascii=False)
+        )
+
+    full_system_prompt = system_prompt + layout_context
+
     contents = []
     for msg in history:
         role = msg.get('role', 'user')
@@ -70,33 +260,28 @@ async def get_action_from_history(history: list) -> dict:
         model='gemini-2.5-flash',
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
+            system_instruction=full_system_prompt,
             temperature=0.3,
             tools=gemini_tools
         ),
     )
     
     text_response = response.text if response.text else None
-    fc_data = None
-    
+    fc_list = []
+
     if response.function_calls:
-        fc = response.function_calls[0]
-        logger.info(f"Gemini chose tool: {fc.name} with args: {fc.args}")
-        
-        # We need to map back the tool name to <namespace>.<action>.
-        parts = fc.name.split('_')
-        if len(parts) >= 2:
-            action = parts[-1]
-            namespace = '_'.join(parts[:-1])
-        else:
-            namespace = fc.name
-            action = "execute"
-            
-        fc_data = {
-            "plugin": namespace,
-            "action": action,
-            "args": dict(fc.args) if fc.args else {}
-        }
+        for fc in response.function_calls:
+            mapping = tool_name_map.get(fc.name)
+            if not mapping:
+                logger.warning(f"Gemini returned unknown tool name: '{fc.name}'. Ignoring.")
+                continue
+            namespace, action = mapping
+            fc_list.append({
+                "plugin": namespace,
+                "action": action,
+                "args": dict(fc.args) if fc.args else {}
+            })
+            logger.info(f"Gemini chose tool: {fc.name} with args: {fc.args}")
     else:
         if text_response:
             logger.info(f"Gemini responded with text only: {text_response}")
@@ -107,5 +292,6 @@ async def get_action_from_history(history: list) -> dict:
     return {
         "status": "success",
         "text_response": text_response,
-        "function_call": fc_data
+        "function_calls": fc_list,
+        "function_call": fc_list[0] if fc_list else None  # compat
     }

@@ -6,6 +6,7 @@ python-dotenv==1.2.1
 python-socketio==5.16.1
 requests==2.32.5
 httpx==0.28.1
+jsonpatch==1.33
 psutil==6.1.1
 
 # AI (Gemini)

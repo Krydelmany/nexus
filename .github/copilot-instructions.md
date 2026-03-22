@@ -1,261 +1,93 @@
-# Nexus - Interface Adaptativa IoT Guiada por IA
+# Nexus — Interface Adaptativa IoT Guiada por IA
 
-Nexus é um dispositivo IoT reconfigurável via IA onde um LLM (Google Gemini) gera interfaces dinamicamente baseado em comandos em linguagem natural. O projeto consiste em um backend Python ("Cérebro"), dois apps React frontend (Device & Desktop), e um pacote de tipos TypeScript compartilhados.
+Dispositivo IoT físico (Raspberry Pi 4 + display LCD 7" em modo kiosk) reconfigurável por linguagem natural via LLM (Google Gemini). O usuário descreve o que quer no app Desktop — a IA gera widgets dinamicamente e os envia ao dispositivo em tempo real via Socket.IO.
 
----
-
-## ⚠️ Contexto Importante
-
-**Este é um projeto de TCC (Trabalho de Conclusão de Curso)**
+**Este é um projeto de TCC de Engenharia da Computação.**
 
 Como assistente deste projeto:
-- **Sempre responda em Português Brasileiro (pt-BR)**
-- **Atue como orientador técnico**: Além de implementar, sugira melhorias, alternativas e aponte possíveis problemas
-- **Indique leituras e referências**: Quando relevante, sugira artigos, papers ou documentações que ajudem a entender melhor os conceitos
-- **Questione decisões de design**: Se algo pode ser melhorado, sugira e explique o porquê
-- **Pense no TCC como um todo**: Considere aspectos de escalabilidade, manutenibilidade, inovação e potencial acadêmico
-- **Eduque, não apenas implemente**: Explique o raciocínio por trás das soluções quando apropriado
-
-### Sugestões Contínuas
-
-Ao trabalhar neste projeto, considere sugerir melhorias em:
-- **Arquitetura**: Padrões de design, separação de responsabilidades, testabilidade
-- **Performance**: Otimizações de rede, renderização, processamento
-- **Segurança**: Validação de inputs, sanitização, autenticação
-- **Experiência do usuário**: Acessibilidade, feedback visual, tratamento de erros
-- **Documentação**: Comentários, diagramas, exemplos de uso
-- **Testes**: Cobertura, casos de borda, testes de integração
+- Responda sempre em **Português Brasileiro**
+- Atue como **orientador técnico**: implemente, sugira melhorias e aponte problemas
+- **Questione decisões ruins** e explique o raciocínio das soluções
+- Considere sempre: inovação acadêmica, manutenibilidade e potencial de defesa na banca
 
 ---
 
-## Visão Geral da Arquitetura
-
-### Estrutura do Projeto (Monorepo)
+## Arquitetura
 
 ```
 nexus/
 ├── apps/
-│   ├── device/          # Tela do dispositivo IoT (React + Vite)
-│   └── desktop/         # Interface de controle (React + Vite)
+│   ├── device/       # Tela do Raspberry Pi (React + Vite, kiosk)
+│   └── desktop/      # Controlador do usuário (React + Vite → Tauri)
 ├── packages/
-│   └── shared-types/    # Interfaces TypeScript compartilhadas
+│   └── shared-types/ # Tipos TypeScript compartilhados (workspace local)
 └── services/
-    └── nexus-core/      # Backend Python (FastAPI + Socket.IO)
+    └── nexus-core/   # Backend Python (FastAPI + Socket.IO + Gemini)
 ```
 
-### Fluxo de Comunicação
+### Fluxo principal
 
-1. **App Desktop** → Usuário insere comando em linguagem natural (ex: "Adicionar um timer de 5 minutos")
-2. **Backend** → LLM Gemini processa comando → Determina qual plugin invocar → Gera JSON do widget
-3. **App Desktop** → Mostra widget em estado "Aprovação Pendente"
-4. **Usuário** → Aprova o widget
-5. **Backend** → Transmite evento `config_update` via Socket.IO
-6. **App Device** → Recebe atualização e renderiza o novo widget dinamicamente
+1. Usuário digita/fala comando no **Desktop**
+2. **Backend** → Gemini processa → determina plugin → gera JSON do widget
+3. **Desktop** → exibe widget em "Aprovação Pendente"
+4. Usuário aprova → Backend emite `config_update` via Socket.IO
+5. **Device** → recebe e renderiza widget dinamicamente
 
-### Sistema de Plugins (Backend)
+### Hardware target
 
-Todas as funcionalidades são implementadas como **plugins** em `services/nexus-core/plugins/`:
-
-- Cada plugin estende `BasePlugin` (definido em `plugins/base.py`)
-- Deve implementar:
-  - Propriedade `namespace` (ex: `"timer"`, `"media"`, `"http_monitor"`)
-  - `get_tool_schema()` - Retorna esquema JSON para function calling do LLM
-  - `execute(action, args)` - Executa a ação e retorna JSON do widget
-  - (Opcional) `on_tick(widget)` - Chamado a cada segundo para widgets com estado
-
-**Plugins Principais:**
-- `ai_dynamic.py` - Orquestrador principal da geração via LLM
-- `timer.py` - Widgets de countdown/Pomodoro/Alarme
-- `media_control.py` - Integração com Windows Media Session (play/pause/skip)
-- `http_monitor.py` - Monitoramento de saúde de endpoints HTTP
-- `system_stats.py` - Stats de CPU/RAM/Disco
-
-### Sistema de Tipos de Widgets
-
-Todos os widgets são definidos em `packages/shared-types/src/index.ts`:
-
-- **Tipos Base:** `button`, `slider`, `text`, `timer`, `stat`, `media_player`
-- Cada tipo de widget tem uma interface TypeScript (ex: `ButtonWidget`, `TimerWidget`)
-- Widgets incluem objetos `ActionPayload` que mapeiam para pares namespace/comando de plugins
-
-Exemplo de widget:
-```typescript
-{
-  type: 'button',
-  id: 'btn_log',
-  label: 'Registrar Info do Sistema',
-  action: { command: 'system_execute', args: { cmd: 'log' } }
-}
-```
-
-### Atualizações em Tempo Real (Tick Loop)
-
-O backend executa um loop de 1 segundo (`tick_loop()` em `main.py`) que:
-1. Itera através de todos os widgets em `current_layout`
-2. Encontra widgets com plugins associados (via mapa `WIDGET_TYPE_TO_PLUGIN`)
-3. Chama `plugin.on_tick(widget)` para atualizar estado (ex: contagem regressiva, checks HTTP)
-4. Emite `config_update` se algum widget mudou
+- Raspberry Pi 4 Model B
+- Display LCD 7" (800×480)
+- App Device roda em Chromium modo kiosk — sem barra de endereço, tela cheia
 
 ---
 
-## Comandos de Build & Execução
+## Sistema de Plugins
 
-### Setup Inicial (Primeira Vez)
+Todo plugin em `services/nexus-core/plugins/` estende `BasePlugin` e implementa:
 
-```bash
-# Script automatizado (recomendado)
-./setup.sh
+- `namespace` — identificador único (ex: `"timer"`, `"http_monitor"`)
+- `get_tool_schema()` — schema JSON para function calling do Gemini
+- `execute(action, args)` — executa ação e retorna JSON do widget
+- `on_tick(widget)` *(opcional)* — chamado a cada segundo para widgets com estado
 
-# OU setup manual:
-npm install                          # Instala deps do frontend (da raiz)
-cd services/nexus-core
-python -m venv .venv                 # Cria ambiente virtual Python
-source .venv/bin/activate            # Ativa venv (Linux/Mac)
-# .venv\Scripts\activate             # Windows
-pip install -r requirements.txt      # Instala deps Python
-cp .env.example .env                 # Copia arquivo de ambiente
-# Edite .env e adicione GEMINI_API_KEY
-```
+**Registros obrigatórios ao criar novo plugin:**
+1. `AVAILABLE_PLUGINS` em `plugins/__init__.py`
+2. `WIDGET_TYPE_TO_PLUGIN` em `main.py` (se tiver `on_tick`)
 
-### Iniciar Todos os Serviços
+**Plugins ativos:** `timer`, `media_control`, `http_monitor`, `system_stats`, `system`
 
-```bash
-# Automatizado (todos os serviços de uma vez)
-./start.sh
-
-# OU manual (3 terminais separados):
-# Terminal 1 - Backend
-cd services/nexus-core
-.venv/bin/uvicorn main:app --reload --port 8000 --app-dir services/nexus-core
-
-# Terminal 2 - App Device
-cd apps/device
-npm run dev                          # Geralmente roda em :5173
-
-# Terminal 3 - App Desktop
-cd apps/desktop
-npm run dev                          # Geralmente roda em :5174
-```
-
-### Build
-
-```bash
-# Build de todos os workspaces
-npm run build
-
-# Build de app específico
-cd apps/device
-npm run build
-```
-
-### Lint
-
-```bash
-# Lint de todos os workspaces
-npm run lint
-
-# Lint de app específico
-cd apps/desktop
-npm run lint
-```
-
-### Testes
-
-Atualmente não existe suite de testes neste projeto.
-
-**💡 Sugestão para TCC:** Considere adicionar testes automatizados. Para um TCC, seria interessante demonstrar:
-- Testes unitários dos plugins Python (pytest)
-- Testes de componentes React (Vitest + Testing Library)
-- Testes de integração Socket.IO
-
-**Leituras recomendadas:**
-- "Testing Python Applications with Pytest" (Brian Okken)
-- Documentação oficial do pytest: https://docs.pytest.org
-- React Testing Best Practices: https://kentcdodds.com/blog/common-mistakes-with-react-testing-library
+**Plugin inativo (em desenvolvimento):** `ai_dynamic` — executa código Python gerado pelo LLM com sandbox AST (`sandbox.py`). Nunca remover ou enfraquecer as validações do `SecurityVisitor` — é o principal diferencial de segurança acadêmica do projeto.
 
 ---
 
-## Convenções Importantes
+## Decisões arquiteturais ativas
 
-### Backend Python
-
-- **Logging**: Sempre use `logger` de `logger.py` (já configurado com colorama)
-- **Registro de Plugins**: Novos plugins devem ser adicionados à lista `AVAILABLE_PLUGINS` em `plugins/__init__.py`
-- **Mapeamento de Widgets**: Tipos de widgets com estado devem ser registrados no dict `WIDGET_TYPE_TO_PLUGIN` em `main.py`
-- **Integração LLM**: Todas as chamadas ao LLM passam por `llm.py` que gerencia schemas de ferramentas e function calling
-- **Variáveis de Ambiente**: Armazenadas em `services/nexus-core/.env` (não rastreado no git)
-
-### Frontend TypeScript/React
-
-- **Tipos Compartilhados**: Importe de `'shared-types'` (referência de workspace, não npm)
-- **Conexão Socket.IO**: Hardcoded para `http://localhost:8000` em ambos os apps
-- **Renderização de Widgets**: Ambos apps usam renderização dinâmica similar baseada em `widget.type`
-- **Gerenciamento de Estado**: React `useState` puro (sem Redux/Zustand)
-- **Estilização**: Tailwind CSS v4 com plugin `@tailwindcss/vite` (configurado no nível raiz)
-
-### Regras do Monorepo Workspace
-
-- **Sempre execute `npm install` da raiz** - Nunca dentro de `apps/*/` ou `packages/*/`
-- **Pacotes compartilhados** usam protocolo workspace (`"shared-types": "*"` no package.json)
-- **Scripts globais** no `package.json` raiz rodam contra todos workspaces com `--workspaces --if-present`
-
-### Ciclo de Vida do Widget
-
-1. **Criação**: LLM gera JSON do widget via método `execute()` do plugin
-2. **Aprovação**: App desktop mostra na seção "Pendente" → Usuário clica "Aprovar"
-3. **Broadcast**: Backend emite `config_update` com layout completo
-4. **Renderização**: App device recebe update e renderiza widget
-5. **Atualizações**: Widgets com estado recebem `on_tick()` a cada segundo → Backend re-emite se mudou
+- **Layout operation system em implementação:** ADD / UPDATE / REMOVE / REORDER / REPLACE_ALL. Não usar replace_all como padrão — cada operação deve ser atômica.
+- **current_layout deve ser injetado no contexto do Gemini** a cada chamada — sem isso o LLM não sabe o que está na tela e cria duplicatas.
+- **Persistência:** layout salvo em JSON no disco via `layout_store.py` (em implementação).
+- **Desktop migrando para Tauri** — não criar dependências de Node.js no backend. O Rust do Tauri será usado como camada de isolamento para execução do `ai_dynamic`.
+- **Google Search Grounding** sendo adicionado ao Gemini para descoberta autônoma de APIs públicas — reduzir lista hardcoded no `system_prompt`.
 
 ---
 
-## Notas Importantes
+## O que a IA costuma errar neste projeto
 
-- **Dependências específicas do Windows** em `requirements.txt` (pycaw, comtypes, winrt-*) são para o plugin de controle de mídia
-- **Localização do ambiente virtual**: Backend usa `.venv/` (note o ponto), não `venv/`
-- **CORS**: Backend permite todas origens (`'*'`) para desenvolvimento
-- **Namespaces Socket.IO**: Clientes frontend se registram com `type: 'device'` ou `type: 'desktop'`
-- **Modelo LLM**: Atualmente usa Google Gemini (configurado via `GEMINI_API_KEY`)
-- **Idioma**: README e UI em Português (Brasil)
-
----
-
-## Arquivos de Configuração
-
-- `services/nexus-core/.env` - Variáveis de ambiente do backend (GEMINI_API_KEY)
-- `package.json` raiz - Configuração de workspace e scripts globais
-- `packages/shared-types/src/index.ts` - Fonte única de verdade para todos os tipos de widgets
+- `Socket.IO` está em **Python** (`python-socketio`), não Node.js — a API é diferente
+- `shared-types` é um **workspace local**, nunca sugerir `npm install shared-types`
+- **`npm install` sempre na raiz** do monorepo, nunca dentro de `apps/*/`
+- O ambiente virtual Python é `.venv/` (com ponto), não `venv/`
+- Novos tipos de widget precisam ser adicionados em **ambos** `packages/shared-types/src/index.ts` e nos renderers de `apps/device/src/App.tsx` e `apps/desktop/src/App.tsx`
+- `media_control` usa WinRT + pycaw — **só funciona no Windows**. Implementar fallback gracioso para outros SOs antes de qualquer melhoria neste plugin
 
 ---
 
-## 💡 Áreas Potenciais de Melhoria (Para Discussão no TCC)
+## Stack
 
-### Segurança
-- Implementar autenticação/autorização entre Desktop e Device
-- Sanitização de código gerado pelo LLM antes da execução
-- Rate limiting nas chamadas ao LLM
-- Validação de schemas com Pydantic no backend
-
-### Escalabilidade
-- Suporte para múltiplos dispositivos simultaneamente
-- Persistência de configurações (banco de dados)
-- Cache de respostas do LLM para comandos similares
-- Fila de processamento para múltiplas requisições
-
-### Usabilidade
-- Histórico de comandos e widgets gerados
-- Desfazer/refazer ações
-- Templates de widgets pré-configurados
-- Modo offline com fallback
-
-### Observabilidade
-- Métricas de uso (Prometheus/Grafana)
-- Logging estruturado (JSON logs)
-- Tracing distribuído (OpenTelemetry)
-- Dashboard de saúde do sistema
-
-**Leituras recomendadas para aprofundamento:**
-- "Designing Data-Intensive Applications" (Martin Kleppmann) - Para arquitetura escalável
-- "Release It!" (Michael Nygard) - Sobre resiliência e produção
-- Papers sobre LLM Security: https://arxiv.org/abs/2307.15043
-- OWASP Top 10 para aplicações web
+| Camada | Tecnologia |
+|--------|-----------|
+| Backend | Python 3.10+, FastAPI, python-socketio, Google Gemini (`google-genai`) |
+| Device | React 19, TypeScript, Vite, Tailwind CSS v4 |
+| Desktop | React 19, TypeScript, Vite, Tailwind CSS v4 → Tauri |
+| Tipos | `shared-types` (workspace, não npm) |
+| LLM | Google Gemini 2.5 Flash com function calling |
+| Env | `services/nexus-core/.env` com `GEMINI_API_KEY` |
