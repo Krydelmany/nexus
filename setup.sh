@@ -20,6 +20,15 @@ if ! command -v python3 &> /dev/null && ! command -v python &> /dev/null; then
 fi
 
 PYTHON_CMD=$(command -v python3 || command -v python)
+
+PYTHON_VERSION=$($PYTHON_CMD -c "import sys; print('{}.{}'.format(sys.version_info.major, sys.version_info.minor))")
+PYTHON_MAJOR=$(echo "$PYTHON_VERSION" | cut -d. -f1)
+PYTHON_MINOR=$(echo "$PYTHON_VERSION" | cut -d. -f2)
+if [ "$PYTHON_MAJOR" -lt 3 ] || { [ "$PYTHON_MAJOR" -eq 3 ] && [ "$PYTHON_MINOR" -lt 10 ]; }; then
+    echo "ERRO: Python 3.10+ e necessario (encontrado: $PYTHON_VERSION)"
+    exit 1
+fi
+
 echo "   Node: $(node --version)"
 echo "   Python: $($PYTHON_CMD --version)"
 echo ""

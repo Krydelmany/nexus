@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 echo "========================================"
 echo "  Nexus - Iniciando Servicos"
@@ -18,13 +19,38 @@ if [ ! -f "services/nexus-core/.env" ]; then
     exit 1
 fi
 
+# Registra cleanup cedo para garantir encerramento mesmo durante o health check
+CORE_PID=""
+FRONT_PID=""
+cleanup() {
+    echo ""
+    echo "Encerrando servicos..."
+    kill "${CORE_PID:-}" "${FRONT_PID:-}" 2>/dev/null || true
+}
+trap cleanup INT TERM EXIT
+
 # Inicia backend Python
 echo "[Backend] Iniciando em http://localhost:8000"
 services/nexus-core/.venv/bin/uvicorn main:socket_app --reload --port 8000 --app-dir services/nexus-core &
 CORE_PID=$!
 
-# Aguarda backend subir
-sleep 2
+# Aguarda backend responder (health check)
+echo "[Backend] Aguardando backend ficar disponivel..."
+MAX_ATTEMPTS=15
+ATTEMPT=0
+if ! command -v curl >/dev/null 2>&1; then
+    echo "[Backend] AVISO: 'curl' nao encontrado. Aguardando 5 segundos..."
+    sleep 5
+else
+    until curl -sf http://localhost:8000/openapi.json &>/dev/null; do
+        ATTEMPT=$((ATTEMPT + 1))
+        if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "ERRO: Backend nao respondeu apos $MAX_ATTEMPTS tentativas"
+            exit 1
+        fi
+        sleep 1
+    done
+fi
 
 # Inicia frontends (device + desktop)
 echo "[Frontend] Iniciando apps..."
@@ -43,6 +69,4 @@ echo ""
 echo "  Pressione Ctrl+C para encerrar"
 echo ""
 
-# Encerra processos ao sair
-trap "kill $CORE_PID $FRONT_PID 2>/dev/null" EXIT
 wait

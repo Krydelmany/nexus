@@ -10,6 +10,7 @@ type PendingWidget = {
   actionName: string
   layoutUpdate: any
   timestamp: string
+  operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
 }
 
 type ChatMessage = {
@@ -54,6 +55,7 @@ export default function App() {
   const [pendingActions, setPendingActions] = useState<PendingWidget[]>([])
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
   const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
+  const [clearConfirm, setClearConfirm] = useState(false)
 
   const chatEndRef = useRef<HTMLDivElement>(null)
 
@@ -118,8 +120,15 @@ export default function App() {
           // Handle multi-widget response (e.g. media preset='complete')
           const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
 
-          if (allWidgets && allWidgets.length > 0) {
-            if (!data.text_response) {
+          // Usa o layout resultante calculado pelo backend (cobre ADD, UPDATE, REMOVE, REORDER)
+          const computedLayout = data.resulting_layout || (allWidgets ? {
+            version: "1.0",
+            layout: { columns: 2, widgets: allWidgets }
+          } : null)
+
+          if (computedLayout) {
+            // Mensagem automática no chat apenas para ADD (quando há widgets gerados)
+            if (allWidgets && allWidgets.length > 0 && !data.text_response) {
               let autoMsg: string
               if (data.generated_widgets) {
                 autoMsg = `✅ ${allWidgets.length} widgets de mídia gerados (Volume, Play/Pause, Anterior, Próxima)`
@@ -129,21 +138,28 @@ export default function App() {
                 if (w.type === 'timer') autoMsg = `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
                 else if (w.type === 'text' && data.plugin_namespace === 'system_stats') autoMsg = `✅ Monitor de sistema gerado.`
                 else if (w.type === 'slider') autoMsg = `✅ Controle gerado: ${w.label}`
+                else if (w.type === 'stat' && (data.plugin_namespace === 'weather' || w._source_plugin === 'weather')) autoMsg = `✅ Widget de clima criado: ${w.label}`
                 else if (w.type === 'stat') autoMsg = `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${w.interval}s)`
               }
               setChatHistory(prev => [...prev, { role: 'model', content: autoMsg }])
             }
 
-            const newLayout = {
-              version: "1.0",
-              layout: { columns: 2, widgets: allWidgets }
+            // Sumário para o card de aprovação
+            const opIcons: Record<string, string> = {
+              add_widget: '+',
+              update_widget: '✏',
+              remove_widget: '✕',
+              reorder_widget: '↕',
             }
-
-            let summary = `Ação: ${data.plugin_namespace}.${data.action}`
-            if (data.generated_widgets) {
-              summary = `🎵 Painel de Mídia Completo (${allWidgets.length} widgets)`
+            let summary: string
+            if (data.operation && data.operation_summary) {
+              const icon = opIcons[data.operation] || '•'
+              summary = `${icon} ${data.operation_summary}`
+            } else if (data.generated_widgets) {
+              summary = `🎵 Painel de Mídia Completo (${allWidgets!.length} widgets)`
             } else {
-              const w = allWidgets[0]
+              const w = allWidgets?.[0]
+              summary = `Ação: ${data.plugin_namespace}.${data.action}`
               if (data.plugin_namespace === 'timer' && w) summary = `Timer de ${w.duration || 0}s — modo ${w.mode || 'countdown'}`
               else if (data.plugin_namespace === 'system_stats') summary = 'Monitor de Performance (CPU/RAM)'
               else if (data.plugin_namespace === 'media') summary = `Controle de Mídia — ${w?.label || data.action}`
@@ -151,12 +167,35 @@ export default function App() {
               else if (w) summary = `Widget: ${w.label || w.type || 'desconhecido'}`
             }
 
-            setPendingActions(prev => [{
-              id: String(Date.now()),
-              actionName: summary,
-              layoutUpdate: newLayout,
-              timestamp: new Date().toISOString()
-            }, ...prev])
+            if (data.auto_approve) {
+              // Operações confiáveis (ADD, UPDATE, compound remove+add): aplica direto
+              try {
+                const res = await fetch('http://localhost:8000/api/update_config', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(computedLayout)
+                })
+                if (res.ok) {
+                  setDeviceWidgets(computedLayout.layout.widgets)
+                  // Confirmação no chat quando o LLM não enviou texto (apenas para UPDATE/REMOVE/REORDER)
+                  // ADD já tem o autoMsg próprio — evita mensagem duplicada
+                  if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
+                    setChatHistory(prev => [...prev, { role: 'model', content: `✅ ${data.operation_summary}` }])
+                  }
+                }
+              } catch (e) {
+                console.error('Auto-approve failed', e)
+              }
+            } else {
+              // Operações destrutivas (REMOVE, REORDER isolado): pede confirmação
+              setPendingActions(prev => [{
+                id: String(Date.now()),
+                actionName: summary,
+                layoutUpdate: computedLayout,
+                timestamp: new Date().toISOString(),
+                operation: data.operation,
+              }, ...prev])
+            }
           }
         }
       } else {
@@ -166,6 +205,26 @@ export default function App() {
       setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ Erro de conexão: ${e.message}`, isError: true }])
     } finally {
       setIsGenerating(false)
+    }
+  }
+
+  const clearAllWidgets = async () => {
+    if (!clearConfirm) {
+      setClearConfirm(true)
+      setTimeout(() => setClearConfirm(false), 3000)
+      return
+    }
+    setClearConfirm(false)
+    const emptyLayout = { version: '1.0', layout: { columns: 2, widgets: [] } }
+    try {
+      const res = await fetch('http://localhost:8000/api/update_config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(emptyLayout)
+      })
+      if (res.ok) setDeviceWidgets([])
+    } catch (e) {
+      console.error('Clear all failed', e)
     }
   }
 
@@ -314,9 +373,17 @@ export default function App() {
           {/* Pending Approval — Minimal Toast */}
           {pendingActions.length > 0 && (
             <div className="px-8 pt-4">
-              {pendingActions.map(action => (
+              {pendingActions.map(action => {
+                const opDotColor: Record<string, string> = {
+                  add_widget: 'bg-green-500',
+                  update_widget: 'bg-blue-500',
+                  remove_widget: 'bg-red-500',
+                  reorder_widget: 'bg-purple-500',
+                }
+                const dotColor = action.operation ? (opDotColor[action.operation] ?? 'bg-amber-500') : 'bg-amber-500'
+                return (
                 <div key={action.id} className="flex items-center gap-3 px-4 py-3 rounded-xl border mb-2" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
-                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />
+                  <span className={`w-2 h-2 rounded-full ${dotColor} shrink-0 animate-pulse`} />
                   <span className="text-sm flex-1 truncate" style={{ color: 'var(--text-secondary)' }}>{action.actionName}</span>
                   <button
                     onClick={() => approveAction(action.id, true)}
@@ -332,12 +399,28 @@ export default function App() {
                     ✕
                   </button>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
           {/* Device Visualization — Fixed size to represent the real screen */}
-          <div className="flex-1 flex justify-center items-start px-8 py-6">
+          <div className="flex-1 flex flex-col justify-start items-center px-8 py-6 gap-2">
+            {deviceWidgets.length > 0 && (
+              <div className="w-[560px] flex justify-end">
+                <button
+                  onClick={clearAllWidgets}
+                  className="px-2.5 py-1 rounded-lg text-[11px] border transition-colors"
+                  style={clearConfirm
+                    ? { background: 'rgba(239,68,68,0.15)', borderColor: 'rgba(239,68,68,0.4)', color: '#f87171' }
+                    : { background: 'transparent', borderColor: 'var(--border)', color: 'var(--text-disabled)' }
+                  }
+                >
+                  {clearConfirm ? 'Confirmar limpeza' : 'Limpar tudo'}
+                </button>
+              </div>
+            )}
+
             <div className="w-[560px] rounded-3xl p-2.5 relative shrink-0"
               style={{
                 background: '#131315',
