@@ -43,6 +43,10 @@ def _resolve_path(data, path: str):
 
 
 class HttpMonitorPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.push_notification_callback = None  # Injetado pelo main.py
+
     @property
     def namespace(self) -> str:
         return 'http_monitor'
@@ -85,6 +89,14 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                     "unit": {
                         "type": "STRING",
                         "description": "Optional unit of measurement displayed next to the value (e.g. 'USD', '°C', '%')"
+                    },
+                    "threshold_min": {
+                        "type": "NUMBER",
+                        "description": "Optional minimum threshold - triggers notification if value goes below"
+                    },
+                    "threshold_max": {
+                        "type": "NUMBER",
+                        "description": "Optional maximum threshold - triggers notification if value goes above"
                     }
                 },
                 "required": ["url", "json_path", "label"]
@@ -100,6 +112,8 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             label = args.get('label', 'HTTP Monitor')
             interval = max(args.get('interval', 60), 30)  # Minimum 30s
             unit = args.get('unit', '')
+            threshold_min = args.get('threshold_min')
+            threshold_max = args.get('threshold_max')
 
             if not url or not json_path:
                 return {"status": "error", "message": "URL and json_path are required."}
@@ -167,7 +181,10 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 "interval": interval,
                 "_tick_counter": 0,
                 "_url": url,
-                "_json_path": json_path
+                "_json_path": json_path,
+                "_threshold_min": threshold_min,
+                "_threshold_max": threshold_max,
+                "_threshold_notified": False  # Flag para evitar notificações repetidas
             }
 
             self.logger.info(f"[HTTP MONITOR CREATED]: {label} -> {url} @ {json_path} every {interval}s (pre-flight value: {initial_value})")
@@ -217,6 +234,41 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             if value is not None:
                 new_state['value'] = str(value)
                 new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+
+                # Verifica threshold e dispara notificação
+                threshold_min = new_state.get('_threshold_min')
+                threshold_max = new_state.get('_threshold_max')
+                threshold_notified = new_state.get('_threshold_notified', False)
+
+                try:
+                    numeric_value = float(value)
+                    threshold_breached = False
+                    breach_message = ""
+
+                    if threshold_min is not None and numeric_value < threshold_min:
+                        threshold_breached = True
+                        breach_message = f"Valor abaixo do mínimo: {numeric_value} < {threshold_min}"
+                    elif threshold_max is not None and numeric_value > threshold_max:
+                        threshold_breached = True
+                        breach_message = f"Valor acima do máximo: {numeric_value} > {threshold_max}"
+
+                    if threshold_breached and not threshold_notified:
+                        # Dispara notificação
+                        if self.push_notification_callback:
+                            await self.push_notification_callback(
+                                title=f"Alerta: {new_state.get('label')}",
+                                message=breach_message,
+                                ttl=15,
+                                level="warning"
+                            )
+                        new_state['_threshold_notified'] = True
+                    elif not threshold_breached:
+                        # Reset flag quando volta ao normal
+                        new_state['_threshold_notified'] = False
+
+                except (ValueError, TypeError):
+                    # Valor não é numérico, ignora verificação de threshold
+                    pass
             else:
                 new_state['value'] = 'Dado não encontrado'
                 new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')

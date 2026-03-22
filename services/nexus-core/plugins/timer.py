@@ -2,6 +2,10 @@ from .base import BasePlugin
 import uuid
 
 class TimerPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.push_notification_callback = None  # Injetado pelo main.py
+
     @property
     def namespace(self) -> str:
         return 'timer'
@@ -73,11 +77,11 @@ class TimerPlugin(BasePlugin):
         """
         if not widget_state.get('running', False):
             return widget_state
-            
+
         new_state = widget_state.copy()
         remaining = new_state.get('remaining', 0)
         mode = new_state.get('mode', 'countdown')
-        
+
         if remaining > 0:
             new_state['remaining'] = remaining - 1
         else:
@@ -88,5 +92,15 @@ class TimerPlugin(BasePlugin):
                 new_state['remaining'] = new_state['duration']
             else:
                 new_state['running'] = False
-                
+
+            # Dispara notificação quando o timer termina
+            if self.push_notification_callback:
+                label = new_state.get('label', 'Timer')
+                await self.push_notification_callback(
+                    title="Timer Concluído",
+                    message=f"{label} terminou!",
+                    ttl=10,
+                    level="success"
+                )
+
         return new_state

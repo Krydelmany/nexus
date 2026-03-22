@@ -21,6 +21,9 @@ for PluginClass in AVAILABLE_PLUGINS:
     plugins[plugin_instance.namespace] = plugin_instance
     logger.info(f"Loaded Plugin: {plugin_instance.namespace}")
 
+# Injetar callback de notificação nos plugins que precisam (Timer, HttpMonitor, etc)
+# O callback é definido após a função push_notification, então será injetado lá embaixo no código
+
 # Create a Fastapi app and SocketIO server
 app = FastAPI(title="Nexus Core")
 
@@ -37,6 +40,7 @@ sio = socketio.AsyncServer(cors_allowed_origins='*', async_mode='asgi')
 socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
 
 current_layout = None
+active_notifications = []  # Lista de notificações temporárias com TTL
 
 # Namespaces que admitem apenas uma instância no layout (singletons)
 SINGLETON_NAMESPACES = {'media', 'system_stats', 'timer'}
@@ -230,18 +234,65 @@ async def change_weather_city(args: dict, layout: dict | None = None) -> dict:
     }
 
 
+async def push_notification(title: str, message: str, ttl: int = 5, level: str = "info"):
+    """
+    Helper para disparar uma notificação temporária diretamente ao device.
+    Não requer aprovação do Desktop — auto-push.
+    """
+    notification_plugin = plugins.get('notification')
+    if not notification_plugin:
+        logger.warning("NotificationPlugin não está disponível")
+        return
+
+    result = await notification_plugin.execute('push', {
+        'title': title,
+        'message': message,
+        'ttl': ttl,
+        'level': level
+    })
+
+    if result.get('status') == 'success':
+        notification = result.get('notification')
+        active_notifications.append(notification)
+
+        # Envia notificação para todos os devices conectados
+        await sio.emit('notification_push', notification)
+        logger.info(f"Notification pushed to devices: {title}")
+
+
+# Injeta o callback de notificação nos plugins que precisam
+if 'timer' in plugins:
+    plugins['timer'].push_notification_callback = push_notification
+if 'http_monitor' in plugins:
+    plugins['http_monitor'].push_notification_callback = push_notification
+
+
 async def tick_loop():
     while True:
         await asyncio.sleep(1)
+
+        # Gerencia notificações temporárias (decrementa TTL e remove expiradas)
+        global active_notifications
+        expired_ids = []
+        for notif in active_notifications:
+            notif['remaining_ttl'] -= 1
+            if notif['remaining_ttl'] <= 0:
+                expired_ids.append(notif['id'])
+
+        active_notifications = [n for n in active_notifications if n['id'] not in expired_ids]
+        if expired_ids:
+            logger.info(f"Removed {len(expired_ids)} expired notification(s)")
+
+        # Gerencia widgets do layout (on_tick)
         if current_layout and 'widgets' in current_layout:
             changed = False
             for i, widget in enumerate(current_layout['widgets']):
                 widget_type = widget.get('type')
-                
+
                 # Determina qual plugin deve atualizar este widget
                 # Prioridade: campo _source_plugin > mapeamento por tipo
                 plugin_namespace = widget.get('_source_plugin') or WIDGET_TYPE_TO_PLUGIN.get(widget_type)
-                
+
                 if plugin_namespace and plugin_namespace in plugins and hasattr(plugins[plugin_namespace], 'on_tick'):
                     try:
                         new_state = await plugins[plugin_namespace].on_tick(widget)
@@ -250,7 +301,7 @@ async def tick_loop():
                             changed = True
                     except Exception as e:
                         logger.error(f"Error in on_tick for {plugin_namespace}: {str(e)}")
-            
+
             if changed:
                 await sio.emit('config_update', {'layout': current_layout})
 
