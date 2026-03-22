@@ -1,6 +1,5 @@
 from .base import BasePlugin
 import psutil
-import socket
 
 class SystemStatsPlugin(BasePlugin):
     @property
@@ -34,16 +33,22 @@ class SystemStatsPlugin(BasePlugin):
             mem_total_mb = int(mem.total / (1024 * 1024))
             
             content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
-            
+
             if detailed:
-                hostname = socket.gethostname()
-                content += f" | Host: {hostname}"
-            
+                net = psutil.net_io_counters()
+                disk = psutil.disk_usage('/')
+                net_sent_mb = int(net.bytes_sent / (1024 * 1024))
+                net_recv_mb = int(net.bytes_recv / (1024 * 1024))
+                disk_used_gb = round(disk.used / (1024 ** 3), 1)
+                disk_total_gb = round(disk.total / (1024 ** 3), 1)
+                content += f" | Net: ↑{net_sent_mb}MB ↓{net_recv_mb}MB | Disk: {disk_used_gb}/{disk_total_gb}GB"
+
             widget = {
                 "type": "text",
                 "id": "sys_stats_display",
                 "label": "System Performance",
                 "content": content,
+                "detailed": detailed,
                 "action": {
                     "command": "system_stats.get",
                     "args": {"detailed": detailed}
@@ -62,12 +67,23 @@ class SystemStatsPlugin(BasePlugin):
         if widget.get('type') != 'text':
             return widget
 
+        detailed = widget.get('detailed', False)
+
         cpu_usage = psutil.cpu_percent(interval=0)
         mem = psutil.virtual_memory()
         mem_usage_mb = int(mem.used / (1024 * 1024))
         mem_total_mb = int(mem.total / (1024 * 1024))
 
         content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
+
+        if detailed:
+            net = psutil.net_io_counters()
+            disk = psutil.disk_usage('/')
+            net_sent_mb = int(net.bytes_sent / (1024 * 1024))
+            net_recv_mb = int(net.bytes_recv / (1024 * 1024))
+            disk_used_gb = round(disk.used / (1024 ** 3), 1)
+            disk_total_gb = round(disk.total / (1024 ** 3), 1)
+            content += f" | Net: ↑{net_sent_mb}MB ↓{net_recv_mb}MB | Disk: {disk_used_gb}/{disk_total_gb}GB"
 
         if widget.get('content') != content:
             widget = {**widget, "content": content}

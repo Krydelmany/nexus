@@ -36,13 +36,15 @@ const PLUGINS = [
   { name: 'HTTP Monitor', color: 'bg-cyan-500' },
 ]
 
-const SUGGESTIONS = [
-  { icon: '🎵', text: 'Controle de Mídia', prompt: 'Quero controlar a mídia do sistema' },
-  { icon: '⏱', text: 'Timer de 25 min', prompt: 'Crie um timer pomodoro de 25 minutos' },
-  { icon: '📊', text: 'Monitor de CPU', prompt: 'Quero ver o monitoramento do sistema' },
-  { icon: '₿', text: 'Preço do Bitcoin', prompt: 'Quero ver o preço do Bitcoin em USD' },
-  { icon: '🌡', text: 'Temperatura', prompt: 'Mostra a temperatura de São Paulo' },
-  { icon: '💱', text: 'Cotação do dólar', prompt: 'Cotação do dólar em reais' },
+type QuickAction = { namespace: string; action: string; args: Record<string, any> }
+
+const SUGGESTIONS: { icon: string; text: string; quickAction: QuickAction }[] = [
+  { icon: '🎵', text: 'Controle de Mídia', quickAction: { namespace: 'media', action: 'create', args: {} } },
+  { icon: '⏱', text: 'Timer de 25 min', quickAction: { namespace: 'timer', action: 'create', args: { mode: 'pomodoro', duration: 1500, label: 'Pomodoro 25min' } } },
+  { icon: '📊', text: 'Monitor de CPU', quickAction: { namespace: 'system_stats', action: 'get', args: {} } },
+  { icon: '₿', text: 'Preço do Bitcoin', quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', json_path: 'bitcoin.usd', label: 'Bitcoin', unit: 'USD', interval: 60 } } },
+  { icon: '🌡', text: 'Temperatura SP', quickAction: { namespace: 'weather', action: 'get', args: { city: 'São Paulo' } } },
+  { icon: '💱', text: 'Cotação do dólar', quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL', json_path: 'USDBRL.bid', label: 'Dólar', unit: 'BRL', interval: 60 } } },
 ]
 
 // ============================================================
@@ -203,6 +205,30 @@ export default function App() {
       }
     } catch (e: any) {
       setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ Erro de conexão: ${e.message}`, isError: true }])
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleQuickAction = async (qa: QuickAction) => {
+    if (isGenerating) return
+    setIsGenerating(true)
+    try {
+      const res = await fetch('http://localhost:8000/api/quick_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(qa)
+      })
+      const data = await res.json()
+      if (data.status === 'duplicate') {
+        setChatHistory(prev => [...prev, { role: 'model', content: `ℹ️ ${data.message}` }])
+      } else if (data.status === 'error') {
+        setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ ${data.message}`, isError: true }])
+      } else {
+        setDeviceWidgets(data.layout.widgets)
+      }
+    } catch (e: any) {
+      setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ Erro: ${e.message}`, isError: true }])
     } finally {
       setIsGenerating(false)
     }
@@ -478,7 +504,8 @@ export default function App() {
               {SUGGESTIONS.map((s, i) => (
                 <button
                   key={i}
-                  onClick={() => { setPromptInput(s.prompt); }}
+                  onClick={() => handleQuickAction(s.quickAction)}
+                  disabled={isGenerating}
                   className="suggestion-chip flex items-center gap-2 px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 text-left"
                   style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
                 >

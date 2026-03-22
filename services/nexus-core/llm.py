@@ -233,6 +233,13 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     - NUNCA chame uma tool de plugin para recriar um widget que já existe — use layout_update_widget.
     - ATENÇÃO widgets de clima (weather): para mudar a CIDADE use SOMENTE layout_change_weather_city.
       NUNCA use layout_remove_widget + weather_get separadamente para isso — use a tool dedicada.
+    - NUNCA peça ao usuário um widget_id. Você já tem os IDs de todos os widgets existentes em CURRENT LAYOUT WIDGETS.
+      Quando o usuário referenciar um widget pelo tipo ou label (ex: "remove o timer", "muda o pomodoro"), identifique
+      o ID correspondente no layout e use-o diretamente na tool call, sem perguntar nada ao usuário.
+    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica (ex: "adiciona em cima
+      na direita um monitor de clima"), chame a tool de criação do plugin E EM SEGUIDA chame layout_reorder_widget com
+      widget_id: "__last_added__" e a posição desejada. O token "__last_added__" é resolvido automaticamente para o ID
+      do widget recém-criado. Nunca deixe de fazer esse segundo call quando uma posição for solicitada.
     """
 
     # Injeta contexto do layout atual para que o LLM saiba os IDs dos widgets existentes

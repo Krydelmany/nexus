@@ -341,6 +341,47 @@ async def update_config(payload: dict):
     await sio.emit('config_update', payload)
     return {"status": "ok", "message": "Broadcast sent"}
 
+class QuickActionRequest(BaseModel):
+    namespace: str
+    action: str
+    args: dict = {}
+
+@app.post("/api/quick_action")
+async def quick_action(req: QuickActionRequest):
+    """Executa um plugin diretamente, sem passar pelo LLM."""
+    global current_layout
+
+    if req.namespace not in plugins:
+        return {"status": "error", "message": f"Plugin '{req.namespace}' não encontrado."}
+
+    layout_ref = current_layout or {"columns": 2, "widgets": []}
+
+    if _check_duplicate_in(req.namespace, layout_ref):
+        return {"status": "duplicate", "message": f"Já existe um widget de '{req.namespace}' no layout."}
+
+    try:
+        result = await plugins[req.namespace].execute(req.action, req.args)
+    except Exception as e:
+        logger.error(f"quick_action plugin error: {e}")
+        return {"status": "error", "message": str(e)}
+
+    if result.get("status") == "error":
+        return result
+
+    new_widgets = result.get("widgets") or ([result["widget"]] if result.get("widget") else [])
+    if not new_widgets:
+        return {"status": "error", "message": "Plugin não retornou widgets."}
+
+    if current_layout is None:
+        current_layout = {"columns": 2, "widgets": []}
+
+    current_layout["widgets"] = current_layout.get("widgets", []) + new_widgets
+    save_layout(current_layout)
+    await sio.emit("config_update", {"layout": current_layout})
+
+    return {"status": "success", "layout": current_layout}
+
+
 class ChatMessage(BaseModel):
     role: str
     content: str
@@ -379,6 +420,15 @@ async def process_chat(req: ChatRequest):
 
                     # --- Branch A: meta-tools de layout ---
                     if namespace == "layout":
+                        # Resolve token especial __last_added__ para o ID do widget recém-criado
+                        if action == "reorder_widget" and args.get("widget_id") == "__last_added__":
+                            if last_new_widgets:
+                                args = {**args, "widget_id": last_new_widgets[-1]["id"]}
+                            else:
+                                existing = result_payload.get("text_response", "") or ""
+                                result_payload["text_response"] = f"{existing}\n⚠️ Nenhum widget foi adicionado para reposicionar.".strip()
+                                continue
+
                         # change_weather_city é assíncrono (chama o plugin internamente)
                         if action == "change_weather_city":
                             op_result = await change_weather_city(args, layout=working_layout)

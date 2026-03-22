@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 echo "========================================"
 echo "  Nexus - Setup Automatizado"
@@ -21,11 +21,11 @@ fi
 
 PYTHON_CMD=$(command -v python3 || command -v python)
 
-PYTHON_VERSION=$($PYTHON_CMD -c "import sys; print('{}.{}'.format(sys.version_info.major, sys.version_info.minor))")
+PYTHON_VERSION=$($PYTHON_CMD -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
 PYTHON_MAJOR=$(echo "$PYTHON_VERSION" | cut -d. -f1)
 PYTHON_MINOR=$(echo "$PYTHON_VERSION" | cut -d. -f2)
 if [ "$PYTHON_MAJOR" -lt 3 ] || { [ "$PYTHON_MAJOR" -eq 3 ] && [ "$PYTHON_MINOR" -lt 10 ]; }; then
-    echo "ERRO: Python 3.10+ e necessario (encontrado: $PYTHON_VERSION)"
+    echo "ERRO: Python 3.10+ é necessário (encontrado: $PYTHON_VERSION)"
     exit 1
 fi
 
@@ -45,35 +45,39 @@ echo ""
 
 # Configura ambiente Python
 echo "[4/5] Configurando ambiente Python..."
-cd services/nexus-core
+(
+    cd services/nexus-core
 
-if [ ! -d ".venv" ]; then
-    echo "   Criando ambiente virtual..."
-    $PYTHON_CMD -m venv .venv
-else
-    echo "   Ambiente virtual ja existe, reutilizando..."
-fi
+    if [ ! -d ".venv" ]; then
+        echo "   Criando ambiente virtual..."
+        $PYTHON_CMD -m venv .venv
+    else
+        echo "   Ambiente virtual ja existe, reutilizando..."
+    fi
 
-echo "   Instalando dependencias Python..."
-.venv/bin/pip install -r requirements.txt --quiet
-echo ""
+    echo "   Instalando dependencias Python..."
+    .venv/bin/pip install -r requirements.txt --quiet
 
-# Configura .env
-echo "[5/5] Configurando variaveis de ambiente..."
-if [ ! -f .env ]; then
-    cp .env.example .env
+    # Configura .env
     echo ""
-    echo "========================================"
-    echo "  ACAO NECESSARIA!"
-    echo "========================================"
-    echo "  Edite o arquivo: services/nexus-core/.env"
-    echo "  Adicione sua GEMINI_API_KEY"
-    echo "========================================"
-else
-    echo "   Arquivo .env ja existe"
-fi
-
-cd ../..
+    echo "[5/5] Configurando variaveis de ambiente..."
+    if [ ! -f .env ]; then
+        if [ ! -f .env.example ]; then
+            echo "ERRO: Arquivo .env.example nao encontrado em services/nexus-core/"
+            exit 1
+        fi
+        cp .env.example .env
+        echo ""
+        echo "========================================"
+        echo "  ACAO NECESSARIA!"
+        echo "========================================"
+        echo "  Edite o arquivo: services/nexus-core/.env"
+        echo "  Adicione sua GEMINI_API_KEY"
+        echo "========================================"
+    else
+        echo "   Arquivo .env ja existe"
+    fi
+)
 echo ""
 echo "========================================"
 echo "  Setup completo!"

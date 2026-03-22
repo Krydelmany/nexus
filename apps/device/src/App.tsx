@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import type { DeviceLayout, Widget, ActionPayload } from 'shared-types'
 import './index.css'
@@ -287,116 +287,303 @@ function StatWidget({ widget }: { widget: any }) {
 }
 
 // ============================================================
-// Media Player Widget — Full SMTC-powered player
+// Touch Slider — Reusable touch-friendly slider (volume, seek)
+// Uses Pointer Events + setPointerCapture for reliable drag
 // ============================================================
-function MediaPlayerWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
-  const fmtTime = (s: number) => {
-    if (!s || s < 0) return '0:00'
-    const m = Math.floor(s / 60)
-    const sec = Math.floor(s % 60)
-    return `${m}:${String(sec).padStart(2, '0')}`
+function TouchSlider({ value, trackColor, fillColor, height, knob, onChange, onChangeEnd }: {
+  value: number
+  trackColor?: string
+  fillColor?: string
+  height?: string
+  knob?: boolean
+  onChange: (v: number) => void
+  onChangeEnd: (v: number) => void
+}) {
+  const barRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const draggingRef = useRef(false)
+  const lastCommitRef = useRef(0)
+
+  const clamp = (clientX: number) => {
+    const rect = barRef.current?.getBoundingClientRect()
+    if (!rect || rect.width === 0) return value
+    return Math.round(Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)))
   }
 
-  const progressPct = widget.duration_s > 0
-    ? Math.min((widget.position_s / widget.duration_s) * 100, 100)
-    : 0
-
-  const volumePct = widget.volume ?? 50
+  const showKnob = knob ?? true
+  const h = height ?? '6px'
+  const track = trackColor ?? 'rgba(255,255,255,0.08)'
+  const fill = fillColor ?? 'rgba(255,255,255,0.45)'
 
   return (
-    <div className="widget-card col-span-2 rounded-xl border overflow-hidden group"
-      style={{ background: 'linear-gradient(135deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.04) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+    <div
+      ref={barRef}
+      className="relative flex-1 h-8 flex items-center touch-none select-none cursor-pointer"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        draggingRef.current = true
+        setDragging(true)
+        onChange(clamp(e.clientX))
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current) return
+        const v = clamp(e.clientX)
+        onChange(v)
+        const now = Date.now()
+        if (now - lastCommitRef.current > 200) {
+          lastCommitRef.current = now
+          onChangeEnd(v)
+        }
+      }}
+      onPointerUp={(e) => {
+        if (!draggingRef.current) return
+        draggingRef.current = false
+        setDragging(false)
+        onChangeEnd(clamp(e.clientX))
+      }}
+    >
+      <div className="w-full rounded-full overflow-hidden" style={{ background: track, height: h }}>
+        <div className="h-full rounded-full" style={{
+          width: `${value}%`,
+          background: fill,
+          transition: dragging ? 'none' : 'width 150ms ease',
+        }} />
+      </div>
+      {showKnob && (
+        <div className="absolute rounded-full -ml-[7px] pointer-events-none" style={{
+          left: `${value}%`,
+          width: '14px',
+          height: '14px',
+          background: '#fff',
+          boxShadow: '0 1px 6px rgba(0,0,0,0.4)',
+          transition: dragging ? 'transform 80ms ease' : 'left 150ms ease, transform 80ms ease',
+          transform: dragging ? 'scale(1.3)' : 'scale(1)',
+          opacity: dragging ? 1 : 0,
+        }} />
+      )}
+    </div>
+  )
+}
 
-      {/* Main row: album art + info */}
-      <div className="flex items-center gap-3.5 p-3">
-        {/* Album Art */}
-        <div className="w-[72px] h-[72px] rounded-xl shrink-0 overflow-hidden flex items-center justify-center relative"
-          style={{ background: 'linear-gradient(135deg, #2d1f3d 0%, #1a2a1a 50%, #1f2d1f 100%)' }}>
-          {widget.thumbnail_b64 ? (
-            <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <>
-              <div className="absolute inset-0" style={{
-                background: 'radial-gradient(circle at 30% 40%, rgba(29,185,84,0.3) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(124,110,240,0.2) 0%, transparent 40%), radial-gradient(circle at 50% 80%, rgba(245,158,11,0.15) 0%, transparent 45%)'
-              }} />
-              <svg className="relative z-10" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1.5">
-                <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-              </svg>
-            </>
-          )}
-        </div>
+// ============================================================
+// Media Player Widget — Glassmorphism player (touch-first)
+// ============================================================
+function MediaPlayerWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+  const [localVolume, setLocalVolume] = useState<number | null>(null)
+  const [seekProgress, setSeekProgress] = useState<number | null>(null)
+  const [artLoading, setArtLoading] = useState(false)
+  const volumeResetRef = useRef<number>(0)
+  const seekResetRef = useRef<number>(0)
+  const prevTitleRef = useRef(widget.title)
+  const prevThumbRef = useRef(widget.thumbnail_b64)
 
-        {/* Track Info */}
-        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="2">
-              <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-            </svg>
-            <span className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>MEDIA</span>
-            <span className="relative flex h-1.5 w-1.5 ml-auto">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ background: widget.playing ? 'var(--spotify-green)' : 'var(--text-disabled)' }} />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5" style={{ background: widget.playing ? 'var(--spotify-green)' : 'var(--text-disabled)' }} />
-            </span>
+  // ── Client-side interpolation (padrão Vencord) ──
+  // Guarda a posição reportada pelo server e o timestamp de quando chegou.
+  // O client avança sozinho com setInterval e re-sincroniza quando chega dado novo.
+  const [interpPosition, setInterpPosition] = useState(widget.position_s ?? 0)
+  const syncTimestampRef = useRef(Date.now())
+  const serverPositionRef = useRef(widget.position_s ?? 0)
+
+  // Re-sync quando o server manda posição nova
+  useEffect(() => {
+    serverPositionRef.current = widget.position_s ?? 0
+    syncTimestampRef.current = Date.now()
+    setInterpPosition(widget.position_s ?? 0)
+  }, [widget.position_s])
+
+  // Avança posição localmente a cada segundo enquanto tocando
+  useEffect(() => {
+    if (!widget.playing) return
+    const interval = setInterval(() => {
+      setInterpPosition(prev => {
+        const next = prev + 1
+        // Não ultrapassa a duração
+        return widget.duration_s > 0 ? Math.min(next, widget.duration_s) : next
+      })
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [widget.playing, widget.position_s, widget.duration_s])
+
+  // Detect title change → reset progress + shimmer on art
+  useEffect(() => {
+    if (widget.title !== prevTitleRef.current) {
+      prevTitleRef.current = widget.title
+      setArtLoading(true)
+      // Reseta progresso interpolado quando muda de música
+      setInterpPosition(0)
+      syncTimestampRef.current = Date.now()
+    }
+  }, [widget.title])
+
+  useEffect(() => {
+    if (widget.thumbnail_b64 !== prevThumbRef.current) {
+      prevThumbRef.current = widget.thumbnail_b64
+      setArtLoading(false)
+    }
+  }, [widget.thumbnail_b64])
+
+  const fmtTime = (s: number) => {
+    if (!s || s < 0) return '0:00'
+    return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+  }
+
+  // Posição interpolada localmente (flui suave, não depende do server a cada segundo)
+  const currentPositionS = seekProgress !== null && widget.duration_s > 0
+    ? Math.round((seekProgress / 100) * widget.duration_s)
+    : interpPosition
+
+  const progressPct = widget.duration_s > 0
+    ? Math.min((interpPosition / widget.duration_s) * 100, 100)
+    : 0
+
+  const displayVolume = localVolume ?? (widget.volume ?? 50)
+  const displayProgress = seekProgress ?? progressPct
+
+  return (
+    <div className="media-player col-span-2 rounded-2xl overflow-hidden relative">
+      {/* Ambient background from album art */}
+      {widget.thumbnail_b64 && (
+        <div className="absolute inset-0 pointer-events-none" style={{
+          backgroundImage: `url(data:image/jpeg;base64,${widget.thumbnail_b64})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          filter: 'blur(40px) brightness(0.35) saturate(1.6)',
+          transform: 'scale(1.3)',
+        }} />
+      )}
+
+      {/* Glass overlay */}
+      <div className="absolute inset-0 pointer-events-none" style={{
+        background: 'linear-gradient(180deg, rgba(18,18,22,0.55) 0%, rgba(10,10,14,0.8) 100%)',
+      }} />
+
+      {/* Content */}
+      <div className="relative z-10">
+        {/* Album art + track info */}
+        <div className="flex gap-4 p-4 pb-2">
+          {/* Large Album Art */}
+          <div className="w-[100px] h-[100px] rounded-2xl shrink-0 overflow-hidden flex items-center justify-center relative"
+            style={{
+              background: 'linear-gradient(135deg, rgba(60,50,80,0.6) 0%, rgba(30,50,30,0.6) 100%)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            }}>
+            {widget.thumbnail_b64 ? (
+              <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <>
+                <div className="absolute inset-0" style={{
+                  background: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(255,255,255,0.04) 0%, transparent 40%)'
+                }} />
+                <svg className="relative z-10" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5">
+                  <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+                </svg>
+              </>
+            )}
+            {artLoading && <div className="art-shimmer absolute inset-0" />}
           </div>
 
-          <span className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)', lineHeight: 1.3 }}>
-            {widget.title || 'Nenhuma m\u00eddia'}
-          </span>
-          {widget.artist && (
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>{widget.artist}</span>
-          )}
-          {widget.album && (
-            <span className="text-[10px] truncate" style={{ color: 'var(--text-disabled)' }}>{widget.album}</span>
-          )}
-
-          {/* Playback Controls */}
-          <div className="flex items-center gap-1.5 mt-1">
-            <button
-              onClick={() => onAction(widget.actions?.previous)}
-              className="p-1 rounded-md transition-colors active:scale-90" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-            </button>
-            <button
-              onClick={() => onAction(widget.actions?.play_pause)}
-              className="w-[34px] h-[34px] rounded-full flex items-center justify-center transition-colors active:scale-90"
-              style={{ background: 'var(--spotify-green-dim)', color: 'var(--spotify-green)' }}>
-              {widget.playing ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21" /></svg>
+          {/* Track Info + Controls */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between py-1">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[15px] font-semibold truncate" style={{ color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em' }}>
+                {widget.title || 'Nenhuma m\u00eddia'}
+              </span>
+              {widget.artist && (
+                <span className="text-[12px] truncate" style={{ color: 'rgba(255,255,255,0.55)' }}>{widget.artist}</span>
               )}
-            </button>
-            <button
-              onClick={() => onAction(widget.actions?.next)}
-              className="p-1 rounded-md transition-colors active:scale-90" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-            </button>
+              {widget.album && (
+                <span className="text-[11px] truncate" style={{ color: 'rgba(255,255,255,0.3)' }}>{widget.album}</span>
+              )}
+            </div>
 
-            {/* Volume */}
-            <div className="flex items-center gap-1.5 ml-auto">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-disabled)" strokeWidth="1.5">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              </svg>
-              <div className="w-16 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-                <div className="h-full rounded-full" style={{ width: `${volumePct}%`, background: 'var(--text-tertiary)' }} />
-              </div>
-              <span className="text-[10px] w-6 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>{volumePct}</span>
+            {/* Playback controls */}
+            <div className="flex items-center gap-6 mt-2">
+              <button
+                onClick={() => onAction(widget.actions?.previous)}
+                className="media-skip media-skip-prev w-10 h-10 flex items-center justify-center"
+                style={{ color: 'rgba(255,255,255,0.7)' }}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+              </button>
+              <button
+                onClick={() => onAction(widget.actions?.play_pause)}
+                className="media-play w-[46px] h-[46px] rounded-full flex items-center justify-center"
+                style={{ background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', color: '#fff' }}>
+                {widget.playing ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 3 21 12 7 21" /></svg>
+                )}
+              </button>
+              <button
+                onClick={() => onAction(widget.actions?.next)}
+                className="media-skip media-skip-next w-10 h-10 flex items-center justify-center"
+                style={{ color: 'rgba(255,255,255,0.7)' }}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              </button>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Progress bar */}
-      <div className="flex items-center gap-2 px-3 pb-2.5">
-        <span className="text-[10px] w-8 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
-          {fmtTime(widget.position_s)}
-        </span>
-        <div className="flex-1 h-[3px] rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-          <div className="h-full rounded-full transition-[width] duration-1000 linear" style={{ width: `${progressPct}%`, background: 'var(--spotify-green)' }} />
+        {/* Progress bar */}
+        <div className="px-4 pt-1">
+          <TouchSlider
+            value={displayProgress}
+            trackColor="rgba(255,255,255,0.1)"
+            fillColor="rgba(255,255,255,0.5)"
+            height="4px"
+            knob={true}
+            onChange={(v) => {
+              setSeekProgress(v)
+              clearTimeout(seekResetRef.current)
+            }}
+            onChangeEnd={(pct) => {
+              if (widget.duration_s > 0) {
+                const pos = Math.round((pct / 100) * widget.duration_s)
+                onAction({ command: 'media.seek', args: { position_s: pos } })
+                // Atualiza interpolação local imediatamente (otimista)
+                setInterpPosition(pos)
+                syncTimestampRef.current = Date.now()
+              }
+              seekResetRef.current = window.setTimeout(() => setSeekProgress(null), 2000)
+            }}
+          />
+          <div className="flex justify-between mt-0.5 mb-1">
+            <span className="text-[10px]" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.3)', fontFeatureSettings: '"tnum"' }}>
+              {fmtTime(currentPositionS)}
+            </span>
+            <span className="text-[10px]" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.3)', fontFeatureSettings: '"tnum"' }}>
+              {fmtTime(widget.duration_s)}
+            </span>
+          </div>
         </div>
-        <span className="text-[10px] w-8" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
-          {fmtTime(widget.duration_s)}
-        </span>
+
+        {/* Volume slider */}
+        <div className="flex items-center gap-2.5 px-4 pb-4">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          </svg>
+          <TouchSlider
+            value={displayVolume}
+            trackColor="rgba(255,255,255,0.1)"
+            fillColor="rgba(255,255,255,0.4)"
+            height="4px"
+            knob={false}
+            onChange={(v) => {
+              setLocalVolume(v)
+              clearTimeout(volumeResetRef.current)
+            }}
+            onChangeEnd={(v) => {
+              onAction({ command: 'media.set_volume', args: { value: v } })
+              volumeResetRef.current = window.setTimeout(() => setLocalVolume(null), 1500)
+            }}
+          />
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <span className="text-[10px] min-w-[28px] text-right" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
+            {displayVolume}%
+          </span>
+        </div>
       </div>
     </div>
   )

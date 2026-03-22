@@ -76,6 +76,72 @@ body {
   filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.3));
 }
 
+/* Media player — glassmorphism card */
+.media-player {
+  background: linear-gradient(135deg, rgba(28,28,34,0.85) 0%, rgba(16,16,20,0.92) 100%);
+  border: 1px solid rgba(255,255,255,0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.04),
+    inset 0 0 20px rgba(255,255,255,0.01),
+    0 4px 24px rgba(0,0,0,0.4);
+  backdrop-filter: blur(2px) saturate(180%);
+  -webkit-backdrop-filter: blur(2px) saturate(180%);
+}
+
+/* Play/Pause button */
+.media-play {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              background-color 150ms ease,
+              box-shadow 200ms ease;
+  box-shadow: 0 0 0 0 rgba(255,255,255,0);
+}
+.media-play:active {
+  transform: scale(0.82);
+  background-color: rgba(255,255,255,0.25) !important;
+  box-shadow: 0 0 20px rgba(255,255,255,0.1);
+}
+
+/* Skip buttons — directional slide */
+.media-skip {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              opacity 150ms ease;
+}
+.media-skip-prev:active {
+  transform: translateX(-4px) scale(0.82);
+  opacity: 0.4;
+}
+.media-skip-next:active {
+  transform: translateX(4px) scale(0.82);
+  opacity: 0.4;
+}
+
+/* Album art shimmer — loading overlay while thumbnail updates */
+@keyframes art-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.art-shimmer {
+  background: rgba(0,0,0,0.25);
+}
+.art-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255,255,255,0.1) 40%,
+    rgba(255,255,255,0.15) 50%,
+    rgba(255,255,255,0.1) 60%,
+    transparent 100%
+  );
+  animation: art-shimmer 1.4s ease-in-out infinite;
+}
+
 /* Scrollbar */
 .nexus-scroll::-webkit-scrollbar { width: 4px; }
 .nexus-scroll::-webkit-scrollbar-track { background: transparent; }
