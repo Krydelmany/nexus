@@ -119,13 +119,23 @@ body {
   opacity: 0.4;
 }
 
-/* Album art shimmer — loading overlay while thumbnail updates */
+/* Album art shimmer — skeleton loading while thumbnail downloads */
 @keyframes art-shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
 }
+@keyframes thumbFadeIn {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes thumbFadeOut {
+  from { opacity: 1; transform: scale(1); filter: blur(0); }
+  to { opacity: 0; transform: scale(0.96); filter: blur(2px); }
+}
 .art-shimmer {
-  background: rgba(0,0,0,0.25);
+  background: rgba(255,255,255,0.04);
+  overflow: hidden;
+  border-radius: inherit;
 }
 .art-shimmer::after {
   content: '';
@@ -134,9 +144,9 @@ body {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255,255,255,0.1) 40%,
-    rgba(255,255,255,0.15) 50%,
-    rgba(255,255,255,0.1) 60%,
+    rgba(255,255,255,0.08) 40%,
+    rgba(255,255,255,0.12) 50%,
+    rgba(255,255,255,0.08) 60%,
     transparent 100%
   );
   animation: art-shimmer 1.4s ease-in-out infinite;

@@ -1,0 +1,189 @@
+from pathlib import Path
+
+from ..base import BasePlugin
+from .session import SMTCMixin
+from .state import StateMixin
+from .thumbnail import ThumbnailMixin
+from .volume import VolumeMixin
+
+
+class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, BasePlugin):
+    """
+    Media Control Plugin — SMTC via polling direto.
+
+    Estratégia:
+    - Chama try_get_media_properties_async() todo tick (~1ms IPC local).
+    - Detecta troca de música comparando título com cache interno.
+    - Thumbnail é baixada em background numa thread separada quando o título muda.
+
+    Thumbnail em thread separada (por quê):
+    O event loop do uvicorn não faz pump de mensagens COM do Windows.
+    Isso causa deadlock nos callbacks WinRT (open_read_async fica pendente eternamente).
+    A solução é rodar toda a leitura WinRT numa thread com asyncio.run() próprio,
+    onde o COM apartment é limpo e os callbacks são entregues corretamente.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._manager = None
+        self._thumb_cache_dir = Path.home() / '.nexus' / 'thumbs'
+        self._thumb_cache_dir.mkdir(parents=True, exist_ok=True)
+        self._cleanup_cache()
+        self._cached_thumbnail_b64: str | None = None
+        self._cached_thumbnail_title: str | None = None
+        self._fetching_thumb = False
+        self._last_state: dict = {
+            "playing": False,
+            "title": "Nenhuma mídia ativa",
+            "artist": "",
+            "album": "",
+            "position_s": 0,
+            "duration_s": 0,
+            "thumbnail_b64": None,
+        }
+        self._volume_iface = None
+
+    @property
+    def namespace(self) -> str:
+        return 'media'
+
+    # ── Tool Schema ───────────────────────────────────────────
+
+    def get_tool_schema(self) -> dict:
+        return {
+            "name": "media_create",
+            "description": (
+                "Creates a media control widget on the device screen. "
+                "This is a SINGLE rich widget that shows the current playing media "
+                "(track name, artist, album art, progress bar, playback controls, and volume). "
+                "It auto-updates in real time via SMTC (System Media Transport Controls). "
+                "No parameters needed — just call it."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "label": {
+                        "type": "STRING",
+                        "description": "Custom label (optional, defaults to 'Media Player')"
+                    }
+                },
+                "required": []
+            }
+        }
+
+    # ── Execute ───────────────────────────────────────────────
+
+    async def execute(self, action: str, args: dict) -> dict:
+        self.logger.info(f"MediaControl -> {action} | {args}")
+
+        if action == 'create':
+            state = await self._read_state()
+            volume = self._get_current_volume()
+
+            widget = {
+                "type": "media_player",
+                "id": "media_player_main",
+                "label": args.get("label", "Media Player"),
+                "title": state["title"],
+                "artist": state["artist"],
+                "album": state["album"],
+                "playing": state["playing"],
+                "position_s": state["position_s"],
+                "duration_s": state["duration_s"],
+                "thumbnail_b64": state["thumbnail_b64"],
+                "volume": volume,
+                "actions": {
+                    "play_pause": {"command": "media.play_pause"},
+                    "next": {"command": "media.next"},
+                    "previous": {"command": "media.previous"},
+                    "set_volume": {"command": "media.set_volume"},
+                    "seek": {"command": "media.seek"},
+                }
+            }
+            return {"status": "success", "widget": widget}
+
+        elif action in ('play_pause', 'next', 'previous'):
+            session = await self._get_session()
+            if session:
+                try:
+                    if action == 'play_pause':
+                        await session.try_toggle_play_pause_async()
+                    elif action == 'next':
+                        await session.try_skip_next_async()
+                        self._cached_thumbnail_title = None
+                    elif action == 'previous':
+                        await session.try_skip_previous_async()
+                        self._cached_thumbnail_title = None
+                    return {"status": "success", "message": f"{action} ok"}
+                except Exception as e:
+                    self.logger.warning(f"SMTC {action} failed: {e}")
+
+            # Fallback: media keys
+            try:
+                import pyautogui
+                key = {'play_pause': 'playpause', 'next': 'nexttrack', 'previous': 'prevtrack'}[action]
+                pyautogui.press(key)
+                if action in ('next', 'previous'):
+                    self._cached_thumbnail_title = None
+                return {"status": "success", "message": f"{action} via media key"}
+            except Exception:
+                return {"status": "error", "message": f"{action} failed"}
+
+        elif action == 'set_volume':
+            value = args.get('value')
+            if value is None:
+                return {"status": "error", "message": "Missing volume value"}
+            interface = self._get_volume_interface()
+            if interface:
+                try:
+                    interface.SetMasterVolumeLevelScalar(float(value) / 100.0, None)
+                    return {"status": "success", "message": f"Volume {value}%"}
+                except Exception as e:
+                    return {"status": "error", "message": f"Volume error: {e}"}
+            return {"status": "error", "message": "Volume not available"}
+
+        elif action == 'seek':
+            position = args.get('position_s')
+            if position is None:
+                return {"status": "error", "message": "Missing position"}
+            session = await self._get_session()
+            if session:
+                try:
+                    from datetime import timedelta
+                    ticks = int(timedelta(seconds=int(position)).total_seconds() * 10_000_000)
+                    await session.try_change_playback_position_async(ticks)
+                    return {"status": "success", "message": f"Seeked to {position}s"}
+                except Exception as e:
+                    return {"status": "error", "message": str(e)}
+            return {"status": "error", "message": "No media session"}
+
+        return {"status": "error", "message": f"Unknown action '{action}'"}
+
+    # ── on_tick ───────────────────────────────────────────────
+
+    async def on_tick(self, widget: dict) -> dict:
+        if widget.get('type') != 'media_player':
+            return widget
+
+        try:
+            state = await self._read_state()
+        except Exception as e:
+            self.logger.error(f"on_tick error: {e}")
+            return widget
+
+        volume = self._get_current_volume()
+
+        # Sempre prefere a nova thumbnail; se não tiver, mantém a anterior
+        thumbnail = state["thumbnail_b64"] or widget.get("thumbnail_b64")
+
+        return {
+            **widget,
+            "title": state["title"],
+            "artist": state["artist"],
+            "album": state["album"],
+            "playing": state["playing"],
+            "position_s": state["position_s"],
+            "duration_s": state["duration_s"],
+            "volume": volume,
+            "thumbnail_b64": thumbnail,
+        }

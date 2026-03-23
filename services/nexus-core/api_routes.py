@@ -1,0 +1,80 @@
+from typing import List
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+from chat_service import process_chat_request
+from layout_store import save_layout
+from layout_ops import check_duplicate_in
+
+
+async def _apply_layout(ctx, sio, layout: dict):
+  """Persiste o layout no disco e transmite para todos os clientes."""
+  ctx.current_layout = layout
+  save_layout(layout)
+  await sio.emit('config_update', {'layout': layout})
+
+
+class QuickActionRequest(BaseModel):
+  namespace: str
+  action: str
+  args: dict = {}
+
+
+class ChatMessage(BaseModel):
+  role: str
+  content: str
+
+
+class ChatRequest(BaseModel):
+  history: List[ChatMessage]
+
+
+def register_api_routes(app: FastAPI, sio, ctx):
+  @app.post('/api/update_config')
+  async def update_config(payload: dict):
+    # This REST endpoint allows the Desktop to trigger an approved global layout update to the Devices
+    ctx.logger.info('Broadcasting config_update to devices...')
+    await _apply_layout(ctx, sio, payload.get('layout'))
+    return {'status': 'ok', 'message': 'Broadcast sent'}
+
+  @app.post('/api/quick_action')
+  async def quick_action(req: QuickActionRequest):
+    """Executa um plugin diretamente, sem passar pelo LLM."""
+    if req.namespace not in ctx.plugins:
+      return {'status': 'error', 'message': f"Plugin '{req.namespace}' não encontrado."}
+
+    layout_ref = ctx.current_layout or {'columns': 2, 'widgets': []}
+
+    if check_duplicate_in(req.namespace, layout_ref):
+      return {'status': 'duplicate', 'message': f"Já existe um widget de '{req.namespace}' no layout."}
+
+    try:
+      result = await ctx.plugins[req.namespace].execute(req.action, req.args)
+    except Exception as e:
+      ctx.logger.error(f'quick_action plugin error: {e}')
+      return {'status': 'error', 'message': str(e)}
+
+    if result.get('status') == 'error':
+      return result
+
+    new_widgets = result.get('widgets') or ([result['widget']] if result.get('widget') else [])
+    if not new_widgets:
+      return {'status': 'error', 'message': 'Plugin não retornou widgets.'}
+
+    if ctx.current_layout is None:
+      ctx.current_layout = {'columns': 2, 'widgets': []}
+
+    ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + new_widgets
+    await _apply_layout(ctx, sio, ctx.current_layout)
+
+    return {'status': 'success', 'layout': ctx.current_layout}
+
+  @app.post('/api/chat')
+  async def process_chat(req: ChatRequest):
+    ctx.logger.info(f'Received LLM chat history with {len(req.history)} messages')
+    try:
+      history_dicts = [msg.dict() for msg in req.history]
+      return await process_chat_request(history_dicts, ctx)
+    except Exception as e:
+      ctx.logger.error(f'Failed to process chat: {str(e)}')
+      return {'error': str(e)}

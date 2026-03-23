@@ -1,0 +1,63 @@
+def register_socket_handlers(sio, ctx):
+  @sio.event
+  async def connect(sid, environ):
+    ctx.logger.info(f'Client connected. Awaiting registration. SID: {sid}')
+
+  @sio.event
+  async def register(sid, data):
+    client_type = data.get('type')
+    if client_type in ['device', 'desktop']:
+      async with sio.session(sid) as session:
+        session['role'] = client_type
+
+      ctx.logger.info(f'Client registered as [{client_type}]. SID: {sid}')
+      await sio.emit('hello', {'msg': f'Bem vindo ao Nexus, {client_type}!'}, to=sid)
+
+      # Envia o layout atual para o cliente recém-conectado
+      if ctx.current_layout:
+        ctx.logger.info(f'Enviando layout atual para {client_type} (SID: {sid})')
+        await sio.emit('config_update', {'layout': ctx.current_layout}, to=sid)
+    else:
+      ctx.logger.warning(f'Invalid registration type from {sid}: {client_type}')
+
+  @sio.event
+  async def button_press(sid, data):
+    async with sio.session(sid) as session:
+      role = session.get('role')
+      if role != 'device':
+        ctx.logger.warning(f'Unauthorized button_press from non-device. SID: {sid}')
+        return
+
+    ctx.logger.info(f'ActionButton Pressed -> {data}')
+    command = data.get('command')
+    args = data.get('args', {})
+
+    if not command or '.' not in command:
+      ctx.logger.warning(f'Invalid command format: {command}')
+      return
+
+    namespace, action = command.split('.', 1)
+
+    if namespace in ctx.plugins:
+      try:
+        result = await ctx.plugins[namespace].execute(action, args)
+        ctx.logger.info(f'Plugin Output -> {result}')
+
+        if result and result.get('status') == 'widget_update':
+          updated_widget = result.get('widget')
+          if ctx.current_layout and updated_widget:
+            for i, w in enumerate(ctx.current_layout['widgets']):
+              if w['id'] == updated_widget['id']:
+                ctx.current_layout['widgets'][i] = updated_widget
+                await sio.emit('config_update', {'layout': ctx.current_layout})
+                break
+      except Exception as e:
+        ctx.logger.error(f'Plugin Execution Failed: {str(e)}')
+    else:
+      ctx.logger.warning(f'No plugin found for namespace: {namespace}')
+
+  @sio.event
+  async def disconnect(sid):
+    async with sio.session(sid) as session:
+      role = session.get('role', 'unknown')
+      ctx.logger.info(f'Client disconnected [{role}]. SID: {sid}')
