@@ -145,19 +145,22 @@ function MediaProgressSlider({ widget, onAction }: { widget: MediaPlayerWidgetDa
   const playingRef = useRef(widget.playing)
   const durationRef = useRef(widget.duration_s ?? 0)
 
-  // Atualiza âncora quando servidor envia nova posição — sem setState
+  // Atualiza âncora quando servidor envia nova position_s
   useEffect(() => {
     anchorPosRef.current = widget.position_s ?? 0
     anchorTimeRef.current = Date.now()
   }, [widget.position_s])
 
-  // Sincroniza estado de play/pause — ao pausar, congela âncora na posição atual
+  // Sincroniza play/pause — ao pausar congela posição; ao retomar reseta anchorTime
+  // para não incluir o tempo de pausa no elapsed (bug: barra adiantada após resume)
   useEffect(() => {
     playingRef.current = widget.playing
     if (!widget.playing) {
       anchorPosRef.current = widget.position_s ?? 0
+    } else {
+      anchorTimeRef.current = Date.now()
     }
-  }, [widget.playing, widget.position_s])
+  }, [widget.playing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sincroniza duração
   useEffect(() => {
