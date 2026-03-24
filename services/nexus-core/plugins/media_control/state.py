@@ -7,6 +7,7 @@ class StateMixin:
         """
         Lê título, artista, timeline e playback do SMTC.
         Thumbnail é relida apenas quando o título muda.
+        Rastreia source_app para detectar troca de player (ex: Spotify↔YouTube).
         """
         no_media = {
             "playing": False,
@@ -20,16 +21,32 @@ class StateMixin:
 
         session = await self._get_session()
         if not session:
+            self._last_source_app = None
             return no_media
 
-        # Lê metadados — IPC local, rápido.
-        # Pula a leitura se a thread de thumbnail estiver ativa (evita deadlock COM).
+        # ── Detecta troca de source app (ex: Spotify → Chrome) ──
+        try:
+            source_app = session.source_app_user_model_id or ""
+        except Exception:
+            source_app = ""
+
+        prev_source = getattr(self, '_last_source_app', None)
+        source_changed = prev_source is not None and source_app != prev_source
+        self._last_source_app = source_app
+
+        if source_changed:
+            # Source app mudou — reseta tudo para evitar dados cruzados
+            self._cached_thumbnail_title = None
+            self._cached_thumbnail_b64 = None
+
+        # ── Metadados ──
+        # Força leitura mesmo durante fetch de thumb se a source mudou
         info = None
         title = self._last_state["title"]
         artist = self._last_state["artist"]
         album = self._last_state["album"]
 
-        if not self._fetching_thumb:
+        if not self._fetching_thumb or source_changed:
             try:
                 info = await session.try_get_media_properties_async()
                 if info:
@@ -38,11 +55,20 @@ class StateMixin:
                     album = info.album_title or ""
             except Exception as e:
                 self.logger.warning(f"SMTC properties error: {e}")
+                if source_changed:
+                    return no_media
                 return self._last_state.copy()
 
-        # Timeline e playback (chamadas síncronas, sem risco de deadlock)
+        # ── Timeline e playback ──
         position_s, duration_s = self._read_timeline(session)
         is_playing = self._read_playback_status(session)
+
+        # ── Proteção: se source acabou de mudar, garante que title e position
+        #    são do MESMO session (evita position do Spotify com title do YouTube) ──
+        if source_changed and info is None:
+            # Não conseguiu ler properties do novo session — usa dados seguros
+            position_s = 0
+            duration_s = 0
 
         # ── Thumbnail — cache em disco + download em background ──
         thumb_b64 = None
@@ -80,6 +106,7 @@ class StateMixin:
             "position_s": position_s,
             "duration_s": duration_s,
             "thumbnail_b64": thumb_b64,
+            "playback_session_id": source_app,
         }
 
         return self._last_state.copy()
@@ -87,10 +114,19 @@ class StateMixin:
     def _read_timeline(self, session) -> tuple[int, int]:
         try:
             timeline = session.get_timeline_properties()
-            return (
-                int(timeline.position.total_seconds()),
-                int(timeline.end_time.total_seconds()),
-            )
+            start = int(timeline.start_time.total_seconds())
+            end = int(timeline.end_time.total_seconds())
+            pos = int(timeline.position.total_seconds())
+
+            # Duração real = end - start (alguns players usam start_time != 0)
+            duration = max(0, end - start)
+            # Posição relativa ao início
+            position = max(0, pos - start)
+            # Clamp: posição nunca ultrapassa duração
+            if duration > 0:
+                position = min(position, duration)
+
+            return position, duration
         except Exception:
             return 0, 0
 

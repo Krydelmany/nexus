@@ -1,8 +1,13 @@
 import asyncio
 import base64
+import io
 import time
 
+from PIL import Image
+
 CACHE_TTL_DAYS = 30
+THUMB_SIZE = (300, 300)
+THUMB_QUALITY = 80
 
 
 class ThumbnailMixin:
@@ -15,6 +20,20 @@ class ThumbnailMixin:
                     f.unlink()
             except Exception:
                 pass
+
+    def _compress_thumbnail(self, raw_bytes: bytes) -> str:
+        """Redimensiona e comprime thumbnail para JPEG 300x300 q80 (~15KB vs ~200KB)."""
+        try:
+            img = Image.open(io.BytesIO(raw_bytes))
+            img = img.convert('RGB')
+            img.thumbnail(THUMB_SIZE, Image.LANCZOS)
+
+            buf = io.BytesIO()
+            img.save(buf, format='JPEG', quality=THUMB_QUALITY, optimize=True)
+            return base64.b64encode(buf.getvalue()).decode('ascii')
+        except Exception:
+            # Fallback: retorna base64 cru se compressão falhar
+            return base64.b64encode(raw_bytes).decode('ascii')
 
     async def _fetch_and_cache_thumbnail(self, cache_file, for_title: str):
         """
@@ -44,6 +63,7 @@ class ThumbnailMixin:
         """
         Lê thumbnail numa thread com event loop próprio (asyncio.run).
         Cria sessão SMTC do zero para manter tudo no mesmo COM apartment.
+        Comprime para 300x300 JPEG antes de encodar em base64.
         """
         import asyncio as _asyncio
 
@@ -77,7 +97,9 @@ class ThumbnailMixin:
 
                 buf = bytearray(int(size))
                 reader.read_bytes(buf)
-                return base64.b64encode(bytes(buf)).decode('ascii')
+
+                # Comprime: ~200KB → ~15KB
+                return self._compress_thumbnail(bytes(buf))
 
             except Exception as e:
                 self.logger.error(f"Thumbnail stream error ({for_title}): {e}")

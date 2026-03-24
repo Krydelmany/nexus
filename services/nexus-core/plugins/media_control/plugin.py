@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from ..base import BasePlugin
@@ -32,6 +33,8 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
         self._cached_thumbnail_b64: str | None = None
         self._cached_thumbnail_title: str | None = None
         self._fetching_thumb = False
+        self._last_source_app: str | None = None
+        self._last_sent_thumb: str | None = None
         self._last_state: dict = {
             "playing": False,
             "title": "Nenhuma mídia ativa",
@@ -111,9 +114,11 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
                     elif action == 'next':
                         await session.try_skip_next_async()
                         self._cached_thumbnail_title = None
+                        asyncio.create_task(self._prefetch_after_skip())
                     elif action == 'previous':
                         await session.try_skip_previous_async()
                         self._cached_thumbnail_title = None
+                        asyncio.create_task(self._prefetch_after_skip())
                     return {"status": "success", "message": f"{action} ok"}
                 except Exception as e:
                     self.logger.warning(f"SMTC {action} failed: {e}")
@@ -125,6 +130,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
                 pyautogui.press(key)
                 if action in ('next', 'previous'):
                     self._cached_thumbnail_title = None
+                    asyncio.create_task(self._prefetch_after_skip())
                 return {"status": "success", "message": f"{action} via media key"}
             except Exception:
                 return {"status": "error", "message": f"{action} failed"}
@@ -150,14 +156,35 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
             if session:
                 try:
                     from datetime import timedelta
-                    ticks = int(timedelta(seconds=int(position)).total_seconds() * 10_000_000)
+                    timeline = session.get_timeline_properties()
+                    start_sec = int(timeline.start_time.total_seconds()) if timeline else 0
+                    
+                    # Convert to absolute time by adding start_time
+                    absolute_pos = start_sec + int(position)
+                    
+                    ticks = int(timedelta(seconds=absolute_pos).total_seconds() * 10_000_000)
                     await session.try_change_playback_position_async(ticks)
+                    
+                    # Atualiza o state local p/ diminuir delay
+                    self._last_state['position_s'] = int(position)
+                    self._cached_thumbnail_title = None
+
                     return {"status": "success", "message": f"Seeked to {position}s"}
                 except Exception as e:
                     return {"status": "error", "message": str(e)}
             return {"status": "error", "message": "No media session"}
 
         return {"status": "error", "message": f"Unknown action '{action}'"}
+
+    # ── Pre-fetch ─────────────────────────────────────────────
+
+    async def _prefetch_after_skip(self):
+        """Espera SMTC atualizar e dispara download da thumbnail cedo."""
+        await asyncio.sleep(0.5)
+        try:
+            await self._read_state()
+        except Exception:
+            pass
 
     # ── on_tick ───────────────────────────────────────────────
 
@@ -173,8 +200,17 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
 
         volume = self._get_current_volume()
 
-        # Sempre prefere a nova thumbnail; se não tiver, mantém a anterior
-        thumbnail = state["thumbnail_b64"] or widget.get("thumbnail_b64")
+        # Mantém thumbnail anterior apenas se há mídia ativa (evita mostrar capa de sessão encerrada)
+        has_active_media = state["title"] != "Nenhuma mídia ativa"
+        thumbnail = state["thumbnail_b64"] or (widget.get("thumbnail_b64") if has_active_media else None)
+
+        # Só envia thumbnail_b64 quando mudou (evita ~200KB/s redundante)
+        last_sent = getattr(self, '_last_sent_thumb', None)
+        if thumbnail == last_sent:
+            thumb_to_send = widget.get("thumbnail_b64")  # mantém o que já tem
+        else:
+            self._last_sent_thumb = thumbnail
+            thumb_to_send = thumbnail
 
         return {
             **widget,
@@ -185,5 +221,5 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
             "position_s": state["position_s"],
             "duration_s": state["duration_s"],
             "volume": volume,
-            "thumbnail_b64": thumbnail,
+            "thumbnail_b64": thumb_to_send,
         }
