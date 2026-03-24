@@ -1,51 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ActionPayload } from 'shared-types'
+import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload } from 'shared-types'
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
+import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
 
-export function MediaPlayerWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+export function MediaPlayerWidget({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
   const [localVolume, setLocalVolume] = useState<number | null>(null)
-  const [displayThumb, setDisplayThumb] = useState<string | null>(widget.thumbnail_b64)
-  const [exitingThumb, setExitingThumb] = useState<string | null>(null)
   const volumeResetRef = useRef<number>(0)
-  const latestThumbRef = useRef(widget.thumbnail_b64)
 
-  // The progress/interpolation logic is now isolated in MediaProgressSlider
-
-  // Crossfade estilo Galaxy:
-  useEffect(() => {
-    const incoming = widget.thumbnail_b64
-    if (incoming === latestThumbRef.current) return
-    latestThumbRef.current = incoming
-
-    // Se estiver removendo a capa (nenhuma mídia), faz fade out pra padrão
-    if (!incoming) {
-      if (displayThumb) setExitingThumb(displayThumb)
-      setDisplayThumb(null)
-      return
-    }
-
-    // Primeira imagem — mostra direto sem crossfade
-    if (!displayThumb) {
-      setDisplayThumb(incoming)
-      return
-    }
-
-    // Preload invisível — espera decodificar antes de trocar
-    const img = new Image()
-    img.src = `data:image/jpeg;base64,${incoming}`
-    img.onload = () => {
-      setExitingThumb(displayThumb)
-      setDisplayThumb(incoming)
-    }
-  }, [widget.thumbnail_b64]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Limpa overlay de saída após animação
-  useEffect(() => {
-    if (!exitingThumb) return
-    const timer = setTimeout(() => setExitingThumb(null), 300)
-    return () => clearTimeout(timer)
-  }, [exitingThumb])
+  const { displayThumb, exitingThumb } = useMediaThumbnailCrossfade(widget.thumbnail_b64)
 
   const displayVolume = localVolume ?? (widget.volume ?? 50)
 
@@ -173,7 +136,7 @@ export function MediaPlayerWidget({ widget, onAction }: { widget: any, onAction:
   )
 }
 
-function MediaProgressSlider({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+function MediaProgressSlider({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
   const progressBarRef = useRef<ProgressBarHandle>(null)
 
   // Âncora: última posição recebida do servidor + timestamp de quando chegou

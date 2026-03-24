@@ -1,6 +1,6 @@
-import type { ActionPayload } from 'shared-types'
+import type { TimerWidget as TimerWidgetData, ActionPayload } from 'shared-types'
 
-export function TimerWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
   const circumference = 2 * Math.PI * 34
   const pct = widget.duration > 0 ? widget.remaining / widget.duration : 0
   const offset = circumference * (1 - pct)

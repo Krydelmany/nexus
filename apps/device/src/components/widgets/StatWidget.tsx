@@ -1,4 +1,6 @@
-export function StatWidget({ widget }: { widget: any }) {
+import type { StatWidget as StatWidgetData } from 'shared-types'
+
+export function StatWidget({ widget }: { widget: StatWidgetData }) {
   const isLoading = widget.value === '--'
 
   return (

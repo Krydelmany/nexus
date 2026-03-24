@@ -15,11 +15,11 @@ export function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction:
     case 'text':
       return <TextWidget widget={widget} />
     case 'timer':
-      return <TimerWidget widget={widget as any} onAction={onAction} />
+      return <TimerWidget widget={widget} onAction={onAction} />
     case 'stat':
-      return <StatWidget widget={widget as any} />
+      return <StatWidget widget={widget} />
     case 'media_player':
-      return <MediaPlayerWidget widget={widget as any} onAction={onAction} />
+      return <MediaPlayerWidget widget={widget} onAction={onAction} />
     default:
       return (
         <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
