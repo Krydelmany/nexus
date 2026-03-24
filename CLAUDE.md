@@ -1,62 +1,238 @@
 # Nexus — TCC Engenharia da Computação 2026
 
-Projeto de conclusão de curso em dupla. A ideia central é criar uma interface inteligente e bonita que **orquestra plugins/widgets via LLM**, fazendo algo que nenhum outro projeto faz: unir automação real, IA contextual e um Raspberry Pi funcionando como um Stream Deck inteligente (com processamento próprio, não apenas mapeamento de botões).
+Interface IoT reconfigurável via LLM. O backend Python orquestra plugins/widgets com base em comandos em linguagem natural; um Raspberry Pi funciona como Stream Deck inteligente com processamento próprio.
+
+**Diferenciais do TCC:** LLM orquestra widgets em tempo real (Function Calling) + Pi como device com lógica local — nenhum Stream Deck comum faz isso.
 
 ---
 
 ## Stack
 
-**Monorepo npm workspaces**
+| Camada | Tecnologia | Localização | Porta dev |
+|---|---|---|---|
+| Device app (Raspberry Pi) | React 19 + TypeScript + Vite | `apps/device` | **5173** |
+| Desktop app (controle) | React 19 + TypeScript + Vite | `apps/desktop` | **5174** |
+| Tipos compartilhados | TypeScript | `packages/shared-types` | — |
+| Backend core | Python 3.10+ + FastAPI + Socket.IO | `services/nexus-core` | **8000** |
+| LLM | Google Gemini (Function Calling) | `services/nexus-core/llm.py` | — |
 
-| Camada | Tecnologia | Localização |
-|---|---|---|
-| Desktop app | React + TypeScript (Tauri) | `apps/desktop` |
-| Device app (Raspberry Pi) | React + TypeScript | `apps/device` |
-| Backend core | Python + FastAPI + Socket.IO | `services/nexus-core` |
-| Comunicação | Socket.IO (tempo real) + REST | `main.py` |
-| LLM | Gemini (dev, free tier) — multi-LLM no futuro | `services/nexus-core/llm.py` |
+**Monorepo:** npm workspaces (`apps/*`, `packages/*`). Backend Python tem `venv` próprio em `services/nexus-core/.venv`.
 
 ---
 
-## Arquitetura do Backend
+## Pré-requisitos
 
-### Fluxo principal
+- Node.js 18+
+- Python 3.10+
+- Chave de API do Google Gemini (`GEMINI_API_KEY` em `services/nexus-core/.env`)
+
+---
+
+## Comandos
+
+### Setup (primeira vez)
+```bash
+npm run setup          # instala deps Node + Python venv + copia .env.example → .env
+# Depois editar: services/nexus-core/.env → adicionar GEMINI_API_KEY
+```
+
+### Desenvolvimento
+```bash
+npm run start          # inicia backend (porta 8000) + frontend (5173/5174)
+npm run dev            # hot reload em todos os workspaces
+```
+
+### Build & verificação
+```bash
+npm run build          # build de produção de todos os workspaces
+npm run lint           # ESLint em todos os workspaces
+
+# TypeScript sem compilar (por workspace):
+cd apps/device && npx tsc --noEmit
+cd apps/desktop && npx tsc --noEmit
+
+# Testes unitários (device app):
+cd apps/device && npx vitest run
+cd apps/device && npx vitest run src/__tests__/mediaProgressLogic.test.ts
+```
+
+### Atualização de dependências
+```bash
+npm run update         # atualiza deps Node + Python
+```
+
+### Rodar o backend manualmente
+```bash
+cd services/nexus-core
+source .venv/bin/activate   # Linux/Mac
+.\.venv\Scripts\activate    # Windows PowerShell
+uvicorn main:socket_app --reload --port 8000
+```
+
+---
+
+## Estrutura de Arquivos
 
 ```
-Device (Pi) / Desktop
-    │
-    ▼ Socket.IO / REST
-main.py (FastAPI + Socket.IO)
-    │
-    ├── tick_loop() — atualiza widgets a cada 1s via on_tick()
-    ├── /api/chat — recebe histórico, chama LLM, retorna widget gerado
-    ├── /api/update_config — Desktop envia layout aprovado, persiste no disco
-    └── plugins[namespace].execute(action, args) — executa ação
+nexus/
+├── apps/
+│   ├── device/                    # UI do Raspberry Pi
+│   │   └── src/
+│   │       ├── App.tsx            # root component
+│   │       ├── hooks/
+│   │       │   └── useDeviceController.ts   # socket + layout state
+│   │       ├── components/
+│   │       │   ├── layout/
+│   │       │   │   └── DeviceScreen.tsx     # grid de widgets
+│   │       │   └── widgets/
+│   │       │       ├── WidgetRenderer.tsx   # switch → componente certo
+│   │       │       ├── ButtonWidget.tsx
+│   │       │       ├── SliderWidget.tsx
+│   │       │       ├── TextWidget.tsx
+│   │       │       ├── TimerWidget.tsx
+│   │       │       ├── StatWidget.tsx
+│   │       │       ├── MediaPlayerWidget.tsx  # media player + crossfade
+│   │       │       ├── ProgressBar.tsx        # imperativo via ref/rAF
+│   │       │       └── TouchSlider.tsx
+│   │       ├── hooks/
+│   │       │   └── useMediaThumbnailCrossfade.ts  # crossfade de thumbnail
+│   │       └── utils/
+│   │           └── mediaProgressLogic.ts     # lógica pura de interpolação
+│   │
+│   └── desktop/                   # UI de controle (chat + aprovação)
+│       └── src/
+│           ├── App.tsx
+│           ├── hooks/
+│           │   ├── useDesktopController.ts   # orquestrador (thin)
+│           │   ├── useSocketConnection.ts    # lifecycle do socket
+│           │   └── useChatService.ts         # chat + LLM + pending actions
+│           ├── components/
+│           │   ├── chat/ChatPanel.tsx
+│           │   ├── layout/
+│           │   │   ├── DesktopNavbar.tsx
+│           │   │   └── RightPanel.tsx        # preview + aprovação
+│           │   └── widgets/DeviceWidget.tsx
+│           └── types/desktop.ts              # tipos internos do desktop
+│
+├── packages/
+│   └── shared-types/src/index.ts  # contrato TypeScript frontend↔backend
+│
+└── services/
+    └── nexus-core/                # backend Python
+        ├── main.py                # FastAPI + Socket.IO init, carrega plugins
+        ├── nexus_context.py       # NexusContext: logger, plugins, layout
+        ├── runtime.py             # tick_loop() 1s + lifespan startup
+        ├── logger.py              # logging centralizado
+        ├── socket_handlers.py     # eventos: register, button_press, disconnect
+        ├── api_routes.py          # REST: /api/chat, /api/update_config, /api/quick_action
+        ├── chat_service.py        # orquestração: LLM → plugin → layout ops
+        ├── llm.py                 # Gemini Function Calling + meta-tools
+        ├── layout_ops.py          # manipulação de widgets (WIDGET_TYPE_TO_PLUGIN aqui)
+        ├── layout_store.py        # persistência atômica em layout.json
+        └── plugins/
+            ├── base.py            # classe abstrata BasePlugin
+            ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
+            ├── timer.py           # namespace: timer
+            ├── system_stats.py    # namespace: system_stats
+            ├── weather.py         # namespace: weather
+            ├── http_monitor.py    # namespace: http_monitor
+            └── media_control/     # namespace: media
+                ├── plugin.py      # MediaControlPlugin (SMTC polling)
+                ├── state.py       # leitura assíncrona de metadados SMTC
+                ├── thumbnail.py   # extração de thumbnail via WinRT
+                ├── session.py     # session ID do SMTC
+                └── volume.py      # controle de volume via pycaw
 ```
 
-### Sistema de Plugins
+---
 
-Cada plugin herda de `BasePlugin` (`plugins/base.py`) e deve implementar:
+## Fluxo de Dados
 
+### 1. Chat → Widget (fluxo principal)
+```
+Desktop: POST /api/chat { history: [...] }
+  → chat_service.py: chama llm.py (Gemini Function Calling)
+  → Gemini retorna: tool_call { name, args }
+  → plugin.execute(action, args) → { widget: {...} }
+  → layout_ops.apply_layout_operation() se for operação de layout
+  → Resposta: { text_response?, generated_widget?, resulting_layout, auto_approve }
+  → Se auto_approve=true: Desktop chama /api/update_config automaticamente
+  → Se auto_approve=false: Desktop mostra card de aprovação pendente
+  → /api/update_config → layout_store.save_layout() + sio.emit('config_update')
+  → Device recebe config_update → atualiza grid
+```
+
+### 2. Botão no Device
+```
+Device: sio.emit('button_press', { command: 'media.play_pause', args: {} })
+  → socket_handlers.py: split 'namespace.action'
+  → plugin.execute('play_pause', {})
+  → Se retorna widget_update: atualiza layout em memória + broadcast config_update
+```
+
+### 3. Tick loop (1 segundo)
+```
+runtime.py: tick_loop() a cada 1s
+  → Para cada widget no layout atual:
+      determina plugin via widget._source_plugin OU WIDGET_TYPE_TO_PLUGIN
+      chama plugin.on_tick(widget)
+      se estado mudou: broadcast config_update para todos os clientes
+```
+
+### 4. Reconexão de cliente
+```
+Cliente conecta → emite register { type: 'device' | 'desktop' }
+  → socket_handlers.py verifica se há layout persistido
+  → Envia config_update com layout atual imediatamente
+```
+
+---
+
+## Plugin System
+
+### Interface obrigatória (`plugins/base.py`)
 ```python
-@property
-def namespace(self) -> str: ...         # ex: 'media', 'timer'
-def get_tool_schema(self) -> dict: ...  # schema para Function Calling do LLM
-async def execute(self, action, args) -> dict: ...  # retorna widget ou widgets
-async def on_tick(self, widget) -> dict: ...         # opcional, chamado a cada 1s
+class BasePlugin:
+    @property
+    def namespace(self) -> str: ...          # identificador único, ex: 'timer'
+
+    def get_tool_schema(self) -> dict: ...   # schema JSON para Function Calling
+
+    async def execute(self, action: str, args: dict) -> dict: ...
+    # retorna: {"widget": {...}} ou {"widgets": [...]} ou {"status": "error", "message": "..."}
+
+    async def on_tick(self, widget: dict) -> dict: ...  # opcional, atualiza em tempo real
 ```
 
-**Plugins ativos:**
+### Como criar um novo plugin
+1. Crie `services/nexus-core/plugins/meu_plugin.py` herdando de `BasePlugin`
+2. Implemente `namespace`, `get_tool_schema()` e `execute()`
+3. Se precisar de atualização em tempo real, implemente `on_tick(widget)`
+4. Registre em `plugins/__init__.py`:
+   ```python
+   from .meu_plugin import MeuPlugin
+   AVAILABLE_PLUGINS = [..., MeuPlugin]
+   ```
+5. Se for um novo tipo de widget, adicione em `layout_ops.py`:
+   ```python
+   WIDGET_TYPE_TO_PLUGIN = {
+       ...,
+       'meu_tipo': 'meu_namespace',
+   }
+   ```
+6. Se for um tipo que só pode existir uma vez no layout (ex: media, system_stats), adicione a `SINGLETON_NAMESPACES` em `layout_ops.py`
 
-| Namespace | Arquivo | O que faz |
-|---|---|---|
-| `timer` | `timer.py` | Widget de cronômetro/timer |
-| `system_stats` | `system_stats.py` | CPU, RAM em tempo real (on_tick) |
-| `media` | `media_control.py` | Controle de mídia via SMTC (Windows) |
-| `http_monitor` | `http_monitor.py` | Monitora endpoints HTTP |
-| `weather` | `weather.py` | Widget de clima |
+### Plugins ativos
 
-**Mapeamento widget type → plugin** (em `main.py`):
+| Namespace | Arquivo | Widget gerado | on_tick? |
+|---|---|---|---|
+| `timer` | `timer.py` | `type: timer` | sim — countdown |
+| `system_stats` | `system_stats.py` | `type: text` | sim — CPU/RAM |
+| `media` | `media_control/plugin.py` | `type: media_player` | sim — SMTC polling |
+| `http_monitor` | `http_monitor.py` | `type: stat` | sim — HTTP polling |
+| `weather` | `weather.py` | `type: stat` | não |
+
+### WIDGET_TYPE_TO_PLUGIN (em `layout_ops.py`, NÃO em `main.py`)
 ```python
 WIDGET_TYPE_TO_PLUGIN = {
     'timer': 'timer',
@@ -66,70 +242,190 @@ WIDGET_TYPE_TO_PLUGIN = {
 }
 ```
 
-Um widget pode sobrescrever o plugin com o campo `_source_plugin`.
+Um widget pode sobrescrever com `widget['_source_plugin'] = 'namespace'`.
 
-### Persistência de Layout
-
-`layout_store.py` salva/carrega o layout em `layout.json` (ignorado no git).
-O layout é restaurado automaticamente no startup e enviado para clientes reconectados.
-
-### Comunicação Socket.IO
-
-| Evento | Direção | O que faz |
-|---|---|---|
-| `register` | client → server | Registra como `desktop` ou `device` |
-| `config_update` | server → clients | Envia layout atualizado |
-| `button_press` | device → server | Executa ação `namespace.action` |
-| `hello` | server → client | Confirmação de registro |
+### SINGLETON_NAMESPACES (em `layout_ops.py`)
+```python
+SINGLETON_NAMESPACES = {'media', 'system_stats', 'timer'}
+```
+Plugins singleton não podem ter duplicatas no layout. `check_duplicate_in()` valida antes de adicionar.
 
 ---
 
-## Comandos
+## Tipos de Widget (`packages/shared-types/src/index.ts`)
 
-```bash
-npm run setup    # Instala todas as dependências (Node + Python venv)
-npm run start    # Inicia backend (Python) + frontend (Tauri/React)
-npm run dev      # Modo dev com hot reload
-npm run build    # Build de produção
-npm run update   # Atualiza dependências
+```typescript
+type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
+
+interface ButtonWidget    { type: 'button';       icon?, action: ActionPayload }
+interface SliderWidget    { type: 'slider';       min, max, value, action }
+interface TextWidget      { type: 'text';         content: string }
+interface TimerWidget     { type: 'timer';        mode, duration, remaining, running }
+interface StatWidget      { type: 'stat';         value, unit?, last_updated?, interval }
+interface MediaPlayerWidget { type: 'media_player'; title, artist, album, playing,
+                              position_s, duration_s, volume, thumbnail_b64?, actions }
+
+interface DeviceLayout    { widgets: Widget[], columns: 2 | 3 | 4 }
+interface ActionPayload   { command: string, args?: Record<string, any> }
+interface ConfigUpdatePayload { version: string, layout: DeviceLayout }
 ```
 
-O backend roda na porta **8000**. O frontend conecta via Socket.IO nessa porta.
+---
+
+## API REST
+
+### `POST /api/chat`
+```json
+Request:  { "history": [{ "role": "user|model", "content": "..." }] }
+Response: {
+  "text_response": "...",          // mensagem de texto do LLM (opcional)
+  "generated_widget": {...},       // widget singular (opcional)
+  "generated_widgets": [...],      // múltiplos widgets (opcional)
+  "resulting_layout": {...},       // layout completo após operação
+  "plugin_namespace": "media",
+  "action": "create",
+  "operation": "add_widget|update_widget|remove_widget|reorder_widget",
+  "operation_summary": "...",
+  "auto_approve": true             // true = aplica automaticamente
+}
+```
+
+### `POST /api/update_config`
+```json
+Request:  { "version": "1.0", "layout": { "columns": 2, "widgets": [...] } }
+Response: { "status": "ok" }
+// Side effect: persiste layout.json + emite config_update via Socket.IO
+```
+
+### `POST /api/quick_action`
+```json
+Request:  { "namespace": "media", "action": "create", "args": {} }
+Response: { "layout": {...} }           // sucesso
+        | { "status": "duplicate", "message": "..." }  // singleton já existe
+        | { "status": "error", "message": "..." }
+```
 
 ---
 
-## Como criar um novo Plugin
+## Socket.IO Events
 
-1. Crie `services/nexus-core/plugins/meu_plugin.py` herdando de `BasePlugin`
-2. Implemente `namespace`, `get_tool_schema()` e `execute()`
-3. Se precisar de atualização em tempo real, implemente `on_tick(widget)`
-4. Registre em `plugins/__init__.py` (import + lista `AVAILABLE_PLUGINS`)
-5. Se for um novo tipo de widget, adicione o mapeamento em `WIDGET_TYPE_TO_PLUGIN` no `main.py`
+| Evento | Direção | Payload | Efeito |
+|---|---|---|---|
+| `register` | client→server | `{ type: 'device'\|'desktop' }` | Registra cliente; envia layout atual via `config_update` |
+| `hello` | server→client | `{ message: '...' }` | Confirmação de registro |
+| `config_update` | server→clients | `{ layout: DeviceLayout }` | Atualiza grid no device/desktop |
+| `button_press` | device→server | `{ command: 'ns.action', args: {} }` | Executa `plugin.execute()` |
+
+---
+
+## Frontend — Padrões e Hooks
+
+### Desktop (`apps/desktop/src/hooks/`)
+```
+useDesktopController.ts   — orquestrador thin: une socket + chat, dono de deviceWidgets
+  useSocketConnection.ts  — lifecycle do socket, recebe config_update
+  useChatService.ts       — chat history, LLM calls, pendingActions, handleSend
+```
+`SERVER_URL = 'http://localhost:8000'` definido como constante em cada hook (não env var por ora).
+
+### Device (`apps/device/src/`)
+```
+hooks/useDeviceController.ts          — socket + layout state + dispatch de actions
+hooks/useMediaThumbnailCrossfade.ts   — crossfade de thumbnail (preload + fade out)
+utils/mediaProgressLogic.ts           — lógica pura testável de interpolação da barra
+```
+
+### ProgressBar imperativa (`ProgressBar.tsx`)
+Atualizada via `ref.current.setProgress(pct, currentSec, durationSec)` direto do rAF — **sem setState/re-render por frame**. Nunca atualizar via props/state, sempre via o handle imperativo.
+
+### MediaPlayerWidget — interpolação da barra de progresso
+Usa `anchorPos + elapsed` para interpolar suavemente entre ticks do servidor.
+- **Effect 1** `[widget.position_s]`: reseta âncora quando servidor envia nova posição
+- **Effect 2** `[widget.playing]`: ao retomar (false→true) reseta `anchorTimeRef = Date.now()` para não incluir tempo de pausa no elapsed
 
 ---
 
 ## Convenções
 
-- **Commits**: `feat:`, `fix:`, `chore:`, `refactor:`, `docs:` — sem co-autoria do Claude
-- **Idioma do código**: inglês para variáveis/funções, português nos comentários e commits
-- **Plugins retornam widgets**: `{"widget": {...}}` (singular) ou `{"widgets": [...]}` (múltiplos)
-- **Erros nos plugins**: retornar `{"status": "error", "message": "..."}` — nunca lançar exceção direto
-- **LLM via Function Calling**: o LLM escolhe qual plugin/ação usar com base no schema de cada plugin
+### Código
+- **Idioma:** inglês para nomes de variáveis/funções/arquivos; português nos comentários e mensagens de commit
+- **TypeScript:** strict mode ativo; usar tipos de `shared-types` nos widgets, nunca `widget: any`
+- **Plugins retornam:** `{"widget": {...}}` (singular) ou `{"widgets": [...]}` (múltiplos)
+- **Erros em plugins:** retornar `{"status": "error", "message": "..."}` — nunca levantar exceção para o runtime
+
+### Commits
+- Prefixos: `feat:`, `fix:`, `chore:`, `refactor:`, `docs:`
+- **Sem** linha `Co-Authored-By: Claude` nos commits
+- **Não commitar** arquivos de teste unitário (`.test.ts`, `__tests__/`) — ficam localmente
+
+### Auto-approve (chat_service.py)
+O backend decide `auto_approve=true` para operações não destrutivas (add, update). Operações `remove_widget` e `reorder_widget` sem add simultâneo vão para aprovação manual no desktop.
 
 ---
 
-## Contexto do TCC
+## Media Control Plugin — Notas Windows-only
 
-- **Diferencial**: orquestração inteligente de widgets via LLM + Raspberry Pi como Stream Deck com processamento próprio
-- **LLM atual**: Gemini (tier gratuito para desenvolvimento). Meta futura: suporte multi-LLM
-- **Raspberry Pi**: funciona como `device` — roda `apps/device`, envia `button_press`, recebe `config_update`. A ideia é aproveitar o processamento do Pi para lógica local, diferente de um Stream Deck comum
-- **Fase**: desenvolvimento ativo — features novas em andamento
+O plugin `media` usa APIs exclusivas do Windows:
+- **SMTC** (System Media Transport Controls) via `winrt-Windows.Media.Control`
+- **WinRT async** via `winrt-runtime` — thumbnail extraction roda em thread separada (COM apartment)
+- **pycaw** para controle de volume do dispositivo de áudio padrão
+
+**Posição truncada:** `_read_timeline()` usa `int(timeline.position.total_seconds())` — valor inteiro em segundos. O frontend interpola suavemente entre ticks.
+
+**Não usar** event listeners SMTC (causam loops infinitos em alguns players). Manter **polling** no `on_tick()`.
+
+---
+
+## Pitfalls Conhecidos
+
+| Problema | Causa | Como evitar |
+|---|---|---|
+| `WIDGET_TYPE_TO_PLUGIN` está em `layout_ops.py`, não em `main.py` | Refatoração anterior | Editar sempre `layout_ops.py` |
+| Barra de progresso adiantada após pausar e retomar | `anchorTimeRef` não resetado em `applyPlayingChange` | Já corrigido em `utils/mediaProgressLogic.ts` + Effect 2 `[widget.playing]` |
+| Thumbnail não atualiza na troca de faixa | Cache `_cached_thumbnail_title` desatualizado | Verificar `state.py` — compara por título+artista |
+| Plugin duplicado no layout | Falta verificar `SINGLETON_NAMESPACES` | Usar `check_duplicate_in()` antes de add |
+| Layout perdido no restart | `.env` ausente ou `layout.json` corrompido | `layout_store.py` tem fallback — verificar logs |
+| `socket_app` não `app` | FastAPI app é wrapeado pelo Socket.IO | Uvicorn deve apontar para `main:socket_app` |
 
 ---
 
 ## O que NÃO fazer
 
-- Não commitar `layout.json` (é estado local, está no `.gitignore`)
-- Não commitar `venv/`, `__pycache__/`, `.env`
-- Não adicionar dependências ao `requirements.txt` sem discutir — a lista foi simplificada intencionalmente
-- Não remover plugins sem verificar se ainda são referenciados no `WIDGET_TYPE_TO_PLUGIN`
+- **Não commitar** `layout.json` (estado local, está no `.gitignore`)
+- **Não commitar** `venv/`, `.venv/`, `__pycache__/`, `.env`
+- **Não adicionar** dependências ao `requirements.txt` sem discussão — lista simplificada intencionalmente
+- **Não remover** plugins sem checar `WIDGET_TYPE_TO_PLUGIN` e `SINGLETON_NAMESPACES` em `layout_ops.py`
+- **Não usar** `as any` nos widget components — usar os tipos de `shared-types` com alias se necessário:
+  ```typescript
+  import type { TimerWidget as TimerWidgetData } from 'shared-types'
+  ```
+- **Não atualizar** a `ProgressBar` via setState/props — usar apenas o handle imperativo `ref.current.setProgress()`
+
+---
+
+## Roadmap / Próximos Passos
+
+### Issues abertas (GitHub: Krydelmany/nexus)
+- Verificar issues em: `gh issue list` ou `https://github.com/Krydelmany/nexus/issues`
+
+### Features planejadas
+- **Multi-LLM:** suporte a Claude, GPT e modelos locais (Ollama) além do Gemini
+- **Lógica local no Pi:** processamento de ações no próprio device sem depender do backend
+- **Novos plugins:** candidatos baseados no uso — notificações, Spotify direto, integração com home automation
+- **Layout columns dinâmico:** o LLM já suporta `columns: 2|3|4` mas o desktop ainda não expõe controle manual
+- **change_weather_city invisível:** TODO em `layout_ops.py:148` — operação não deve gerar card de aprovação
+
+### Dívida técnica
+- `SERVER_URL = 'http://localhost:8000'` hardcoded em `useSocketConnection.ts`, `useChatService.ts` e `useDesktopController.ts` e `useDeviceController.ts` — mover para variável de ambiente Vite (`VITE_BACKEND_URL`)
+- Testes unitários existem apenas para `mediaProgressLogic.ts` — expandir cobertura para `layout_ops.py` e `chat_service.py`
+- `desktop.ts`: `layoutUpdate: any` no tipo `PendingWidget` — fortalecer para `ConfigUpdatePayload`
+
+---
+
+## Contexto do TCC
+
+- **Dupla** — desenvolvimento colaborativo
+- **Defesa:** 2026 — ainda em desenvolvimento ativo
+- **Diferencial acadêmico:** a combinação de LLM orquestrando hardware real (Pi) em tempo real é o ponto central da apresentação
+- **LLM atual:** Gemini (tier gratuito) — funcional para demos e defesa
+- **Branch principal:** `main` — desenvolvimento direto, sem feature branches por ora
