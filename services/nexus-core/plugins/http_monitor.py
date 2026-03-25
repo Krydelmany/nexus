@@ -1,9 +1,11 @@
 from .base import BasePlugin
 import uuid
 import re
+import time
 import requests
 import asyncio
 from datetime import datetime
+from metrics import log_event
 
 
 def _resolve_path(data, path: str):
@@ -206,11 +208,16 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
 
         try:
             # Run the blocking HTTP request in a thread to not block asyncio
+            _t0 = time.perf_counter()
             response = await asyncio.to_thread(
                 requests.get, url, timeout=10
             )
+            t_response_ms = int((time.perf_counter() - _t0) * 1000)
             response.raise_for_status()
             data = response.json()
+
+            log_event('api_health', url=url, status_code=response.status_code,
+                      t_response_ms=t_response_ms, success=True)
 
             value = _resolve_path(data, json_path)
 
@@ -223,10 +230,12 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
 
         except requests.exceptions.Timeout:
             self.logger.warning(f"HTTP Monitor timeout for {url}")
+            log_event('api_health', url=url, t_response_ms=10000, success=False, error='timeout')
             new_state['value'] = 'Timeout'
             new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
         except requests.exceptions.RequestException as e:
             self.logger.warning(f"HTTP Monitor request failed for {url}: {str(e)}")
+            log_event('api_health', url=url, t_response_ms=0, success=False, error=str(e)[:80])
             new_state['value'] = 'Erro ao carregar'
             new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
         except Exception as e:

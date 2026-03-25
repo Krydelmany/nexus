@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import './index.css'
 import { ChatPanel } from './components/chat/ChatPanel'
-import { DesktopNavbar } from './components/layout/DesktopNavbar'
+import { DesktopNavbar, type NavPage } from './components/layout/DesktopNavbar'
 import { RightPanel } from './components/layout/RightPanel'
+import { MetricsPanel } from './components/metrics/MetricsPanel'
 import { useDesktopController } from './hooks/useDesktopController'
 
 export default function App() {
+  const [activePage, setActivePage] = useState<NavPage>('dashboard')
+
   const {
     connected,
     promptInput,
@@ -24,31 +28,35 @@ export default function App() {
 
   return (
     <>
-      <DesktopNavbar connected={connected} />
+      <DesktopNavbar connected={connected} activePage={activePage} onNavigate={setActivePage} />
 
-      <div className="flex flex-1 overflow-hidden">
-        <ChatPanel
-          connected={connected}
-          chatHistory={chatHistory}
-          isGenerating={isGenerating}
-          promptInput={promptInput}
-          setPromptInput={setPromptInput}
-          handleSend={handleSend}
-          clearChatHistory={clearChatHistory}
-          chatEndRef={chatEndRef}
-        />
+      {activePage === 'metrics' ? (
+        <MetricsPanel />
+      ) : (
+        <div className="flex flex-1 overflow-hidden">
+          <ChatPanel
+            connected={connected}
+            chatHistory={chatHistory}
+            isGenerating={isGenerating}
+            promptInput={promptInput}
+            setPromptInput={setPromptInput}
+            handleSend={handleSend}
+            clearChatHistory={clearChatHistory}
+            chatEndRef={chatEndRef}
+          />
 
-        <RightPanel
-          pendingActions={pendingActions}
-          approveAction={approveAction}
-          deviceWidgets={deviceWidgets}
-          clearAllWidgets={clearAllWidgets}
-          clearConfirm={clearConfirm}
-          connected={connected}
-          handleQuickAction={handleQuickAction}
-          isGenerating={isGenerating}
-        />
-      </div>
+          <RightPanel
+            pendingActions={pendingActions}
+            approveAction={approveAction}
+            deviceWidgets={deviceWidgets}
+            clearAllWidgets={clearAllWidgets}
+            clearConfirm={clearConfirm}
+            connected={connected}
+            handleQuickAction={handleQuickAction}
+            isGenerating={isGenerating}
+          />
+        </div>
+      )}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import time
 from typing import List
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -5,6 +6,7 @@ from pydantic import BaseModel
 from chat_service import process_chat_request
 from layout_store import save_layout
 from layout_ops import check_duplicate_in
+from metrics import log_event, read_metrics
 
 
 async def _apply_layout(ctx, sio, layout: dict):
@@ -30,11 +32,18 @@ class ChatRequest(BaseModel):
 
 
 def register_api_routes(app: FastAPI, sio, ctx):
+  @app.get('/api/metrics')
+  async def get_metrics(tail: int = 2000):
+    return read_metrics(tail=tail)
+
   @app.post('/api/update_config')
   async def update_config(payload: dict):
     # This REST endpoint allows the Desktop to trigger an approved global layout update to the Devices
     ctx.logger.info('Broadcasting config_update to devices...')
-    await _apply_layout(ctx, sio, payload.get('layout'))
+    layout = payload.get('layout')
+    await _apply_layout(ctx, sio, layout)
+    log_event('layout_applied',
+              widget_count=len((layout or {}).get('widgets', [])))
     return {'status': 'ok', 'message': 'Broadcast sent'}
 
   @app.post('/api/quick_action')
@@ -72,9 +81,28 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/chat')
   async def process_chat(req: ChatRequest):
     ctx.logger.info(f'Received LLM chat history with {len(req.history)} messages')
+    t_start = time.perf_counter()
     try:
       history_dicts = [msg.dict() for msg in req.history]
-      return await process_chat_request(history_dicts, ctx)
+      result = await process_chat_request(history_dicts, ctx)
+
+      t_total_ms = int((time.perf_counter() - t_start) * 1000)
+      m = result.pop('_metrics', {})
+      log_event('llm_call',
+                t_llm_ms=m.get('t_llm_ms', 0),
+                t_plugin_ms=m.get('t_plugin_ms', 0),
+                t_total_ms=t_total_ms,
+                plugin=result.get('plugin_namespace'),
+                action=result.get('action'),
+                tokens_in=m.get('tokens_in', 0),
+                tokens_out=m.get('tokens_out', 0),
+                auto_approve=result.get('auto_approve'),
+                operation=result.get('operation'),
+                widget_count=len((ctx.current_layout or {}).get('widgets', [])))
+      return result
     except Exception as e:
       ctx.logger.error(f'Failed to process chat: {str(e)}')
+      log_event('llm_call',
+                t_total_ms=int((time.perf_counter() - t_start) * 1000),
+                error=str(e))
       return {'error': str(e)}

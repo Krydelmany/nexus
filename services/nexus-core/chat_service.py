@@ -1,4 +1,5 @@
 import copy
+import time
 
 from llm import get_action_from_history
 from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in
@@ -11,7 +12,9 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     Sempre retorna dict — nunca lança exceções de negócio.
     Não persiste no disco nem emite eventos Socket.IO (responsabilidade do handler).
     """
+    t_llm_start = time.perf_counter()
     action_data = await get_action_from_history(history, current_layout=ctx.current_layout)
+    t_llm_ms = action_data.get('t_llm_ms') or int((time.perf_counter() - t_llm_start) * 1000)
 
     if action_data.get('status') != 'success':
         return {'error': action_data.get('message', 'Unknown error')}
@@ -32,6 +35,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     ops_performed = []   # rastreia tipos de operação para decidir auto_approve
     last_new_widgets: list = []
     last_summary = None
+    t_plugin_ms = 0      # acumula tempo de execução de todos os plugins
 
     for fc_data in fc_list:
         namespace = fc_data['plugin']
@@ -84,7 +88,9 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             ctx.logger.warning(f'Plugin {namespace} not found — skipping.')
             continue
 
+        _t0 = time.perf_counter()
         plugin_result = await ctx.plugins[namespace].execute(action, args)
+        t_plugin_ms += int((time.perf_counter() - _t0) * 1000)
 
         if plugin_result.get('status') == 'error':
             error_msg = plugin_result.get('message', 'Plugin execution failed.')
@@ -108,6 +114,13 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
                 'generated_widgets': plugin_result.get('widgets'),
                 'generated_widget': plugin_result.get('widget'),
             })
+
+    result_payload['_metrics'] = {
+        't_llm_ms': t_llm_ms,
+        't_plugin_ms': t_plugin_ms,
+        'tokens_in': action_data.get('tokens_in', 0),
+        'tokens_out': action_data.get('tokens_out', 0),
+    }
 
     # --- Monta resposta final se houve operações com sucesso ---
     if ops_performed:

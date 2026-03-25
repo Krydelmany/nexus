@@ -1,8 +1,10 @@
 from .base import BasePlugin
 import uuid
+import time
 import requests
 import asyncio
 from datetime import datetime
+from metrics import log_event
 
 
 class WeatherPlugin(BasePlugin):
@@ -161,15 +163,20 @@ class WeatherPlugin(BasePlugin):
             return widget
         
         try:
+            _t0 = time.perf_counter()
             response = await asyncio.to_thread(requests.get, url, timeout=5)
+            t_response_ms = int((time.perf_counter() - _t0) * 1000)
             response.raise_for_status()
             data = response.json()
-            
+
+            log_event('api_health', url=url, status_code=response.status_code,
+                      t_response_ms=t_response_ms, success=True)
+
             # Navega no JSON
             current = data
             for part in json_path.split('.'):
                 current = current[part]
-            
+
             new_value = str(current)
             if new_value != widget['value']:
                 widget['value'] = new_value
@@ -178,5 +185,6 @@ class WeatherPlugin(BasePlugin):
                 return widget  # Sinaliza mudança
         except Exception as e:
             self.logger.warning(f"Falha ao atualizar weather widget: {str(e)}")
+            log_event('api_health', url=url or 'unknown', t_response_ms=0, success=False, error=str(e)[:80])
         
         return widget  # Sem mudança (retorna mesmo objeto)

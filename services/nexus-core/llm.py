@@ -1,4 +1,5 @@
 import os
+import time
 from google import genai
 from google.genai import types
 from logger import setup_logger
@@ -263,6 +264,7 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         text = msg.get('content', '')
         contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
         
+    t0 = time.perf_counter()
     response = client.models.generate_content(
         model='gemini-2.5-flash',
         contents=contents,
@@ -272,7 +274,12 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
             tools=gemini_tools
         ),
     )
-    
+    t_llm_ms = int((time.perf_counter() - t0) * 1000)
+
+    usage = response.usage_metadata
+    tokens_in = getattr(usage, 'prompt_token_count', 0) or 0
+    tokens_out = getattr(usage, 'candidates_token_count', 0) or 0
+
     text_response = response.text if response.text else None
     fc_list = []
 
@@ -300,5 +307,8 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         "status": "success",
         "text_response": text_response,
         "function_calls": fc_list,
-        "function_call": fc_list[0] if fc_list else None  # compat
+        "function_call": fc_list[0] if fc_list else None,  # compat
+        "t_llm_ms": t_llm_ms,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
     }

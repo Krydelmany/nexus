@@ -1,7 +1,9 @@
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from layout_ops import WIDGET_TYPE_TO_PLUGIN
 from layout_store import load_layout
+from metrics import log_event
 
 
 async def tick_loop(ctx, sio):
@@ -9,6 +11,11 @@ async def tick_loop(ctx, sio):
     await asyncio.sleep(1)
     if ctx.current_layout and 'widgets' in ctx.current_layout:
       changed = False
+      t_tick_start = time.perf_counter()
+      slowest_plugin = None
+      slowest_ms = 0
+      errors: list[str] = []
+
       for i, widget in enumerate(ctx.current_layout['widgets']):
         widget_type = widget.get('type')
 
@@ -18,12 +25,27 @@ async def tick_loop(ctx, sio):
 
         if plugin_namespace and plugin_namespace in ctx.plugins and hasattr(ctx.plugins[plugin_namespace], 'on_tick'):
           try:
+            _t0 = time.perf_counter()
             new_state = await ctx.plugins[plugin_namespace].on_tick(widget)
+            _elapsed = int((time.perf_counter() - _t0) * 1000)
+            if _elapsed > slowest_ms:
+              slowest_ms = _elapsed
+              slowest_plugin = plugin_namespace
             if new_state is not widget:
               ctx.current_layout['widgets'][i] = new_state
               changed = True
           except Exception as e:
             ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {str(e)}')
+            errors.append(plugin_namespace)
+
+      t_tick_ms = int((time.perf_counter() - t_tick_start) * 1000)
+      widget_count = len(ctx.current_layout['widgets'])
+      log_event('tick_cycle',
+                t_tick_ms=t_tick_ms,
+                widget_count=widget_count,
+                slowest_plugin=slowest_plugin,
+                slowest_ms=slowest_ms,
+                errors=errors if errors else None)
 
       if changed:
         await sio.emit('config_update', {'layout': ctx.current_layout})

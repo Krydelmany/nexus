@@ -1,3 +1,7 @@
+import time
+from metrics import log_event
+
+
 def register_socket_handlers(sio, ctx):
   @sio.event
   async def connect(sid, environ):
@@ -31,6 +35,7 @@ def register_socket_handlers(sio, ctx):
     ctx.logger.info(f'ActionButton Pressed -> {data}')
     command = data.get('command')
     args = data.get('args', {})
+    source = data.get('source', 'touch')
 
     if not command or '.' not in command:
       ctx.logger.warning(f'Invalid command format: {command}')
@@ -39,6 +44,7 @@ def register_socket_handlers(sio, ctx):
     namespace, action = command.split('.', 1)
 
     if namespace in ctx.plugins:
+      t_start = time.perf_counter()
       try:
         result = await ctx.plugins[namespace].execute(action, args)
         ctx.logger.info(f'Plugin Output -> {result}')
@@ -51,8 +57,18 @@ def register_socket_handlers(sio, ctx):
                 ctx.current_layout['widgets'][i] = updated_widget
                 await sio.emit('config_update', {'layout': ctx.current_layout})
                 break
+
+        log_event('user_action',
+                  command=command,
+                  source=source,
+                  t_response_ms=int((time.perf_counter() - t_start) * 1000))
       except Exception as e:
         ctx.logger.error(f'Plugin Execution Failed: {str(e)}')
+        log_event('user_action',
+                  command=command,
+                  source=source,
+                  t_response_ms=int((time.perf_counter() - t_start) * 1000),
+                  error=str(e))
     else:
       ctx.logger.warning(f'No plugin found for namespace: {namespace}')
 
