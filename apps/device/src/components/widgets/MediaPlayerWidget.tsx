@@ -141,9 +141,14 @@ function MediaProgressSlider({ widget, onAction }: { widget: MediaPlayerWidgetDa
 
   // Âncora: última posição recebida do servidor + timestamp de quando chegou
   const anchorPosRef = useRef(widget.position_s ?? 0)
-  const anchorTimeRef = useRef(Date.now())
+  const anchorTimeRef = useRef(0)
   const playingRef = useRef(widget.playing)
   const durationRef = useRef(widget.duration_s ?? 0)
+
+  // Inicializa anchorTimeRef no primeiro render (lado cliente)
+  useEffect(() => {
+    anchorTimeRef.current = Date.now()
+  }, [])
 
   // Atualiza âncora quando servidor envia nova position_s
   useEffect(() => {

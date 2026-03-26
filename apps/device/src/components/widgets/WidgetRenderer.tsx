@@ -24,7 +24,7 @@ export function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction:
       return (
         <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
           <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            Widget desconhecido: {(widget as any).type}
+            Widget desconhecido: {(widget as { type: string }).type}
           </span>
         </div>
       )

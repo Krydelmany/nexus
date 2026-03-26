@@ -1,7 +1,9 @@
+import type { ConfigUpdatePayload, Widget } from 'shared-types'
+
 export type PendingWidget = {
   id: string
   actionName: string
-  layoutUpdate: any
+  layoutUpdate: ConfigUpdatePayload
   timestamp: string
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
 }
@@ -12,14 +14,9 @@ export type ChatMessage = {
   isError?: boolean
 }
 
-export type WidgetData = {
-  type: string
-  id: string
-  label?: string
-  [key: string]: any
-}
+export type WidgetData = Widget
 
-export type QuickAction = { namespace: string; action: string; args: Record<string, any> }
+export type QuickAction = { namespace: string; action: string; args: Record<string, unknown> }
 
 export const PLUGINS = [
   { name: 'Timer', color: 'bg-amber-500' },

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 
 /**
  * Gerencia o crossfade de thumbnails estilo Galaxy:
@@ -6,24 +6,30 @@ import { useEffect, useRef, useState } from 'react'
  * - Mantém a capa saindo visível durante a animação de fade out
  */
 export function useMediaThumbnailCrossfade(thumbnailB64: string | null | undefined) {
-  const [displayThumb, setDisplayThumb] = useState<string | null>(thumbnailB64 ?? null)
+  const incoming = useMemo(() => thumbnailB64 ?? null, [thumbnailB64])
+  const [displayThumb, setDisplayThumb] = useState<string | null>(incoming)
   const [exitingThumb, setExitingThumb] = useState<string | null>(null)
-  const latestThumbRef = useRef(thumbnailB64)
+  const latestThumbRef = useRef(incoming)
+  const displayThumbRef = useRef(displayThumb)
 
   useEffect(() => {
-    const incoming = thumbnailB64 ?? null
+    displayThumbRef.current = displayThumb
+  }, [displayThumb])
+
+  useEffect(() => {
     if (incoming === latestThumbRef.current) return
     latestThumbRef.current = incoming
+    const currentDisplay = displayThumbRef.current
 
     // Sem capa nova: fade out para estado padrão
     if (!incoming) {
-      if (displayThumb) setExitingThumb(displayThumb)
+      if (currentDisplay) setExitingThumb(currentDisplay)
       setDisplayThumb(null)
       return
     }
 
     // Primeira imagem: exibe direto sem crossfade
-    if (!displayThumb) {
+    if (!currentDisplay) {
       setDisplayThumb(incoming)
       return
     }
@@ -32,10 +38,10 @@ export function useMediaThumbnailCrossfade(thumbnailB64: string | null | undefin
     const img = new Image()
     img.src = `data:image/jpeg;base64,${incoming}`
     img.onload = () => {
-      setExitingThumb(displayThumb)
+      setExitingThumb(displayThumbRef.current)
       setDisplayThumb(incoming)
     }
-  }, [thumbnailB64]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [incoming])
 
   // Limpa overlay de saída após a animação terminar
   useEffect(() => {

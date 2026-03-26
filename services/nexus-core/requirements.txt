@@ -11,12 +11,3 @@ psutil==6.1.1
 
 # AI (Gemini)
 google-genai==1.64.0
-
-# Windows media & volume control
-pyautogui==0.9.54
-pycaw==20251023
-comtypes==1.4.16
-winrt-runtime==3.2.1
-winrt-Windows.Foundation==3.2.1
-winrt-Windows.Media.Control==3.2.1
-winrt-Windows.Storage.Streams==3.2.1

@@ -21,11 +21,12 @@ fi
 
 # Registra cleanup cedo para garantir encerramento mesmo durante o health check
 CORE_PID=""
-FRONT_PID=""
+DEVICE_PID=""
+DESKTOP_PID=""
 cleanup() {
     echo ""
     echo "Encerrando servicos..."
-    kill "${CORE_PID:-}" "${FRONT_PID:-}" 2>/dev/null || true
+    kill "${CORE_PID:-}" "${DEVICE_PID:-}" "${DESKTOP_PID:-}" 2>/dev/null || true
 }
 trap cleanup INT TERM EXIT
 
@@ -52,10 +53,12 @@ else
     done
 fi
 
-# Inicia frontends (device + desktop)
-echo "[Frontend] Iniciando apps..."
-npm run dev &
-FRONT_PID=$!
+# Inicia frontends separadamente para garantir ambos
+echo "[Frontend] Iniciando Device (5173) e Desktop (5174)..."
+npm run dev --workspace=device &
+DEVICE_PID=$!
+npm run dev --workspace=desktop &
+DESKTOP_PID=$!
 
 echo ""
 echo "========================================"

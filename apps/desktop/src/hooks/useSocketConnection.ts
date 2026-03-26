@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import type { WidgetData } from '../types/desktop'
+import type { ConfigUpdatePayload } from 'shared-types'
 
 const SERVER_URL = 'http://localhost:8000'
 
 export function useSocketConnection(onConfigUpdate: (widgets: WidgetData[]) => void) {
   const [connected, setConnected] = useState(false)
   const onConfigUpdateRef = useRef(onConfigUpdate)
-  onConfigUpdateRef.current = onConfigUpdate
+
+  useEffect(() => {
+    onConfigUpdateRef.current = onConfigUpdate
+  }, [onConfigUpdate])
 
   useEffect(() => {
     const s: Socket = io(SERVER_URL)
@@ -19,9 +23,9 @@ export function useSocketConnection(onConfigUpdate: (widgets: WidgetData[]) => v
 
     s.on('disconnect', () => setConnected(false))
 
-    s.on('config_update', (data: any) => {
+    s.on('config_update', (data: ConfigUpdatePayload) => {
       if (data?.layout?.widgets) {
-        onConfigUpdateRef.current(data.layout.widgets)
+        onConfigUpdateRef.current(data.layout.widgets as WidgetData[])
       }
     })
 

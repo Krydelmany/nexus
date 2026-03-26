@@ -1,0 +1,9 @@
+# Windows-only: media & volume control
+# Instalado automaticamente pelo setup no Windows
+pyautogui==0.9.54
+pycaw==20251023
+comtypes==1.4.16
+winrt-runtime==3.2.1
+winrt-Windows.Foundation==3.2.1
+winrt-Windows.Media.Control==3.2.1
+winrt-Windows.Storage.Streams==3.2.1

@@ -1,6 +1,6 @@
-import type { ActionPayload } from 'shared-types'
+import type { ActionPayload, SliderWidget as SliderWidgetData } from 'shared-types'
 
-export function SliderWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, onAction: (a: ActionPayload) => void }) {
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
 
   return (

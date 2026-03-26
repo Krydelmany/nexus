@@ -1,30 +1,51 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
+import type { TextWidget as TextWidgetData } from 'shared-types'
 
-export function TextWidget({ widget }: { widget: any }) {
-  const [content, setContent] = useState(widget.content)
+type TextWidgetExtended = TextWidgetData & { action?: { command?: string } }
+
+export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
+  const command = widget.action?.command || ''
+  const widgetId = widget.id || ''
+  const widgetLabel = widget.label ?? ''
+
+  const isTimeWidget = useMemo(() =>
+    command === 'time.display' || widgetId.includes('time') || widgetLabel.toLowerCase().includes('horário'),
+    [command, widgetId, widgetLabel]
+  )
+
+  const isWeatherWidget = useMemo(() =>
+    command === 'weather.display' || widgetId.includes('weather') || widgetLabel.toLowerCase().includes('tempo'),
+    [command, widgetId, widgetLabel]
+  )
+
+  // Para widgets dinâmicos (time/weather), usamos estado local
+  // Para widgets normais, usamos a prop diretamente
+  const [dynamicContent, setDynamicContent] = useState<string | null>(() => {
+    if (isTimeWidget) return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    if (isWeatherWidget) return 'Buscando satélite...'
+    return null
+  })
+
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
-    setContent(widget.content)
-    let interval: any
-
-    const command = widget.action?.command || ''
-    const id = widget.id || ''
-
-    if (command === 'time.display' || id.includes('time') || widget.label.toLowerCase().includes('horário')) {
-      const update = () => setContent(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
-      update()
-      interval = setInterval(update, 1000)
-    } else if (command === 'weather.display' || id.includes('weather') || widget.label.toLowerCase().includes('tempo')) {
-      setContent('Buscando satélite...')
-      const tempInterval = setTimeout(() => {
-        const temps = ['24°C ☀️', '22°C ☁️', '26°C 🌤️']
-        setContent(temps[Math.floor(Math.random() * temps.length)])
-      }, 1500)
-      return () => clearTimeout(tempInterval)
+    if (isTimeWidget) {
+      const update = () => setDynamicContent(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+      intervalRef.current = setInterval(update, 1000)
+      return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
     }
 
-    return () => { if (interval) clearInterval(interval) }
-  }, [widget.content, widget.action?.command, widget.id, widget.label])
+    if (isWeatherWidget) {
+      const timer = setTimeout(() => {
+        const temps = ['24°C ☀️', '22°C ☁️', '26°C 🌤️']
+        setDynamicContent(temps[Math.floor(Math.random() * temps.length)])
+      }, 1500)
+      return () => clearTimeout(timer)
+    }
+  }, [isTimeWidget, isWeatherWidget])
+
+  // Content final: usa dynamicContent para widgets dinâmicos, senão usa a prop
+  const content = dynamicContent ?? widget.content
 
   return (
     <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"

@@ -1,10 +1,63 @@
 # Nexus - Start para Windows
-Write-Host "Nexus - Iniciando servicos..." -ForegroundColor Cyan
+Write-Host "========================================"  -ForegroundColor Cyan
+Write-Host "  Nexus - Iniciando Servicos"  -ForegroundColor Cyan
+Write-Host "========================================"  -ForegroundColor Cyan
+Write-Host ""
 
-# Inicia o Core em uma nova janela
-Write-Host "Iniciando Core (Python) em nova janela..." -ForegroundColor Yellow
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd services/nexus-core; .\.venv\Scripts\activate; uvicorn main:app --reload --port 8000"
+# Verifica se setup foi executado
+$coreDir = Join-Path $PSScriptRoot "services\nexus-core"
+if (-not (Test-Path (Join-Path $coreDir ".venv"))) {
+    Write-Host "ERRO: Ambiente nao configurado. Execute primeiro:" -ForegroundColor Red
+    Write-Host "  .\setup.ps1" -ForegroundColor Yellow
+    exit 1
+}
 
-# Inicia o Frontend nesta janela
-Write-Host "Iniciando Frontend (Vite) nesta janela..." -ForegroundColor Yellow
-npm run dev
+if (-not (Test-Path (Join-Path $coreDir ".env"))) {
+    Write-Host "ERRO: Arquivo .env nao encontrado. Execute primeiro:" -ForegroundColor Red
+    Write-Host "  .\setup.ps1" -ForegroundColor Yellow
+    exit 1
+}
+
+# Inicia o Backend em nova janela
+Write-Host "[Backend] Iniciando em http://localhost:8000" -ForegroundColor Yellow
+$backendCmd = "cd '$coreDir'; .\.venv\Scripts\activate; uvicorn main:socket_app --reload --port 8000"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
+
+# Aguarda backend iniciar
+Write-Host "[Backend] Aguardando backend ficar disponivel..." -ForegroundColor Gray
+$maxAttempts = 15
+$attempt = 0
+do {
+    Start-Sleep -Seconds 1
+    $attempt++
+    try {
+        $response = Invoke-WebRequest -Uri "http://localhost:8000/openapi.json" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
+        if ($response.StatusCode -eq 200) { break }
+    } catch { }
+} while ($attempt -lt $maxAttempts)
+
+if ($attempt -ge $maxAttempts) {
+    Write-Host "AVISO: Backend pode nao ter iniciado corretamente" -ForegroundColor Yellow
+}
+
+# Inicia Device em nova janela
+Write-Host "[Frontend] Iniciando Device (5173)..." -ForegroundColor Yellow
+$deviceCmd = "cd '$PSScriptRoot'; npm run dev --workspace=device"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", $deviceCmd
+
+# Inicia Desktop nesta janela
+Write-Host "[Frontend] Iniciando Desktop (5174)..." -ForegroundColor Yellow
+Write-Host ""
+Write-Host "========================================"  -ForegroundColor Green
+Write-Host "  Servicos rodando!"  -ForegroundColor Green
+Write-Host "========================================"  -ForegroundColor Green
+Write-Host ""
+Write-Host "  Backend:  http://localhost:8000  (janela separada)"  -ForegroundColor White
+Write-Host "  Device:   http://localhost:5173  (janela separada)"  -ForegroundColor White
+Write-Host "  Desktop:  http://localhost:5174  (esta janela)"  -ForegroundColor White
+Write-Host ""
+Write-Host "  Pressione Ctrl+C para encerrar Desktop"  -ForegroundColor Gray
+Write-Host "  Feche as outras janelas para encerrar Backend e Device"  -ForegroundColor Gray
+Write-Host ""
+
+npm run dev --workspace=desktop

@@ -31,6 +31,7 @@ fi
 
 echo "   Node: $(node --version)"
 echo "   Python: $($PYTHON_CMD --version)"
+echo "   Sistema: $(uname -s)"
 echo ""
 
 # Instala dependências Node (da raiz do monorepo)
@@ -55,7 +56,7 @@ echo "[4/5] Configurando ambiente Python..."
         echo "   Ambiente virtual ja existe, reutilizando..."
     fi
 
-    echo "   Instalando dependencias Python..."
+    echo "   Instalando dependencias Python (core)..."
     .venv/bin/pip install -r requirements.txt --quiet
 
     # Configura .env
@@ -82,6 +83,9 @@ echo ""
 echo "========================================"
 echo "  Setup completo!"
 echo "========================================"
+echo ""
+echo "  NOTA: Plugin de media control desabilitado no Linux"
+echo "        (requer Windows para controle de midia)"
 echo ""
 echo "  Para iniciar: ./start.sh"
 echo "  Ou: npm run start"

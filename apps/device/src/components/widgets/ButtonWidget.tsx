@@ -1,6 +1,6 @@
-import type { ActionPayload } from 'shared-types'
+import type { ActionPayload, ButtonWidget as ButtonWidgetData } from 'shared-types'
 
-export function ButtonWidget({ widget, onAction }: { widget: any, onAction: (a: ActionPayload) => void }) {
+export function ButtonWidget({ widget, onAction }: { widget: ButtonWidgetData, onAction: (a: ActionPayload) => void }) {
   return (
     <button
       onClick={() => onAction(widget.action)}

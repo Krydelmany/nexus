@@ -40,8 +40,9 @@ export function useDesktopController() {
       } else {
         setDeviceWidgets(data.layout.widgets)
       }
-    } catch (e: any) {
-      addMessage({ role: 'model', content: `⚠️ Erro: ${e.message}`, isError: true })
+    } catch (e: unknown) {
+      const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
+      addMessage({ role: 'model', content: `⚠️ Erro: ${errorMsg}`, isError: true })
     }
   }
 
