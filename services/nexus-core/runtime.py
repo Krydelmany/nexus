@@ -59,7 +59,6 @@ def create_lifespan(sio, ctx):
     if loaded_layout:
       ctx.current_layout = loaded_layout
       ctx.logger.info(f"Layout restaurado: {len(ctx.current_layout.get('widgets', []))} widgets")
-      await sio.emit('config_update', {'layout': ctx.current_layout})
     else:
       ctx.logger.info('Nenhum layout salvo encontrado. Iniciando com layout vazio.')
 

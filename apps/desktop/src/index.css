@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
 /* ============================================================
    NEXUS DESIGN - Dark Theme
@@ -41,8 +42,6 @@
   /* Layout */
   --navbar-h: 56px;
 }
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
 html {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
