@@ -23,20 +23,28 @@ Write-Host "[Backend] Iniciando em http://localhost:8000" -ForegroundColor Yello
 $backendCmd = "cd '$coreDir'; .\.venv\Scripts\activate; uvicorn main:socket_app --reload --port 8000"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
 
-# Aguarda backend iniciar
-Write-Host "[Backend] Aguardando backend ficar disponivel..." -ForegroundColor Gray
-$maxAttempts = 15
+# Aguarda backend iniciar (verifica porta TCP)
+Write-Host "[Backend] Aguardando backend ficar disponivel..." -ForegroundColor Gray -NoNewline
+$maxAttempts = 30
 $attempt = 0
+$backendReady = $false
 do {
     Start-Sleep -Seconds 1
     $attempt++
+    Write-Host "." -ForegroundColor Gray -NoNewline
     try {
-        $response = Invoke-WebRequest -Uri "http://localhost:8000/openapi.json" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
-        if ($response.StatusCode -eq 200) { break }
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $tcp.Connect("127.0.0.1", 8000)
+        $tcp.Close()
+        $backendReady = $true
+        break
     } catch { }
 } while ($attempt -lt $maxAttempts)
+Write-Host ""
 
-if ($attempt -ge $maxAttempts) {
+if ($backendReady) {
+    Write-Host "[Backend] Pronto! (${attempt}s)" -ForegroundColor Green
+} else {
     Write-Host "AVISO: Backend pode nao ter iniciado corretamente" -ForegroundColor Yellow
 }
 
