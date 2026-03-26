@@ -25,9 +25,10 @@ DEFAULT_WIDGET_SIZES = {
 
 # Dimensões de cada tamanho (cols, rows)
 SIZE_DIMENSIONS = {
-  'small': (1, 1),
+  'small':  (1, 1),
   'medium': (2, 1),
-  'large': (2, 2),
+  'tall':   (1, 2),
+  'large':  (2, 2),
 }
 
 # Limites padrão do Raspberry Pi (800x480 com grid 2 colunas)
@@ -316,12 +317,29 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
       summary = f"Movendo '{widget.get('label') or widget_id}' para ({grid_col}, {grid_row}){size_note}"
 
     elif args.get('position') is not None:
-      # Modo legado: posição nomeada ou índice (apenas reordena no array, mantém coordenadas)
       position = str(args.get('position'))
-      target = _resolve_position(position, len(widgets))
-      widgets.pop(idx)
-      widgets.insert(target, widget)
-      summary = f"Movendo '{widget.get('label') or widget_id}' para posição {position}{size_note}"
+      columns = layout_copy.get('columns', DEFAULT_COLUMNS)
+
+      # Mapeia posição nomeada para coordenadas de grid explícitas
+      named_grid: dict[str, tuple[int, int]] = {
+        'top-left':     (0, 0),
+        'top-right':    (columns - 1, 0),
+        'bottom-left':  (0, 1),
+        'bottom-right': (columns - 1, 1),
+      }
+      if position in named_grid:
+        new_col, new_row = named_grid[position]
+        test_widget = {**widget, 'gridColumn': new_col, 'gridRow': new_row}
+        if not check_collision(test_widget, layout_copy, exclude_id=widget_id):
+          widget['gridColumn'] = new_col
+          widget['gridRow'] = new_row
+        # se colidir, mantém coordenadas atuais e apenas reordena o array
+      else:
+        # índice numérico: só reordena no array (sem coordenadas explícitas)
+        target = _resolve_position(position, len(widgets))
+        widgets.pop(idx)
+        widgets.insert(target, widget)
+      summary = f"Movendo '{widget.get('label') or widget_id}' para {position}{size_note}"
 
     elif new_size:
       # Só redimensionamento, sem mover
@@ -329,6 +347,47 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
 
     else:
       return {'status': 'error', 'message': 'Nenhum destino ou tamanho fornecido.'}
+
+  elif action == 'change_columns':
+    new_columns = args.get('columns')
+    if new_columns not in (2, 3, 4):
+      return {'status': 'error', 'message': f"columns deve ser 2, 3 ou 4. Recebido: {new_columns}"}
+    layout_copy['columns'] = new_columns
+    summary = f"Grid reorganizado para {new_columns} colunas"
+
+  elif action == 'swap_widgets':
+    widget_id_a = args.get('widget_id_a')
+    widget_id_b = args.get('widget_id_b')
+    if not widget_id_a or not widget_id_b:
+      return {'status': 'error', 'message': 'swap_widgets requer widget_id_a e widget_id_b.'}
+    if widget_id_a == widget_id_b:
+      return {'status': 'error', 'message': 'Os dois widget_id são iguais — nada a trocar.'}
+
+    idx_a, widget_a = _find_widget_by_id(widgets, widget_id_a)
+    idx_b, widget_b = _find_widget_by_id(widgets, widget_id_b)
+    if widget_a is None:
+      return {'status': 'error', 'message': f"Widget '{widget_id_a}' não encontrado."}
+    if widget_b is None:
+      return {'status': 'error', 'message': f"Widget '{widget_id_b}' não encontrado."}
+
+    # Troca posições (e tamanho, se diferentes — para manter coerência no slot)
+    a_col, a_row, a_size = widget_a.get('gridColumn'), widget_a.get('gridRow'), widget_a.get('size')
+    b_col, b_row, b_size = widget_b.get('gridColumn'), widget_b.get('gridRow'), widget_b.get('size')
+
+    widget_a = {**widget_a, 'gridColumn': b_col, 'gridRow': b_row}
+    widget_b = {**widget_b, 'gridColumn': a_col, 'gridRow': a_row}
+
+    # Se os tamanhos diferem, cada widget assume o tamanho do slot que está ocupando
+    if a_size != b_size:
+      widget_a = {**widget_a, 'size': b_size} if b_size else widget_a
+      widget_b = {**widget_b, 'size': a_size} if a_size else widget_b
+
+    widgets[idx_a] = widget_a
+    widgets[idx_b] = widget_b
+
+    label_a = widget_a.get('label') or widget_id_a
+    label_b = widget_b.get('label') or widget_id_b
+    summary = f"Trocando posição de '{label_a}' com '{label_b}'"
 
   else:
     return {'status': 'error', 'message': f'Operação desconhecida: {action}'}

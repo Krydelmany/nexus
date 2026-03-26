@@ -18,7 +18,7 @@ export interface ActionPayload {
 
 export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
 
-export type WidgetSize = 'small' | 'medium' | 'large'
+export type WidgetSize = 'small' | 'medium' | 'tall' | 'large'
 
 export interface BaseWidget {
     type: WidgetType
@@ -96,6 +96,7 @@ export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | St
 export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
     small:  { cols: 1, rows: 1 },
     medium: { cols: 2, rows: 1 },
+    tall:   { cols: 1, rows: 2 },
     large:  { cols: 2, rows: 2 },
 }
 
@@ -113,4 +114,7 @@ export interface DeviceLayout {
     widgets: Widget[]
     columns: 2 | 3 | 4
     rows?: number  // Limite de rows (ex: 4 para Raspberry Pi 800x480)
+    // Overrides de CSS custom properties para acessibilidade/theming (Ideia 4 TCC)
+    // Ex: { "--font-size-base": "18px", "--surface-1": "#0a0a0a" }
+    theme?: Record<string, string>
 }

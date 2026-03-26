@@ -11,6 +11,7 @@ exports.DEFAULT_WIDGET_SIZE = exports.WIDGET_SIZE_DIMENSIONS = void 0;
 exports.WIDGET_SIZE_DIMENSIONS = {
     small: { cols: 1, rows: 1 },
     medium: { cols: 2, rows: 1 },
+    tall: { cols: 1, rows: 2 },
     large: { cols: 2, rows: 2 },
 };
 // Tamanho padrão por tipo de widget

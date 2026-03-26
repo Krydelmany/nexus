@@ -7,9 +7,10 @@ const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
   text: 'small', slider: 'medium', media_player: 'medium',
 }
 const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
-  small: { cols: 1, rows: 1 },
+  small:  { cols: 1, rows: 1 },
   medium: { cols: 2, rows: 1 },
-  large: { cols: 2, rows: 2 },
+  tall:   { cols: 1, rows: 2 },
+  large:  { cols: 2, rows: 2 },
 }
 import { PLUGINS, SUGGESTIONS, type PendingWidget, type QuickAction, type WidgetData } from '../../types/desktop'
 

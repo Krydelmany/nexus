@@ -17,9 +17,10 @@ const DEFAULT_SIZES: Record<string, WidgetSize> = {
 }
 
 const SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
-  small: { cols: 1, rows: 1 },
+  small:  { cols: 1, rows: 1 },
   medium: { cols: 2, rows: 1 },
-  large: { cols: 2, rows: 2 },
+  tall:   { cols: 1, rows: 2 },
+  large:  { cols: 2, rows: 2 },
 }
 
 function getWidgetGridStyle(widget: Widget): React.CSSProperties {

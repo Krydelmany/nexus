@@ -32,3 +32,18 @@ class BasePlugin(abc.ABC):
         :return: A dictionary containing the UI widget configuration to be added to pending approvals
         """
         pass
+
+    def get_widget_sizes(self) -> dict[str, str]:
+        """
+        Opcional. Declara os tamanhos suportados por este plugin e o que cada um exibe.
+        Usado pelo LLM para escolher o tamanho certo no contexto.
+        Formato: { 'small': 'descrição', 'medium': 'descrição', ... }
+
+        Exemplo (media plugin):
+            return {
+                'small':  'Botão play/pause apenas',
+                'medium': 'Player completo com barra de progresso (padrão)',
+                'large':  'Player com capa do álbum e controles detalhados',
+            }
+        """
+        return {}

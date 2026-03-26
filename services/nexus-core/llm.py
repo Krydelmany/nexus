@@ -147,6 +147,54 @@ def _load_tool_schemas():
         ),
         (
             {
+                "name": "layout_change_columns",
+                "description": (
+                    "Muda o número de colunas do grid do dispositivo. "
+                    "Use quando o usuário pedir para reorganizar a grade, modo foco, 'mais colunas', 'menos colunas', "
+                    "ou quando o número de widgets exigir uma disposição diferente. "
+                    "2 colunas = widgets maiores/mais legíveis. 3-4 colunas = mais widgets visíveis ao mesmo tempo."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "columns": {
+                            "type": "INTEGER",
+                            "description": "Número de colunas: 2 (padrão Pi), 3 ou 4"
+                        }
+                    },
+                    "required": ["columns"]
+                }
+            },
+            "layout", "change_columns"
+        ),
+        (
+            {
+                "name": "layout_swap_widgets",
+                "description": (
+                    "Troca a posição de dois widgets no grid. "
+                    "Use quando o usuário pedir para 'trocar de lugar', 'inverter posição', 'colocar X onde está Y', "
+                    "'trocar X com Y', 'pôr X no lugar de Y' ou qualquer variação disso. "
+                    "Os tamanhos dos widgets também são trocados automaticamente se forem diferentes."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id_a": {
+                            "type": "STRING",
+                            "description": "ID do primeiro widget (o que vai para a posição do segundo)"
+                        },
+                        "widget_id_b": {
+                            "type": "STRING",
+                            "description": "ID do segundo widget (o que vai para a posição do primeiro)"
+                        }
+                    },
+                    "required": ["widget_id_a", "widget_id_b"]
+                }
+            },
+            "layout", "swap_widgets"
+        ),
+        (
+            {
                 "name": "layout_reorder_widget",
                 "description": (
                     "Move um widget para uma posição diferente no grid do dispositivo. "
@@ -252,29 +300,55 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     - NUNCA peça ao usuário um widget_id. Você já tem os IDs de todos os widgets existentes em CURRENT LAYOUT WIDGETS.
       Quando o usuário referenciar um widget pelo tipo ou label (ex: "remove o timer", "muda o pomodoro"), identifique
       o ID correspondente no layout e use-o diretamente na tool call, sem perguntar nada ao usuário.
-    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica OU com tamanho específico
-      (ex: "adiciona em cima na direita um monitor de clima grande"), chame a tool de criação do plugin E EM SEGUIDA
-      chame layout_reorder_widget com widget_id: "__last_added__", a posição e/ou tamanho desejados.
+    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica OU com tamanho específico,
+      chame a tool de criação do plugin E EM SEGUIDA chame layout_reorder_widget com widget_id: "__last_added__".
       O token "__last_added__" é resolvido automaticamente para o ID do widget recém-criado.
       Nunca deixe de fazer esse segundo call quando uma posição ou tamanho for solicitado.
+      SEMPRE use gridColumn/gridRow para posicionamento. Mapeamento para grid de 2 colunas (padrão):
+        'canto superior esquerdo' / 'top-left'     → gridColumn:0, gridRow:0
+        'canto superior direito'  / 'top-right'    → gridColumn:1, gridRow:0
+        'canto inferior esquerdo' / 'bottom-left'  → gridColumn:0, gridRow:1
+        'canto inferior direito'  / 'bottom-right' → gridColumn:1, gridRow:1
+      Para 3 colunas: esquerda=0, centro=1, direita=2. Para 4 colunas: 0,1,2,3.
 
     SIZE MANAGEMENT RULES:
-    - Tamanhos disponíveis: 'small'=1×1, 'medium'=2×1 (padrão sliders/text/media), 'large'=2×2.
-    - Padrão por tipo: button/stat/timer → small; text/slider/media_player → medium.
+    - Tamanhos disponíveis: 'small'=1×1, 'medium'=2×1, 'tall'=1×2, 'large'=2×2.
+    - Padrão por tipo: button/stat/timer/text → small; slider/media_player → medium.
     - Para mudar tamanho de um widget existente, use layout_reorder_widget com 'size' (sozinho ou combinado com gridColumn/gridRow).
+    - Use 'medium' para widgets que precisam de largura total (ex: barra de progresso, slider de volume).
+    - Use 'tall' para widgets com muito conteúdo vertical (ex: stats detalhados, listas).
     - Use 'large' quando o usuário pedir "grande", "destaque", "principal", ou para media player como foco único.
     - Não mude tamanho sem intenção explícita do usuário.
     - AO CRIAR com tamanho específico: siga o padrão acima de POSICIONAMENTO AO CRIAR.
+
+    TROCA DE POSIÇÃO:
+    - Para trocar dois widgets de lugar, use SEMPRE layout_swap_widgets com os IDs dos dois widgets.
+    - NUNCA tente fazer swap com duas chamadas de layout_reorder_widget — use a tool dedicada.
+
+    FOCO E ORGANIZAÇÃO INTELIGENTE:
+    - Se o usuário pedir "modo foco em X", "quero ver mais X", "destaque X":
+        1. Redimensione X para 'large' (2×2) ou 'tall' (1×2) com layout_reorder_widget
+        2. Reduza widgets menos importantes para 'small' com layout_reorder_widget
+        3. Se necessário, reorganize colunas com layout_change_columns
+    - NÍVEL DE DETALHE POR TAMANHO: cada widget exibe mais informação conforme o tamanho aumenta.
+      Prefira 'large' para widgets que o usuário quer monitorar ativamente (media, stats, timer foco).
+      Prefira 'small' para widgets de referência rápida (hora, temperatura, status simples).
+    - COLUNAS DINÂMICAS: use layout_change_columns quando:
+        · 1-2 widgets → 2 colunas (mais espaço por widget)
+        · 5-6 widgets → 3 colunas (melhor aproveitamento)
+        · 7+ widgets → 4 colunas (máximo de visibilidade)
+      Aplique essa lógica automaticamente ao criar múltiplos widgets de uma vez.
     """
 
     # Injeta contexto do layout atual para que o LLM saiba os IDs dos widgets existentes
     import json as _json
     from layout_ops import get_widget_size, DEFAULT_COLUMNS, DEFAULT_ROWS
+    from plugins import AVAILABLE_PLUGINS
 
     layout_context = ""
     if current_layout:
         columns = current_layout.get('columns', DEFAULT_COLUMNS)
-        rows = current_layout.get('rows', DEFAULT_ROWS)
+        rows = current_layout.get('rows') or DEFAULT_ROWS
         widgets = current_layout.get('widgets', [])
 
         if widgets:
@@ -285,22 +359,54 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
                     "type": w.get("type"),
                     "label": w.get("label"),
                 }
-                # Inclui posição se disponível
                 if w.get("gridColumn") is not None and w.get("gridRow") is not None:
                     summary["position"] = f"({w['gridColumn']}, {w['gridRow']})"
-                # Inclui tamanho
                 summary["size"] = get_widget_size(w)
                 widgets_summary.append(summary)
 
+            # Visualização ASCII da grade para facilitar raciocínio espacial do LLM
+            grid_vis_rows = []
+            for r in range(rows):
+                row_cells = []
+                for c in range(columns):
+                    cell_widget = next(
+                        (w for w in widgets if w.get('gridColumn') == c and w.get('gridRow') == r),
+                        None
+                    )
+                    if cell_widget:
+                        label = (cell_widget.get('label') or cell_widget.get('type') or '?')[:7]
+                        row_cells.append(f'{label:<7}')
+                    else:
+                        row_cells.append('       ')
+                grid_vis_rows.append('| ' + ' | '.join(row_cells) + ' |')
+            grid_vis = '\n'.join(grid_vis_rows)
+
             layout_context = (
                 f"\n\nCURRENT LAYOUT (grid: {columns} columns × {rows} rows):\n"
+                f"Visual:\n{grid_vis}\n\n"
                 f"Widgets:\n{_json.dumps(widgets_summary, ensure_ascii=False, indent=2)}\n"
-                f"Use these IDs for update/remove/reorder operations."
+                f"Use these IDs for update/remove/reorder/swap operations."
             )
         else:
             layout_context = f"\n\nCURRENT LAYOUT: Empty grid ({columns} columns × {rows} rows). No widgets present."
 
-    full_system_prompt = system_prompt + layout_context
+    # Injeta variantes de tamanho declaradas pelos plugins (via get_widget_sizes)
+    size_hints = []
+    for PluginClass in AVAILABLE_PLUGINS:
+        try:
+            plugin = PluginClass()
+            variants = plugin.get_widget_sizes()
+            if variants:
+                lines = ', '.join(f"{s}={desc}" for s, desc in variants.items())
+                size_hints.append(f"  {plugin.namespace}: {lines}")
+        except Exception:
+            pass
+    size_hints_context = (
+        "\n\nPLUGIN SIZE VARIANTS:\n" + "\n".join(size_hints)
+        if size_hints else ""
+    )
+
+    full_system_prompt = system_prompt + layout_context + size_hints_context
 
     contents = []
     for msg in history:

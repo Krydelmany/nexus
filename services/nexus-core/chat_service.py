@@ -6,6 +6,20 @@ from layout_ops import apply_layout_operation, change_weather_city, check_duplic
 from nexus_context import NexusContext
 
 
+def _log_layout_state(ctx: NexusContext, op_summary: str, layout: dict) -> None:
+    """Loga o estado do layout (posições, tamanhos) após cada operação."""
+    widgets = layout.get('widgets', [])
+    columns = layout.get('columns', 2)
+    lines = [f"[LAYOUT] {op_summary} | grid={columns}cols | {len(widgets)} widget(s):"]
+    for w in widgets:
+        col = w.get('gridColumn', '?')
+        row = w.get('gridRow', '?')
+        size = w.get('size', '?')
+        label = w.get('label') or w.get('type', '?')
+        lines.append(f"  [{w.get('type','?')}] '{label}' pos=({col},{row}) size={size} id={w.get('id','?')}")
+    ctx.logger.info('\n'.join(lines))
+
+
 async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     """Orquestra a requisição de chat: chama o LLM, processa function calls e retorna o payload final.
 
@@ -66,6 +80,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
                 working_layout = op_result['resulting_layout']['layout']
                 ops_performed.append(action)
                 last_summary = op_result['summary']
+                _log_layout_state(ctx, op_result['summary'], working_layout)
             continue
 
         # --- Branch B: verificação de duplicata para ADD ---
@@ -112,6 +127,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             last_new_widgets = new_widgets
             first = new_widgets[0]
             last_summary = f"Adicionando '{first.get('label') or first.get('type', 'widget')}'"
+            _log_layout_state(ctx, last_summary, working_layout)
             result_payload.update({
                 'plugin_namespace': namespace,
                 'action': action,
@@ -134,11 +150,12 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         # Auto-aprova ADD, UPDATE e operações compostas de substituição
         # Pede confirmação apenas para REMOVE e REORDER isolados (destrutivos sem compensação)
         has_remove = 'remove_widget' in ops_performed
-        has_reorder = 'reorder_widget' in ops_performed
         has_add = 'add_widget' in ops_performed
         has_compound_replace = 'change_weather_city' in ops_performed
+        # Reorder, swap, change_columns e update são não-destrutivos → auto_approve
+        # Só pede confirmação para remoção isolada (sem add compensatório)
         auto_approve = (
-            not (has_remove or has_reorder)
+            not has_remove
             or (has_remove and has_add)
             or has_compound_replace
         )

@@ -27,7 +27,8 @@ export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps)
             className="grid gap-2 h-full"
             style={{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+              gridAutoRows: 'minmax(120px, auto)',
+              alignContent: 'start',
             }}
           >
             {layout.widgets.map((w, idx) => (

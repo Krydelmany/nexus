@@ -7,7 +7,7 @@ export interface ActionPayload {
     args?: Record<string, any>;
 }
 export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player';
-export type WidgetSize = 'small' | 'medium' | 'large';
+export type WidgetSize = 'small' | 'medium' | 'tall' | 'large';
 export interface BaseWidget {
     type: WidgetType;
     id: string;
@@ -74,4 +74,5 @@ export interface DeviceLayout {
     widgets: Widget[];
     columns: 2 | 3 | 4;
     rows?: number;
+    theme?: Record<string, string>;
 }
