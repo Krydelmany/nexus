@@ -4,20 +4,30 @@ import time
 from llm import get_action_from_history
 from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget
 from nexus_context import NexusContext
+from metrics import log_event
 
 
-def _log_layout_state(ctx: NexusContext, op_summary: str, layout: dict) -> None:
-    """Loga o estado do layout (posições, tamanhos) após cada operação."""
+def _log_layout_state(op_summary: str, operation: str, layout: dict) -> None:
+    """Registra o estado do layout nas métricas após cada operação."""
     widgets = layout.get('widgets', [])
-    columns = layout.get('columns', 2)
-    lines = [f"[LAYOUT] {op_summary} | grid={columns}cols | {len(widgets)} widget(s):"]
-    for w in widgets:
-        col = w.get('gridColumn', '?')
-        row = w.get('gridRow', '?')
-        size = w.get('size', '?')
-        label = w.get('label') or w.get('type', '?')
-        lines.append(f"  [{w.get('type','?')}] '{label}' pos=({col},{row}) size={size} id={w.get('id','?')}")
-    ctx.logger.info('\n'.join(lines))
+    log_event(
+        'layout_change',
+        operation=operation,
+        summary=op_summary,
+        columns=layout.get('columns', 2),
+        widget_count=len(widgets),
+        widgets=[
+            {
+                'id': w.get('id'),
+                'type': w.get('type'),
+                'label': w.get('label'),
+                'gridColumn': w.get('gridColumn'),
+                'gridRow': w.get('gridRow'),
+                'size': w.get('size'),
+            }
+            for w in widgets
+        ],
+    )
 
 
 async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
@@ -80,7 +90,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
                 working_layout = op_result['resulting_layout']['layout']
                 ops_performed.append(action)
                 last_summary = op_result['summary']
-                _log_layout_state(ctx, op_result['summary'], working_layout)
+                _log_layout_state(op_result['summary'], action, working_layout)
             continue
 
         # --- Branch B: verificação de duplicata para ADD ---
@@ -127,7 +137,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             last_new_widgets = new_widgets
             first = new_widgets[0]
             last_summary = f"Adicionando '{first.get('label') or first.get('type', 'widget')}'"
-            _log_layout_state(ctx, last_summary, working_layout)
+            _log_layout_state(last_summary, 'add_widget', working_layout)
             result_payload.update({
                 'plugin_namespace': namespace,
                 'action': action,

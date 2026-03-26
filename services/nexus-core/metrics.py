@@ -79,6 +79,7 @@ def read_metrics(tail: int = 2000) -> dict:
     ticks = by_type.get("tick_cycle", [])
     health = by_type.get("api_health", [])
     applied = by_type.get("layout_applied", [])
+    layout_changes = by_type.get("layout_change", [])
 
     # --- LLM ---
     llm_ok = [e for e in llm if not e.get("error")]
@@ -179,6 +180,19 @@ def read_metrics(tail: int = 2000) -> dict:
                 ],
                 key=lambda x: -(x["ok"] + x["fail"])
             ),
+        },
+        "layout": {
+            "total": len(layout_changes),
+            "op_counts": dict(
+                sorted(
+                    {
+                        op: sum(1 for e in layout_changes if e.get("operation") == op)
+                        for op in {e.get("operation") for e in layout_changes if e.get("operation")}
+                    }.items(),
+                    key=lambda x: -x[1],
+                )
+            ),
+            "last_state": layout_changes[-1].get("widgets") if layout_changes else None,
         },
         "recent_events": events[-20:][::-1],
     }

@@ -389,6 +389,42 @@ O plugin `media` usa APIs exclusivas do Windows:
 
 ---
 
+## Sistema de Métricas (Issue #16 — implementado)
+
+Arquivo de eventos em JSON Lines: `services/nexus-core/logs/metrics.jsonl`
+
+### Tipos de evento
+
+| Tipo | Quem grava | Dados principais |
+|---|---|---|
+| `llm_call` | `api_routes.py` (`/api/chat`) | `t_llm_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `auto_approve` |
+| `user_action` | `socket_handlers.py` (`button_press`) | `command`, `t_response_ms` |
+| `tick_cycle` | `runtime.py` (tick loop 1s) | `t_tick_ms`, `widget_count`, `slowest_plugin` |
+| `api_health` | `plugins/http_monitor.py`, `weather.py` | `url`, `status_code`, `t_response_ms`, `success` |
+| `layout_applied` | `api_routes.py` (`/api/update_config`) | `widget_count` |
+| `layout_change` | `chat_service.py` (após toda operação de layout) | `operation`, `summary`, `columns`, `widget_count`, `widgets[]` com posição/tamanho |
+
+### Como usar
+
+```python
+from metrics import log_event
+log_event('meu_evento', campo1=valor1, campo2=valor2)
+```
+
+### API e dashboard
+
+- `GET /api/metrics?tail=2000` — retorna stats agregados por tipo
+- `MetricsPanel.tsx` — dashboard no desktop, atualiza a cada 15s
+- `scripts/analyze_metrics.py` — análise via CLI
+
+### Pitfall
+
+- **Não adicionar** imports circulares — `metrics.py` não deve importar nada do projeto
+- **Não logar** dados sensíveis (senhas, tokens) nos eventos
+- `layout.json` e `metrics.jsonl` estão no `.gitignore` — nunca commitar
+
+---
+
 ## O que NÃO fazer
 
 - **Não commitar** `layout.json` (estado local, está no `.gitignore`)

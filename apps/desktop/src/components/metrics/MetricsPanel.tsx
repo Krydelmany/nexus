@@ -73,6 +73,7 @@ function EventBadge({ type }: { type: string }) {
     tick_cycle: 'var(--text-tertiary)',
     api_health: 'var(--stat-cyan)',
     layout_applied: 'var(--timer-orange)',
+    layout_change: 'var(--cpu-blue)',
   }
   return (
     <span className="text-[10px] px-1.5 py-0.5 rounded font-mono" style={{
