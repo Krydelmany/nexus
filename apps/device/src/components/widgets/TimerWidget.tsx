@@ -10,7 +10,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
   return (
     <div
       onClick={() => onAction({ command: 'timer.toggle', args: { widget_state: widget } })}
-      className="widget-card rounded-xl p-3.5 border flex flex-col cursor-pointer active:scale-95 transition-transform"
+      className="widget-card h-full rounded-xl p-3.5 border flex flex-col cursor-pointer active:scale-95 transition-transform"
       style={{
         background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(245, 158, 11, 0.03) 100%)',
         borderColor: widget.running ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255,255,255,0.04)',

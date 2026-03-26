@@ -7,10 +7,14 @@ export interface ActionPayload {
     args?: Record<string, any>;
 }
 export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player';
+export type WidgetSize = 'small' | 'medium' | 'large';
 export interface BaseWidget {
     type: WidgetType;
     id: string;
     label?: string;
+    gridColumn?: number;
+    gridRow?: number;
+    size?: WidgetSize;
 }
 export interface ButtonWidget extends BaseWidget {
     type: 'button';
@@ -61,7 +65,13 @@ export interface MediaPlayerWidget extends BaseWidget {
     };
 }
 export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget;
+export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
+    cols: number;
+    rows: number;
+}>;
+export declare const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize>;
 export interface DeviceLayout {
     widgets: Widget[];
     columns: 2 | 3 | 4;
+    rows?: number;
 }

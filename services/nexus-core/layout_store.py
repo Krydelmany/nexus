@@ -9,6 +9,7 @@ Decisões de Design:
 - Backup automático: Mantém layout.json.bak como fallback
 - Validação: Verifica estrutura antes de retornar
 - Graceful degradation: Retorna None se arquivo não existe/inválido
+- Migração automática: Widgets sem posição recebem auto-posicionamento
 """
 
 import json
@@ -143,6 +144,9 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
             logger.error(f"Layout inválido em {filepath}: falta campo 'widgets'")
             return None
         
+        # Migração: garante que todos os widgets tenham posição explícita
+        layout = _normalize_positions(layout)
+        
         widgets_count = len(layout.get('widgets', []))
         last_updated = data.get('last_updated', 'unknown')
         logger.info(f"✅ Layout carregado de {filepath} ({widgets_count} widgets, última atualização: {last_updated})")
@@ -155,6 +159,26 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
     except Exception as e:
         logger.error(f"Erro ao ler {filepath}: {str(e)}")
         return None
+
+
+def _normalize_positions(layout: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Garante que todos os widgets tenham posições explícitas (gridColumn, gridRow).
+    Widgets sem posição recebem auto-posicionamento.
+    """
+    from layout_ops import normalize_widget_positions
+    
+    widgets = layout.get('widgets', [])
+    needs_migration = any(
+        w.get('gridColumn') is None or w.get('gridRow') is None
+        for w in widgets
+    )
+    
+    if needs_migration:
+        logger.info(f"Migrando layout: {len(widgets)} widgets sem posição explícita receberão auto-posicionamento")
+        layout = normalize_widget_positions(layout)
+    
+    return layout
 
 
 def clear_layout() -> bool:

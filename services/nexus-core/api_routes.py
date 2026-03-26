@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from chat_service import process_chat_request
 from layout_store import save_layout
-from layout_ops import check_duplicate_in
+from layout_ops import check_duplicate_in, auto_position_widget
 from metrics import log_event, read_metrics
 
 
@@ -71,9 +71,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
       return {'status': 'error', 'message': 'Plugin não retornou widgets.'}
 
     if ctx.current_layout is None:
-      ctx.current_layout = {'columns': 2, 'widgets': []}
+      ctx.current_layout = {'columns': 2, 'rows': 4, 'widgets': []}
 
-    ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + new_widgets
+    # Auto-posiciona widgets
+    for w in new_widgets:
+      auto_position_widget(w, ctx.current_layout)
+      ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + [w]
+
     await _apply_layout(ctx, sio, ctx.current_layout)
 
     return {'status': 'success', 'layout': ctx.current_layout}

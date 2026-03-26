@@ -2,7 +2,7 @@ import copy
 import time
 
 from llm import get_action_from_history
-from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in
+from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget
 from nexus_context import NexusContext
 
 
@@ -103,7 +103,11 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             [plugin_result['widget']] if plugin_result.get('widget') else []
         )
         if new_widgets:
-            working_layout['widgets'] = working_layout.get('widgets', []) + new_widgets
+            # Auto-posiciona widgets que não têm posição explícita
+            for w in new_widgets:
+                auto_position_widget(w, working_layout)
+                working_layout['widgets'] = working_layout.get('widgets', []) + [w]
+
             ops_performed.append('add_widget')
             last_new_widgets = new_widgets
             first = new_widgets[0]

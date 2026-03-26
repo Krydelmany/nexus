@@ -1,6 +1,6 @@
-import type { WidgetData } from '../../types/desktop'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget } from 'shared-types'
 
-export function DeviceWidget({ widget }: { widget: WidgetData }) {
+export function DeviceWidget({ widget }: { widget: Widget }) {
   switch (widget.type) {
     case 'timer':
       return <TimerWidgetPreview widget={widget} />
@@ -21,7 +21,7 @@ export function DeviceWidget({ widget }: { widget: WidgetData }) {
   }
 }
 
-function TimerWidgetPreview({ widget }: { widget: WidgetData }) {
+function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
   const circumference = 2 * Math.PI * 34
   const pct = widget.duration > 0 ? widget.remaining / widget.duration : 0
   const offset = circumference * (1 - pct)
@@ -56,7 +56,7 @@ function TimerWidgetPreview({ widget }: { widget: WidgetData }) {
   )
 }
 
-function StatWidgetPreview({ widget }: { widget: WidgetData }) {
+function StatWidgetPreview({ widget }: { widget: StatWidget }) {
   const isLoading = widget.value === '--'
 
   return (
@@ -92,9 +92,9 @@ function StatWidgetPreview({ widget }: { widget: WidgetData }) {
   )
 }
 
-function SystemStatsPreview({ widget }: { widget: WidgetData }) {
+function SystemStatsPreview({ widget }: { widget: TextWidget }) {
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -111,11 +111,11 @@ function SystemStatsPreview({ widget }: { widget: WidgetData }) {
   )
 }
 
-function SliderWidgetPreview({ widget }: { widget: WidgetData }) {
+function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
@@ -133,7 +133,7 @@ function SliderWidgetPreview({ widget }: { widget: WidgetData }) {
   )
 }
 
-function MediaPlayerPreview({ widget }: { widget: WidgetData }) {
+function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
   const fmtTime = (s: number) => {
     if (!s || s < 0) return '0:00'
     const h = Math.floor(s / 3600)
@@ -150,7 +150,7 @@ function MediaPlayerPreview({ widget }: { widget: WidgetData }) {
   const volumePct = widget.volume ?? 50
 
   return (
-    <div className="widget-card col-span-2 rounded-xl border overflow-hidden group"
+    <div className="widget-card rounded-xl border overflow-hidden group"
       style={{ background: 'linear-gradient(135deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.04) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-3.5 p-3">
         <div className="w-[72px] h-[72px] rounded-xl shrink-0 overflow-hidden flex items-center justify-center relative"

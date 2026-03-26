@@ -1,4 +1,4 @@
-import type { Widget, ActionPayload } from 'shared-types'
+import type { Widget, ActionPayload, WidgetSize } from 'shared-types'
 import { ButtonWidget } from './ButtonWidget'
 import { SliderWidget } from './SliderWidget'
 import { TextWidget } from './TextWidget'
@@ -6,27 +6,72 @@ import { TimerWidget } from './TimerWidget'
 import { StatWidget } from './StatWidget'
 import { MediaPlayerWidget } from './MediaPlayerWidget'
 
-export function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction: (action: ActionPayload) => void }) {
-  switch (widget.type) {
-    case 'button':
-      return <ButtonWidget widget={widget} onAction={onAction} />
-    case 'slider':
-      return <SliderWidget widget={widget} onAction={onAction} />
-    case 'text':
-      return <TextWidget widget={widget} />
-    case 'timer':
-      return <TimerWidget widget={widget} onAction={onAction} />
-    case 'stat':
-      return <StatWidget widget={widget} />
-    case 'media_player':
-      return <MediaPlayerWidget widget={widget} onAction={onAction} />
-    default:
-      return (
-        <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
-          <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-            Widget desconhecido: {(widget as { type: string }).type}
-          </span>
-        </div>
-      )
+// Importa constantes de tamanho do shared-types
+const DEFAULT_SIZES: Record<string, WidgetSize> = {
+  button: 'small',
+  stat: 'small',
+  timer: 'small',
+  text: 'small',
+  slider: 'medium',
+  media_player: 'medium',
+}
+
+const SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
+  small: { cols: 1, rows: 1 },
+  medium: { cols: 2, rows: 1 },
+  large: { cols: 2, rows: 2 },
+}
+
+function getWidgetGridStyle(widget: Widget): React.CSSProperties {
+  const size = widget.size ?? DEFAULT_SIZES[widget.type] ?? 'small'
+  const { cols, rows } = SIZE_DIMENSIONS[size]
+
+  const style: React.CSSProperties = {}
+
+  // Posição explícita via gridColumn/gridRow
+  if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
+    style.gridColumn = `${widget.gridColumn + 1} / span ${cols}`
+    style.gridRow = `${widget.gridRow + 1} / span ${rows}`
+  } else {
+    // Fallback: apenas aplica span (posição automática pelo grid)
+    if (cols > 1) style.gridColumn = `span ${cols}`
+    if (rows > 1) style.gridRow = `span ${rows}`
   }
+
+  return style
+}
+
+export function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction: (action: ActionPayload) => void }) {
+  const gridStyle = getWidgetGridStyle(widget)
+
+  const renderWidget = () => {
+    switch (widget.type) {
+      case 'button':
+        return <ButtonWidget widget={widget} onAction={onAction} />
+      case 'slider':
+        return <SliderWidget widget={widget} onAction={onAction} />
+      case 'text':
+        return <TextWidget widget={widget} />
+      case 'timer':
+        return <TimerWidget widget={widget} onAction={onAction} />
+      case 'stat':
+        return <StatWidget widget={widget} />
+      case 'media_player':
+        return <MediaPlayerWidget widget={widget} onAction={onAction} />
+      default:
+        return (
+          <div className="h-full rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+              Widget desconhecido: {(widget as { type: string }).type}
+            </span>
+          </div>
+        )
+    }
+  }
+
+  return (
+    <div style={gridStyle} className="h-full">
+      {renderWidget()}
+    </div>
+  )
 }

@@ -18,10 +18,17 @@ export interface ActionPayload {
 
 export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
 
+export type WidgetSize = 'small' | 'medium' | 'large'
+
 export interface BaseWidget {
     type: WidgetType
     id: string
     label?: string
+    // Posição explícita no grid (base 0)
+    gridColumn?: number   // 0, 1, 2, 3 dependendo de columns
+    gridRow?: number      // 0, 1, 2, ...
+    // Tamanho do widget no grid
+    size?: WidgetSize     // small=1x1, medium=2x1, large=2x2
 }
 
 export interface ButtonWidget extends BaseWidget {
@@ -84,7 +91,26 @@ export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | St
 // ==========================================
 // 3. Layout Structure
 // ==========================================
+
+// Dimensões de cada tamanho de widget (colunas × rows)
+export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
+    small:  { cols: 1, rows: 1 },
+    medium: { cols: 2, rows: 1 },
+    large:  { cols: 2, rows: 2 },
+}
+
+// Tamanho padrão por tipo de widget
+export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
+    button: 'small',
+    stat: 'small',
+    timer: 'small',
+    text: 'small',
+    slider: 'medium',
+    media_player: 'medium',
+}
+
 export interface DeviceLayout {
     widgets: Widget[]
     columns: 2 | 3 | 4
+    rows?: number  // Limite de rows (ex: 4 para Raspberry Pi 800x480)
 }

@@ -1,4 +1,16 @@
+import type React from 'react'
+import type { WidgetType, WidgetSize } from 'shared-types'
 import { DeviceWidget } from '../widgets/DeviceWidget'
+
+const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
+  button: 'small', stat: 'small', timer: 'small',
+  text: 'small', slider: 'medium', media_player: 'medium',
+}
+const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
+  small: { cols: 1, rows: 1 },
+  medium: { cols: 2, rows: 1 },
+  large: { cols: 2, rows: 2 },
+}
 import { PLUGINS, SUGGESTIONS, type PendingWidget, type QuickAction, type WidgetData } from '../../types/desktop'
 
 type RightPanelProps = {
@@ -84,7 +96,7 @@ export function RightPanel({
 
           <div className="rounded-2xl overflow-hidden" style={{ background: '#0c0c0e', border: '1px solid #1a1a1e' }}>
             <div className="h-[340px] overflow-y-auto overflow-x-hidden p-2.5 nexus-scroll">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
                 {deviceWidgets.length === 0 ? (
                   <div className="col-span-2 flex items-center justify-center h-[300px] text-center">
                     <div>
@@ -94,9 +106,23 @@ export function RightPanel({
                     </div>
                   </div>
                 ) : (
-                  deviceWidgets.map(widget => (
-                    <DeviceWidget key={widget.id} widget={widget} />
-                  ))
+                  deviceWidgets.map(widget => {
+                    const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
+                    const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
+                    const spanStyle: React.CSSProperties = {}
+                    if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
+                      spanStyle.gridColumn = `${widget.gridColumn + 1} / span ${cols}`
+                      spanStyle.gridRow = `${widget.gridRow + 1} / span ${rows}`
+                    } else {
+                      if (cols > 1) spanStyle.gridColumn = `span ${cols}`
+                      if (rows > 1) spanStyle.gridRow = `span ${rows}`
+                    }
+                    return (
+                      <div key={widget.id} style={spanStyle}>
+                        <DeviceWidget widget={widget} />
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </div>

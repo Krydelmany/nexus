@@ -150,27 +150,42 @@ def _load_tool_schemas():
                 "name": "layout_reorder_widget",
                 "description": (
                     "Move um widget para uma posição diferente no grid do dispositivo. "
-                    "Posições nomeadas para grid de 2 colunas: 'top-left', 'top-right', "
-                    "'bottom-left', 'bottom-right', ou um índice numérico (base 0)."
+                    "Prefira usar coordenadas de grid (gridColumn, gridRow) para posicionamento preciso. "
+                    "Alternativamente, aceita posições nomeadas ('top-left', etc.) ou índice numérico para compatibilidade."
                 ),
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
                         "widget_id": {
                             "type": "STRING",
-                            "description": "O campo 'id' do widget a mover"
+                            "description": "O campo 'id' do widget a mover (ou '__last_added__' para o widget recém-criado)"
+                        },
+                        "gridColumn": {
+                            "type": "INTEGER",
+                            "description": "Coluna destino no grid (base 0). Ex: 0 = primeira coluna, 1 = segunda coluna"
+                        },
+                        "gridRow": {
+                            "type": "INTEGER",
+                            "description": "Linha destino no grid (base 0). Ex: 0 = primeira linha, 1 = segunda linha"
                         },
                         "position": {
                             "type": "STRING",
                             "description": (
-                                "Posição destino. Nomes para grid de 2 colunas: "
-                                "'top-left' (índice 0), 'top-right' (índice 1), "
-                                "'bottom-left' (índice 2), 'bottom-right' (índice 3). "
-                                "Ou um número como '0', '2', '5'."
+                                "(Legado) Posição destino por nome ou índice. "
+                                "'top-left' (0,0), 'top-right' (1,0), 'bottom-left' (0,1), 'bottom-right' (1,1). "
+                                "Prefira usar gridColumn/gridRow para maior precisão."
+                            )
+                        },
+                        "size": {
+                            "type": "STRING",
+                            "description": (
+                                "Tamanho do widget: 'small' (1×1), 'medium' (2×1), 'large' (2×2). "
+                                "Se omitido, mantém o tamanho atual. "
+                                "Pode ser combinado com gridColumn/gridRow ou usado sozinho para só redimensionar."
                             )
                         }
                     },
-                    "required": ["widget_id", "position"]
+                    "required": ["widget_id"]
                 }
             },
             "layout", "reorder_widget"
@@ -237,24 +252,53 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     - NUNCA peça ao usuário um widget_id. Você já tem os IDs de todos os widgets existentes em CURRENT LAYOUT WIDGETS.
       Quando o usuário referenciar um widget pelo tipo ou label (ex: "remove o timer", "muda o pomodoro"), identifique
       o ID correspondente no layout e use-o diretamente na tool call, sem perguntar nada ao usuário.
-    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica (ex: "adiciona em cima
-      na direita um monitor de clima"), chame a tool de criação do plugin E EM SEGUIDA chame layout_reorder_widget com
-      widget_id: "__last_added__" e a posição desejada. O token "__last_added__" é resolvido automaticamente para o ID
-      do widget recém-criado. Nunca deixe de fazer esse segundo call quando uma posição for solicitada.
+    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica OU com tamanho específico
+      (ex: "adiciona em cima na direita um monitor de clima grande"), chame a tool de criação do plugin E EM SEGUIDA
+      chame layout_reorder_widget com widget_id: "__last_added__", a posição e/ou tamanho desejados.
+      O token "__last_added__" é resolvido automaticamente para o ID do widget recém-criado.
+      Nunca deixe de fazer esse segundo call quando uma posição ou tamanho for solicitado.
+
+    SIZE MANAGEMENT RULES:
+    - Tamanhos disponíveis: 'small'=1×1, 'medium'=2×1 (padrão sliders/text/media), 'large'=2×2.
+    - Padrão por tipo: button/stat/timer → small; text/slider/media_player → medium.
+    - Para mudar tamanho de um widget existente, use layout_reorder_widget com 'size' (sozinho ou combinado com gridColumn/gridRow).
+    - Use 'large' quando o usuário pedir "grande", "destaque", "principal", ou para media player como foco único.
+    - Não mude tamanho sem intenção explícita do usuário.
+    - AO CRIAR com tamanho específico: siga o padrão acima de POSICIONAMENTO AO CRIAR.
     """
 
     # Injeta contexto do layout atual para que o LLM saiba os IDs dos widgets existentes
     import json as _json
+    from layout_ops import get_widget_size, DEFAULT_COLUMNS, DEFAULT_ROWS
+
     layout_context = ""
-    if current_layout and current_layout.get('widgets'):
-        widgets_summary = [
-            {"id": w.get("id"), "type": w.get("type"), "label": w.get("label")}
-            for w in current_layout.get("widgets", [])
-        ]
-        layout_context = (
-            "\n\nCURRENT LAYOUT WIDGETS (use these IDs for update/remove/reorder):\n"
-            + _json.dumps(widgets_summary, ensure_ascii=False)
-        )
+    if current_layout:
+        columns = current_layout.get('columns', DEFAULT_COLUMNS)
+        rows = current_layout.get('rows', DEFAULT_ROWS)
+        widgets = current_layout.get('widgets', [])
+
+        if widgets:
+            widgets_summary = []
+            for w in widgets:
+                summary = {
+                    "id": w.get("id"),
+                    "type": w.get("type"),
+                    "label": w.get("label"),
+                }
+                # Inclui posição se disponível
+                if w.get("gridColumn") is not None and w.get("gridRow") is not None:
+                    summary["position"] = f"({w['gridColumn']}, {w['gridRow']})"
+                # Inclui tamanho
+                summary["size"] = get_widget_size(w)
+                widgets_summary.append(summary)
+
+            layout_context = (
+                f"\n\nCURRENT LAYOUT (grid: {columns} columns × {rows} rows):\n"
+                f"Widgets:\n{_json.dumps(widgets_summary, ensure_ascii=False, indent=2)}\n"
+                f"Use these IDs for update/remove/reorder operations."
+            )
+        else:
+            layout_context = f"\n\nCURRENT LAYOUT: Empty grid ({columns} columns × {rows} rows). No widgets present."
 
     full_system_prompt = system_prompt + layout_context
 

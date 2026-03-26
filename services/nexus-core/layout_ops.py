@@ -13,6 +13,27 @@ WIDGET_TYPE_TO_PLUGIN = {
   'text': 'system_stats',
 }
 
+# Tamanho padrão por tipo de widget (colunas × rows)
+DEFAULT_WIDGET_SIZES = {
+  'button': 'small',
+  'stat': 'small',
+  'timer': 'small',
+  'text': 'small',
+  'slider': 'medium',
+  'media_player': 'medium',
+}
+
+# Dimensões de cada tamanho (cols, rows)
+SIZE_DIMENSIONS = {
+  'small': (1, 1),
+  'medium': (2, 1),
+  'large': (2, 2),
+}
+
+# Limites padrão do Raspberry Pi (800x480 com grid 2 colunas)
+DEFAULT_COLUMNS = 2
+DEFAULT_ROWS = 4
+
 
 def _find_widget_by_id(widgets: list, widget_id: str) -> tuple:
   """Retorna (índice, widget) para o widget_id fornecido, ou (-1, None) se não encontrado."""
@@ -20,6 +41,146 @@ def _find_widget_by_id(widgets: list, widget_id: str) -> tuple:
     if w.get('id') == widget_id:
       return i, w
   return -1, None
+
+
+def get_widget_size(widget: dict) -> str:
+  """Retorna o tamanho do widget (small/medium/large), inferindo do type se não especificado."""
+  if 'size' in widget:
+    return widget['size']
+  widget_type = widget.get('type', 'button')
+  return DEFAULT_WIDGET_SIZES.get(widget_type, 'small')
+
+
+def get_size_dimensions(size: str) -> tuple[int, int]:
+  """Retorna (cols, rows) para o tamanho especificado."""
+  return SIZE_DIMENSIONS.get(size, (1, 1))
+
+
+def build_occupied_grid(widgets: list, columns: int, rows: int) -> list[list[bool]]:
+  """
+  Constrói uma matriz 2D indicando quais células estão ocupadas.
+  Retorna grid[row][col] = True se ocupada.
+  """
+  grid = [[False for _ in range(columns)] for _ in range(rows)]
+
+  for w in widgets:
+    col = w.get('gridColumn')
+    row = w.get('gridRow')
+    if col is None or row is None:
+      continue
+
+    size = get_widget_size(w)
+    cols_span, rows_span = get_size_dimensions(size)
+
+    for r in range(row, min(row + rows_span, rows)):
+      for c in range(col, min(col + cols_span, columns)):
+        grid[r][c] = True
+
+  return grid
+
+
+def find_free_slot(grid: list[list[bool]], cols_needed: int, rows_needed: int, columns: int, rows: int) -> tuple[int, int] | None:
+  """
+  Encontra o primeiro slot livre que caiba um widget de tamanho cols_needed × rows_needed.
+  Retorna (col, row) ou None se não houver espaço.
+  """
+  for row in range(rows - rows_needed + 1):
+    for col in range(columns - cols_needed + 1):
+      # Verifica se todas as células necessárias estão livres
+      fits = True
+      for r in range(row, row + rows_needed):
+        for c in range(col, col + cols_needed):
+          if grid[r][c]:
+            fits = False
+            break
+        if not fits:
+          break
+      if fits:
+        return (col, row)
+  return None
+
+
+def auto_position_widget(widget: dict, layout: dict) -> dict:
+  """
+  Atribui posição automática ao widget se ele não tiver gridColumn/gridRow.
+  Modifica o widget in-place e retorna-o.
+  """
+  if widget.get('gridColumn') is not None and widget.get('gridRow') is not None:
+    return widget  # Já posicionado
+
+  columns = layout.get('columns', DEFAULT_COLUMNS)
+  rows = layout.get('rows', DEFAULT_ROWS)
+  widgets = layout.get('widgets', [])
+
+  # Infere tamanho se não especificado
+  if 'size' not in widget:
+    widget['size'] = get_widget_size(widget)
+
+  cols_needed, rows_needed = get_size_dimensions(widget['size'])
+
+  # Constrói grid de ocupação
+  grid = build_occupied_grid(widgets, columns, rows)
+
+  # Encontra slot livre
+  slot = find_free_slot(grid, cols_needed, rows_needed, columns, rows)
+
+  if slot:
+    widget['gridColumn'] = slot[0]
+    widget['gridRow'] = slot[1]
+  else:
+    # Sem espaço: coloca na posição 0,0 (vai sobrepor, mas não falha)
+    widget['gridColumn'] = 0
+    widget['gridRow'] = 0
+
+  return widget
+
+
+def check_collision(widget: dict, layout: dict, exclude_id: str | None = None) -> bool:
+  """
+  Verifica se o widget colide com algum outro no layout.
+  exclude_id permite ignorar um widget específico (usado em reorder).
+  Retorna True se há colisão.
+  """
+  columns = layout.get('columns', DEFAULT_COLUMNS)
+  rows = layout.get('rows', DEFAULT_ROWS)
+
+  col = widget.get('gridColumn', 0)
+  row = widget.get('gridRow', 0)
+  size = get_widget_size(widget)
+  cols_span, rows_span = get_size_dimensions(size)
+
+  widgets = [w for w in layout.get('widgets', []) if w.get('id') != exclude_id]
+  grid = build_occupied_grid(widgets, columns, rows)
+
+  for r in range(row, min(row + rows_span, rows)):
+    for c in range(col, min(col + cols_span, columns)):
+      if grid[r][c]:
+        return True
+
+  return False
+
+
+def normalize_widget_positions(layout: dict) -> dict:
+  """
+  Garante que todos os widgets tenham posições explícitas.
+  Usado na migração de layouts antigos.
+  """
+  layout = copy.deepcopy(layout)
+  widgets = layout.get('widgets', [])
+
+  # Processa widgets já posicionados primeiro
+  positioned = [w for w in widgets if w.get('gridColumn') is not None and w.get('gridRow') is not None]
+  unpositioned = [w for w in widgets if w.get('gridColumn') is None or w.get('gridRow') is None]
+
+  # Layout temporário com apenas os posicionados para calcular ocupação
+  temp_layout = {**layout, 'widgets': positioned}
+
+  for widget in unpositioned:
+    auto_position_widget(widget, temp_layout)
+    temp_layout['widgets'].append(widget)
+
+  layout['widgets'] = temp_layout['widgets']
+  return layout
 
 
 def _resolve_position(position: str, widget_count: int) -> int:
@@ -116,14 +277,58 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
 
   elif action == 'reorder_widget':
     widget_id = args.get('widget_id')
-    position = str(args.get('position', '0'))
     idx, widget = _find_widget_by_id(widgets, widget_id)
     if widget is None:
       return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado."}
-    target = _resolve_position(position, len(widgets))
-    widgets.pop(idx)
-    widgets.insert(target, widget)
-    summary = f"Movendo '{widget.get('label') or widget_id}' para posição {position}"
+
+    # Aplica mudança de tamanho se solicitada (antes de validar posição)
+    new_size = args.get('size')
+    size_note = ""
+    if new_size and new_size in SIZE_DIMENSIONS:
+      widget['size'] = new_size
+      size_note = f", tamanho {new_size}"
+
+    # Suporta tanto coordenadas de grid quanto posição nomeada/índice
+    grid_col = args.get('gridColumn')
+    grid_row = args.get('gridRow')
+
+    if grid_col is not None and grid_row is not None:
+      # Modo novo: coordenadas de grid explícitas
+      columns = layout_copy.get('columns', DEFAULT_COLUMNS)
+      rows = layout_copy.get('rows', DEFAULT_ROWS)
+
+      # Valida limites do grid (usando tamanho potencialmente novo)
+      size = get_widget_size(widget)
+      cols_span, rows_span = get_size_dimensions(size)
+
+      if grid_col < 0 or grid_col + cols_span > columns:
+        return {'status': 'error', 'message': f"Coluna {grid_col} fora dos limites (0-{columns - cols_span})."}
+      if grid_row < 0 or grid_row + rows_span > rows:
+        return {'status': 'error', 'message': f"Linha {grid_row} fora dos limites (0-{rows - rows_span})."}
+
+      # Verifica colisão com outros widgets
+      test_widget = {**widget, 'gridColumn': grid_col, 'gridRow': grid_row}
+      if check_collision(test_widget, layout_copy, exclude_id=widget_id):
+        return {'status': 'error', 'message': f"Posição ({grid_col}, {grid_row}) já está ocupada."}
+
+      widget['gridColumn'] = grid_col
+      widget['gridRow'] = grid_row
+      summary = f"Movendo '{widget.get('label') or widget_id}' para ({grid_col}, {grid_row}){size_note}"
+
+    elif args.get('position') is not None:
+      # Modo legado: posição nomeada ou índice (apenas reordena no array, mantém coordenadas)
+      position = str(args.get('position'))
+      target = _resolve_position(position, len(widgets))
+      widgets.pop(idx)
+      widgets.insert(target, widget)
+      summary = f"Movendo '{widget.get('label') or widget_id}' para posição {position}{size_note}"
+
+    elif new_size:
+      # Só redimensionamento, sem mover
+      summary = f"Redimensionando '{widget.get('label') or widget_id}' para {new_size}"
+
+    else:
+      return {'status': 'error', 'message': 'Nenhum destino ou tamanho fornecido.'}
 
   else:
     return {'status': 'error', 'message': f'Operação desconhecida: {action}'}
