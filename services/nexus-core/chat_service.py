@@ -69,13 +69,28 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         # --- Branch A: meta-tools de layout ---
         if namespace == 'layout':
             # Resolve token especial __last_added__ para o ID do widget recém-criado
-            if action == 'reorder_widget' and args.get('widget_id') == '__last_added__':
-                if last_new_widgets:
-                    args = {**args, 'widget_id': last_new_widgets[-1]['id']}
-                else:
-                    existing = result_payload.get('text_response', '') or ''
-                    result_payload['text_response'] = f"{existing}\n⚠️ Nenhum widget foi adicionado para reposicionar.".strip()
-                    continue
+            # Suportado em reorder_widget e swap_widgets (widget_id_a ou widget_id_b)
+            if action in ('reorder_widget', 'swap_widgets'):
+                needs_last = (
+                    (action == 'reorder_widget' and args.get('widget_id') == '__last_added__')
+                    or (action == 'swap_widgets' and args.get('widget_id_a') == '__last_added__')
+                    or (action == 'swap_widgets' and args.get('widget_id_b') == '__last_added__')
+                )
+                if needs_last:
+                    if last_new_widgets:
+                        last_id = last_new_widgets[-1]['id']
+                        if action == 'reorder_widget':
+                            args = {**args, 'widget_id': last_id}
+                        else:
+                            args = {
+                                **args,
+                                'widget_id_a': last_id if args.get('widget_id_a') == '__last_added__' else args['widget_id_a'],
+                                'widget_id_b': last_id if args.get('widget_id_b') == '__last_added__' else args['widget_id_b'],
+                            }
+                    else:
+                        existing = result_payload.get('text_response', '') or ''
+                        result_payload['text_response'] = f"{existing}\n⚠️ Nenhum widget foi adicionado para reposicionar.".strip()
+                        continue
 
             # change_weather_city é assíncrono (chama o plugin internamente)
             if action == 'change_weather_city':

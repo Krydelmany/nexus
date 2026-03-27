@@ -81,7 +81,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   }, [chatHistory, isGenerating])
 
   const handleSend = async () => {
-    if (!promptInput.trim() || isGenerating) return
+    if (!promptInput.trim() || isGenerating || pendingActions.length > 0) return
     const userMsg = promptInput.trim()
     setPromptInput('')
 

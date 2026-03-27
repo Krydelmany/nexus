@@ -324,6 +324,10 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     TROCA DE POSIÇÃO:
     - Para trocar dois widgets de lugar, use SEMPRE layout_swap_widgets com os IDs dos dois widgets.
     - NUNCA tente fazer swap com duas chamadas de layout_reorder_widget — use a tool dedicada.
+    - COLISÃO AO CRIAR/MOVER: Se o usuário pedir para criar ou mover um widget para uma posição que já está ocupada,
+      NÃO retorne erro. Identifique qual widget ocupa aquela posição em CURRENT LAYOUT WIDGETS e use
+      layout_swap_widgets para trocar os dois automaticamente — sem perguntar ao usuário.
+      Para widget recém-criado, use "__last_added__" como widget_id_a em layout_swap_widgets.
 
     FOCO E ORGANIZAÇÃO INTELIGENTE:
     - Se o usuário pedir "modo foco em X", "quero ver mais X", "destaque X":
