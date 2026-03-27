@@ -79,10 +79,23 @@ export function useDesktopController() {
         })
         if (res.ok) {
           setDeviceWidgets(action.layoutUpdate.layout.widgets)
+          // Informa o histórico de chat para o LLM saber que a ação foi aplicada
+          addMessage({
+            role: 'model',
+            content: `✅ Ação aplicada: ${action.actionName}`,
+            type: 'system',
+          })
         }
       } catch (e) {
         console.error('Failed to push update', e)
       }
+    } else if (!approved && action) {
+      // Registra a rejeição para evitar que o LLM pense que o widget ainda existe
+      addMessage({
+        role: 'model',
+        content: `✕ Ação rejeitada pelo usuário: ${action.actionName}`,
+        type: 'system',
+      })
     }
   }
 

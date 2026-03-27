@@ -1,5 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
 /* ============================================================
    NEXUS DESIGN - Dark Theme
@@ -36,7 +36,7 @@
   --stat-cyan: #22D3EE;
 
   /* Typography */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
   /* Layout */
@@ -45,8 +45,6 @@
 
 html {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
@@ -63,7 +61,7 @@ body {
 #root {
   height: 100vh;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
 }
 
 /* ============================================================
@@ -206,11 +204,16 @@ body {
 }
 
 /* ============================================================
-   CHAT INPUT FOCUS
+   CHAT INPUT
    ============================================================ */
 .chat-input-ring:focus-within {
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+.chat-input::placeholder {
+  opacity: 0.35 !important;
+  font-weight: 400;
 }
 
 /* ============================================================
@@ -237,6 +240,125 @@ body {
 .widget-spotify:hover .spotify-progress-dot {
   opacity: 1;
 }
+
+/* ============================================================
+   PROTOTYPE ANIMATIONS
+   ============================================================ */
+
+/* LED accent line at bottom of device frame */
+@keyframes led {
+  0%, 100% { opacity: 0.25; width: 50px; }
+  50%       { opacity: 0.65; width: 64px; }
+}
+
+/* Violet glow pulse (badge dot) */
+@keyframes pulseV {
+  0%, 100% { box-shadow: 0 0 6px #A855F7; }
+  50%       { box-shadow: 0 0 14px #A855F7; }
+}
+
+/* Amber dot pulse (pending action indicator) */
+@keyframes pulseA {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.4; transform: scale(1.6); }
+}
+
+/* Message slide-in */
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Theme change flash */
+@keyframes themeIn {
+  from { opacity: 0.7; }
+  to   { opacity: 1; }
+}
+
+/* "PROCESSANDO" label pulse */
+@keyframes thinkingLabel {
+  0%, 100% { opacity: 0.4; }
+  50%       { opacity: 1; }
+}
+
+/* NexusLogo — thinking state */
+@keyframes logoCenter {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.7; }
+}
+@keyframes logoCenterIdle {
+  0%, 100% { opacity: 0.9; }
+  50%       { opacity: 0.6; }
+}
+@keyframes logoHalo {
+  0%   { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+@keyframes logoNode {
+  0%, 100% { fill-opacity: 0.4; }
+  50%       { fill-opacity: 1; }
+}
+@keyframes logoNodeIdle {
+  0%, 100% { fill-opacity: 0.5; }
+  50%       { fill-opacity: 0.8; }
+}
+@keyframes logoLine {
+  0%, 100% { opacity: 0.15; }
+  50%       { opacity: 0.7; }
+}
+@keyframes logoParticle {
+  0%, 100% { opacity: 0; }
+  20%, 80% { opacity: 0.8; }
+  50%       { opacity: 1; }
+}
+
+/* Plugin icon animations */
+@keyframes timerRing {
+  from { stroke-dashoffset: 31.4; }
+  to   { stroke-dashoffset: -31.4; }
+}
+@keyframes signalBar {
+  0%, 100% { opacity: 0.4; }
+  50%       { opacity: 1; }
+}
+@keyframes eq {
+  0%, 100% { height: 3px; }
+  50%       { height: 11px; }
+}
+@keyframes actBar {
+  0%, 100% { opacity: 0.5; transform: scaleY(0.7); }
+  50%       { opacity: 1; transform: scaleY(1); }
+}
+
+/* System Status Badge Animations */
+@keyframes drawStroke {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes glitchRot {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3deg); }
+  75% { transform: rotate(3deg); }
+}
+@keyframes spinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Sidebar nav hover */
+.nav-btn {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Input focus with violet glow */
+.input-focus:focus-within {
+  border-color: rgba(168, 85, 247, 0.35) !important;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.07) !important;
+}
+
+/* Custom scrollbar for nscroll class */
+.nscroll::-webkit-scrollbar { width: 3px; }
+.nscroll::-webkit-scrollbar-track { background: transparent; }
+.nscroll::-webkit-scrollbar-thumb { background: #444442; border-radius: 2px; }
 
 /* ============================================================
    REDUCED MOTION

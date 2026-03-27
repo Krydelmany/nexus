@@ -112,23 +112,44 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         return
       }
 
-      if (data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
-      }
-
       const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
+
       const computedLayout = data.resulting_layout || (allWidgets ? {
         version: '1.0',
         layout: { columns: 2, widgets: allWidgets }
       } : null)
 
-      if (!computedLayout) return
-
-      if (allWidgets && allWidgets.length > 0 && !data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
+      if (!computedLayout) {
+        if (data.text_response) {
+          setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
+        }
+        return
       }
 
       const summary = buildActionSummary(data, allWidgets)
+      const pendingId = String(Date.now())
+
+      if (data.text_response) {
+        const hasPending = !!allWidgets && !data.auto_approve
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: data.text_response,
+          type: hasPending ? ('widget' as const) : undefined,
+          widgetName: hasPending ? summary : undefined,
+          pendingId: hasPending ? pendingId : undefined,
+        }])
+      }
+
+      if (allWidgets && allWidgets.length > 0 && !data.text_response) {
+        const hasPending = !data.auto_approve
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: buildWidgetAutoMsg(data, allWidgets),
+          type: 'widget' as const,
+          widgetName: summary,
+          pendingId: hasPending ? pendingId : undefined,
+        }])
+      }
 
       if (data.auto_approve) {
         try {
@@ -148,7 +169,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         }
       } else {
         setPendingActions(prev => [{
-          id: String(Date.now()),
+          id: pendingId,
           actionName: summary,
           layoutUpdate: computedLayout,
           timestamp: new Date().toISOString(),

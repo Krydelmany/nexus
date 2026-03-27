@@ -1,5 +1,7 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
+export type NavPage = 'dashboard' | 'metrics'
+
 export type PendingWidget = {
   id: string
   actionName: string
@@ -12,18 +14,14 @@ export type ChatMessage = {
   role: 'user' | 'model'
   content: string
   isError?: boolean
+  type?: 'widget' | 'system'
+  widgetName?: string
+  pendingId?: string
 }
 
 export type WidgetData = Widget
 
 export type QuickAction = { namespace: string; action: string; args: Record<string, unknown> }
-
-export const PLUGINS = [
-  { name: 'Timer', color: 'bg-amber-500' },
-  { name: 'System', color: 'bg-blue-500' },
-  { name: 'Media', color: 'bg-green-500' },
-  { name: 'HTTP Monitor', color: 'bg-cyan-500' },
-]
 
 export const SUGGESTIONS: { icon: string; text: string; quickAction: QuickAction }[] = [
   { icon: '🎵', text: 'Controle de Mídia', quickAction: { namespace: 'media', action: 'create', args: {} } },
