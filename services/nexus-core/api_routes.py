@@ -1,5 +1,5 @@
 import time
-from typing import List
+from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel
 
@@ -22,13 +22,18 @@ class QuickActionRequest(BaseModel):
   args: dict = {}
 
 
+class UpdateConfigRequest(BaseModel):
+  version: str = '1.0'
+  layout: dict   # estrutura validada em runtime por validate_widget nas camadas inferiores
+
+
 class ChatMessage(BaseModel):
-  role: str
+  role: Literal['user', 'model']
   content: str
 
 
 class ChatRequest(BaseModel):
-  history: List[ChatMessage]
+  history: list[ChatMessage]
 
 
 def register_api_routes(app: FastAPI, sio, ctx):
@@ -37,13 +42,12 @@ def register_api_routes(app: FastAPI, sio, ctx):
     return read_metrics(tail=tail)
 
   @app.post('/api/update_config')
-  async def update_config(payload: dict):
-    # This REST endpoint allows the Desktop to trigger an approved global layout update to the Devices
+  async def update_config(payload: UpdateConfigRequest):
     ctx.logger.info('Broadcasting config_update to devices...')
-    layout = payload.get('layout')
+    layout = payload.layout
     await _apply_layout(ctx, sio, layout)
     log_event('layout_applied',
-              widget_count=len((layout or {}).get('widgets', [])))
+              widget_count=len(layout.get('widgets', [])))
     return {'status': 'ok', 'message': 'Broadcast sent'}
 
   @app.post('/api/quick_action')
@@ -87,7 +91,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
     ctx.logger.info(f'Received LLM chat history with {len(req.history)} messages')
     t_start = time.perf_counter()
     try:
-      history_dicts = [msg.dict() for msg in req.history]
+      history_dicts = [msg.model_dump() for msg in req.history]
       result = await process_chat_request(history_dicts, ctx)
 
       t_total_ms = int((time.perf_counter() - t_start) * 1000)

@@ -3,7 +3,8 @@ import time
 from contextlib import asynccontextmanager
 from layout_ops import WIDGET_TYPE_TO_PLUGIN
 from layout_store import load_layout
-from metrics import log_event
+from metrics import log_event, start_writer as start_metrics_writer
+from llm_trace import start_writer as start_trace_writer
 
 
 async def tick_loop(ctx, sio):
@@ -54,6 +55,10 @@ async def tick_loop(ctx, sio):
 def create_lifespan(sio, ctx):
   @asynccontextmanager
   async def lifespan(app):
+    # Inicia writers assíncronos de métricas e trace (fora do caminho crítico dos requests)
+    metrics_task = start_metrics_writer()
+    trace_task = start_trace_writer()
+
     # Carrega layout salvo do disco (se existir)
     loaded_layout = load_layout()
     if loaded_layout:
@@ -63,8 +68,10 @@ def create_lifespan(sio, ctx):
       ctx.logger.info('Nenhum layout salvo encontrado. Iniciando com layout vazio.')
 
     ctx.logger.info('Starting background tick loop...')
-    task = asyncio.create_task(tick_loop(ctx, sio))
+    tick_task = asyncio.create_task(tick_loop(ctx, sio))
     yield
-    task.cancel()
+    tick_task.cancel()
+    metrics_task.cancel()
+    trace_task.cancel()
 
   return lifespan

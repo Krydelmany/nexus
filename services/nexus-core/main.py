@@ -9,6 +9,7 @@ from logger import setup_logger
 from plugins import AVAILABLE_PLUGINS
 from runtime import create_lifespan
 from socket_handlers import register_socket_handlers
+from layout_ops import register_plugins
 
 logger = setup_logger()
 
@@ -18,6 +19,9 @@ for PluginClass in AVAILABLE_PLUGINS:
     plugin_instance = PluginClass()
     plugins[plugin_instance.namespace] = plugin_instance
     logger.info(f"Loaded Plugin: {plugin_instance.namespace}")
+
+# Deriva WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES das propriedades dos plugins
+register_plugins(plugins)
 
 sio = socketio.AsyncServer(cors_allowed_origins='*', async_mode='asgi')
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)

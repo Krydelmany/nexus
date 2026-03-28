@@ -5,6 +5,14 @@ class SystemStatsPlugin(BasePlugin):
     @property
     def namespace(self) -> str:
         return 'system_stats'
+
+    @property
+    def widget_type(self) -> str:
+        return 'text'
+
+    @property
+    def is_singleton(self) -> bool:
+        return True
         
     def get_tool_schema(self) -> dict:
         return {

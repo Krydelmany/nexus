@@ -24,6 +24,14 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
     onde o COM apartment é limpo e os callbacks são entregues corretamente.
     """
 
+    @property
+    def widget_type(self) -> str:
+        return 'media_player'
+
+    @property
+    def is_singleton(self) -> bool:
+        return True
+
     def __init__(self):
         super().__init__()
         self._manager = None
