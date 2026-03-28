@@ -3,7 +3,7 @@ import { io, type Socket } from 'socket.io-client'
 import type { WidgetData } from '../types/desktop'
 import type { ConfigUpdatePayload } from 'shared-types'
 
-const SERVER_URL = 'http://localhost:8000'
+const SERVER_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
 
 export function useSocketConnection(onConfigUpdate: (widgets: WidgetData[]) => void) {
   const [connected, setConnected] = useState(false)

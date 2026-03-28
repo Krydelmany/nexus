@@ -449,7 +449,7 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 - **change_weather_city invisível:** TODO em `layout_ops.py:148` — operação não deve gerar card de aprovação
 
 ### Dívida técnica
-- `SERVER_URL = 'http://localhost:8000'` hardcoded em `useSocketConnection.ts`, `useChatService.ts` e `useDesktopController.ts` e `useDeviceController.ts` — mover para variável de ambiente Vite (`VITE_BACKEND_URL`)
+- `VITE_BACKEND_URL` configurado via `.env` em `apps/device/` e `apps/desktop/`. Default: `http://localhost:8000`. Para rodar com backend no Pi, editar o `.env` ou usar o `.env.pi` como template (`cp apps/device/.env.pi apps/device/.env`)
 - Testes unitários existem apenas para `mediaProgressLogic.ts` — expandir cobertura para `layout_ops.py` e `chat_service.py`
 - `desktop.ts`: `layoutUpdate: any` no tipo `PendingWidget` — fortalecer para `ConfigUpdatePayload`
 

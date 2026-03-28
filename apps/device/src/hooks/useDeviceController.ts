@@ -8,7 +8,7 @@ export function useDeviceController() {
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    const s = io('http://localhost:8000')
+    const s = io(import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000')
     socketRef.current = s
 
     s.on('connect', () => {
