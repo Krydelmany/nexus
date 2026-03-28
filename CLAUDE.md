@@ -412,6 +412,7 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 - `GET /api/metrics?tail=2000` — retorna stats agregados por tipo
 - `MetricsPanel.tsx` — dashboard no desktop, atualiza a cada 15s
 - `scripts/analyze_metrics.py` — análise via CLI
+- `scripts/smtc_scanner.py` — debug/monitoramento do SMTC (Windows-only, não é teste unitário)
 
 ### Pitfall
 

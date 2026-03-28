@@ -143,28 +143,34 @@ def test_write_trace_never_raises_on_bad_input(tmp_path):
 
 
 def test_write_trace_increments_counter(tmp_path):
+    # write_trace é fire-and-forget: enfileira na asyncio.Queue sem escrever em disco.
+    # Verificamos que o contador foi incrementado e que os itens foram enfileirados.
     import llm_trace
-    original = llm_trace._LOG_FILE
     original_counter = llm_trace._request_counter
-    llm_trace._LOG_FILE = tmp_path / "llm_trace.log"
+    queue_size_before = llm_trace._queue.qsize()
     llm_trace._request_counter = 0
     try:
         kwargs = _sample_trace_kwargs(tmp_path)
         llm_trace.write_trace(**kwargs)
         llm_trace.write_trace(**kwargs)
-        content = (tmp_path / "llm_trace.log").read_text()
-        assert "REQUEST #1" in content
-        assert "REQUEST #2" in content
+        assert llm_trace._request_counter == 2
+        assert llm_trace._queue.qsize() == queue_size_before + 2
     finally:
-        llm_trace._LOG_FILE = original
         llm_trace._request_counter = original_counter
+        # Drena os itens que inserimos para não vazar entre testes
+        for _ in range(2):
+            try:
+                llm_trace._queue.get_nowait()
+            except Exception:
+                pass
 
 
-def test_write_trace_thread_safety(tmp_path):
+def test_write_trace_never_raises_concurrently(tmp_path):
+    # write_trace é chamado do event loop async (single-threaded em produção).
+    # Garante apenas que não levanta exceção se chamado de múltiplos contextos.
     import llm_trace
-    original = llm_trace._LOG_FILE
     original_counter = llm_trace._request_counter
-    llm_trace._LOG_FILE = tmp_path / "llm_trace.log"
+    queue_size_before = llm_trace._queue.qsize()
     llm_trace._request_counter = 0
     errors = []
     try:
@@ -180,10 +186,12 @@ def test_write_trace_thread_safety(tmp_path):
         for t in threads:
             t.join()
 
-        assert not errors, f"Erros em threads: {errors}"
-        content = (tmp_path / "llm_trace.log").read_text()
-        # 10 blocos devem ter sido escritos
-        assert content.count("REQUEST #") == 10
+        assert not errors, f"write_trace levantou exceção: {errors}"
+        assert llm_trace._queue.qsize() == queue_size_before + 10
     finally:
-        llm_trace._LOG_FILE = original
         llm_trace._request_counter = original_counter
+        for _ in range(10):
+            try:
+                llm_trace._queue.get_nowait()
+            except Exception:
+                pass

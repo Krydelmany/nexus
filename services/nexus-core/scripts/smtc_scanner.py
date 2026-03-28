@@ -3,8 +3,8 @@ import time
 from pathlib import Path
 import sys
 
-# Adiciona o diretório do plugin ao path para podermos importar
-sys.path.append(str(Path(__file__).parent))
+# Adiciona o diretório raiz do nexus-core ao path para podermos importar os plugins
+sys.path.append(str(Path(__file__).parent.parent))
 
 from plugins.media_control.session import SMTCMixin
 from plugins.media_control.state import StateMixin
