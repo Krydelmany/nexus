@@ -26,6 +26,40 @@ type WidgetData = {
   [key: string]: any
 }
 
+type DesktopNotification = {
+  id: string
+  title: string
+  message: string
+  level: 'info' | 'warning' | 'error' | 'success'
+  ttl: number
+  remaining_ttl: number
+}
+
+function showSystemNotification(notification: DesktopNotification) {
+  if (!('Notification' in window)) return
+
+  const trigger = () => {
+    new Notification(notification.title, {
+      body: notification.message,
+      icon: '/favicon.ico',
+      tag: notification.id,
+    })
+  }
+
+  if (Notification.permission === 'granted') {
+    trigger()
+    return
+  }
+
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().then((permission) => {
+      if (permission === 'granted') {
+        trigger()
+      }
+    }).catch(() => {})
+  }
+}
+
 // ============================================================
 // Plugin metadata for plugin badges
 // ============================================================
@@ -64,6 +98,13 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [chatHistory, isGenerating])
 
+  // Solicita permissão para notificações nativas
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {})
+    }
+  }, [])
+
   // Socket.IO
   useEffect(() => {
     const s = io('http://localhost:8000')
@@ -82,7 +123,15 @@ export default function App() {
       }
     })
 
-    return () => { s.disconnect() }
+    s.on('notification_push', (notification: DesktopNotification) => {
+      console.log('Desktop recebeu notification_push', notification)
+      showSystemNotification(notification)
+    })
+
+    return () => {
+      s.off('notification_push')
+      s.disconnect()
+    }
   }, [])
 
   // ========================================
