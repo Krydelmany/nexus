@@ -3,10 +3,27 @@ import { io, Socket } from 'socket.io-client'
 import type { DeviceLayout, Widget, ActionPayload } from 'shared-types'
 import './index.css'
 
+interface Notification {
+  id: string
+  title: string
+  message: string
+  level: 'info' | 'warning' | 'error' | 'success'
+  ttl: number
+  remaining_ttl: number
+}
+
 export default function App() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const [socket, setSocket] = useState<Socket | null>(null)
   const [connected, setConnected] = useState(false)
+  const [notifications, setNotifications] = useState<Notification[]>([])
+
+  // Solicita permissão para notificações nativas do browser
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission()
+    }
+  }, [])
 
   useEffect(() => {
     const s = io('http://localhost:8000')
@@ -22,6 +39,27 @@ export default function App() {
       if (payload && payload.layout) {
         setLayout(payload.layout)
       }
+    })
+
+    s.on('notification_push', (notification: Notification) => {
+      console.log('Received notification_push', notification)
+
+      // Tenta notificação nativa do browser
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(notification.title, {
+          body: notification.message,
+          icon: '/favicon.ico',
+          tag: notification.id
+        })
+      }
+
+      // Adiciona notificação ao estado para toast in-app
+      setNotifications(prev => [...prev, notification])
+
+      // Remove notificação após TTL
+      setTimeout(() => {
+        setNotifications(prev => prev.filter(n => n.id !== notification.id))
+      }, notification.ttl * 1000)
     })
 
     s.on('disconnect', () => setConnected(false))
@@ -40,6 +78,13 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen" style={{ background: 'var(--bg)' }}>
+      {/* Toast container para notificações */}
+      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+        {notifications.map(notif => (
+          <NotificationToast key={notif.id} notification={notif} />
+        ))}
+      </div>
+
       {/* Screen content */}
       <div className="flex-1 overflow-y-auto nexus-scroll p-2.5">
         {!layout ? (
@@ -70,6 +115,64 @@ export default function App() {
         <span className="text-[10px]" style={{ color: 'var(--text-disabled)', fontFamily: 'var(--font-mono)' }}>
           {layout ? `${layout.widgets.length} widget${layout.widgets.length !== 1 ? 's' : ''}` : '—'}
         </span>
+      </div>
+    </div>
+  )
+}
+
+// ============================================================
+// Notification Toast
+// ============================================================
+function NotificationToast({ notification }: { notification: Notification }) {
+  const levelConfig = {
+    info: { color: 'var(--cpu-blue)', icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+      </svg>
+    )},
+    success: { color: 'var(--success)', icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    )},
+    warning: { color: 'var(--timer-orange)', icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+    )},
+    error: { color: 'var(--error)', icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+      </svg>
+    )},
+  }
+
+  const config = levelConfig[notification.level]
+
+  return (
+    <div
+      className="rounded-xl p-3 border animate-slide-in-right"
+      style={{
+        background: 'linear-gradient(180deg, var(--surface-1) 0%, var(--surface-2) 100%)',
+        borderColor: 'rgba(255,255,255,0.06)',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+        minWidth: '280px',
+        maxWidth: '320px'
+      }}
+    >
+      <div className="flex items-start gap-2.5">
+        <div className="shrink-0 mt-0.5" style={{ color: config.color }}>
+          {config.icon}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[11px] font-medium mb-1.5" style={{ color: 'var(--text-primary)' }}>
+            {notification.title}
+          </div>
+          <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            {notification.message}
+          </div>
+        </div>
       </div>
     </div>
   )
