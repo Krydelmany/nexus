@@ -48,7 +48,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
   const content = dynamicContent ?? widget.content
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

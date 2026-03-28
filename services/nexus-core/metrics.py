@@ -8,7 +8,14 @@ Uso:
     from metrics import log_event, read_metrics
     log_event("llm_call", t_llm_ms=1200, plugin="timer", action="create")
     data = read_metrics(tail=500)
+
+I/O assíncrono:
+    log_event() é fire-and-forget: enfileira o evento numa asyncio.Queue.
+    O writer em background (_metric_writer) drena a queue e escreve em disco,
+    fora do caminho crítico dos requests.
+    Chamar start_writer() no lifespan do servidor para ativar.
 """
+import asyncio
 import json
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -16,21 +23,56 @@ from pathlib import Path
 
 _LOG_FILE = Path(__file__).parent / "logs" / "metrics.jsonl"
 
+# Queue assíncrona — criada no nível de módulo, compatível com Python 3.10+
+# sem necessidade de loop ativo na criação.
+_queue: asyncio.Queue = asyncio.Queue()
+
 
 def log_event(event_type: str, **data) -> None:
-    """Appenda um evento ao metrics.jsonl. Nunca lança exceção."""
+    """
+    Enfileira um evento para escrita assíncrona. Nunca lança exceção.
+    Fire-and-forget: retorna imediatamente, sem I/O de disco.
+    """
     try:
-        _LOG_FILE.parent.mkdir(exist_ok=True)
         entry = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "type": event_type,
             **data,
         }
-        with open(_LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        _queue.put_nowait(entry)
     except Exception:
         # Métricas nunca devem quebrar o sistema principal
         pass
+
+
+async def _metric_writer() -> None:
+    """Coroutine em background: drena a queue e escreve em disco."""
+    _LOG_FILE.parent.mkdir(exist_ok=True)
+    while True:
+        try:
+            entry = await _queue.get()
+            if entry is None:  # sentinel de shutdown
+                break
+            with open(_LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            pass
+        finally:
+            try:
+                _queue.task_done()
+            except Exception:
+                pass
+
+
+def start_writer() -> asyncio.Task:
+    """
+    Inicia o writer assíncrono de métricas.
+    Deve ser chamado a partir de um contexto async (ex: lifespan do servidor).
+    Retorna a Task para que o chamador possa cancelá-la no shutdown.
+    """
+    return asyncio.create_task(_metric_writer(), name="metrics-writer")
 
 
 # --- Leitura e agregação ---
@@ -79,6 +121,7 @@ def read_metrics(tail: int = 2000) -> dict:
     ticks = by_type.get("tick_cycle", [])
     health = by_type.get("api_health", [])
     applied = by_type.get("layout_applied", [])
+    layout_changes = by_type.get("layout_change", [])
 
     # --- LLM ---
     llm_ok = [e for e in llm if not e.get("error")]
@@ -179,6 +222,19 @@ def read_metrics(tail: int = 2000) -> dict:
                 ],
                 key=lambda x: -(x["ok"] + x["fail"])
             ),
+        },
+        "layout": {
+            "total": len(layout_changes),
+            "op_counts": dict(
+                sorted(
+                    {
+                        op: sum(1 for e in layout_changes if e.get("operation") == op)
+                        for op in {e.get("operation") for e in layout_changes if e.get("operation")}
+                    }.items(),
+                    key=lambda x: -x[1],
+                )
+            ),
+            "last_state": layout_changes[-1].get("widgets") if layout_changes else None,
         },
         "recent_events": events[-20:][::-1],
     }

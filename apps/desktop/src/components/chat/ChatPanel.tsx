@@ -5,6 +5,7 @@ type ChatPanelProps = {
   connected: boolean
   chatHistory: ChatMessage[]
   isGenerating: boolean
+  hasPending: boolean
   promptInput: string
   setPromptInput: (value: string) => void
   handleSend: () => Promise<void>
@@ -16,6 +17,7 @@ export function ChatPanel({
   connected,
   chatHistory,
   isGenerating,
+  hasPending,
   promptInput,
   setPromptInput,
   handleSend,
@@ -82,21 +84,27 @@ export function ChatPanel({
       </div>
 
       <div className="px-6 py-3 border-t shrink-0" style={{ borderColor: 'var(--border)' }}>
+        {hasPending && (
+          <p className="text-[11px] mb-2 text-center" style={{ color: 'var(--text-tertiary)' }}>
+            Aprove ou rejeite a ação pendente antes de continuar.
+          </p>
+        )}
         <div className="flex items-center gap-3 rounded-xl px-4 py-1 border chat-input-ring" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
           <input
             type="text"
-            placeholder="Descreva o que deseja configurar..."
+            placeholder={hasPending ? 'Aguardando aprovação...' : 'Descreva o que deseja configurar...'}
             className="flex-1 bg-transparent border-none outline-none text-sm py-2"
             style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-sans)' }}
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleSend()}
+            disabled={hasPending}
           />
           <button
             onClick={handleSend}
-            disabled={isGenerating || !promptInput.trim()}
+            disabled={isGenerating || hasPending || !promptInput.trim()}
             className="w-9 h-9 flex items-center justify-center rounded-lg shrink-0 transition-colors hover:translate-x-0.5"
-            style={{ color: promptInput.trim() ? 'var(--accent)' : 'var(--text-tertiary)' }}
+            style={{ color: (promptInput.trim() && !hasPending) ? 'var(--accent)' : 'var(--text-tertiary)' }}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="5" y1="12" x2="19" y2="12" />

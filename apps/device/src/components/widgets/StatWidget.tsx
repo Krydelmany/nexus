@@ -4,7 +4,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
   const isLoading = widget.value === '--'
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col relative overflow-hidden"
+    <div className="widget-card h-full rounded-xl p-3.5 border flex flex-col relative overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="absolute top-2.5 right-3">
         <span className="relative flex h-1.5 w-1.5">

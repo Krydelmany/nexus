@@ -54,6 +54,11 @@ cd apps/desktop && npx tsc --noEmit
 # Testes unitários (device app):
 cd apps/device && npx vitest run
 cd apps/device && npx vitest run src/__tests__/mediaProgressLogic.test.ts
+
+# Testes unitários (backend Python):
+cd services/nexus-core
+source .venv/bin/activate
+python -m pytest tests/test_layout_grid.py tests/test_layout_ops.py -v
 ```
 
 ### Atualização de dependências
@@ -126,9 +131,14 @@ nexus/
         ├── socket_handlers.py     # eventos: register, button_press, disconnect
         ├── api_routes.py          # REST: /api/chat, /api/update_config, /api/quick_action
         ├── chat_service.py        # orquestração: LLM → plugin → layout ops
-        ├── llm.py                 # Gemini Function Calling + meta-tools
-        ├── layout_ops.py          # manipulação de widgets (WIDGET_TYPE_TO_PLUGIN aqui)
+        ├── llm.py                 # Gemini Function Calling + meta-tools de layout
+        ├── layout_ops.py          # operações de layout (update/remove/reorder/swap)
+        ├── layout_grid.py         # algoritmos puros de grid (posicionamento, colisão)
         ├── layout_store.py        # persistência atômica em layout.json
+        ├── widget_models.py       # TypedDicts Python + validate_widget()
+        ├── prompts/
+        │   ├── __init__.py
+        │   └── system_prompt.py   # SYSTEM_PROMPT, build_layout_context(), build_full_prompt()
         └── plugins/
             ├── base.py            # classe abstrata BasePlugin
             ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
@@ -196,6 +206,12 @@ class BasePlugin:
     @property
     def namespace(self) -> str: ...          # identificador único, ex: 'timer'
 
+    @property
+    def widget_type(self) -> str | None: ... # tipo de widget gerado, ex: 'timer' (None se não gera widget)
+
+    @property
+    def is_singleton(self) -> bool: ...      # True = só pode existir um no layout
+
     def get_tool_schema(self) -> dict: ...   # schema JSON para Function Calling
 
     async def execute(self, action: str, args: dict) -> dict: ...
@@ -206,21 +222,15 @@ class BasePlugin:
 
 ### Como criar um novo plugin
 1. Crie `services/nexus-core/plugins/meu_plugin.py` herdando de `BasePlugin`
-2. Implemente `namespace`, `get_tool_schema()` e `execute()`
+2. Implemente `namespace`, `widget_type`, `is_singleton`, `get_tool_schema()` e `execute()`
 3. Se precisar de atualização em tempo real, implemente `on_tick(widget)`
 4. Registre em `plugins/__init__.py`:
    ```python
    from .meu_plugin import MeuPlugin
    AVAILABLE_PLUGINS = [..., MeuPlugin]
    ```
-5. Se for um novo tipo de widget, adicione em `layout_ops.py`:
-   ```python
-   WIDGET_TYPE_TO_PLUGIN = {
-       ...,
-       'meu_tipo': 'meu_namespace',
-   }
-   ```
-6. Se for um tipo que só pode existir uma vez no layout (ex: media, system_stats), adicione a `SINGLETON_NAMESPACES` em `layout_ops.py`
+
+`WIDGET_TYPE_TO_PLUGIN` e `SINGLETON_NAMESPACES` em `layout_ops.py` são construídos automaticamente em startup via `register_plugins()` — **não editar manualmente**.
 
 ### Plugins ativos
 
@@ -232,23 +242,10 @@ class BasePlugin:
 | `http_monitor` | `http_monitor.py` | `type: stat` | sim — HTTP polling |
 | `weather` | `weather.py` | `type: stat` | não |
 
-### WIDGET_TYPE_TO_PLUGIN (em `layout_ops.py`, NÃO em `main.py`)
-```python
-WIDGET_TYPE_TO_PLUGIN = {
-    'timer': 'timer',
-    'stat': 'http_monitor',
-    'media_player': 'media',
-    'text': 'system_stats',
-}
-```
+### WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES
+Ambos os dicts em `layout_ops.py` são populados automaticamente em startup por `register_plugins()` (chamado em `main.py`), derivando das propriedades `widget_type` e `is_singleton` de cada plugin. **Não editar manualmente.**
 
-Um widget pode sobrescrever com `widget['_source_plugin'] = 'namespace'`.
-
-### SINGLETON_NAMESPACES (em `layout_ops.py`)
-```python
-SINGLETON_NAMESPACES = {'media', 'system_stats', 'timer'}
-```
-Plugins singleton não podem ter duplicatas no layout. `check_duplicate_in()` valida antes de adicionar.
+Um widget pode sobrescrever o plugin responsável com `widget['_source_plugin'] = 'namespace'`.
 
 ---
 
@@ -380,12 +377,48 @@ O plugin `media` usa APIs exclusivas do Windows:
 
 | Problema | Causa | Como evitar |
 |---|---|---|
-| `WIDGET_TYPE_TO_PLUGIN` está em `layout_ops.py`, não em `main.py` | Refatoração anterior | Editar sempre `layout_ops.py` |
 | Barra de progresso adiantada após pausar e retomar | `anchorTimeRef` não resetado em `applyPlayingChange` | Já corrigido em `utils/mediaProgressLogic.ts` + Effect 2 `[widget.playing]` |
 | Thumbnail não atualiza na troca de faixa | Cache `_cached_thumbnail_title` desatualizado | Verificar `state.py` — compara por título+artista |
 | Plugin duplicado no layout | Falta verificar `SINGLETON_NAMESPACES` | Usar `check_duplicate_in()` antes de add |
 | Layout perdido no restart | `.env` ausente ou `layout.json` corrompido | `layout_store.py` tem fallback — verificar logs |
 | `socket_app` não `app` | FastAPI app é wrapeado pelo Socket.IO | Uvicorn deve apontar para `main:socket_app` |
+
+---
+
+## Sistema de Métricas (Issue #16 — implementado)
+
+Arquivo de eventos em JSON Lines: `services/nexus-core/logs/metrics.jsonl`
+
+### Tipos de evento
+
+| Tipo | Quem grava | Dados principais |
+|---|---|---|
+| `llm_call` | `api_routes.py` (`/api/chat`) | `t_llm_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `auto_approve` |
+| `user_action` | `socket_handlers.py` (`button_press`) | `command`, `t_response_ms` |
+| `tick_cycle` | `runtime.py` (tick loop 1s) | `t_tick_ms`, `widget_count`, `slowest_plugin` |
+| `api_health` | `plugins/http_monitor.py`, `weather.py` | `url`, `status_code`, `t_response_ms`, `success` |
+| `layout_applied` | `api_routes.py` (`/api/update_config`) | `widget_count` |
+| `layout_change` | `chat_service.py` (após toda operação de layout) | `operation`, `summary`, `columns`, `widget_count`, `widgets[]` com posição/tamanho |
+
+### Como usar
+
+```python
+from metrics import log_event
+log_event('meu_evento', campo1=valor1, campo2=valor2)
+```
+
+### API e dashboard
+
+- `GET /api/metrics?tail=2000` — retorna stats agregados por tipo
+- `MetricsPanel.tsx` — dashboard no desktop, atualiza a cada 15s
+- `scripts/analyze_metrics.py` — análise via CLI
+- `scripts/smtc_scanner.py` — debug/monitoramento do SMTC (Windows-only, não é teste unitário)
+
+### Pitfall
+
+- **Não adicionar** imports circulares — `metrics.py` não deve importar nada do projeto
+- **Não logar** dados sensíveis (senhas, tokens) nos eventos
+- `layout.json` e `metrics.jsonl` estão no `.gitignore` — nunca commitar
 
 ---
 

@@ -16,6 +16,17 @@ class WeatherPlugin(BasePlugin):
     @property
     def namespace(self) -> str:
         return 'weather'
+
+    @property
+    def widget_type(self) -> str | None:
+        # Weather usa _source_plugin='weather' para identificação no tick_loop.
+        # Não é o handler primário do tipo 'stat' (http_monitor é).
+        return None
+
+    @property
+    def is_singleton(self) -> bool:
+        # Múltiplas cidades podem coexistir no layout.
+        return False
     
     def get_tool_schema(self) -> dict:
         return {

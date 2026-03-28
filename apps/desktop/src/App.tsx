@@ -38,6 +38,7 @@ export default function App() {
             connected={connected}
             chatHistory={chatHistory}
             isGenerating={isGenerating}
+            hasPending={pendingActions.length > 0}
             promptInput={promptInput}
             setPromptInput={setPromptInput}
             handleSend={handleSend}

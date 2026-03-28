@@ -4,7 +4,7 @@ export function ButtonWidget({ widget, onAction }: { widget: ButtonWidgetData, o
   return (
     <button
       onClick={() => onAction(widget.action)}
-      className="widget-card flex flex-col items-center justify-center p-4 rounded-xl border cursor-pointer active:scale-95 transition-transform"
+      className="widget-card w-full h-full flex flex-col items-center justify-center p-4 rounded-xl border cursor-pointer active:scale-95 transition-transform"
       style={{
         background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(124, 110, 240, 0.04) 100%)',
         borderColor: 'rgba(255,255,255,0.04)',

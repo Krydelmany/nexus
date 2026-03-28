@@ -4,6 +4,7 @@ from google import genai
 from google.genai import types
 from logger import setup_logger
 from dotenv import load_dotenv
+from prompts.system_prompt import build_full_prompt
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
@@ -147,30 +148,93 @@ def _load_tool_schemas():
         ),
         (
             {
+                "name": "layout_change_columns",
+                "description": (
+                    "Muda o número de colunas do grid do dispositivo. "
+                    "Use quando o usuário pedir para reorganizar a grade, modo foco, 'mais colunas', 'menos colunas', "
+                    "ou quando o número de widgets exigir uma disposição diferente. "
+                    "2 colunas = widgets maiores/mais legíveis. 3-4 colunas = mais widgets visíveis ao mesmo tempo."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "columns": {
+                            "type": "INTEGER",
+                            "description": "Número de colunas: 2 (padrão Pi), 3 ou 4"
+                        }
+                    },
+                    "required": ["columns"]
+                }
+            },
+            "layout", "change_columns"
+        ),
+        (
+            {
+                "name": "layout_swap_widgets",
+                "description": (
+                    "Troca a posição de dois widgets no grid. "
+                    "Use quando o usuário pedir para 'trocar de lugar', 'inverter posição', 'colocar X onde está Y', "
+                    "'trocar X com Y', 'pôr X no lugar de Y' ou qualquer variação disso. "
+                    "Os tamanhos dos widgets também são trocados automaticamente se forem diferentes."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id_a": {
+                            "type": "STRING",
+                            "description": "ID do primeiro widget (o que vai para a posição do segundo)"
+                        },
+                        "widget_id_b": {
+                            "type": "STRING",
+                            "description": "ID do segundo widget (o que vai para a posição do primeiro)"
+                        }
+                    },
+                    "required": ["widget_id_a", "widget_id_b"]
+                }
+            },
+            "layout", "swap_widgets"
+        ),
+        (
+            {
                 "name": "layout_reorder_widget",
                 "description": (
                     "Move um widget para uma posição diferente no grid do dispositivo. "
-                    "Posições nomeadas para grid de 2 colunas: 'top-left', 'top-right', "
-                    "'bottom-left', 'bottom-right', ou um índice numérico (base 0)."
+                    "Prefira usar coordenadas de grid (gridColumn, gridRow) para posicionamento preciso. "
+                    "Alternativamente, aceita posições nomeadas ('top-left', etc.) ou índice numérico para compatibilidade."
                 ),
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
                         "widget_id": {
                             "type": "STRING",
-                            "description": "O campo 'id' do widget a mover"
+                            "description": "O campo 'id' do widget a mover (ou '__last_added__' para o widget recém-criado)"
+                        },
+                        "gridColumn": {
+                            "type": "INTEGER",
+                            "description": "Coluna destino no grid (base 0). Ex: 0 = primeira coluna, 1 = segunda coluna"
+                        },
+                        "gridRow": {
+                            "type": "INTEGER",
+                            "description": "Linha destino no grid (base 0). Ex: 0 = primeira linha, 1 = segunda linha"
                         },
                         "position": {
                             "type": "STRING",
                             "description": (
-                                "Posição destino. Nomes para grid de 2 colunas: "
-                                "'top-left' (índice 0), 'top-right' (índice 1), "
-                                "'bottom-left' (índice 2), 'bottom-right' (índice 3). "
-                                "Ou um número como '0', '2', '5'."
+                                "(Legado) Posição destino por nome ou índice. "
+                                "'top-left' (0,0), 'top-right' (1,0), 'bottom-left' (0,1), 'bottom-right' (1,1). "
+                                "Prefira usar gridColumn/gridRow para maior precisão."
+                            )
+                        },
+                        "size": {
+                            "type": "STRING",
+                            "description": (
+                                "Tamanho do widget: 'small' (1×1), 'medium' (2×1), 'large' (2×2), 'wide' (2×1 esticado), 'tall' (1×2) ou 'full' (4×1). "
+                                "Se omitido, mantém o tamanho atual. "
+                                "Pode ser combinado com gridColumn/gridRow ou usado sozinho para só redimensionar."
                             )
                         }
                     },
-                    "required": ["widget_id", "position"]
+                    "required": ["widget_id"]
                 }
             },
             "layout", "reorder_widget"
@@ -198,65 +262,7 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
 
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
 
-    system_prompt = """
-    You are the central intelligence coordinator for the Nexus IoT system.
-    Your task is to determine which of the provided tools (plugins) best satisfies the user's intent, based on the conversation history.
-    
-    CRITICAL RULES:
-    1. You MUST NOT assume or guess default values for critical parameters that require absolute precision (e.g., the specific duration of a timer). If a critical parameter is missing, ask the user in plain text.
-    2. However, for generic or broad requests (e.g., "create a media control", "show my system stats"), you SHOULD assume the best default configuration (like a "volume_slider" or a generic "pomodoro" timer) instead of asking overly specific clarifying questions.
-    3. You MAY respond with plain text to converse with the user, clarify requests, or explain an action you are about to take.
-    4. You MAY call a tool if the user's intent is clear and you have enough information to form a useful default widget.
-    5. You MAY do both: respond with text AND call a tool simultaneously.
-    6. PROACTIVE ASSUMPTION RULE: whenever you act on a generic request using default parameters (rule 2), you MUST ALSO send a short text response alongside the tool call explaining: what you created, what assumption you made, and an offer to adjust. Keep it natural and concise — one or two sentences max. Examples:
-       - "Criei um timer Pomodoro de 25 minutos — padrão pra sessões de foco. Quer ajustar a duração ou o modo?"
-       - "Adicionei o monitor de mídia completo com controles de volume e navegação. Prefere uma versão mais simples?"
-       - "Busquei a temperatura atual de São Paulo. Quer mudar a cidade ou o intervalo de atualização?"
-    
-    KNOWN WORKING PUBLIC APIs for http_monitor (USE THESE, they are verified):
-    - Bitcoin (USD): url="https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", json_path="bitcoin.usd", unit="USD"
-    - Ethereum (USD): url="https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd", json_path="ethereum.usd", unit="USD"
-    - Any crypto: CoinGecko pattern → https://api.coingecko.com/api/v3/simple/price?ids={coin_id}&vs_currencies={currency}, json_path="{coin_id}.{currency}"
-    - USD/BRL (Dólar): url="https://economia.awesomeapi.com.br/json/last/USD-BRL", json_path="USDBRL.bid", unit="BRL"
-    - EUR/BRL (Euro): url="https://economia.awesomeapi.com.br/json/last/EUR-BRL", json_path="EURBRL.bid", unit="BRL"
-    - Any currency pair: AwesomeAPI pattern → https://economia.awesomeapi.com.br/json/last/{FROM}-{TO}, json_path="{FROM}{TO}.bid"
-    - Weather/Temperature for any city: url="https://wttr.in/{city}?format=j1", json_path="current_condition[0].temp_C", unit="°C"
-    - Weather humidity: url="https://wttr.in/{city}?format=j1", json_path="current_condition[0].humidity", unit="%"
-    
-    IMPORTANT: Use ONLY free public APIs that require NO authentication.
-    NEVER use: OpenWeatherMap (requires API key), api.coindesk.com (discontinued), open-notify.org (discontinued), or ANY API with {API_KEY}, YOUR_API_KEY, or token placeholders in the URL.
-
-    LAYOUT MANAGEMENT RULES:
-    - Para MODIFICAR um widget que já existe no layout, use layout_update_widget.
-    - Para REMOVER um widget que o usuário não quer mais, use layout_remove_widget.
-    - Para MOVER um widget de posição, use layout_reorder_widget.
-    - Para ADICIONAR um tipo de widget completamente novo, use as tools de plugin (timer_create, http_monitor_create, etc.).
-    - NUNCA chame uma tool de plugin para recriar um widget que já existe — use layout_update_widget.
-    - ATENÇÃO widgets de clima (weather): para mudar a CIDADE use SOMENTE layout_change_weather_city.
-      NUNCA use layout_remove_widget + weather_get separadamente para isso — use a tool dedicada.
-    - NUNCA peça ao usuário um widget_id. Você já tem os IDs de todos os widgets existentes em CURRENT LAYOUT WIDGETS.
-      Quando o usuário referenciar um widget pelo tipo ou label (ex: "remove o timer", "muda o pomodoro"), identifique
-      o ID correspondente no layout e use-o diretamente na tool call, sem perguntar nada ao usuário.
-    - POSICIONAMENTO AO CRIAR: Se o usuário pedir para criar um widget em uma posição específica (ex: "adiciona em cima
-      na direita um monitor de clima"), chame a tool de criação do plugin E EM SEGUIDA chame layout_reorder_widget com
-      widget_id: "__last_added__" e a posição desejada. O token "__last_added__" é resolvido automaticamente para o ID
-      do widget recém-criado. Nunca deixe de fazer esse segundo call quando uma posição for solicitada.
-    """
-
-    # Injeta contexto do layout atual para que o LLM saiba os IDs dos widgets existentes
-    import json as _json
-    layout_context = ""
-    if current_layout and current_layout.get('widgets'):
-        widgets_summary = [
-            {"id": w.get("id"), "type": w.get("type"), "label": w.get("label")}
-            for w in current_layout.get("widgets", [])
-        ]
-        layout_context = (
-            "\n\nCURRENT LAYOUT WIDGETS (use these IDs for update/remove/reorder):\n"
-            + _json.dumps(widgets_summary, ensure_ascii=False)
-        )
-
-    full_system_prompt = system_prompt + layout_context
+    full_system_prompt, layout_context = build_full_prompt(current_layout)
 
     contents = []
     for msg in history:
@@ -300,7 +306,8 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         if text_response:
             logger.info(f"Gemini responded with text only: {text_response}")
         else:
-            logger.warning("Gemini failed to return a function call or text.")
+            finish_reason = response.candidates[0].finish_reason if response.candidates else "No candidates"
+            logger.warning(f"Gemini failed to return a function call or text. Finish reason: {finish_reason}. Raw response: {response}")
             text_response = "Não consegui processar essa solicitação."
 
     return {
@@ -311,4 +318,5 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         "t_llm_ms": t_llm_ms,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
+        "layout_context_sent": layout_context,
     }

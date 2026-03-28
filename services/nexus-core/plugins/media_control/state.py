@@ -46,11 +46,16 @@ class StateMixin:
         artist = self._last_state["artist"]
         album = self._last_state["album"]
 
+        title_just_changed = False
         if not self._fetching_thumb or source_changed:
             try:
                 info = await session.try_get_media_properties_async()
                 if info:
-                    title = info.title or "Mídia desconhecida"
+                    new_title = info.title or "Mídia desconhecida"
+                    if new_title != title:
+                        self.logger.info(f"SMTC [Title Change]: '{title}' -> '{new_title}'")
+                        title_just_changed = True
+                    title = new_title
                     artist = info.artist or ""
                     album = info.album_title or ""
             except Exception as e:
@@ -60,7 +65,7 @@ class StateMixin:
                 return self._last_state.copy()
 
         # ── Timeline e playback ──
-        position_s, duration_s = self._read_timeline(session)
+        position_s, duration_s = self._read_timeline(session, title_just_changed)
         is_playing = self._read_playback_status(session)
 
         # ── Proteção: se source acabou de mudar, garante que title e position
@@ -111,23 +116,42 @@ class StateMixin:
 
         return self._last_state.copy()
 
-    def _read_timeline(self, session) -> tuple[int, int]:
+    def _read_timeline(self, session, title_just_changed: bool = False) -> tuple[int, int]:
         try:
             timeline = session.get_timeline_properties()
             start = int(timeline.start_time.total_seconds())
             end = int(timeline.end_time.total_seconds())
             pos = int(timeline.position.total_seconds())
+            
+            # Heurística para contornar bug de cache do Chrome no Youtube:
+            last_raw = getattr(self, '_last_raw_pos', pos)
+            raw_jump = abs(pos - last_raw)
+            self._last_raw_pos = pos
 
-            # Duração real = end - start (alguns players usam start_time != 0)
+            # Duração real = end - start
             duration = max(0, end - start)
-            # Posição relativa ao início
-            position = max(0, pos - start)
+            
+            # Posição relativa crua
+            relative_pos = max(0, pos - start)
+
+            if title_just_changed and raw_jump <= 3:
+                # Mudou de vídeo, mas continuou de fininho (Chrome dormiu no ponto) -> MASCARA!
+                self._virtual_offset = relative_pos
+            elif raw_jump > 3:
+                # Atualizou a timeline abruptamente -> Chrome estabilizou ou usuário fez seek
+                self._virtual_offset = 0
+            
+            # Aplica a máscara e garante que não fique negativa
+            virtual_pos = relative_pos - getattr(self, '_virtual_offset', 0)
+            position = max(0, virtual_pos)
+
             # Clamp: posição nunca ultrapassa duração
             if duration > 0:
                 position = min(position, duration)
 
             return position, duration
-        except Exception:
+        except Exception as e:
+            self.logger.error(f"SMTC _read_timeline error: {e}")
             return 0, 0
 
     def _read_playback_status(self, session) -> bool:

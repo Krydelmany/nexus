@@ -1,9 +1,26 @@
-from dataclasses import dataclass
-from typing import Any
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.base import BasePlugin
 
 
 @dataclass
 class NexusContext:
-  logger: Any
-  plugins: dict
-  current_layout: dict | None = None
+    logger: logging.Logger
+    plugins: dict[str, "BasePlugin"]
+    current_layout: dict | None = None
+
+    def get_widgets(self) -> list[dict]:
+        """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
+        if not self.current_layout:
+            return []
+        return self.current_layout.get('widgets', [])
+
+    def find_widget(self, widget_id: str) -> dict | None:
+        """Busca um widget pelo ID no layout atual. Retorna None se não encontrado."""
+        for w in self.get_widgets():
+            if w.get('id') == widget_id:
+                return w
+        return None

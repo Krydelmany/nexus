@@ -13,7 +13,7 @@ export function MediaPlayerWidget({ widget, onAction }: { widget: MediaPlayerWid
   const displayVolume = localVolume ?? (widget.volume ?? 50)
 
   return (
-    <div className="media-player col-span-2 rounded-2xl overflow-hidden relative">
+    <div className="media-player rounded-2xl overflow-hidden relative h-full">
       {displayThumb && (
         <div className="absolute inset-0 pointer-events-none" style={{
           backgroundImage: `url(data:image/jpeg;base64,${displayThumb})`,

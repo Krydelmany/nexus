@@ -70,7 +70,9 @@ export function useDesktopController() {
     const action = pendingActions.find(a => a.id === id)
     removePendingAction(id)
 
-    if (approved && action) {
+    if (!action) return
+
+    if (approved) {
       try {
         const res = await fetch(`${SERVER_URL}/api/update_config`, {
           method: 'POST',
@@ -79,10 +81,14 @@ export function useDesktopController() {
         })
         if (res.ok) {
           setDeviceWidgets(action.layoutUpdate.layout.widgets)
+          addMessage({ role: 'model', content: `✅ ${action.actionName}` })
         }
       } catch (e) {
         console.error('Failed to push update', e)
       }
+    } else {
+      // Registra a rejeição no histórico para o LLM não reprocessar o pedido
+      addMessage({ role: 'model', content: `✕ Ação cancelada: ${action.actionName}` })
     }
   }
 

@@ -49,6 +49,16 @@ class HttpMonitorPlugin(BasePlugin):
     def namespace(self) -> str:
         return 'http_monitor'
 
+    @property
+    def widget_type(self) -> str:
+        # Handler primário de widgets 'stat' sem _source_plugin definido.
+        return 'stat'
+
+    @property
+    def is_singleton(self) -> bool:
+        # Múltiplos monitores podem coexistir no layout.
+        return False
+
     def get_tool_schema(self) -> dict:
         return {
             "name": "http_monitor_create",

@@ -9,6 +9,7 @@ type DeviceScreenProps = {
 
 export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps) {
   const columns = layout?.columns || 2
+  const rows = layout?.rows || 4  // Default 4 rows para Raspberry Pi
 
   return (
     <div className="flex flex-col h-screen" style={{ background: 'var(--bg)' }}>
@@ -22,9 +23,16 @@ export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps)
             </div>
           </div>
         ) : (
-          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          <div
+            className="grid gap-2 h-full"
+            style={{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              gridAutoRows: 'minmax(120px, auto)',
+              alignContent: 'start',
+            }}
+          >
             {layout.widgets.map((w, idx) => (
-              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} />
+              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} layoutColumns={columns} />
             ))}
           </div>
         )}
@@ -38,7 +46,7 @@ export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps)
           </span>
         </div>
         <span className="text-[10px]" style={{ color: 'var(--text-disabled)', fontFamily: 'var(--font-mono)' }}>
-          {layout ? `${layout.widgets.length} widget${layout.widgets.length !== 1 ? 's' : ''}` : '—'}
+          {layout ? `${layout.widgets.length} widget${layout.widgets.length !== 1 ? 's' : ''} • ${columns}×${rows}` : '—'}
         </span>
       </div>
     </div>

@@ -4,7 +4,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col col-span-2"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
