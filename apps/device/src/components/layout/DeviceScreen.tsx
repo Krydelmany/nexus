@@ -32,7 +32,7 @@ export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps)
             }}
           >
             {layout.widgets.map((w, idx) => (
-              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} />
+              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} layoutColumns={columns} />
             ))}
           </div>
         )}

@@ -21,29 +21,31 @@ const SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
   medium: { cols: 2, rows: 1 },
   tall:   { cols: 1, rows: 2 },
   large:  { cols: 2, rows: 2 },
+  full:   { cols: 4, rows: 1 },
 }
 
-function getWidgetGridStyle(widget: Widget): React.CSSProperties {
+function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
   const size = widget.size ?? DEFAULT_SIZES[widget.type] ?? 'small'
   const { cols, rows } = SIZE_DIMENSIONS[size]
 
+  const clampedCols = Math.min(cols, layoutColumns)
   const style: React.CSSProperties = {}
 
   // Posição explícita via gridColumn/gridRow
   if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
-    style.gridColumn = `${widget.gridColumn + 1} / span ${cols}`
+    style.gridColumn = `${widget.gridColumn + 1} / span ${clampedCols}`
     style.gridRow = `${widget.gridRow + 1} / span ${rows}`
   } else {
     // Fallback: apenas aplica span (posição automática pelo grid)
-    if (cols > 1) style.gridColumn = `span ${cols}`
+    if (clampedCols > 1) style.gridColumn = `span ${clampedCols}`
     if (rows > 1) style.gridRow = `span ${rows}`
   }
 
   return style
 }
 
-export function WidgetRenderer({ widget, onAction }: { widget: Widget, onAction: (action: ActionPayload) => void }) {
-  const gridStyle = getWidgetGridStyle(widget)
+export function WidgetRenderer({ widget, onAction, layoutColumns = 2 }: { widget: Widget, onAction: (action: ActionPayload) => void, layoutColumns?: number }) {
+  const gridStyle = getWidgetGridStyle(widget, layoutColumns)
 
   const renderWidget = () => {
     switch (widget.type) {

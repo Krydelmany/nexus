@@ -11,6 +11,7 @@ const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }>
   medium: { cols: 2, rows: 1 },
   tall:   { cols: 1, rows: 2 },
   large:  { cols: 2, rows: 2 },
+  full:   { cols: 4, rows: 1 },
 }
 import { PLUGINS, SUGGESTIONS, type PendingWidget, type QuickAction, type WidgetData } from '../../types/desktop'
 
@@ -110,12 +111,13 @@ export function RightPanel({
                   deviceWidgets.map(widget => {
                     const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
                     const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
+                    const clampedCols = Math.min(cols, 2)
                     const spanStyle: React.CSSProperties = {}
                     if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
-                      spanStyle.gridColumn = `${widget.gridColumn + 1} / span ${cols}`
+                      spanStyle.gridColumn = `${widget.gridColumn + 1} / span ${clampedCols}`
                       spanStyle.gridRow = `${widget.gridRow + 1} / span ${rows}`
                     } else {
-                      if (cols > 1) spanStyle.gridColumn = `span ${cols}`
+                      if (clampedCols > 1) spanStyle.gridColumn = `span ${clampedCols}`
                       if (rows > 1) spanStyle.gridRow = `span ${rows}`
                     }
                     return (

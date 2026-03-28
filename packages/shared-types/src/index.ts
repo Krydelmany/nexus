@@ -18,7 +18,7 @@ export interface ActionPayload {
 
 export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
 
-export type WidgetSize = 'small' | 'medium' | 'tall' | 'large'
+export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full'
 
 export interface BaseWidget {
     type: WidgetType
@@ -98,6 +98,7 @@ export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: nu
     medium: { cols: 2, rows: 1 },
     tall:   { cols: 1, rows: 2 },
     large:  { cols: 2, rows: 2 },
+    full:   { cols: 4, rows: 1 },
 }
 
 // Tamanho padrão por tipo de widget
