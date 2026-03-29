@@ -1,7 +1,6 @@
 import asyncio
 import time
 from contextlib import asynccontextmanager
-from layout_ops import WIDGET_TYPE_TO_PLUGIN
 from layout_store import load_layout
 from metrics import log_event, start_writer as start_metrics_writer
 from llm_trace import start_writer as start_trace_writer
@@ -22,7 +21,7 @@ async def tick_loop(ctx, sio):
 
         # Determina qual plugin deve atualizar este widget
         # Prioridade: campo _source_plugin > mapeamento por tipo
-        plugin_namespace = widget.get('_source_plugin') or WIDGET_TYPE_TO_PLUGIN.get(widget_type)
+        plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget_type)
 
         if plugin_namespace and plugin_namespace in ctx.plugins and hasattr(ctx.plugins[plugin_namespace], 'on_tick'):
           try:
@@ -32,7 +31,7 @@ async def tick_loop(ctx, sio):
             if _elapsed > slowest_ms:
               slowest_ms = _elapsed
               slowest_plugin = plugin_namespace
-            if new_state is not widget:
+            if new_state != widget:
               ctx.current_layout['widgets'][i] = new_state
               changed = True
           except Exception as e:

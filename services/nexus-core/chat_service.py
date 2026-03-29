@@ -143,7 +143,7 @@ async def _execute_function_calls(
             continue
 
         # --- Branch B: verificação de duplicata para ADD ---
-        if check_duplicate_in(namespace, result.working_layout):
+        if check_duplicate_in(namespace, result.working_layout, ctx):
             label_map = {
                 'media': 'mídia',
                 'system_stats': 'monitoramento de sistema',

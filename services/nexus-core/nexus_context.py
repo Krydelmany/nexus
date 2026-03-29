@@ -11,6 +11,8 @@ class NexusContext:
     logger: logging.Logger
     plugins: dict[str, "BasePlugin"]
     current_layout: dict | None = None
+    singleton_namespaces: set[str] = field(default_factory=set)
+    widget_type_to_plugin: dict[str, str] = field(default_factory=dict)
 
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""

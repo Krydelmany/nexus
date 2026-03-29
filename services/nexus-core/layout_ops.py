@@ -1,5 +1,6 @@
 import copy
 import jsonpatch
+from nexus_context import NexusContext
 from layout_grid import (
     DEFAULT_WIDGET_SIZES,
     SIZE_DIMENSIONS,
@@ -17,38 +18,31 @@ from layout_grid import (
 )
 
 
-# Populados em startup por register_plugins() — não editar manualmente.
-# Cada plugin declara widget_type e is_singleton nas suas próprias propriedades.
-SINGLETON_NAMESPACES: set[str] = set()
-WIDGET_TYPE_TO_PLUGIN: dict[str, str] = {}
-
-
-def register_plugins(plugins: dict) -> None:
+def register_plugins(ctx: NexusContext) -> None:
   """
-  Constrói WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES a partir das instâncias de plugin.
+  Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins em ctx.plugins.
 
-  Deve ser chamado em main.py após carregar todos os plugins.
-  Modifica os dicts in-place para preservar referências existentes (ex: runtime.py).
+  Deve ser chamado em main.py após criar o NexusContext.
   """
-  WIDGET_TYPE_TO_PLUGIN.clear()
-  SINGLETON_NAMESPACES.clear()
-  for namespace, plugin in plugins.items():
+  ctx.widget_type_to_plugin.clear()
+  ctx.singleton_namespaces.clear()
+  for namespace, plugin in ctx.plugins.items():
     wt = getattr(plugin, 'widget_type', None)
     if wt:
-      WIDGET_TYPE_TO_PLUGIN[wt] = namespace
+      ctx.widget_type_to_plugin[wt] = namespace
     if getattr(plugin, 'is_singleton', False):
-      SINGLETON_NAMESPACES.add(namespace)
+      ctx.singleton_namespaces.add(namespace)
 
 
-def check_duplicate_in(namespace: str, layout: dict) -> bool:
+def check_duplicate_in(namespace: str, layout: dict, ctx: NexusContext) -> bool:
   """
   Verifica se já existe um widget desse namespace no layout fornecido.
   Apenas namespaces singleton são verificados.
   """
-  if namespace not in SINGLETON_NAMESPACES:
+  if namespace not in ctx.singleton_namespaces:
     return False
   for w in layout.get('widgets', []):
-    source = w.get('_source_plugin') or WIDGET_TYPE_TO_PLUGIN.get(w.get('type', ''))
+    source = w.get('_source_plugin') or ctx.widget_type_to_plugin.get(w.get('type', ''))
     if source == namespace:
       return True
   return False

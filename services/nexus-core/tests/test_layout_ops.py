@@ -8,14 +8,19 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import logging
 import pytest
 from layout_ops import (
     apply_layout_operation,
     check_duplicate_in,
     register_plugins,
-    SINGLETON_NAMESPACES,
-    WIDGET_TYPE_TO_PLUGIN,
 )
+from nexus_context import NexusContext
+
+
+def _make_ctx(**plugins) -> NexusContext:
+    """Cria NexusContext mínimo para testes, sem logger real."""
+    return NexusContext(logger=logging.getLogger('test'), plugins=plugins)
 
 
 # ---------------------------------------------------------------------------
@@ -306,28 +311,31 @@ def test_swap_widgets_missing_ids_returns_error():
 # ---------------------------------------------------------------------------
 
 def test_check_duplicate_in_not_singleton_always_false():
-    SINGLETON_NAMESPACES.discard('non_singleton')
+    ctx = _make_ctx()
     layout = make_layout(make_widget('w1', widget_type='button'))
-    assert check_duplicate_in('non_singleton', layout) is False
+    assert check_duplicate_in('non_singleton', layout, ctx) is False
 
 def test_check_duplicate_in_singleton_not_present():
-    SINGLETON_NAMESPACES.add('timer')
-    WIDGET_TYPE_TO_PLUGIN['timer'] = 'timer'
+    ctx = _make_ctx()
+    ctx.singleton_namespaces.add('timer')
+    ctx.widget_type_to_plugin['timer'] = 'timer'
     layout = make_layout(make_widget('w1', widget_type='button'))
-    assert check_duplicate_in('timer', layout) is False
+    assert check_duplicate_in('timer', layout, ctx) is False
 
 def test_check_duplicate_in_singleton_present_via_type():
-    SINGLETON_NAMESPACES.add('timer')
-    WIDGET_TYPE_TO_PLUGIN['timer'] = 'timer'
+    ctx = _make_ctx()
+    ctx.singleton_namespaces.add('timer')
+    ctx.widget_type_to_plugin['timer'] = 'timer'
     layout = make_layout(make_widget('w1', widget_type='timer'))
-    assert check_duplicate_in('timer', layout) is True
+    assert check_duplicate_in('timer', layout, ctx) is True
 
 def test_check_duplicate_in_singleton_present_via_source_plugin():
-    SINGLETON_NAMESPACES.add('media')
+    ctx = _make_ctx()
+    ctx.singleton_namespaces.add('media')
     widget = make_widget('w1', widget_type='media_player')
     widget['_source_plugin'] = 'media'
     layout = make_layout(widget)
-    assert check_duplicate_in('media', layout) is True
+    assert check_duplicate_in('media', layout, ctx) is True
 
 
 # ---------------------------------------------------------------------------
@@ -342,35 +350,32 @@ class _FakePlugin:
 
 
 def test_register_plugins_populates_widget_type_map():
-    WIDGET_TYPE_TO_PLUGIN.clear()
-    SINGLETON_NAMESPACES.clear()
-    plugins = {
-        'timer': _FakePlugin('timer', widget_type='timer', is_singleton=True),
-        'http_monitor': _FakePlugin('http_monitor', widget_type='stat', is_singleton=False),
-    }
-    register_plugins(plugins)
-    assert WIDGET_TYPE_TO_PLUGIN['timer'] == 'timer'
-    assert WIDGET_TYPE_TO_PLUGIN['stat'] == 'http_monitor'
+    ctx = _make_ctx(
+        timer=_FakePlugin('timer', widget_type='timer', is_singleton=True),
+        http_monitor=_FakePlugin('http_monitor', widget_type='stat', is_singleton=False),
+    )
+    register_plugins(ctx)
+    assert ctx.widget_type_to_plugin['timer'] == 'timer'
+    assert ctx.widget_type_to_plugin['stat'] == 'http_monitor'
 
 def test_register_plugins_populates_singleton_set():
-    SINGLETON_NAMESPACES.clear()
-    plugins = {
-        'timer': _FakePlugin('timer', widget_type='timer', is_singleton=True),
-        'http_monitor': _FakePlugin('http_monitor', widget_type='stat', is_singleton=False),
-    }
-    register_plugins(plugins)
-    assert 'timer' in SINGLETON_NAMESPACES
-    assert 'http_monitor' not in SINGLETON_NAMESPACES
+    ctx = _make_ctx(
+        timer=_FakePlugin('timer', widget_type='timer', is_singleton=True),
+        http_monitor=_FakePlugin('http_monitor', widget_type='stat', is_singleton=False),
+    )
+    register_plugins(ctx)
+    assert 'timer' in ctx.singleton_namespaces
+    assert 'http_monitor' not in ctx.singleton_namespaces
 
 def test_register_plugins_clears_previous_state():
-    WIDGET_TYPE_TO_PLUGIN['old_type'] = 'old_ns'
-    SINGLETON_NAMESPACES.add('old_ns')
-    register_plugins({})
-    assert 'old_type' not in WIDGET_TYPE_TO_PLUGIN
-    assert 'old_ns' not in SINGLETON_NAMESPACES
+    ctx = _make_ctx()
+    ctx.widget_type_to_plugin['old_type'] = 'old_ns'
+    ctx.singleton_namespaces.add('old_ns')
+    register_plugins(ctx)
+    assert 'old_type' not in ctx.widget_type_to_plugin
+    assert 'old_ns' not in ctx.singleton_namespaces
 
 def test_register_plugins_plugin_without_widget_type_not_in_map():
-    WIDGET_TYPE_TO_PLUGIN.clear()
-    plugins = {'weather': _FakePlugin('weather', widget_type=None, is_singleton=False)}
-    register_plugins(plugins)
-    assert 'weather' not in WIDGET_TYPE_TO_PLUGIN.values()
+    ctx = _make_ctx(weather=_FakePlugin('weather', widget_type=None, is_singleton=False))
+    register_plugins(ctx)
+    assert 'weather' not in ctx.widget_type_to_plugin.values()

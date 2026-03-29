@@ -20,11 +20,11 @@ for PluginClass in AVAILABLE_PLUGINS:
     plugins[plugin_instance.namespace] = plugin_instance
     logger.info(f"Loaded Plugin: {plugin_instance.namespace}")
 
-# Deriva WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES das propriedades dos plugins
-register_plugins(plugins)
-
 sio = socketio.AsyncServer(cors_allowed_origins='*', async_mode='asgi')
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
+
+# Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
+register_plugins(ctx)
 
 # Create a FastAPI app and SocketIO server
 app = FastAPI(title="Nexus Core", lifespan=create_lifespan(sio, ctx))

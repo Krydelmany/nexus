@@ -58,7 +58,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
 
     layout_ref = ctx.current_layout or {'columns': 2, 'widgets': []}
 
-    if check_duplicate_in(req.namespace, layout_ref):
+    if check_duplicate_in(req.namespace, layout_ref, ctx):
       return {'status': 'duplicate', 'message': f"Já existe um widget de '{req.namespace}' no layout."}
 
     try:
