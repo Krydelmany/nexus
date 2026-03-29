@@ -1,5 +1,6 @@
 import os
 import time
+import asyncio
 from google import genai
 from google.genai import types
 from logger import setup_logger
@@ -249,6 +250,14 @@ def _load_tool_schemas():
     return _tool_schemas, _tool_name_map
 
 
+_MAX_RETRIES = 1  # tentativas extras após primeira falha sem output
+
+_FINISH_REASON_MESSAGES: dict[str, str] = {
+    "SAFETY": "Solicitação bloqueada pelos filtros de segurança do modelo. Tente reformular o comando.",
+    "RECITATION": "Solicitação bloqueada por filtros de reprodução de conteúdo. Tente reformular.",
+}
+
+
 async def get_action_from_history(history: list, current_layout: dict | None = None) -> dict:
     """
     Calls Gemini API with the available plugin schemas as tools,
@@ -269,27 +278,66 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         role = msg.get('role', 'user')
         text = msg.get('content', '')
         contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
-        
-    t0 = time.perf_counter()
-    response = client.models.generate_content(
-        model='gemini-2.5-flash',
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=full_system_prompt,
-            temperature=0.3,
-            tools=gemini_tools
-        ),
-    )
-    t_llm_ms = int((time.perf_counter() - t0) * 1000)
 
-    usage = response.usage_metadata
-    tokens_in = getattr(usage, 'prompt_token_count', 0) or 0
-    tokens_out = getattr(usage, 'candidates_token_count', 0) or 0
+    response = None
+    t_llm_ms = 0
+    tokens_in = 0
+    tokens_out = 0
+    text_response = None
 
-    text_response = response.text if response.text else None
+    for attempt in range(_MAX_RETRIES + 1):
+        t0 = time.perf_counter()
+        response = client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=full_system_prompt,
+                temperature=0.3,
+                tools=gemini_tools,
+                # força o modelo a sempre chamar uma tool quando há tools disponíveis,
+                # evitando respostas vazias com finish_reason=STOP
+                tool_config=types.ToolConfig(
+                    function_calling_config=types.FunctionCallingConfig(mode="ANY")
+                ) if gemini_tools else None,
+            ),
+        )
+        t_llm_ms += int((time.perf_counter() - t0) * 1000)
+
+        usage = response.usage_metadata
+        tokens_in = getattr(usage, 'prompt_token_count', 0) or 0
+        tokens_out = getattr(usage, 'candidates_token_count', 0) or 0
+
+        text_response = response.text if response.text else None
+
+        # resposta válida — sair do loop
+        if response.function_calls or text_response:
+            break
+
+        # sem output — diagnosticar e decidir se tenta de novo
+        finish_reason = str(response.candidates[0].finish_reason) if response.candidates else "NO_CANDIDATES"
+        logger.warning(
+            f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Gemini retornou output vazio. "
+            f"finish_reason={finish_reason} | tokens_in={tokens_in} | tokens_out={tokens_out}"
+        )
+
+        # bloqueio de segurança — não adianta tentar de novo
+        for key, msg in _FINISH_REASON_MESSAGES.items():
+            if key in finish_reason:
+                text_response = msg
+                break
+
+        if text_response:
+            break
+
+        if attempt < _MAX_RETRIES:
+            logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
+            await asyncio.sleep(1)
+        else:
+            text_response = f"Não consegui processar essa solicitação. (finish_reason={finish_reason})"
+
     fc_list = []
 
-    if response.function_calls:
+    if response and response.function_calls:
         for fc in response.function_calls:
             mapping = tool_name_map.get(fc.name)
             if not mapping:
@@ -302,13 +350,8 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
                 "args": dict(fc.args) if fc.args else {}
             })
             logger.info(f"Gemini chose tool: {fc.name} with args: {fc.args}")
-    else:
-        if text_response:
-            logger.info(f"Gemini responded with text only: {text_response}")
-        else:
-            finish_reason = response.candidates[0].finish_reason if response.candidates else "No candidates"
-            logger.warning(f"Gemini failed to return a function call or text. Finish reason: {finish_reason}. Raw response: {response}")
-            text_response = "Não consegui processar essa solicitação."
+    elif text_response:
+        logger.info(f"Gemini responded with text only: {text_response}")
 
     return {
         "status": "success",
