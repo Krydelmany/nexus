@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 
-const SERVER_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+import { SERVER_URL } from '../../config'
 const REFRESH_INTERVAL = 15_000
 
 interface MetricsData {

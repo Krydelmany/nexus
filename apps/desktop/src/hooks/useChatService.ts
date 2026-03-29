@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatMessage, PendingWidget, WidgetData } from '../types/desktop'
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
-const SERVER_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+import { SERVER_URL } from '../config'
 const CHAT_HISTORY_LIMIT = 20
 
 const OP_ICONS: Record<string, string> = {

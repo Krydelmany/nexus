@@ -3,7 +3,7 @@ import type { QuickAction, WidgetData } from '../types/desktop'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 
-const SERVER_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+import { SERVER_URL } from '../config'
 
 export function useDesktopController() {
   const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
