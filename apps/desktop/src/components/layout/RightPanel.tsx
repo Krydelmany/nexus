@@ -1,6 +1,8 @@
 import type React from 'react'
+import { useState } from 'react'
 import type { WidgetType, WidgetSize } from 'shared-types'
 import { DeviceWidget } from '../widgets/DeviceWidget'
+import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
 
 const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
   button: 'small', stat: 'small', timer: 'small',
@@ -24,6 +26,7 @@ type RightPanelProps = {
   connected: boolean
   handleQuickAction: (qa: QuickAction) => Promise<void>
   isGenerating: boolean
+  onRegenerate: (feedback: string) => void
 }
 
 export function RightPanel({
@@ -35,12 +38,43 @@ export function RightPanel({
   connected,
   handleQuickAction,
   isGenerating,
+  onRegenerate,
 }: RightPanelProps) {
+  const [modalActionId, setModalActionId] = useState<string | null>(null)
+  const activeModalAction = pendingActions.find(a => a.id === modalActionId) ?? null
+
   return (
     <div className="flex-1 flex flex-col overflow-y-auto nexus-scroll min-w-0">
       {pendingActions.length > 0 && (
         <div className="px-8 pt-4">
           {pendingActions.map(action => {
+            if (action.isDynamic) {
+              // Card especial para widgets dinâmicos — abre modal de revisão de código
+              return (
+                <div key={action.id} className="flex items-center gap-3 px-4 py-3 rounded-xl border mb-2" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
+                  <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0 animate-pulse" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="text-sm truncate" style={{ color: 'var(--text-secondary)' }}>{action.actionName}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-disabled)' }}>Requer revisão de código</div>
+                  </div>
+                  <button
+                    onClick={() => setModalActionId(action.id)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                    style={{ background: 'rgba(139,92,246,0.15)', border: '1px solid rgba(139,92,246,0.3)', color: '#a78bfa' }}
+                  >
+                    Ver código →
+                  </button>
+                  <button
+                    onClick={() => approveAction(action.id, false)}
+                    className="px-2 py-1.5 rounded-lg text-xs hover:text-red-400 transition-colors"
+                    style={{ color: 'var(--text-disabled)' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )
+            }
+
             const opDotColor: Record<string, string> = {
               add_widget: 'bg-green-500',
               update_widget: 'bg-blue-500',
@@ -68,6 +102,16 @@ export function RightPanel({
               </div>
             )
           })}
+
+          {/* Modal de revisão de código dinâmico */}
+          {activeModalAction?.isDynamic && (
+            <DynamicPluginReviewModal
+              action={activeModalAction}
+              onApprove={() => { approveAction(activeModalAction.id, true); setModalActionId(null) }}
+              onReject={() => { approveAction(activeModalAction.id, false); setModalActionId(null) }}
+              onRegenerate={(fb) => { onRegenerate(fb); setModalActionId(null) }}
+            />
+          )}
         </div>
       )}
 

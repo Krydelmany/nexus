@@ -43,7 +43,12 @@ def _determine_approval(ops_performed: list[str]) -> bool:
 
     Regra: auto-aprova ADD, UPDATE, REORDER, SWAP, CHANGE_COLUMNS e operações compostas.
     Pede confirmação manual apenas para REMOVE isolado (sem ADD compensatório).
+    Widgets dinâmicos (ai_dynamic) NUNCA são auto-aprovados — segurança obrigatória.
     """
+    # Widgets gerados pelo LLM em código sempre exigem revisão humana
+    if any('ai_dynamic' in op for op in ops_performed):
+        return False
+
     has_remove = 'remove_widget' in ops_performed
     has_add = 'add_widget' in ops_performed
     has_compound_replace = 'change_weather_city' in ops_performed

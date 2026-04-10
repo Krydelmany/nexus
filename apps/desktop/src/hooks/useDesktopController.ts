@@ -66,6 +66,11 @@ export function useDesktopController() {
     }
   }
 
+  const handleRegenerate = (feedback: string) => {
+    // Remove qualquer pending action dinâmica e preenche o chat com o feedback
+    setPromptInput(`Regenere o widget dinâmico com este feedback: ${feedback}`)
+  }
+
   const approveAction = async (id: string, approved: boolean) => {
     const action = pendingActions.find(a => a.id === id)
     removePendingAction(id)
@@ -107,5 +112,6 @@ export function useDesktopController() {
     clearAllWidgets,
     approveAction,
     clearChatHistory,
+    handleRegenerate,
   }
 }

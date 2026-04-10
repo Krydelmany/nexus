@@ -4,6 +4,7 @@ from .timer import TimerPlugin
 from .system_stats import SystemStatsPlugin
 from .http_monitor import HttpMonitorPlugin
 from .weather import WeatherPlugin
+from .ai_dynamic import AiDynamicPlugin
 
 # Media control só funciona no Windows (usa WinRT/SMTC)
 AVAILABLE_PLUGINS = [
@@ -11,6 +12,7 @@ AVAILABLE_PLUGINS = [
     SystemStatsPlugin,
     HttpMonitorPlugin,
     WeatherPlugin,
+    AiDynamicPlugin,
 ]
 
 if sys.platform == 'win32':

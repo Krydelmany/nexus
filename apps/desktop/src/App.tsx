@@ -24,6 +24,7 @@ export default function App() {
     clearAllWidgets,
     approveAction,
     clearChatHistory,
+    handleRegenerate,
   } = useDesktopController()
 
   return (
@@ -55,6 +56,7 @@ export default function App() {
             connected={connected}
             handleQuickAction={handleQuickAction}
             isGenerating={isGenerating}
+            onRegenerate={handleRegenerate}
           />
         </div>
       )}

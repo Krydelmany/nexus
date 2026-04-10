@@ -60,6 +60,9 @@ function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null)
   if (data.plugin_namespace === 'http_monitor' && w && w.type === 'stat') {
     return `📡 ${w.label} (a cada ${w.interval}s)`
   }
+  if (data.plugin_namespace === 'ai_dynamic') {
+    return `⚡ Widget dinâmico: ${w?.label ?? 'Personalizado'}`
+  }
   if (w) return `Widget: ${w.label || w.type || 'desconhecido'}`
   return `Ação: ${data.plugin_namespace}.${data.action}`
 }
@@ -147,12 +150,28 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           console.error('Auto-approve failed', e)
         }
       } else {
+        // Para widgets dinâmicos, extrai campos internos do widget para exibição no modal
+        type DynWidget = Widget & {
+          _dynamic_code?: string
+          _dynamic_description?: string
+          _ast_analysis?: { ast_precheck: boolean; restricted_python: boolean }
+        }
+        const dynWidget = data.plugin_namespace === 'ai_dynamic'
+          ? (allWidgets?.[0] as DynWidget | undefined)
+          : undefined
+
         setPendingActions(prev => [{
           id: String(Date.now()),
           actionName: summary,
           layoutUpdate: computedLayout,
           timestamp: new Date().toISOString(),
           operation: data.operation,
+          ...(dynWidget && {
+            isDynamic: true,
+            dynamicCode: dynWidget._dynamic_code,
+            dynamicDescription: dynWidget._dynamic_description,
+            astAnalysis: dynWidget._ast_analysis,
+          }),
         }, ...prev])
       }
     } catch (e: unknown) {

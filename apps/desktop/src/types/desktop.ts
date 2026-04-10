@@ -1,11 +1,21 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
+export type AstAnalysis = {
+  ast_precheck: boolean
+  restricted_python: boolean
+}
+
 export type PendingWidget = {
   id: string
   actionName: string
   layoutUpdate: ConfigUpdatePayload
   timestamp: string
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
+  // campos exclusivos de widgets dinâmicos (ai_dynamic)
+  isDynamic?: boolean
+  dynamicCode?: string
+  dynamicDescription?: string
+  astAnalysis?: AstAnalysis
 }
 
 export type ChatMessage = {
