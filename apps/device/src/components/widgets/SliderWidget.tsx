@@ -1,7 +1,15 @@
 import type { ActionPayload, SliderWidget as SliderWidgetData } from 'shared-types'
+import { TouchSlider } from './TouchSlider'
 
 export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, onAction: (a: ActionPayload) => void }) {
-  const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
+  const pct = widget.max > widget.min
+    ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100
+    : 0
+
+  const handleChangeEnd = (v: number) => {
+    const raw = Math.round(widget.min + (v / 100) * (widget.max - widget.min))
+    onAction({ ...widget.action, args: { value: raw } })
+  }
 
   return (
     <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
@@ -13,19 +21,17 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
         <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label}</span>
       </div>
       <div className="flex items-center gap-3">
-        <div className="flex-1 h-1.5 rounded-full overflow-hidden cursor-pointer" style={{ background: 'var(--surface-3)' }}>
-          <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: 'var(--spotify-green)' }} />
-        </div>
+        <TouchSlider
+          value={pct}
+          fillColor="var(--spotify-green)"
+          trackColor="var(--surface-3)"
+          height="6px"
+          knob={false}
+          onChange={() => {}}
+          onChangeEnd={handleChangeEnd}
+        />
         <span className="text-xs font-medium min-w-[24px] text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{widget.value}</span>
       </div>
-      <input
-        type="range"
-        min={widget.min}
-        max={widget.max}
-        defaultValue={widget.value}
-        onChange={(e) => onAction({ ...widget.action, args: { value: e.target.value } })}
-        className="w-full mt-2 h-1 appearance-none cursor-pointer opacity-0 absolute"
-      />
     </div>
   )
 }

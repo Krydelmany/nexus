@@ -472,7 +472,7 @@ export function ChatPanel({
             className="chat-input"
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleSend()}
+            onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSend()}
             placeholder="Descreva o que deseja no dispositivo..."
             style={{
               flex: 1,
