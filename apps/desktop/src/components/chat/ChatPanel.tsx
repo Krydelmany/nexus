@@ -97,7 +97,7 @@ export function ChatPanel({
             style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-sans)' }}
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleSend()}
+            onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSend()}
             disabled={hasPending}
           />
           <button

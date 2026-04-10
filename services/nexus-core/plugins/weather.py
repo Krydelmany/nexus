@@ -3,6 +3,7 @@ import uuid
 import time
 import requests
 import asyncio
+import urllib.parse
 from datetime import datetime
 from metrics import log_event
 
@@ -61,7 +62,7 @@ class WeatherPlugin(BasePlugin):
             try:
                 # 1. Geocoding: cidade → coordenadas
                 self.logger.info(f"Buscando coordenadas de '{city}'...")
-                geocode_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=10&language=pt&format=json"
+                geocode_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city)}&count=10&language=pt&format=json"
                 geo_response = await asyncio.to_thread(requests.get, geocode_url, timeout=5)
                 geo_response.raise_for_status()
                 geo_data = geo_response.json()
