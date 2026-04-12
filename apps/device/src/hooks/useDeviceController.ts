@@ -10,7 +10,12 @@ export function useDeviceController() {
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    const s = io(BACKEND_URL)
+    const s = io(BACKEND_URL, {
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10000,
+    })
     socketRef.current = s
 
     s.on('connect', () => {

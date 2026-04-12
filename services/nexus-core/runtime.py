@@ -6,49 +6,65 @@ from metrics import log_event, start_writer as start_metrics_writer
 from llm_trace import start_writer as start_trace_writer
 
 
+async def _tick_widget(plugin, widget):
+  """Executa on_tick de um único widget com timeout de 3s para não bloquear o ciclo."""
+  return await asyncio.wait_for(plugin.on_tick(widget), timeout=3.0)
+
+
 async def tick_loop(ctx, sio):
   while True:
     await asyncio.sleep(1)
-    if ctx.current_layout and 'widgets' in ctx.current_layout:
-      changed = False
-      t_tick_start = time.perf_counter()
-      slowest_plugin = None
-      slowest_ms = 0
-      errors: list[str] = []
+    if not (ctx.current_layout and 'widgets' in ctx.current_layout):
+      continue
 
-      for i, widget in enumerate(ctx.current_layout['widgets']):
-        widget_type = widget.get('type')
+    t_tick_start = time.perf_counter()
+    widgets = ctx.current_layout['widgets']
 
-        # Determina qual plugin deve atualizar este widget
-        # Prioridade: campo _source_plugin > mapeamento por tipo
-        plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget_type)
+    # Monta tarefas apenas para widgets que têm plugin com on_tick
+    tasks = []
+    indices = []
+    for i, widget in enumerate(widgets):
+      plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget.get('type'))
+      plugin = ctx.plugins.get(plugin_namespace) if plugin_namespace else None
+      if plugin and hasattr(plugin, 'on_tick'):
+        tasks.append(_tick_widget(plugin, widget))
+        indices.append((i, plugin_namespace))
 
-        if plugin_namespace and plugin_namespace in ctx.plugins and hasattr(ctx.plugins[plugin_namespace], 'on_tick'):
-          try:
-            _t0 = time.perf_counter()
-            new_state = await ctx.plugins[plugin_namespace].on_tick(widget)
-            _elapsed = int((time.perf_counter() - _t0) * 1000)
-            if _elapsed > slowest_ms:
-              slowest_ms = _elapsed
-              slowest_plugin = plugin_namespace
-            if new_state != widget:
-              ctx.current_layout['widgets'][i] = new_state
-              changed = True
-          except Exception as e:
-            ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {str(e)}')
-            errors.append(plugin_namespace)
+    if not tasks:
+      continue
 
-      t_tick_ms = int((time.perf_counter() - t_tick_start) * 1000)
-      widget_count = len(ctx.current_layout['widgets'])
-      log_event('tick_cycle',
-                t_tick_ms=t_tick_ms,
-                widget_count=widget_count,
-                slowest_plugin=slowest_plugin,
-                slowest_ms=slowest_ms,
-                errors=errors if errors else None)
+    # Executa todos os on_tick em paralelo — um plugin lento não bloqueia os outros
+    results = await asyncio.gather(*tasks, return_exceptions=True)
 
-      if changed:
-        await sio.emit('config_update', {'layout': ctx.current_layout})
+    changed = False
+    errors: list[str] = []
+    slowest_plugin = None
+    slowest_ms = 0
+
+    t_tick_ms = int((time.perf_counter() - t_tick_start) * 1000)
+
+    for result, (i, plugin_namespace) in zip(results, indices):
+      if isinstance(result, Exception):
+        ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {result}')
+        errors.append(plugin_namespace)
+        continue
+      if result != widgets[i]:
+        ctx.current_layout['widgets'][i] = result
+        changed = True
+
+    # Calcula plugin mais lento aproximado via t_tick_ms total (gather não fornece por-task)
+    if indices:
+      slowest_plugin = indices[0][1] if len(indices) == 1 else None
+
+    log_event('tick_cycle',
+              t_tick_ms=t_tick_ms,
+              widget_count=len(widgets),
+              slowest_plugin=slowest_plugin,
+              slowest_ms=slowest_ms,
+              errors=errors if errors else None)
+
+    if changed:
+      await sio.emit('config_update', {'layout': ctx.current_layout})
 
 
 def create_lifespan(sio, ctx):

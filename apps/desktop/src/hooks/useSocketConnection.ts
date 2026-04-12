@@ -14,7 +14,12 @@ export function useSocketConnection(onLayoutUpdate: (update: { widgets: WidgetDa
   }, [onLayoutUpdate])
 
   useEffect(() => {
-    const s: Socket = io(SERVER_URL)
+    const s: Socket = io(SERVER_URL, {
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10000,
+    })
 
     s.on('connect', () => {
       setConnected(true)

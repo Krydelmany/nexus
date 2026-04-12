@@ -21,6 +21,7 @@ __pycache__/
 
 # Claude Code memory (local, não versionar)
 .claude/
+.github/
 
 # Local/experimental
 experimental/
