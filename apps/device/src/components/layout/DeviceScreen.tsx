@@ -1,13 +1,14 @@
-import type { DeviceLayout, ActionPayload } from 'shared-types'
+import type { DeviceLayout, ActionPayload, HtmlWidget } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
 
 type DeviceScreenProps = {
   layout: DeviceLayout | null
   connected: boolean
   onAction: (action: ActionPayload) => void
+  onConfigEdit: (widget: HtmlWidget) => void
 }
 
-export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps) {
+export function DeviceScreen({ layout, connected, onAction, onConfigEdit }: DeviceScreenProps) {
   const columns = layout?.columns || 2
   const rows = layout?.rows || 4  // Default 4 rows para Raspberry Pi
 
@@ -32,7 +33,7 @@ export function DeviceScreen({ layout, connected, onAction }: DeviceScreenProps)
             }}
           >
             {layout.widgets.map((w, idx) => (
-              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} layoutColumns={columns} />
+              <WidgetRenderer key={w.id || idx} widget={w} onAction={onAction} layoutColumns={columns} onConfigEdit={onConfigEdit} />
             ))}
           </div>
         )}

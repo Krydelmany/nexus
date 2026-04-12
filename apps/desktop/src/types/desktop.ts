@@ -1,5 +1,7 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
+export type NavPage = 'dashboard' | 'metrics'
+
 export type AstAnalysis = {
   ast_precheck: boolean
   restricted_python: boolean
@@ -13,15 +15,22 @@ export type PendingWidget = {
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
   // campos exclusivos de widgets dinâmicos (ai_dynamic)
   isDynamic?: boolean
-  dynamicCode?: string
+  dynamicCode?: string       // Python (ai_dynamic_create)
+  dynamicHtml?: string       // HTML (ai_dynamic_html_create)
   dynamicDescription?: string
   astAnalysis?: AstAnalysis
 }
+
+export type ChatMessageVariant = 'success' | 'error' | 'info' | 'muted'
 
 export type ChatMessage = {
   role: 'user' | 'model'
   content: string
   isError?: boolean
+  variant?: ChatMessageVariant
+  type?: 'widget' | 'system'
+  widgetName?: string
+  pendingId?: string
 }
 
 export type WidgetData = Widget

@@ -16,9 +16,9 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html'
 
-export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full'
+export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
 export interface BaseWidget {
     type: WidgetType
@@ -83,10 +83,30 @@ export interface MediaPlayerWidget extends BaseWidget {
         set_volume: ActionPayload
         seek: ActionPayload
     }
+    _skin_html?: string  // HTML de tema visual alternativo — recebe dados reais via postMessage
+}
+
+export interface ConfigField {
+    key: string
+    label: string
+    type: 'text' | 'number' | 'range' | 'toggle'
+    default?: string | number | boolean
+    min?: number
+    max?: number
+    step?: number
+}
+
+export interface HtmlWidget extends BaseWidget {
+    type: 'html'
+    html: string          // HTML completo gerado pelo LLM (inclui <style> e <script>)
+    _config_schema?: ConfigField[]                       // schema declarado pelo LLM
+    _config?: Record<string, string | number | boolean>  // valores atuais (persistidos em layout.json)
+    _dynamic_html?: string
+    _dynamic_description?: string
 }
 
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -99,6 +119,7 @@ export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: nu
     tall:   { cols: 1, rows: 2 },
     large:  { cols: 2, rows: 2 },
     full:   { cols: 4, rows: 1 },
+    screen: { cols: 4, rows: 4 },  // ocupa todas as colunas e linhas — modo foco de tela cheia
 }
 
 // Tamanho padrão por tipo de widget
@@ -109,6 +130,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     text: 'small',
     slider: 'medium',
     media_player: 'medium',
+    html: 'medium',
 }
 
 export interface DeviceLayout {

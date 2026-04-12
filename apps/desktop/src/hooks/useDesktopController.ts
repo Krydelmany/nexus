@@ -7,9 +7,15 @@ import { SERVER_URL } from '../config'
 
 export function useDesktopController() {
   const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
+  const [currentColumns, setCurrentColumns] = useState<number>(2)
   const [clearConfirm, setClearConfirm] = useState(false)
 
-  const { connected } = useSocketConnection(setDeviceWidgets)
+  const handleLayoutUpdate = ({ widgets, columns }: { widgets: WidgetData[], columns: number }) => {
+    setDeviceWidgets(widgets)
+    setCurrentColumns(columns)
+  }
+
+  const { connected } = useSocketConnection(handleLayoutUpdate)
 
   const {
     chatHistory,
@@ -34,15 +40,15 @@ export function useDesktopController() {
       })
       const data = await res.json()
       if (data.status === 'duplicate') {
-        addMessage({ role: 'model', content: `ℹ️ ${data.message}` })
+        addMessage({ role: 'model', content: data.message, variant: 'info' })
       } else if (data.status === 'error') {
-        addMessage({ role: 'model', content: `⚠️ ${data.message}`, isError: true })
+        addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
       } else {
         setDeviceWidgets(data.layout.widgets)
       }
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
-      addMessage({ role: 'model', content: `⚠️ Erro: ${errorMsg}`, isError: true })
+      addMessage({ role: 'model', content: `Erro: ${errorMsg}`, isError: true, variant: 'error' })
     }
   }
 
@@ -53,7 +59,7 @@ export function useDesktopController() {
       return
     }
     setClearConfirm(false)
-    const emptyLayout = { version: '1.0', layout: { columns: 2, widgets: [] } }
+    const emptyLayout = { version: '1.0', layout: { columns: currentColumns, widgets: [] } }
     try {
       const res = await fetch(`${SERVER_URL}/api/update_config`, {
         method: 'POST',
@@ -63,6 +69,26 @@ export function useDesktopController() {
       if (res.ok) setDeviceWidgets([])
     } catch (e) {
       console.error('Clear all failed', e)
+    }
+  }
+
+  const updateWidgetConfig = async (widgetId: string, config: Record<string, string | number | boolean>) => {
+    const updatedWidgets = deviceWidgets.map(w =>
+      w.id === widgetId ? { ...w, _config: config } : w
+    )
+    const payload = {
+      version: '1.0',
+      layout: { columns: currentColumns, widgets: updatedWidgets },
+    }
+    try {
+      const res = await fetch(`${SERVER_URL}/api/update_config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (res.ok) setDeviceWidgets(updatedWidgets)
+    } catch (e) {
+      console.error('Config update failed', e)
     }
   }
 
@@ -86,14 +112,14 @@ export function useDesktopController() {
         })
         if (res.ok) {
           setDeviceWidgets(action.layoutUpdate.layout.widgets)
-          addMessage({ role: 'model', content: `✅ ${action.actionName}` })
+          addMessage({ role: 'model', content: action.actionName, variant: 'success' })
         }
       } catch (e) {
         console.error('Failed to push update', e)
       }
     } else {
       // Registra a rejeição no histórico para o LLM não reprocessar o pedido
-      addMessage({ role: 'model', content: `✕ Ação cancelada: ${action.actionName}` })
+      addMessage({ role: 'model', content: `Ação cancelada: ${action.actionName}`, variant: 'muted' })
     }
   }
 
@@ -105,6 +131,7 @@ export function useDesktopController() {
     pendingActions,
     chatHistory,
     deviceWidgets,
+    currentColumns,
     clearConfirm,
     chatEndRef,
     handleSend,
@@ -113,5 +140,6 @@ export function useDesktopController() {
     approveAction,
     clearChatHistory,
     handleRegenerate,
+    updateWidgetConfig,
   }
 }

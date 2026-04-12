@@ -50,6 +50,80 @@ class AiDynamicPlugin(BasePlugin):
         # Múltiplos widgets dinâmicos podem coexistir.
         return False
 
+    def get_extra_schemas(self) -> list[dict]:
+        """Schema adicional para criação de widgets HTML — exposto via llm.py."""
+        return [self._html_tool_schema()]
+
+    def _html_tool_schema(self) -> dict:
+        return {
+            "name": "ai_dynamic_html_create",
+            "description": (
+                "Cria um widget HTML/CSS/JS completamente customizado e visualmente rico. "
+                "Use quando o usuário pedir um widget bonito, visual ou que nenhum tipo existente cobre "
+                "(calendário, relógio analógico, contador animado, gráfico de barras, progresso circular, etc.). "
+                "O HTML roda em iframe isolado (sandbox) — sem acesso ao sistema de arquivos ou rede. "
+                "Para enviar comandos ao device: window.parent.postMessage({command:'ns.action', args:{}}, '*'). "
+                "OBRIGATÓRIO: use SOMENTE as CSS variables do Nexus design system para visual consistente. "
+                "NÃO use para mostrar temperatura (use weather), preços (use http_monitor), stats (use system_stats) ou timers (use timer)."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "html": {
+                        "type": "STRING",
+                        "description": (
+                            "HTML completo do widget (sem <html>, <head> ou <body> — apenas o conteúdo). "
+                            "REGRAS DE DESIGN OBRIGATÓRIAS: "
+                            "Usar SOMENTE estas CSS variables: --bg, --surface-1, --surface-2, --surface-3, "
+                            "--border, --text-primary, --text-secondary, --text-tertiary, --text-disabled, "
+                            "--accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green. "
+                            "font-family: var(--font-sans) para texto, var(--font-mono) para números. "
+                            "border-radius: 12px para containers, 8px para elementos menores. "
+                            "SEMPRE iniciar CSS com: body { margin: 0; background: var(--bg); "
+                            "color: var(--text-primary); font-family: var(--font-sans); overflow: hidden; }. "
+                            "Sem imagens externas, sem fetch(), sem XMLHttpRequest. "
+                            "Dados dinâmicos simples (hora, data) podem usar setInterval + JS puro."
+                        ),
+                    },
+                    "label": {
+                        "type": "STRING",
+                        "description": "Label do widget exibido no device (ex: 'Calendário', 'Relógio')",
+                    },
+                    "description": {
+                        "type": "STRING",
+                        "description": "O que o widget faz e exibe",
+                    },
+                    "size": {
+                        "type": "STRING",
+                        "description": "Tamanho: 'small' (1×1), 'medium' (2×1), 'tall' (1×2), 'large' (2×2), 'screen' (4×4 — tela cheia). Padrão: 'medium'.",
+                    },
+                    "config_schema": {
+                        "type": "ARRAY",
+                        "description": (
+                            "Schema dos campos configuráveis pelo usuário via modal no desktop. "
+                            "Use quando o widget tem dados específicos do usuário (título, meta, nome, número de páginas). "
+                            "NÃO declare para dados computados pelo próprio widget (relógio, contador de cliques). "
+                            "O HTML deve receber os valores via postMessage — NÃO implemente overlay de edição."
+                        ),
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "key":     {"type": "STRING"},
+                                "label":   {"type": "STRING"},
+                                "type":    {"type": "STRING", "description": "text | number | range | toggle"},
+                                "default": {"type": "STRING", "description": "valor padrão (serializado como string)"},
+                                "min":     {"type": "NUMBER"},
+                                "max":     {"type": "NUMBER"},
+                                "step":    {"type": "NUMBER"},
+                            },
+                            "required": ["key", "label", "type"],
+                        },
+                    },
+                },
+                "required": ["html", "label", "description"],
+            },
+        }
+
     def get_tool_schema(self) -> dict:
         return {
             "name": "ai_dynamic_create",
@@ -101,6 +175,9 @@ class AiDynamicPlugin(BasePlugin):
     # -----------------------------------------------------------------------
 
     async def execute(self, action: str, args: dict) -> dict:
+        if action == 'html_create':
+            return await self._execute_html(args)
+
         if action != 'create':
             self.logger.warning(f"AiDynamicPlugin: ação desconhecida '{action}'")
             return {'status': 'error', 'message': f"Ação desconhecida: '{action}'"}
@@ -193,6 +270,65 @@ class AiDynamicPlugin(BasePlugin):
             f"refresh={refresh_interval}s"
         )
 
+        return {'status': 'success', 'widget': widget}
+
+    # -----------------------------------------------------------------------
+    # _execute_html() — cria widget HTML sem necessidade de sandbox Python
+    # -----------------------------------------------------------------------
+
+    async def _execute_html(self, args: dict) -> dict:
+        html: str = args.get('html', '').strip()
+        label: str = args.get('label', 'Widget HTML')
+        description: str = args.get('description', '')
+        size: str = args.get('size', 'medium')
+
+        if not html:
+            return {'status': 'error', 'message': "Campo 'html' é obrigatório"}
+
+        if size not in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
+            size = 'medium'
+
+        widget_id = f"html_{uuid.uuid4().hex[:8]}"
+        widget: dict = {
+            'type': 'html',
+            'id': widget_id,
+            'label': label,
+            'size': size,
+            'html': html,
+            # Campos internos persisted no layout.json
+            '_source_plugin': 'ai_dynamic',
+            '_dynamic_html': html,
+            '_dynamic_description': description,
+        }
+
+        config_schema = args.get('config_schema') or []
+        if config_schema:
+            config: dict = {}
+            for field in config_schema:
+                default = field.get('default', '')
+                ftype = field.get('type', 'text')
+                if ftype == 'toggle':
+                    config[field['key']] = bool(default) if isinstance(default, bool) else str(default).lower() in ('true', '1', 'yes')
+                elif ftype in ('number', 'range'):
+                    try:
+                        config[field['key']] = float(default) if default != '' else 0.0
+                    except (ValueError, TypeError):
+                        config[field['key']] = 0.0
+                else:
+                    config[field['key']] = str(default)
+            widget['_config_schema'] = config_schema
+            widget['_config'] = config
+
+        log_event(
+            'dynamic_plugin_generated',
+            label=label,
+            widget_type='html',
+            lines=len(html.splitlines()),
+            safe=True,
+            violations=[],
+        )
+
+        self.logger.info(f"[AI_DYNAMIC] HTML widget criado: {widget_id} | size={size}")
         return {'status': 'success', 'widget': widget}
 
     # -----------------------------------------------------------------------

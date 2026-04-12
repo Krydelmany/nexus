@@ -71,15 +71,20 @@ def _handle_update(args: dict, layout: dict) -> dict:
     return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado no layout."}
 
   try:
-    # Normaliza o patch: converte 'replace' para 'add' em paths que não existem no widget.
-    # Evita falha do RFC 6902 onde 'replace' exige que o campo já exista.
+    # Normaliza o patch:
+    # 1. Adiciona 'op': 'replace' se o LLM omitiu o campo (erro comum de geração).
+    # 2. Converte 'replace' para 'add' em paths que não existem no widget
+    #    (RFC 6902 exige 'add' para campos novos).
     normalized_patch = []
     for op in patch:
+      op = dict(op)  # cópia para não mutar o original
+      if 'op' not in op:
+        op['op'] = 'replace'  # default: assume replace quando LLM omite
       if op.get('op') == 'replace':
         path = op.get('path', '')
         top_field = path.lstrip('/').split('/')[0]
         if top_field and top_field not in widget:
-          op = dict(op, op='add')
+          op['op'] = 'add'
       normalized_patch.append(op)
 
     patched = jsonpatch.apply_patch(widget, normalized_patch)
@@ -93,6 +98,56 @@ def _handle_update(args: dict, layout: dict) -> dict:
 
   layout['widgets'] = widgets
   return {'status': 'success', 'summary': f"Atualizando '{widget.get('label') or widget_id}'"}
+
+
+def _handle_update_html(args: dict, layout: dict) -> dict:
+  """Substitui o HTML de um widget do tipo 'html' diretamente, sem JSON Patch."""
+  widgets = layout.get('widgets', [])
+  widget_id = args.get('widget_id')
+  html = args.get('html', '').strip()
+
+  if not html:
+    return {'status': 'error', 'message': "Campo 'html' é obrigatório"}
+
+  idx, widget = _find_widget_by_id(widgets, widget_id)
+  if widget is None:
+    return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado."}
+  if widget.get('type') != 'html':
+    return {'status': 'error', 'message': f"Widget '{widget_id}' não é do tipo html — use layout_update_widget."}
+
+  widget = dict(widget)
+  widget['html'] = html
+  widget['_dynamic_html'] = html
+  if args.get('label'):
+    widget['label'] = args['label']
+  if args.get('size') and args['size'] in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
+    widget['size'] = args['size']
+
+  # Se o LLM enviou novo config_schema (regeneração), faz merge com valores existentes
+  new_schema = args.get('config_schema')
+  if new_schema is not None:
+    old_config = widget.get('_config', {})
+    new_schema_keys = {f['key'] for f in new_schema}
+    new_defaults: dict = {}
+    for f in new_schema:
+      d = f.get('default', '')
+      ftype = f.get('type', 'text')
+      if ftype == 'toggle':
+        new_defaults[f['key']] = bool(d) if isinstance(d, bool) else str(d).lower() in ('true', '1', 'yes')
+      elif ftype in ('number', 'range'):
+        try:
+          new_defaults[f['key']] = float(d) if d != '' else 0.0
+        except (ValueError, TypeError):
+          new_defaults[f['key']] = 0.0
+      else:
+        new_defaults[f['key']] = str(d)
+    widget['_config_schema'] = new_schema
+    # Mantém valores existentes para chaves que continuam; usa defaults para chaves novas
+    widget['_config'] = {**new_defaults, **{k: v for k, v in old_config.items() if k in new_schema_keys}}
+
+  widgets[idx] = widget
+  layout['widgets'] = widgets
+  return {'status': 'success', 'summary': f"Atualizando HTML de '{widget.get('label') or widget_id}'"}
 
 
 def _handle_remove(args: dict, layout: dict) -> dict:
@@ -217,8 +272,11 @@ def _handle_swap(args: dict, layout: dict) -> dict:
   widget_a = {**widget_a, 'gridColumn': b_col, 'gridRow': b_row}
   widget_b = {**widget_b, 'gridColumn': a_col, 'gridRow': a_row}
 
-  # Se os tamanhos diferem, cada widget assume o tamanho do slot que está ocupando
-  if a_size != b_size:
+  # Se os tamanhos diferem, cada widget assume o tamanho do slot que está ocupando.
+  # Exceção: widgets HTML têm conteúdo gerado para dimensões específicas —
+  # trocar o size distorceria o iframe (ex: SVG projetado para tall ficaria oval em small).
+  html_involved = widget_a.get('type') == 'html' or widget_b.get('type') == 'html'
+  if a_size != b_size and not html_involved:
     widget_a = {**widget_a, 'size': b_size} if b_size else widget_a
     widget_b = {**widget_b, 'size': a_size} if a_size else widget_b
 
@@ -235,12 +293,36 @@ def _handle_swap(args: dict, layout: dict) -> dict:
 # Registry de operações — adicionar nova operação = adicionar uma entrada aqui
 # ---------------------------------------------------------------------------
 
+def _handle_apply_skin(args: dict, layout: dict) -> dict:
+  """Aplica ou remove um skin HTML em um widget media_player."""
+  widget_id = args.get('widget_id')
+  skin_html = args.get('skin_html', '')
+
+  widgets = layout.get('widgets', [])
+  _, widget = _find_widget_by_id(widgets, widget_id)
+  if widget is None:
+    return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado no layout."}
+  if widget.get('type') != 'media_player':
+    return {'status': 'error', 'message': f"layout_apply_skin só funciona em widgets media_player (tipo atual: '{widget.get('type')}')."}
+
+  if skin_html:
+    widget['_skin_html'] = skin_html
+    summary = f"Skin aplicado em '{widget.get('label') or widget_id}'"
+  else:
+    widget.pop('_skin_html', None)
+    summary = f"Skin removido de '{widget.get('label') or widget_id}'"
+
+  return {'status': 'ok', 'summary': summary}
+
+
 _OPERATION_HANDLERS: dict[str, callable] = {
-  'update_widget':   _handle_update,
-  'remove_widget':   _handle_remove,
-  'reorder_widget':  _handle_reorder,
-  'change_columns':  _handle_change_columns,
-  'swap_widgets':    _handle_swap,
+  'update_widget':      _handle_update,
+  'update_html_widget': _handle_update_html,
+  'remove_widget':      _handle_remove,
+  'reorder_widget':     _handle_reorder,
+  'change_columns':     _handle_change_columns,
+  'swap_widgets':       _handle_swap,
+  'apply_skin':         _handle_apply_skin,
 }
 
 

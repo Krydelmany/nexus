@@ -7,6 +7,7 @@ from chat_service import process_chat_request
 from layout_store import save_layout
 from layout_ops import check_duplicate_in, auto_position_widget
 from metrics import log_event, read_metrics
+from llm import get_current_model, set_current_model, GEMINI_MODELS
 
 
 async def _apply_layout(ctx, sio, layout: dict):
@@ -36,7 +37,27 @@ class ChatRequest(BaseModel):
   history: list[ChatMessage]
 
 
+class SetModelRequest(BaseModel):
+  model_id: str
+
+
 def register_api_routes(app: FastAPI, sio, ctx):
+  @app.get('/api/model')
+  async def get_model():
+    current = get_current_model()
+    return {
+      'current_model': current,
+      'current_label': GEMINI_MODELS.get(current, current),
+      'available': [{'id': k, 'label': v} for k, v in GEMINI_MODELS.items()],
+    }
+
+  @app.post('/api/model')
+  async def post_model(req: SetModelRequest):
+    ok = set_current_model(req.model_id)
+    if not ok:
+      return {'status': 'error', 'message': f"Modelo '{req.model_id}' não disponível."}
+    return {'status': 'ok', 'current_model': req.model_id, 'label': GEMINI_MODELS[req.model_id]}
+
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
     return read_metrics(tail=tail)

@@ -19,7 +19,7 @@ from typing import Literal, NotRequired, TypedDict
 # ---------------------------------------------------------------------------
 
 WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player']
-WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full']
+WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
 Columns = Literal[2, 3, 4]
 
 # ---------------------------------------------------------------------------

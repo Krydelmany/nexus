@@ -9,6 +9,43 @@ const STRINGS = /("""[\s\S]*?"""|'''[\s\S]*?'''|"[^"\n]*"|'[^'\n]*')/g
 const NUMBERS = /\b(\d+\.?\d*)\b/g
 const COMMENTS = /(#.*$)/gm
 
+// ---------------------------------------------------------------------------
+// Syntax highlight mínimo para HTML/CSS/JS — sem dependência externa
+// ---------------------------------------------------------------------------
+const HTML_TAGS = /(&lt;\/?)([a-zA-Z][a-zA-Z0-9-]*)([^&]*?)(\/?&gt;)/g
+const HTML_ATTRS = /\b([a-zA-Z-]+)=/g
+const HTML_COMMENTS = /(&lt;!--[\s\S]*?--&gt;)/g
+
+function escapeHtml(str: string): string {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function tokenizeHtml(code: string): React.ReactNode[] {
+  const escaped = escapeHtml(code)
+  const lines = escaped.split('\n')
+  return lines.map((line, li) => {
+    // Aplica highlight via dangerouslySetInnerHTML em cada linha
+    let highlighted = line
+    // Comentários HTML
+    highlighted = highlighted.replace(HTML_COMMENTS, '<span style="color:#546e7a">$1</span>')
+    // Tags HTML: colorir nome da tag
+    highlighted = highlighted.replace(HTML_TAGS, (_, open, tag, attrs, close) => {
+      const coloredTag = `<span style="color:#89ddff">${open}</span><span style="color:#f07178">${tag}</span>`
+      // Atributos: nome em amarelo
+      const coloredAttrs = attrs.replace(HTML_ATTRS, '<span style="color:#ffcb6b">$1</span>=')
+      return `${coloredTag}${coloredAttrs}<span style="color:#89ddff">${close}</span>`
+    })
+    // Strings dentro de aspas (atributos)
+    highlighted = highlighted.replace(/"([^"]*)"/g, '<span style="color:#c3e88d">"$1"</span>')
+    // Variáveis CSS
+    highlighted = highlighted.replace(/(var\(--[a-zA-Z-]+\))/g, '<span style="color:#c792ea">$1</span>')
+    // Números CSS
+    highlighted = highlighted.replace(/\b(\d+\.?\d*)(px|em|rem|%|s|ms|vh|vw)?\b/g, '<span style="color:#f78c6c">$1$2</span>')
+
+    return <div key={li} dangerouslySetInnerHTML={{ __html: highlighted || '\u00a0' }} />
+  })
+}
+
 function tokenizePython(code: string): React.ReactNode[] {
   // Divide o código em tokens coloridos preservando newlines
   const lines = code.split('\n')
@@ -87,8 +124,9 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
   const [showRegen, setShowRegen] = useState(false)
   const [feedback, setFeedback] = useState('')
 
+  const isHtml = !!action.dynamicHtml
   const ast = action.astAnalysis as AstAnalysis | undefined
-  const allChecksOk = ast ? (ast.ast_precheck && ast.restricted_python) : false
+  const allChecksOk = isHtml ? true : (ast ? (ast.ast_precheck && ast.restricted_python) : false)
 
   const handleRegen = () => {
     if (!feedback.trim()) return
@@ -136,7 +174,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
           </div>
           <div style={{ flex: 1 }}>
             <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-              Revisão de Widget Dinâmico
+              {isHtml ? 'Revisão de Widget HTML' : 'Revisão de Widget Dinâmico'}
             </div>
             <div className="text-xs" style={{ color: 'var(--text-disabled)' }}>
               {action.dynamicDescription || action.actionName}
@@ -157,7 +195,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
           {/* Bloco de código */}
           <div>
             <div className="text-[11px] font-medium uppercase tracking-wider mb-2" style={{ color: 'var(--text-disabled)' }}>
-              Código gerado pelo LLM
+              {isHtml ? 'HTML/CSS/JS gerado pelo LLM' : 'Código gerado pelo LLM'}
             </div>
             <pre style={{
               background: '#0c0c0e',
@@ -171,24 +209,49 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
               overflowX: 'auto',
               margin: 0,
             }}>
-              {tokenizePython(action.dynamicCode ?? '')}
+              {isHtml
+                ? tokenizeHtml(action.dynamicHtml ?? '')
+                : tokenizePython(action.dynamicCode ?? '')}
             </pre>
           </div>
 
-          {/* Checklist AST */}
+          {/* Checklist: AST para Python, badge de sandbox para HTML */}
           <div>
             <div className="text-[11px] font-medium uppercase tracking-wider mb-1" style={{ color: 'var(--text-disabled)' }}>
               Análise de segurança
             </div>
-            <div style={{
-              background: 'var(--surface-2, #17171a)',
-              border: '1px solid var(--border)',
-              borderRadius: 10,
-              padding: '8px 14px',
-            }}>
-              <CheckItem ok={ast?.ast_precheck ?? false} label="Verificação AST (imports, chamadas bloqueadas, loops infinitos)" />
-              <CheckItem ok={ast?.restricted_python ?? false} label="RestrictedPython (compilação em ambiente restrito)" />
-            </div>
+            {isHtml ? (
+              <div style={{
+                background: 'var(--surface-2, #17171a)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                padding: '10px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}>
+                <span style={{
+                  width: 18, height: 18, borderRadius: 5, flexShrink: 0,
+                  background: 'rgba(52,211,153,0.15)',
+                  border: '1px solid rgba(52,211,153,0.35)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: 10, color: '#34d399',
+                }}>✓</span>
+                <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Executa em iframe sandboxado (sem acesso ao DOM pai, rede ou sistema de arquivos)
+                </span>
+              </div>
+            ) : (
+              <div style={{
+                background: 'var(--surface-2, #17171a)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                padding: '8px 14px',
+              }}>
+                <CheckItem ok={ast?.ast_precheck ?? false} label="Verificação AST (imports, chamadas bloqueadas, loops infinitos)" />
+                <CheckItem ok={ast?.restricted_python ?? false} label="RestrictedPython (compilação em ambiente restrito)" />
+              </div>
+            )}
           </div>
 
           {/* Campo de regeneração */}

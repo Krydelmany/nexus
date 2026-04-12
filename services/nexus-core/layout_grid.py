@@ -136,9 +136,16 @@ def auto_position_widget(widget: dict, layout: dict) -> dict:
         widget['gridColumn'] = slot[0]
         widget['gridRow'] = slot[1]
     else:
-        # Sem espaço: coloca em 0,0 (sobrepõe, mas não falha)
+        # Sem espaço no grid atual: expande adicionando linhas abaixo em vez de sobrepor
+        occupied_rows = [
+            w.get('gridRow', 0) + get_size_dimensions(get_widget_size(w))[1]
+            for w in widgets
+            if w.get('gridRow') is not None
+        ]
+        next_row = max(occupied_rows) if occupied_rows else 0
         widget['gridColumn'] = 0
-        widget['gridRow'] = 0
+        widget['gridRow'] = next_row
+        layout['rows'] = max(rows, next_row + rows_needed)
 
     return widget
 

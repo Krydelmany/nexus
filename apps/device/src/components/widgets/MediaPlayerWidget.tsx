@@ -1,10 +1,140 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload } from 'shared-types'
+import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload, WidgetSize } from 'shared-types'
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
 
-export function MediaPlayerWidget({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
+// ---------------------------------------------------------------------------
+// MediaSkin — renderiza iframe de tema visual com dados reais de mídia
+// ---------------------------------------------------------------------------
+
+const SKIN_TOTAL_WIDTH = 780
+const SKIN_GAP = 8
+const SKIN_ROW_HEIGHT = 120
+const SKIN_ROW_GAP = 8
+
+const SKIN_SIZE_HEIGHT: Record<WidgetSize, number> = {
+  small:  120,
+  medium: 120,
+  tall:   SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
+  large:  SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
+  full:   120,
+  screen: SKIN_ROW_HEIGHT * 4 + SKIN_ROW_GAP * 3,
+}
+
+const SKIN_CSS_VARS = `
+  --bg: #0c0c0e;
+  --surface-1: #1a1a1d;
+  --surface-2: #232326;
+  --surface-3: #2d2d31;
+  --border: #2d2d31;
+  --text-primary: #ececef;
+  --text-secondary: #a0a0a8;
+  --text-tertiary: #6b6b73;
+  --text-disabled: #4a4a52;
+  --accent: #7c6ef0;
+  --success: #22C55E;
+  --error: #EF4444;
+  --timer-orange: #F59E0B;
+  --stat-cyan: #22D3EE;
+  --font-sans: 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+`
+
+function buildSkinSrcDoc(html: string, w: number, h: number): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      ${SKIN_CSS_VARS}
+      --widget-width: ${w}px;
+      --widget-height: ${h}px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      width: ${w}px; height: ${h}px;
+      overflow: hidden;
+      position: relative;
+    }
+  </style>
+</head>
+<body>${html}</body>
+</html>`
+}
+
+function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
+  widget: MediaPlayerWidgetData
+  effectiveCols?: number
+  layoutColumns?: number
+}) {
+  const size = (widget.size ?? 'medium') as WidgetSize
+  const h = SKIN_SIZE_HEIGHT[size] ?? 120
+  const colSpan = effectiveCols ?? 2
+  const colWidth = (SKIN_TOTAL_WIDTH - (layoutColumns - 1) * SKIN_GAP) / layoutColumns
+  const w = Math.round(colSpan * colWidth + (colSpan - 1) * SKIN_GAP)
+
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [ready, setReady] = useState(false)
+
+  const sendMediaState = () => {
+    iframeRef.current?.contentWindow?.postMessage({
+      type: 'nexus_media',
+      data: {
+        title: widget.title,
+        artist: widget.artist,
+        album: widget.album,
+        playing: widget.playing,
+        position_s: widget.position_s,
+        duration_s: widget.duration_s,
+        volume: widget.volume,
+        thumbnail_b64: widget.thumbnail_b64 ?? null,
+        ts: Date.now(),
+      }
+    }, '*')
+  }
+
+  useEffect(() => {
+    if (ready) sendMediaState()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, widget.title, widget.artist, widget.playing, widget.position_s, widget.volume])
+
+  return (
+    <div style={{ width: '100%', height: h, borderRadius: 12, overflow: 'hidden', flexShrink: 0 }}>
+      <iframe
+        ref={iframeRef}
+        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h)}
+        onLoad={() => { setReady(true); sendMediaState() }}
+        sandbox="allow-scripts"
+        width={w}
+        height={h}
+        style={{ border: 'none', display: 'block' }}
+        title={widget.label ?? 'Media Skin'}
+      />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// MediaPlayerWidget — widget nativo com dados reais; renderiza skin se _skin_html
+// ---------------------------------------------------------------------------
+
+export function MediaPlayerWidget({ widget, onAction, effectiveCols, layoutColumns = 2 }: {
+  widget: MediaPlayerWidgetData
+  onAction: (a: ActionPayload) => void
+  effectiveCols?: number
+  layoutColumns?: number
+}) {
+  if (widget._skin_html) {
+    return <MediaSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} />
+  }
+
+  return <MediaPlayerNative widget={widget} onAction={onAction} />
+}
+
+function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
   const [localVolume, setLocalVolume] = useState<number | null>(null)
   const volumeResetRef = useRef<number>(0)
 

@@ -5,13 +5,13 @@ import type { ConfigUpdatePayload } from 'shared-types'
 
 import { SERVER_URL } from '../config'
 
-export function useSocketConnection(onConfigUpdate: (widgets: WidgetData[]) => void) {
+export function useSocketConnection(onLayoutUpdate: (update: { widgets: WidgetData[], columns: number }) => void) {
   const [connected, setConnected] = useState(false)
-  const onConfigUpdateRef = useRef(onConfigUpdate)
+  const onLayoutUpdateRef = useRef(onLayoutUpdate)
 
   useEffect(() => {
-    onConfigUpdateRef.current = onConfigUpdate
-  }, [onConfigUpdate])
+    onLayoutUpdateRef.current = onLayoutUpdate
+  }, [onLayoutUpdate])
 
   useEffect(() => {
     const s: Socket = io(SERVER_URL)
@@ -25,7 +25,10 @@ export function useSocketConnection(onConfigUpdate: (widgets: WidgetData[]) => v
 
     s.on('config_update', (data: ConfigUpdatePayload) => {
       if (data?.layout?.widgets) {
-        onConfigUpdateRef.current(data.layout.widgets as WidgetData[])
+        onLayoutUpdateRef.current({
+          widgets: data.layout.widgets as WidgetData[],
+          columns: data.layout.columns ?? 2,
+        })
       }
     })
 

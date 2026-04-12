@@ -104,17 +104,17 @@ async def _execute_function_calls(
         # --- Branch A: meta-tools de layout ---
         if namespace == 'layout':
             # Resolve token especial __last_added__ para o ID do widget recém-criado.
-            # Suportado em reorder_widget e swap_widgets.
-            if action in ('reorder_widget', 'swap_widgets'):
+            # Suportado em reorder_widget, swap_widgets, update_widget e update_html_widget.
+            if action in ('reorder_widget', 'swap_widgets', 'update_widget', 'update_html_widget', 'apply_skin'):
                 needs_last = (
-                    (action == 'reorder_widget' and args.get('widget_id') == '__last_added__')
+                    (action in ('reorder_widget', 'update_widget', 'update_html_widget', 'apply_skin') and args.get('widget_id') == '__last_added__')
                     or (action == 'swap_widgets' and args.get('widget_id_a') == '__last_added__')
                     or (action == 'swap_widgets' and args.get('widget_id_b') == '__last_added__')
                 )
                 if needs_last:
                     if last_new_widgets:
                         last_id = last_new_widgets[-1]['id']
-                        if action == 'reorder_widget':
+                        if action in ('reorder_widget', 'update_widget', 'update_html_widget', 'apply_skin'):
                             args = {**args, 'widget_id': last_id}
                         else:
                             args = {

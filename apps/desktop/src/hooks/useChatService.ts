@@ -104,19 +104,15 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       })
 
       if (!res.ok) {
-        setChatHistory(prev => [...prev, { role: 'model', content: '⚠️ Falha na comunicação com o servidor.', isError: true }])
+        setChatHistory(prev => [...prev, { role: 'model', content: 'Falha na comunicação com o servidor.', isError: true, variant: 'error' as const }])
         return
       }
 
       const data = await res.json()
 
       if (data.error) {
-        setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ ${data.error}`, isError: true }])
+        setChatHistory(prev => [...prev, { role: 'model', content: data.error, isError: true, variant: 'error' as const }])
         return
-      }
-
-      if (data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
       }
 
       const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
@@ -125,15 +121,23 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         layout: { columns: 2, widgets: allWidgets }
       } : null)
 
-      if (!computedLayout) return
-
-      if (allWidgets && allWidgets.length > 0 && !data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
+      if (!computedLayout) {
+        // Apenas resposta de texto sem operação de layout
+        if (data.text_response) {
+          setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
+        }
+        return
       }
 
       const summary = buildActionSummary(data, allWidgets)
 
       if (data.auto_approve) {
+        // Para auto-approve: adiciona mensagem de texto primeiro, depois confirmação
+        if (data.text_response) {
+          setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
+        } else if (allWidgets && allWidgets.length > 0) {
+          setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
+        }
         try {
           const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
             method: 'POST',
@@ -143,7 +147,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           if (updateRes.ok) {
             onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
             if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
-              setChatHistory(prev => [...prev, { role: 'model', content: `✅ ${data.operation_summary}` }])
+              setChatHistory(prev => [...prev, { role: 'model', content: data.operation_summary, variant: 'success' as const }])
             }
           }
         } catch (e) {
@@ -153,6 +157,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         // Para widgets dinâmicos, extrai campos internos do widget para exibição no modal
         type DynWidget = Widget & {
           _dynamic_code?: string
+          _dynamic_html?: string
           _dynamic_description?: string
           _ast_analysis?: { ast_precheck: boolean; restricted_python: boolean }
         }
@@ -160,8 +165,19 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           ? (allWidgets?.[0] as DynWidget | undefined)
           : undefined
 
+        const actionId = String(Date.now())
+
+        // Mensagem inline com pendingId — permite aprovação diretamente no ChatPanel
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
+          type: 'widget' as const,
+          widgetName: summary,
+          pendingId: actionId,
+        }])
+
         setPendingActions(prev => [{
-          id: String(Date.now()),
+          id: actionId,
           actionName: summary,
           layoutUpdate: computedLayout,
           timestamp: new Date().toISOString(),
@@ -169,6 +185,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           ...(dynWidget && {
             isDynamic: true,
             dynamicCode: dynWidget._dynamic_code,
+            dynamicHtml: dynWidget._dynamic_html,
             dynamicDescription: dynWidget._dynamic_description,
             astAnalysis: dynWidget._ast_analysis,
           }),
@@ -176,7 +193,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       }
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
-      setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ Erro de conexão: ${errorMsg}`, isError: true }])
+      setChatHistory(prev => [...prev, { role: 'model', content: `Erro de conexão: ${errorMsg}`, isError: true, variant: 'error' as const }])
     } finally {
       setIsGenerating(false)
     }

@@ -16,6 +16,28 @@ if not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
+# --- Modelo ativo ---
+GEMINI_MODELS: dict[str, str] = {
+    'gemini-2.5-flash-preview-04-17': '2.5 Flash',
+    'gemini-2.5-pro-preview-03-25': '2.5 Pro',
+    'gemini-2.0-flash': '2.0 Flash',
+    'gemini-3.1-pro-preview': '3.1 Pro',
+}
+_current_model: str = 'gemini-3.1-pro-preview'
+
+
+def get_current_model() -> str:
+    return _current_model
+
+
+def set_current_model(model_id: str) -> bool:
+    global _current_model
+    if model_id not in GEMINI_MODELS:
+        return False
+    _current_model = model_id
+    return True
+
+
 # --- Lazy singleton: schemas + tool_name map loaded once on first call ---
 _tool_schemas: list | None = None
 _tool_name_map: dict[str, tuple[str, str]] | None = None
@@ -66,6 +88,18 @@ def _load_tool_schemas():
         _tool_schemas.append(schema)
         logger.info(f"Registered tool: {tool_name} → ({namespace}, {action})")
 
+        # Plugins podem expor schemas extras (ex: AiDynamicPlugin tem create + html_create)
+        for extra_schema in getattr(plugin, 'get_extra_schemas', lambda: [])():
+            extra_tool_name = extra_schema["name"]
+            extra_prefix = namespace + "_"
+            if extra_tool_name.startswith(extra_prefix):
+                extra_action = extra_tool_name[len(extra_prefix):]
+            else:
+                extra_action = "execute"
+            _tool_name_map[extra_tool_name] = (namespace, extra_action)
+            _tool_schemas.append(extra_schema)
+            logger.info(f"Registered extra tool: {extra_tool_name} → ({namespace}, {extra_action})")
+
     # --- Meta-tools de operações de layout (não são plugins, operam sobre o layout existente) ---
     META_TOOLS = [
         (
@@ -102,15 +136,16 @@ def _load_tool_schemas():
                 "name": "layout_update_widget",
                 "description": (
                     "Atualiza um widget já existente no layout do dispositivo aplicando um JSON Patch (RFC 6902). "
-                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades de um widget existente. "
-                    "Exemplos: mudar o label de um timer, ajustar o intervalo de um monitor HTTP."
+                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades simples de um widget existente. "
+                    "Exemplos: mudar o label de um timer, ajustar o intervalo de um monitor HTTP. "
+                    "NUNCA use para widgets do tipo 'html' — use layout_update_html_widget para isso."
                 ),
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
                         "widget_id": {
                             "type": "STRING",
-                            "description": "O campo 'id' do widget a atualizar (ex: 'timer_abc123')"
+                            "description": "O campo 'id' do widget a atualizar (ex: 'timer_abc123'). Use '__last_added__' para o widget recém-criado no mesmo turno."
                         },
                         "patch": {
                             "type": "ARRAY",
@@ -126,6 +161,40 @@ def _load_tool_schemas():
                 }
             },
             "layout", "update_widget"
+        ),
+        (
+            {
+                "name": "layout_update_html_widget",
+                "description": (
+                    "Atualiza o HTML de um widget do tipo 'html' já existente no layout. "
+                    "Use quando o usuário pedir para modificar, melhorar, corrigir, atualizar ou regenerar um widget HTML. "
+                    "Regenere o HTML COMPLETO com base no feedback do usuário e na descrição original do widget. "
+                    "Aplique as mesmas regras de qualidade e design do HTML WIDGET RULES."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "O campo 'id' do widget HTML a atualizar (ex: 'html_abc123')"
+                        },
+                        "html": {
+                            "type": "STRING",
+                            "description": "HTML completo novo do widget (substitui o anterior inteiro)"
+                        },
+                        "label": {
+                            "type": "STRING",
+                            "description": "Novo label do widget (opcional — omita para manter o atual)"
+                        },
+                        "size": {
+                            "type": "STRING",
+                            "description": "Novo tamanho (opcional): 'small', 'medium', 'tall', 'large', 'screen'. Omita para manter o atual."
+                        }
+                    },
+                    "required": ["widget_id", "html"]
+                }
+            },
+            "layout", "update_html_widget"
         ),
         (
             {
@@ -197,6 +266,37 @@ def _load_tool_schemas():
         ),
         (
             {
+                "name": "layout_apply_skin",
+                "description": (
+                    "Aplica um tema visual HTML (skin) em um widget media_player existente. "
+                    "O skin renderiza dados reais de mídia (título, artista, progresso) recebidos via postMessage. "
+                    "Use quando o usuário pedir um tema visual diferente para o media player (ex: terminal, spotify, dark, minimal). "
+                    "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_html vazio."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "widget_id": {
+                            "type": "STRING",
+                            "description": "ID do widget media_player. Use '__last_added__' para o widget recém-criado no mesmo turno."
+                        },
+                        "skin_html": {
+                            "type": "STRING",
+                            "description": (
+                                "HTML completo do skin (sem <html>/<head>/<body> — apenas conteúdo com <style> e <script>). "
+                                "O skin recebe dados reais via: window.addEventListener('message', e => { if(e.data?.type==='nexus_media') { const d=e.data.data; /* title,artist,playing,position_s,duration_s,volume,ts */ } }). "
+                                "Envie comandos: window.parent.postMessage({command:'media.play_pause',args:{}}, '*'). "
+                                "Para REMOVER o skin, passe string vazia ''."
+                            )
+                        },
+                    },
+                    "required": ["widget_id", "skin_html"]
+                }
+            },
+            "layout", "apply_skin"
+        ),
+        (
+            {
                 "name": "layout_reorder_widget",
                 "description": (
                     "Move um widget para uma posição diferente no grid do dispositivo. "
@@ -229,7 +329,7 @@ def _load_tool_schemas():
                         "size": {
                             "type": "STRING",
                             "description": (
-                                "Tamanho do widget: 'small' (1×1), 'medium' (2×1), 'large' (2×2), 'wide' (2×1 esticado), 'tall' (1×2) ou 'full' (4×1). "
+                                "Tamanho do widget: 'small' (1×1), 'medium' (2×1), 'tall' (1×2), 'large' (2×2), 'full' (4×1), 'screen' (4×4 — tela cheia). "
                                 "Se omitido, mantém o tamanho atual. "
                                 "Pode ser combinado com gridColumn/gridRow ou usado sozinho para só redimensionar."
                             )
@@ -250,7 +350,7 @@ def _load_tool_schemas():
     return _tool_schemas, _tool_name_map
 
 
-_MAX_RETRIES = 1  # tentativas extras após primeira falha sem output
+_MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
 
 _FINISH_REASON_MESSAGES: dict[str, str] = {
     "SAFETY": "Solicitação bloqueada pelos filtros de segurança do modelo. Tente reformular o comando.",
@@ -285,22 +385,48 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     tokens_out = 0
     text_response = None
 
+    _LLM_TIMEOUT = 150.0  # segundos — HTML screen widgets podem levar 90s+ para gerar
+
     for attempt in range(_MAX_RETRIES + 1):
         t0 = time.perf_counter()
-        response = client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=full_system_prompt,
-                temperature=0.3,
-                tools=gemini_tools,
-                # força o modelo a sempre chamar uma tool quando há tools disponíveis,
-                # evitando respostas vazias com finish_reason=STOP
-                tool_config=types.ToolConfig(
-                    function_calling_config=types.FunctionCallingConfig(mode="ANY")
-                ) if gemini_tools else None,
-            ),
-        )
+        try:
+            # Usa cliente async para não bloquear o event loop do Socket.IO durante a chamada.
+            # Sem isso, o backend trava enquanto o Gemini processa e os clientes desconectam.
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=_current_model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=full_system_prompt,
+                        temperature=0.3,
+                        tools=gemini_tools,
+                        # Desabilita thinking do Gemini 2.5 Flash.
+                        # Por padrão o modelo gera raciocínio interno antes de responder,
+                        # o que pode levar 120s+ para gerar HTML em function calls.
+                        # Para um dashboard IoT em tempo real, velocidade > profundidade de raciocínio.
+                        # thinking_config=types.ThinkingConfig(thinking_budget=1),
+                        # força o modelo a sempre chamar uma tool quando há tools disponíveis,
+                        # evitando respostas vazias com finish_reason=STOP
+                        tool_config=types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                        ) if gemini_tools else None,
+                    ),
+                ),
+                timeout=_LLM_TIMEOUT,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Timeout na chamada ao Gemini "
+                f"({_LLM_TIMEOUT}s excedido)"
+            )
+            if attempt < _MAX_RETRIES:
+                logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
+                await asyncio.sleep(1)
+                continue
+            text_response = "A geração demorou mais que o esperado e foi cancelada. Tente novamente."
+            response = None
+            break
+
         t_llm_ms += int((time.perf_counter() - t0) * 1000)
 
         usage = response.usage_metadata

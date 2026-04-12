@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client'
 import type { DeviceLayout, ActionPayload, ConfigUpdatePayload, Widget } from 'shared-types'
 
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const socketRef = useRef<Socket | null>(null)
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    const s = io(import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000')
+    const s = io(BACKEND_URL)
     socketRef.current = s
 
     s.on('connect', () => {
@@ -45,9 +47,33 @@ export function useDeviceController() {
     }
   }
 
+  const updateWidgetConfig = async (
+    widgetId: string,
+    config: Record<string, string | number | boolean>
+  ) => {
+    if (!layout) return
+    const updatedWidgets = layout.widgets.map(w =>
+      w.id === widgetId ? { ...w, _config: config } : w
+    )
+    const payload = {
+      version: '1.0',
+      layout: { columns: layout.columns, widgets: updatedWidgets },
+    }
+    try {
+      await fetch(`${BACKEND_URL}/api/update_config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    } catch (e) {
+      console.error('[device] Config update failed', e)
+    }
+  }
+
   return {
     layout,
     connected,
     handleAction,
+    updateWidgetConfig,
   }
 }
