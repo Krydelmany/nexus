@@ -1,9 +1,10 @@
 import time
 from typing import Literal
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from chat_service import process_chat_request
+from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout
 from layout_ops import check_duplicate_in, auto_position_widget
 from metrics import log_event, read_metrics
@@ -106,6 +107,20 @@ def register_api_routes(app: FastAPI, sio, ctx):
     await _apply_layout(ctx, sio, ctx.current_layout)
 
     return {'status': 'success', 'layout': ctx.current_layout}
+
+  @app.post('/api/chat/stream')
+  async def stream_chat(req: ChatRequest):
+    history_dicts = [msg.model_dump() for msg in req.history]
+
+    async def generate():
+      async for chunk in stream_chat_request(history_dicts, ctx):
+        yield chunk
+
+    return StreamingResponse(
+      generate(),
+      media_type='text/event-stream',
+      headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+    )
 
   @app.post('/api/chat')
   async def process_chat(req: ChatRequest):

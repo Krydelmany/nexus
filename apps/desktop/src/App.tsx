@@ -30,6 +30,8 @@ function ThemedApp() {
     clearChatHistory,
     handleRegenerate,
     updateWidgetConfig,
+    thinkingStep,
+    streamingContent,
   } = useDesktopController()
 
   return (
@@ -71,6 +73,8 @@ function ThemedApp() {
               pendingActions={pendingActions}
               approveAction={approveAction}
               deviceWidgets={deviceWidgets}
+              thinkingStep={thinkingStep}
+              streamingContent={streamingContent}
             />
 
             <RightPanel

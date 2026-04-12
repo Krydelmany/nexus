@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { RefObject } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { useTheme } from '../../contexts/ThemeContext'
@@ -18,6 +19,8 @@ type ChatPanelProps = {
   pendingActions: PendingWidget[]
   approveAction: (id: string, approved: boolean) => Promise<void>
   deviceWidgets: WidgetData[]
+  thinkingStep: string | null
+  streamingContent: string | null
 }
 
 // SVG icons for each suggestion (12×12 viewBox 0 0 24 24)
@@ -77,6 +80,8 @@ export function ChatPanel({
   pendingActions,
   approveAction,
   deviceWidgets,
+  thinkingStep,
+  streamingContent,
 }: ChatPanelProps) {
   const { T } = useTheme()
 
@@ -142,7 +147,7 @@ export function ChatPanel({
       >
 
         {chatHistory.map((m, i) => (
-          <React.Fragment key={i}>
+          <Fragment key={i}>
             {m.sessionBoundary && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, transparent, ${T.border})` }} />
@@ -343,16 +348,51 @@ export function ChatPanel({
               </div>
             )}
           </div>
-          </React.Fragment>
+          </Fragment>
         ))}
 
-        {/* Loading state */}
-        {isGenerating && (
+        {/* Texto sendo gerado em streaming */}
+        {streamingContent && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignSelf: 'flex-start', maxWidth: '82%', animation: 'msgIn 0.3s cubic-bezier(0.16,1,0.3,1) both' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, marginBottom: 2 }}>
+              <NexusLogo size={12} color={T.violet2} thinking />
+              <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t3, letterSpacing: '0.14em' }}>NEXUS CORE</span>
+            </div>
+            <div style={{ fontFamily: T.sans, fontSize: 13, color: T.t2, lineHeight: 1.6 }}>
+              <ReactMarkdown
+                components={{
+                  p: ({ children }) => <p style={{ margin: '0 0 5px' }}>{children}</p>,
+                  strong: ({ children }) => <strong style={{ color: T.t1, fontWeight: 600 }}>{children}</strong>,
+                  ul: ({ children }) => <ul style={{ margin: '3px 0', paddingLeft: 18 }}>{children}</ul>,
+                  li: ({ children }) => <li style={{ color: T.t2, lineHeight: 1.5 }}>{children}</li>,
+                  code: ({ children }) => <code style={{ fontFamily: T.mono, fontSize: 11, color: T.cyan, background: `${T.cyan}14`, borderRadius: 4, padding: '1px 5px' }}>{children}</code>,
+                }}
+              >
+                {streamingContent}
+              </ReactMarkdown>
+              <span style={{
+                display: 'inline-block', width: 2, height: 13,
+                background: T.violet2, marginLeft: 2, verticalAlign: 'middle',
+                animation: 'pulseA 0.9s ease-in-out infinite',
+              }} />
+            </div>
+          </div>
+        )}
+
+        {/* Loading state — só aparece quando não há texto em streaming */}
+        {isGenerating && !streamingContent && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, alignSelf: 'flex-start', animation: 'msgIn 0.3s ease both' }}>
             <NexusLogo size={12} color={T.violet2} thinking />
-            <span style={{ fontFamily: T.mono, fontSize: 10, color: T.violet2, letterSpacing: '0.14em', animation: 'thinkingLabel 1.4s ease-in-out infinite' }}>
-              PROCESSANDO
-            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{ fontFamily: T.mono, fontSize: 10, color: T.violet2, letterSpacing: '0.14em', animation: 'thinkingLabel 1.4s ease-in-out infinite' }}>
+                PROCESSANDO
+              </span>
+              {thinkingStep && (
+                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.1em' }}>
+                  {thinkingStep}
+                </span>
+              )}
+            </div>
           </div>
         )}
 

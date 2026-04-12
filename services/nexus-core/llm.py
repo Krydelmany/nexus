@@ -489,3 +489,74 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
         "tokens_out": tokens_out,
         "layout_context_sent": layout_context,
     }
+
+
+async def stream_llm_response(history: list, current_layout: dict | None = None):
+    """
+    Async generator — versão streaming de get_action_from_history.
+    Produz dicts com type='text' (chunk de texto) e type='complete' (resultado final com function_calls).
+    Usado pelo endpoint /api/chat/stream para SSE.
+    """
+    if not GEMINI_API_KEY:
+        yield {"type": "error", "content": "Gemini API key não configurada."}
+        return
+
+    schemas, tool_name_map = _load_tool_schemas()
+    gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
+    full_system_prompt, layout_context = build_full_prompt(current_layout)
+
+    contents = [
+        types.Content(role=msg.get('role', 'user'), parts=[types.Part.from_text(text=msg.get('content', ''))])
+        for msg in history
+    ]
+
+    accumulated_text = ""
+    accumulated_fc: list[dict] = []
+
+    try:
+        async for chunk in await client.aio.models.generate_content_stream(
+            model=_current_model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=full_system_prompt,
+                temperature=0.3,
+                tools=gemini_tools,
+                tool_config=types.ToolConfig(
+                    function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                ) if gemini_tools else None,
+            ),
+        ):
+            if not chunk.candidates:
+                continue
+            content = chunk.candidates[0].content
+            if not content or not getattr(content, 'parts', None):
+                continue
+            for part in content.parts:
+                text = getattr(part, 'text', None)
+                fc = getattr(part, 'function_call', None)
+                if text:
+                    accumulated_text += text
+                    yield {"type": "text", "content": text}
+                elif fc and getattr(fc, 'name', None):
+                    mapping = tool_name_map.get(fc.name)
+                    if mapping:
+                        ns, action = mapping
+                        entry = {"plugin": ns, "action": action, "args": dict(fc.args) if fc.args else {}}
+                        if entry not in accumulated_fc:
+                            accumulated_fc.append(entry)
+                            logger.info(f"[stream] tool call: {fc.name} → {ns}.{action}")
+
+    except Exception as e:
+        logger.error(f"[stream] Erro na chamada ao Gemini: {e}")
+        yield {"type": "error", "content": str(e)}
+        return
+
+    yield {
+        "type": "complete",
+        "result": {
+            "status": "success",
+            "text_response": accumulated_text or None,
+            "function_calls": accumulated_fc,
+            "layout_context_sent": layout_context,
+        },
+    }

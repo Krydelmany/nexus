@@ -151,6 +151,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const [promptInput, setPromptInput] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [pendingActions, setPendingActions] = useState<PendingWidget[]>([])
+  const [thinkingStep, setThinkingStep] = useState<string | null>(null)
+  const [streamingContent, setStreamingContent] = useState<string | null>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
   const operationLogRef = useRef(operationLog)
@@ -176,6 +178,93 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     setOperationLog(prev => [...prev.slice(-(MAX_STORED_OPERATIONS - 1)), entry])
   }
 
+  // Processa o payload completo do evento 'complete'
+  // textAlreadyShown=true quando o texto foi exibido via streaming — evita mensagem duplicada
+  const processCompletePayload = async (data: ChatResponseData, textAlreadyShown = false) => {
+    if (data.error) {
+      setChatHistory(prev => [...prev, { role: 'model', content: data.error!, isError: true, variant: 'error' as const }])
+      return
+    }
+
+    const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
+    const computedLayout = data.resulting_layout || (allWidgets ? {
+      version: '1.0',
+      layout: { columns: 2, widgets: allWidgets }
+    } : null)
+
+    if (!computedLayout) {
+      if (data.text_response && !textAlreadyShown) {
+        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response! }])
+      }
+      return
+    }
+
+    const summary = buildActionSummary(data, allWidgets)
+
+    if (data.auto_approve) {
+      if (data.text_response) {
+        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response! }])
+      } else if (allWidgets && allWidgets.length > 0) {
+        setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
+      }
+      try {
+        const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(computedLayout)
+        })
+        if (updateRes.ok) {
+          onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
+          if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
+            setChatHistory(prev => [...prev, { role: 'model', content: data.operation_summary!, variant: 'success' as const }])
+          }
+          addOperation({
+            operation: data.operation ?? 'add_widget',
+            summary,
+            timestamp: new Date().toISOString(),
+          })
+        }
+      } catch (e) {
+        console.error('Auto-approve failed', e)
+      }
+    } else {
+      type DynWidget = Widget & {
+        _dynamic_code?: string
+        _dynamic_html?: string
+        _dynamic_description?: string
+        _ast_analysis?: { ast_precheck: boolean; restricted_python: boolean }
+      }
+      const dynWidget = data.plugin_namespace === 'ai_dynamic'
+        ? (allWidgets?.[0] as DynWidget | undefined)
+        : undefined
+
+      const actionId = String(Date.now())
+
+      setChatHistory(prev => [...prev, {
+        role: 'model',
+        content: data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
+        type: 'widget' as const,
+        widgetName: summary,
+        pendingId: actionId,
+      }])
+
+      setPendingActions(prev => [{
+        id: actionId,
+        actionName: summary,
+        layoutUpdate: computedLayout,
+        timestamp: new Date().toISOString(),
+        operation: data.operation,
+        ...(dynWidget && {
+          isDynamic: true,
+          dynamicCode: dynWidget._dynamic_code,
+          dynamicHtml: dynWidget._dynamic_html,
+          dynamicDescription: dynWidget._dynamic_description,
+          astAnalysis: dynWidget._ast_analysis,
+        }),
+      }, ...prev])
+    }
+  }
+
   const handleSend = async () => {
     if (!promptInput.trim() || isGenerating || pendingActions.length > 0) return
     const userMsg = promptInput.trim()
@@ -184,113 +273,88 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     const updatedHistory = [...chatHistory, { role: 'user' as const, content: userMsg }]
     setChatHistory(updatedHistory)
     setIsGenerating(true)
+    setThinkingStep('Analisando...')
+    setStreamingContent(null)
 
     try {
       const cleanHistory = updatedHistory
         .filter(msg => !msg.isError && msg.type !== 'system')
         .slice(-CHAT_HISTORY_LIMIT)
 
-      const res = await fetch(`${SERVER_URL}/api/chat`, {
+      const res = await fetch(`${SERVER_URL}/api/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ history: cleanHistory.map(({ role, content }) => ({ role, content })) })
       })
 
-      if (!res.ok) {
+      if (!res.ok || !res.body) {
         setChatHistory(prev => [...prev, { role: 'model', content: 'Falha na comunicação com o servidor.', isError: true, variant: 'error' as const }])
         return
       }
 
-      const data = await res.json()
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let liveText = ''
+      let completeResult: ChatResponseData | null = null
+      let hasError = false
 
-      if (data.error) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.error, isError: true, variant: 'error' as const }])
-        return
-      }
+      loop: while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
 
-      const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
-      const computedLayout = data.resulting_layout || (allWidgets ? {
-        version: '1.0',
-        layout: { columns: 2, widgets: allWidgets }
-      } : null)
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() ?? ''
 
-      if (!computedLayout) {
-        if (data.text_response) {
-          setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
-        }
-        return
-      }
+        for (const part of parts) {
+          if (!part.startsWith('data: ')) continue
+          try {
+            const event = JSON.parse(part.slice(6))
 
-      const summary = buildActionSummary(data, allWidgets)
-
-      if (data.auto_approve) {
-        if (data.text_response) {
-          setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
-        } else if (allWidgets && allWidgets.length > 0) {
-          setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
-        }
-        try {
-          const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(computedLayout)
-          })
-          if (updateRes.ok) {
-            onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
-            if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
-              setChatHistory(prev => [...prev, { role: 'model', content: data.operation_summary, variant: 'success' as const }])
+            if (event.type === 'thinking') {
+              setThinkingStep(event.content)
+            } else if (event.type === 'text') {
+              liveText += event.content
+              setStreamingContent(liveText)
+            } else if (event.type === 'tool_call') {
+              const labels: Record<string, string> = {
+                timer: 'Timer', system_stats: 'Sistema', media: 'Mídia',
+                http_monitor: 'HTTP Monitor', weather: 'Clima', ai_dynamic: 'Widget IA',
+                layout: 'Layout',
+              }
+              setThinkingStep(`${labels[event.plugin] ?? event.plugin} · ${event.action}`)
+              setStreamingContent(null)
+              liveText = ''
+            } else if (event.type === 'complete') {
+              completeResult = event.result
+            } else if (event.type === 'error') {
+              setChatHistory(prev => [...prev, { role: 'model', content: event.content, isError: true, variant: 'error' as const }])
+              hasError = true
+              break loop
             }
-            // Loga a operação no histórico persistido
-            addOperation({
-              operation: data.operation ?? 'add_widget',
-              summary,
-              timestamp: new Date().toISOString(),
-            })
+          } catch (e) {
+            console.warn('Falha ao parsear evento SSE', e)
           }
-        } catch (e) {
-          console.error('Auto-approve failed', e)
         }
-      } else {
-        type DynWidget = Widget & {
-          _dynamic_code?: string
-          _dynamic_html?: string
-          _dynamic_description?: string
-          _ast_analysis?: { ast_precheck: boolean; restricted_python: boolean }
-        }
-        const dynWidget = data.plugin_namespace === 'ai_dynamic'
-          ? (allWidgets?.[0] as DynWidget | undefined)
-          : undefined
-
-        const actionId = String(Date.now())
-
-        setChatHistory(prev => [...prev, {
-          role: 'model',
-          content: data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
-          type: 'widget' as const,
-          widgetName: summary,
-          pendingId: actionId,
-        }])
-
-        setPendingActions(prev => [{
-          id: actionId,
-          actionName: summary,
-          layoutUpdate: computedLayout,
-          timestamp: new Date().toISOString(),
-          operation: data.operation,
-          ...(dynWidget && {
-            isDynamic: true,
-            dynamicCode: dynWidget._dynamic_code,
-            dynamicHtml: dynWidget._dynamic_html,
-            dynamicDescription: dynWidget._dynamic_description,
-            astAnalysis: dynWidget._ast_analysis,
-          }),
-        }, ...prev])
       }
+
+      // Commit do texto acumulado — após o loop para evitar conflito de re-renders
+      setStreamingContent(null)
+      if (liveText && !hasError) {
+        setChatHistory(prev => [...prev, { role: 'model', content: liveText }])
+      }
+      if (completeResult && !hasError) {
+        await processCompletePayload(completeResult, !!liveText)
+      }
+
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
       setChatHistory(prev => [...prev, { role: 'model', content: `Erro de conexão: ${errorMsg}`, isError: true, variant: 'error' as const }])
     } finally {
       setIsGenerating(false)
+      setThinkingStep(null)
+      setStreamingContent(null)
     }
   }
 
@@ -314,6 +378,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     setPromptInput,
     isGenerating,
     pendingActions,
+    thinkingStep,
+    streamingContent,
     chatEndRef,
     handleSend,
     clearChatHistory,

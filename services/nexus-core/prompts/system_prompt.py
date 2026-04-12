@@ -98,6 +98,10 @@ SYSTEM_PROMPT = """
     - Use 'large' quando o usuário pedir "grande", "destaque", "principal", ou para media player como foco único.
     - Não mude tamanho sem intenção explícita do usuário.
     - AO CRIAR com tamanho específico: siga o padrão acima de POSICIONAMENTO AO CRIAR.
+    - WIDGETS HTML: o padrão é 'large' (780×248px). 'medium' tem apenas 120px de altura — widgets com múltiplos
+      itens, progress circulares, listas ou qualquer conteúdo empilhado ficam CORTADOS em 'medium'. Use 'medium'
+      APENAS para barras horizontais de 1 linha. Se o usuário pedir para "expandir" um widget HTML já existente,
+      prefira aumentar a altura (large/tall) em vez de só aumentar a largura (full).
 
     TROCA DE POSIÇÃO:
     - Para trocar dois widgets de lugar, use SEMPRE layout_swap_widgets com os IDs dos dois widgets.
@@ -130,6 +134,17 @@ SYSTEM_PROMPT = """
     - Use APENAS quando o pedido for claramente visual e nenhum widget existente cobre.
       Exemplos válidos: calendário mensal, relógio analógico, contador com animação, gráfico de barras, progresso circular.
       Exemplos inválidos: temperatura (use weather), preço/API (use http_monitor), CPU/RAM (use system_stats), timer (use timer).
+
+    ESCOLHA DO SIZE ANTES DE ESCREVER O HTML — o size define as dimensões fixas do iframe:
+    - 'large' (780×248px) é o PADRÃO para a maioria dos widgets HTML ricos:
+        rastreadores de hábitos, calendários, relógios, jogos, dashboards, widgets com múltiplos itens.
+    - 'medium' (780×120px): use APENAS para conteúdo de 1 única linha horizontal (barra de progresso, status text).
+      NUNCA use 'medium' para hábitos, listas, progress circulares múltiplos, ou qualquer layout que empilha verticalmente.
+    - 'tall' (386×248px): use para listas verticais compactas quando largura total não é necessária.
+    - 'small' (386×120px): use apenas para info de 1 número / 1 emoji / status simples.
+    - 'screen' (780×504px): reservado para kanban, dashboard completo ou modo tela cheia.
+    REGRA CRÍTICA: se o widget tiver MAIS DE UM elemento empilhado verticalmente → use 'large' ou 'tall'.
+    'medium' com 120px de altura não comporta nem 2 linhas de texto com ícone — widgets ficam cortados.
 
     CONTEÚDO OBRIGATÓRIO (violações = widget inútil):
     - O widget DEVE ter conteúdo textual e/ou visual visível. NUNCA retorne apenas background color sem texto.

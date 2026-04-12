@@ -20,7 +20,7 @@ if (-not (Test-Path (Join-Path $coreDir ".env"))) {
 
 # Inicia o Backend em nova janela
 Write-Host "[Backend] Iniciando em http://localhost:8000" -ForegroundColor Yellow
-$backendCmd = "cd '$coreDir'; .\.venv\Scripts\activate; uvicorn main:socket_app --reload --port 8000"
+$backendCmd = "cd '$coreDir'; .\.venv\Scripts\activate; uvicorn main:socket_app --reload --reload-dir '$coreDir' --port 8000"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
 
 # Aguarda backend iniciar (verifica porta TCP)

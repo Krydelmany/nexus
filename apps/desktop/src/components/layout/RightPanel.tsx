@@ -520,7 +520,6 @@ export function RightPanel({
           ) : (
             <div
               onClick={toggleExpand}
-              
               onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'; e.currentTarget.style.boxShadow = 'none' }}
               style={{
                 background: '#070709',
@@ -692,7 +691,7 @@ export function RightPanel({
             <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12, gridColumn: 'span 2', position: 'relative' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
-                  <div style={{ fontFamily: T.mono, fontSize: 9, fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 5 }}>INTELIGÊNCIA ARTIFICIAL</div>
+                  <div style={{ fontFamily: T.mono, fontSize: 9, fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 5 }}>LLM - Modelo</div>
                   <button
                     onClick={() => setModelPickerOpen(o => !o)}
                     disabled={modelSwitching}
@@ -708,7 +707,6 @@ export function RightPanel({
                       <path d={modelPickerOpen ? 'M2 7l3-4 3 4' : 'M2 3l3 4 3-4'} stroke={T.t3} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
-                  <div style={{ fontFamily: T.mono, fontSize: 9, color: T.t3, marginTop: 3 }}>Gemini · Function Calling</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ width: 5, height: 5, borderRadius: '50%', background: connected ? T.green : T.rose, boxShadow: `0 0 6px ${connected ? T.green : T.rose}` }} />
@@ -751,15 +749,6 @@ export function RightPanel({
               )}
             </div>
 
-            <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12 }}>
-              <div style={{ fontFamily: T.mono, fontSize: 9, fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 6 }}>CONEXÃO</div>
-              <div style={{ fontFamily: T.mono, fontSize: 15, fontWeight: 700, color: connected ? T.t2 : T.t4, fontVariantNumeric: 'tabular-nums' }}>
-                {connected ? <>8<span style={{ fontSize: 10, color: T.t3 }}>ms</span></> : '—'}
-              </div>
-              <div style={{ fontFamily: T.sans, fontSize: 10, color: T.t3, marginTop: 6 }}>
-                {connected ? '1 dispositivo' : 'sem conexão'}
-              </div>
-            </div>
 
             <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12 }}>
               <div style={{ fontFamily: T.mono, fontSize: 9, fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 6 }}>HORÁRIO LOCAL</div>

@@ -95,7 +95,16 @@ class AiDynamicPlugin(BasePlugin):
                     },
                     "size": {
                         "type": "STRING",
-                        "description": "Tamanho: 'small' (1×1), 'medium' (2×1), 'tall' (1×2), 'large' (2×2), 'screen' (4×4 — tela cheia). Padrão: 'medium'.",
+                        "description": (
+                            "Tamanho do iframe (ESCOLHA ANTES de escrever o HTML). "
+                            "PADRÃO: 'large' para a maioria dos widgets ricos. "
+                            "'small'=386×120px (1 elemento simples), "
+                            "'medium'=780×120px (APENAS barra/texto horizontal de 1 linha — nunca use para listas ou múltiplos itens), "
+                            "'tall'=386×248px (lista vertical compacta), "
+                            "'large'=780×248px (padrão: hábitos, calendário, relógio, jogos, qualquer widget com mais de 1 linha), "
+                            "'screen'=780×504px (tela cheia: kanban, dashboard). "
+                            "NUNCA use 'medium' se o widget empilha elementos verticalmente — ficará cortado."
+                        ),
                     },
                     "config_schema": {
                         "type": "ARRAY",

@@ -29,6 +29,8 @@ export function useDesktopController() {
     removePendingAction,
     addMessage,
     addOperation,
+    thinkingStep,
+    streamingContent,
   } = useChatService(setDeviceWidgets)
 
   const handleQuickAction = async (qa: QuickAction) => {
@@ -157,5 +159,7 @@ export function useDesktopController() {
     clearChatHistory,
     handleRegenerate,
     updateWidgetConfig,
+    thinkingStep,
+    streamingContent,
   }
 }

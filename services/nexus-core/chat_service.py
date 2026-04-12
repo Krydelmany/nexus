@@ -2,7 +2,8 @@ import copy
 import time
 from dataclasses import dataclass, field
 
-from llm import get_action_from_history
+import json
+from llm import get_action_from_history, stream_llm_response
 from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget
 from nexus_context import NexusContext
 from metrics import log_event
@@ -310,3 +311,75 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     )
 
     return result_payload
+
+
+def _sse(event_type: str, data: dict) -> str:
+    return f"data: {json.dumps({'type': event_type, **data})}\n\n"
+
+
+async def stream_chat_request(history: list[dict], ctx: NexusContext):
+    """
+    Async generator que produz eventos SSE para o endpoint /api/chat/stream.
+
+    Eventos emitidos:
+      thinking  — estado inicial
+      text      — chunk de texto do LLM (resposta conversacional)
+      tool_call — plugin sendo executado
+      complete  — payload final (mesmo formato do /api/chat)
+      error     — mensagem de erro
+    """
+    yield _sse("thinking", {"content": "Analisando solicitação..."})
+
+    accumulated_text = ""
+    action_data: dict | None = None
+
+    # 1. Consome o stream do LLM
+    async for chunk in stream_llm_response(history, current_layout=ctx.current_layout):
+        if chunk["type"] == "text":
+            accumulated_text += chunk["content"]
+            yield _sse("text", {"content": chunk["content"]})
+        elif chunk["type"] == "complete":
+            action_data = chunk["result"]
+        elif chunk["type"] == "error":
+            yield _sse("error", {"content": chunk["content"]})
+            return
+
+    if not action_data or action_data.get("status") != "success":
+        yield _sse("error", {"content": action_data.get("message", "Erro na resposta do LLM") if action_data else "Sem resposta"})
+        return
+
+    fc_list = action_data.get("function_calls") or []
+
+    # Apenas texto — retorna imediatamente
+    if not fc_list:
+        yield _sse("complete", {"result": {"status": "success", "text_response": accumulated_text or action_data.get("text_response")}})
+        return
+
+    # 2. Sinaliza quais plugins estão sendo executados
+    for fc in fc_list:
+        yield _sse("tool_call", {"plugin": fc["plugin"], "action": fc["action"]})
+
+    # 3. Executa os function calls (mesma lógica do process_chat_request)
+    working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
+    exec_result = await _execute_function_calls(fc_list, ctx, working_layout)
+
+    # 4. Monta o payload final
+    all_text_parts = ([accumulated_text] if accumulated_text else []) + exec_result.text_additions
+    full_text = "\n".join(p for p in all_text_parts if p).strip() or None
+
+    result_payload: dict = {
+        "status": "success",
+        "text_response": full_text,
+        **exec_result.extra_payload,
+    }
+
+    if exec_result.ops_performed:
+        final_op = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else "compound"
+        result_payload.update({
+            "operation": final_op,
+            "operation_summary": exec_result.last_summary,
+            "resulting_layout": {"version": "1.0", "layout": exec_result.working_layout},
+            "auto_approve": _determine_approval(exec_result.ops_performed),
+        })
+
+    yield _sse("complete", {"result": result_payload})
