@@ -70,6 +70,7 @@ function ThemedApp() {
               handleQuickAction={handleQuickAction}
               pendingActions={pendingActions}
               approveAction={approveAction}
+              deviceWidgets={deviceWidgets}
             />
 
             <RightPanel

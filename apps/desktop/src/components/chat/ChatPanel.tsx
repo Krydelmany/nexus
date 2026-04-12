@@ -2,7 +2,7 @@ import type { RefObject } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
-import type { ChatMessage, PendingWidget, QuickAction } from '../../types/desktop'
+import type { ChatMessage, PendingWidget, QuickAction, WidgetData } from '../../types/desktop'
 import { SUGGESTIONS } from '../../types/desktop'
 
 type ChatPanelProps = {
@@ -17,6 +17,7 @@ type ChatPanelProps = {
   handleQuickAction: (qa: QuickAction) => Promise<void>
   pendingActions: PendingWidget[]
   approveAction: (id: string, approved: boolean) => Promise<void>
+  deviceWidgets: WidgetData[]
 }
 
 // SVG icons for each suggestion (12×12 viewBox 0 0 24 24)
@@ -57,6 +58,12 @@ const SUGGESTION_ICONS: Record<string, React.ReactNode> = {
   ),
 }
 
+// Namespaces que são singleton — se já existe no layout, esconde a sugestão
+const SUGGESTION_NAMESPACE: Record<string, string> = {
+  'Controle de Mídia': 'media',
+  'Monitor de CPU': 'system_stats',
+}
+
 export function ChatPanel({
   connected,
   chatHistory,
@@ -69,8 +76,16 @@ export function ChatPanel({
   handleQuickAction,
   pendingActions,
   approveAction,
+  deviceWidgets,
 }: ChatPanelProps) {
   const { T } = useTheme()
+
+  const activeNamespaces = new Set(deviceWidgets.map(w => w._source_plugin ?? w.type))
+
+  const visibleSuggestions = SUGGESTIONS.filter(s => {
+    const ns = SUGGESTION_NAMESPACE[s.text]
+    return !ns || !activeNamespaces.has(ns)
+  })
 
   return (
     <div style={{
@@ -127,8 +142,17 @@ export function ChatPanel({
       >
 
         {chatHistory.map((m, i) => (
+          <React.Fragment key={i}>
+            {m.sessionBoundary && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
+                <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, transparent, ${T.border})` }} />
+                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.14em', whiteSpace: 'nowrap' }}>
+                  SESSÃO ANTERIOR
+                </span>
+                <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, ${T.border}, transparent)` }} />
+              </div>
+            )}
           <div
-            key={i}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -319,6 +343,7 @@ export function ChatPanel({
               </div>
             )}
           </div>
+          </React.Fragment>
         ))}
 
         {/* Loading state */}
@@ -337,7 +362,7 @@ export function ChatPanel({
       {/* Quick action chips */}
       <div style={{ padding: '0 24px 10px', flexShrink: 0 }}>
         <div className="nscroll" style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2 }}>
-          {SUGGESTIONS.map(s => (
+          {visibleSuggestions.map(s => (
             <button
               key={s.text}
               onClick={() => handleQuickAction(s.quickAction)}

@@ -28,6 +28,7 @@ export function useDesktopController() {
     clearChatHistory,
     removePendingAction,
     addMessage,
+    addOperation,
   } = useChatService(setDeviceWidgets)
 
   const handleQuickAction = async (qa: QuickAction) => {
@@ -45,6 +46,11 @@ export function useDesktopController() {
         addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
       } else {
         setDeviceWidgets(data.layout.widgets)
+        addOperation({
+          operation: 'add_widget',
+          summary: `${qa.namespace} adicionado via ação rápida`,
+          timestamp: new Date().toISOString(),
+        })
       }
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
@@ -66,7 +72,14 @@ export function useDesktopController() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(emptyLayout)
       })
-      if (res.ok) setDeviceWidgets([])
+      if (res.ok) {
+        setDeviceWidgets([])
+        addOperation({
+          operation: 'remove_widget',
+          summary: 'Layout limpo',
+          timestamp: new Date().toISOString(),
+        })
+      }
     } catch (e) {
       console.error('Clear all failed', e)
     }
@@ -93,7 +106,6 @@ export function useDesktopController() {
   }
 
   const handleRegenerate = (feedback: string) => {
-    // Remove qualquer pending action dinâmica e preenche o chat com o feedback
     setPromptInput(`Regenere o widget dinâmico com este feedback: ${feedback}`)
   }
 
@@ -113,12 +125,16 @@ export function useDesktopController() {
         if (res.ok) {
           setDeviceWidgets(action.layoutUpdate.layout.widgets)
           addMessage({ role: 'model', content: action.actionName, variant: 'success' })
+          addOperation({
+            operation: action.operation ?? 'add_widget',
+            summary: action.actionName,
+            timestamp: new Date().toISOString(),
+          })
         }
       } catch (e) {
         console.error('Failed to push update', e)
       }
     } else {
-      // Registra a rejeição no histórico para o LLM não reprocessar o pedido
       addMessage({ role: 'model', content: `Ação cancelada: ${action.actionName}`, variant: 'muted' })
     }
   }

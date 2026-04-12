@@ -1,10 +1,83 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChatMessage, PendingWidget, WidgetData } from '../types/desktop'
+import type { ChatMessage, OperationLogEntry, PendingWidget, WidgetData } from '../types/desktop'
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
 import { SERVER_URL } from '../config'
 const CHAT_HISTORY_LIMIT = 20
 
+// --- Persistência de sessão ---
+const STORAGE_KEY = 'nexus_session_v1'
+const MAX_STORED_MESSAGES = 25
+const MAX_STORED_OPERATIONS = 15
+
+type StoredSession = {
+  v: 1
+  savedAt: string
+  messages: ChatMessage[]
+  operationLog: OperationLogEntry[]
+}
+
+function saveSession(messages: ChatMessage[], operationLog: OperationLogEntry[]) {
+  try {
+    const storable = messages
+      .filter(m => !m.isError && !m.pendingId && m.type !== 'widget')
+      .slice(-MAX_STORED_MESSAGES)
+    const session: StoredSession = {
+      v: 1,
+      savedAt: new Date().toISOString(),
+      messages: storable,
+      operationLog: operationLog.slice(-MAX_STORED_OPERATIONS),
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+  } catch {}
+}
+
+function loadSession(): StoredSession | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredSession
+    if (parsed.v !== 1) return null
+    return parsed
+  } catch { return null }
+}
+
+function clearSession() {
+  try { localStorage.removeItem(STORAGE_KEY) } catch {}
+}
+
+function formatTimeAgo(isoString: string): string {
+  const diff = Date.now() - new Date(isoString).getTime()
+  const h = Math.floor(diff / 3600000)
+  const m = Math.floor((diff % 3600000) / 60000)
+  if (h > 23) return `${Math.floor(h / 24)}d atrás`
+  if (h > 0) return `${h}h atrás`
+  if (m > 0) return `${m}min atrás`
+  return 'agora'
+}
+
+function buildRestoredHistory(session: StoredSession): ChatMessage[] {
+  const { messages, operationLog, savedAt } = session
+  const result: ChatMessage[] = []
+
+  if (operationLog.length > 0) {
+    const lines = operationLog.slice(-8).map(o => `• ${o.summary}`).join('\n')
+    result.push({
+      role: 'model',
+      content: `Sessão anterior (${formatTimeAgo(savedAt)}):\n${lines}`,
+      type: 'system',
+      sessionBoundary: true,
+    })
+  }
+
+  messages.forEach((m, i) => {
+    result.push(operationLog.length === 0 && i === 0 ? { ...m, sessionBoundary: true } : m)
+  })
+
+  return result
+}
+
+// --- Helpers de mensagem ---
 const OP_ICONS: Record<string, string> = {
   add_widget: '+',
   update_widget: '✏',
@@ -27,20 +100,20 @@ interface ChatResponseData {
 
 function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): string {
   if (data.generated_widgets) {
-    return `✅ ${allWidgets.length} widgets de mídia gerados (Volume, Play/Pause, Anterior, Próxima)`
+    return `${allWidgets.length} widgets de mídia gerados (Volume, Play/Pause, Anterior, Próxima)`
   }
   const w = allWidgets[0]
-  if (w.type === 'timer') return `✅ Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
-  if (w.type === 'text' && data.plugin_namespace === 'system_stats') return `✅ Monitor de sistema gerado.`
-  if (w.type === 'slider') return `✅ Controle gerado: ${w.label}`
+  if (w.type === 'timer') return `Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
+  if (w.type === 'text' && data.plugin_namespace === 'system_stats') return 'Monitor de sistema gerado.'
+  if (w.type === 'slider') return `Controle gerado: ${w.label}`
   if (w.type === 'stat') {
     const statWidget = w as Widget & { _source_plugin?: string; interval?: number }
     if (data.plugin_namespace === 'weather' || statWidget._source_plugin === 'weather') {
-      return `✅ Widget de clima criado: ${w.label}`
+      return `Widget de clima criado: ${w.label}`
     }
-    return `✅ Monitor HTTP criado: ${w.label} (atualiza a cada ${statWidget.interval}s)`
+    return `Monitor HTTP criado: ${w.label} (atualiza a cada ${statWidget.interval}s)`
   }
-  return `✅ Widget gerado: ${w.label || w.type}`
+  return `Widget gerado: ${w.label || w.type}`
 }
 
 function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null): string {
@@ -49,7 +122,7 @@ function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null)
     return `${icon} ${data.operation_summary}`
   }
   if (data.generated_widgets) {
-    return `🎵 Painel de Mídia Completo (${allWidgets!.length} widgets)`
+    return `Painel de Mídia Completo (${allWidgets!.length} widgets)`
   }
   const w = allWidgets?.[0]
   if (data.plugin_namespace === 'timer' && w && w.type === 'timer') {
@@ -58,30 +131,50 @@ function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null)
   if (data.plugin_namespace === 'system_stats') return 'Monitor de Performance (CPU/RAM)'
   if (data.plugin_namespace === 'media') return `Controle de Mídia - ${w?.label || data.action}`
   if (data.plugin_namespace === 'http_monitor' && w && w.type === 'stat') {
-    return `📡 ${w.label} (a cada ${w.interval}s)`
+    return `${w.label} (a cada ${w.interval}s)`
   }
   if (data.plugin_namespace === 'ai_dynamic') {
-    return `⚡ Widget dinâmico: ${w?.label ?? 'Personalizado'}`
+    return `Widget dinâmico: ${w?.label ?? 'Personalizado'}`
   }
   if (w) return `Widget: ${w.label || w.type || 'desconhecido'}`
   return `Ação: ${data.plugin_namespace}.${data.action}`
 }
 
 export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void) {
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => {
+    const session = loadSession()
+    return session ? buildRestoredHistory(session) : []
+  })
+  const [operationLog, setOperationLog] = useState<OperationLogEntry[]>(() => {
+    return loadSession()?.operationLog ?? []
+  })
   const [promptInput, setPromptInput] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [pendingActions, setPendingActions] = useState<PendingWidget[]>([])
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
+  const operationLogRef = useRef(operationLog)
 
   useEffect(() => {
     onWidgetsUpdatedRef.current = onWidgetsUpdated
   }, [onWidgetsUpdated])
 
   useEffect(() => {
+    operationLogRef.current = operationLog
+  }, [operationLog])
+
+  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [chatHistory, isGenerating])
+
+  // Persiste a sessão sempre que histórico ou log mudam
+  useEffect(() => {
+    saveSession(chatHistory, operationLog)
+  }, [chatHistory, operationLog])
+
+  const addOperation = (entry: OperationLogEntry) => {
+    setOperationLog(prev => [...prev.slice(-(MAX_STORED_OPERATIONS - 1)), entry])
+  }
 
   const handleSend = async () => {
     if (!promptInput.trim() || isGenerating || pendingActions.length > 0) return
@@ -94,7 +187,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
     try {
       const cleanHistory = updatedHistory
-        .filter(msg => !msg.isError)
+        .filter(msg => !msg.isError && msg.type !== 'system')
         .slice(-CHAT_HISTORY_LIMIT)
 
       const res = await fetch(`${SERVER_URL}/api/chat`, {
@@ -122,7 +215,6 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       } : null)
 
       if (!computedLayout) {
-        // Apenas resposta de texto sem operação de layout
         if (data.text_response) {
           setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
         }
@@ -132,7 +224,6 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       const summary = buildActionSummary(data, allWidgets)
 
       if (data.auto_approve) {
-        // Para auto-approve: adiciona mensagem de texto primeiro, depois confirmação
         if (data.text_response) {
           setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
         } else if (allWidgets && allWidgets.length > 0) {
@@ -149,12 +240,17 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
             if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
               setChatHistory(prev => [...prev, { role: 'model', content: data.operation_summary, variant: 'success' as const }])
             }
+            // Loga a operação no histórico persistido
+            addOperation({
+              operation: data.operation ?? 'add_widget',
+              summary,
+              timestamp: new Date().toISOString(),
+            })
           }
         } catch (e) {
           console.error('Auto-approve failed', e)
         }
       } else {
-        // Para widgets dinâmicos, extrai campos internos do widget para exibição no modal
         type DynWidget = Widget & {
           _dynamic_code?: string
           _dynamic_html?: string
@@ -167,7 +263,6 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
         const actionId = String(Date.now())
 
-        // Mensagem inline com pendingId — permite aprovação diretamente no ChatPanel
         setChatHistory(prev => [...prev, {
           role: 'model',
           content: data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
@@ -207,7 +302,11 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     setChatHistory(prev => [...prev, msg])
   }
 
-  const clearChatHistory = () => setChatHistory([])
+  const clearChatHistory = () => {
+    setChatHistory([])
+    setOperationLog([])
+    clearSession()
+  }
 
   return {
     chatHistory,
@@ -220,5 +319,6 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     clearChatHistory,
     removePendingAction,
     addMessage,
+    addOperation,
   }
 }

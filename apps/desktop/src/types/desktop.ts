@@ -31,6 +31,13 @@ export type ChatMessage = {
   type?: 'widget' | 'system'
   widgetName?: string
   pendingId?: string
+  sessionBoundary?: boolean  // primeira mensagem de uma sessão restaurada
+}
+
+export type OperationLogEntry = {
+  operation: string   // 'add_widget' | 'update_widget' | 'remove_widget' | etc.
+  summary: string     // texto legível, ex: "Timer adicionado"
+  timestamp: string   // ISO string
 }
 
 export type WidgetData = Widget
