@@ -13,6 +13,7 @@ exports.WIDGET_SIZE_DIMENSIONS = {
     medium: { cols: 2, rows: 1 },
     tall: { cols: 1, rows: 2 },
     large: { cols: 2, rows: 2 },
+    full: { cols: 4, rows: 1 },
 };
 // Tamanho padrão por tipo de widget
 exports.DEFAULT_WIDGET_SIZE = {

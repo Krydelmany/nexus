@@ -21,6 +21,7 @@ export function useDesktopController() {
     handleSend,
     clearChatHistory,
     removePendingAction,
+    removePendingByDecisionId,
     addMessage,
   } = useChatService(setDeviceWidgets)
 
@@ -71,6 +72,43 @@ export function useDesktopController() {
     removePendingAction(id)
 
     if (!action) return
+
+    if (action.kind === 'layout_full_option') {
+      try {
+        const res = await fetch(`${SERVER_URL}/api/layout_full_decision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            decision_id: action.decisionId,
+            accepted: approved,
+            option_id: action.optionId,
+            strategy: action.strategy,
+            target_columns: action.targetColumns,
+            remove_widget_id: action.removeWidgetId,
+            remove_widget_label: action.removeWidgetLabel,
+            layout_update: approved ? action.layoutUpdate : undefined,
+          })
+        })
+
+        const data = await res.json()
+        if (!res.ok || data.status === 'error') {
+          addMessage({ role: 'model', content: `⚠️ ${data.message || 'Falha ao processar decisão de layout.'}`, isError: true })
+          return
+        }
+
+        if (approved) {
+          if (data.layout?.widgets) setDeviceWidgets(data.layout.widgets)
+          if (action.decisionId) removePendingByDecisionId(action.decisionId)
+          addMessage({ role: 'model', content: `✅ ${action.actionName}` })
+        } else {
+          addMessage({ role: 'model', content: `✕ Opção descartada: ${action.actionName}` })
+        }
+      } catch (e) {
+        console.error('Layout full decision failed', e)
+        addMessage({ role: 'model', content: '⚠️ Erro ao registrar decisão de layout.', isError: true })
+      }
+      return
+    }
 
     if (approved) {
       try {

@@ -122,6 +122,7 @@ def read_metrics(tail: int = 2000) -> dict:
     health = by_type.get("api_health", [])
     applied = by_type.get("layout_applied", [])
     layout_changes = by_type.get("layout_change", [])
+    layout_full = by_type.get("layout_full_decision", [])
 
     # --- LLM ---
     llm_ok = [e for e in llm if not e.get("error")]
@@ -164,6 +165,16 @@ def read_metrics(tail: int = 2000) -> dict:
                 domain_stats[domain]["times"].append(e["t_response_ms"])
         else:
             domain_stats[domain]["fail"] += 1
+
+    # --- Layout cheio (decisões) ---
+    full_required = [e for e in layout_full if e.get("phase") == "required"]
+    full_resolved = [e for e in layout_full if e.get("phase") == "resolved"]
+    full_accepted = [e for e in full_resolved if e.get("accepted") is True]
+    strategy_counts: dict[str, int] = defaultdict(int)
+    for e in full_resolved:
+        strategy = e.get("strategy")
+        if strategy:
+            strategy_counts[strategy] += 1
 
     return {
         "period": {
@@ -225,6 +236,7 @@ def read_metrics(tail: int = 2000) -> dict:
         },
         "layout": {
             "total": len(layout_changes),
+            "applied_total": len(applied),
             "op_counts": dict(
                 sorted(
                     {
@@ -235,6 +247,13 @@ def read_metrics(tail: int = 2000) -> dict:
                 )
             ),
             "last_state": layout_changes[-1].get("widgets") if layout_changes else None,
+        },
+        "layout_full": {
+            "required_total": len(full_required),
+            "resolved_total": len(full_resolved),
+            "accepted_total": len(full_accepted),
+            "accepted_rate": round(len(full_accepted) / len(full_resolved), 3) if full_resolved else 0,
+            "strategy_counts": dict(sorted(strategy_counts.items(), key=lambda x: -x[1])),
         },
         "recent_events": events[-20:][::-1],
     }

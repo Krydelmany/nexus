@@ -5,7 +5,14 @@ export type PendingWidget = {
   actionName: string
   layoutUpdate: ConfigUpdatePayload
   timestamp: string
-  operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
+  operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget' | 'layout_full_option'
+  kind?: 'standard' | 'layout_full_option'
+  decisionId?: string
+  optionId?: string
+  strategy?: 'remove_widget' | 'increase_columns'
+  targetColumns?: number
+  removeWidgetId?: string
+  removeWidgetLabel?: string
 }
 
 export type ChatMessage = {

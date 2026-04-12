@@ -23,6 +23,20 @@ interface ChatResponseData {
   operation?: string
   operation_summary?: string
   auto_approve?: boolean
+  decision_required?: boolean
+  decision_type?: 'layout_full'
+  layout_full_decision?: {
+    decision_id: string
+    options: Array<{
+      id: string
+      title: string
+      strategy: 'remove_widget' | 'increase_columns'
+      target_columns?: number
+      remove_widget_id?: string
+      remove_widget_label?: string
+      layout_update: ConfigUpdatePayload
+    }>
+  }
 }
 
 function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): string {
@@ -105,15 +119,44 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         return
       }
 
-      const data = await res.json()
+      const data: ChatResponseData = await res.json()
 
       if (data.error) {
         setChatHistory(prev => [...prev, { role: 'model', content: `⚠️ ${data.error}`, isError: true }])
         return
       }
 
-      if (data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response }])
+      const modelText = data.text_response
+      if (typeof modelText === 'string' && modelText.length > 0) {
+        setChatHistory(prev => [...prev, { role: 'model', content: modelText }])
+      }
+
+      if (
+        data.decision_required &&
+        data.decision_type === 'layout_full' &&
+        data.layout_full_decision?.options?.length
+      ) {
+        const decisionId = data.layout_full_decision.decision_id
+        const decisionOptions = data.layout_full_decision.options.map((option) => ({
+          id: `${decisionId}_${option.id}`,
+          actionName: option.title,
+          layoutUpdate: option.layout_update,
+          timestamp: new Date().toISOString(),
+          operation: 'layout_full_option' as const,
+          kind: 'layout_full_option' as const,
+          decisionId,
+          optionId: option.id,
+          strategy: option.strategy,
+          targetColumns: option.target_columns,
+          removeWidgetId: option.remove_widget_id,
+          removeWidgetLabel: option.remove_widget_label,
+        }))
+
+        setPendingActions(prev => [
+          ...prev.filter(a => a.decisionId !== decisionId),
+          ...decisionOptions,
+        ])
+        return
       }
 
       const allWidgets = data.generated_widgets || (data.generated_widget ? [data.generated_widget] : null)
@@ -152,7 +195,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           actionName: summary,
           layoutUpdate: computedLayout,
           timestamp: new Date().toISOString(),
-          operation: data.operation,
+          operation: data.operation as PendingWidget['operation'],
         }, ...prev])
       }
     } catch (e: unknown) {
@@ -165,6 +208,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
   const removePendingAction = (id: string) => {
     setPendingActions(prev => prev.filter(a => a.id !== id))
+  }
+
+  const removePendingByDecisionId = (decisionId: string) => {
+    setPendingActions(prev => prev.filter(a => a.decisionId !== decisionId))
   }
 
   const addMessage = (msg: ChatMessage) => {
@@ -183,6 +230,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     handleSend,
     clearChatHistory,
     removePendingAction,
+    removePendingByDecisionId,
     addMessage,
   }
 }

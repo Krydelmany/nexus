@@ -36,6 +36,17 @@ class ChatRequest(BaseModel):
   history: list[ChatMessage]
 
 
+class LayoutFullDecisionRequest(BaseModel):
+  decision_id: str
+  accepted: bool
+  option_id: str | None = None
+  strategy: str | None = None
+  target_columns: int | None = None
+  remove_widget_id: str | None = None
+  remove_widget_label: str | None = None
+  layout_update: dict | None = None
+
+
 def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
@@ -85,6 +96,45 @@ def register_api_routes(app: FastAPI, sio, ctx):
     await _apply_layout(ctx, sio, ctx.current_layout)
 
     return {'status': 'success', 'layout': ctx.current_layout}
+
+  @app.post('/api/layout_full_decision')
+  async def resolve_layout_full_decision(req: LayoutFullDecisionRequest):
+    """Registra a decisão do usuário quando a tela está cheia e aplica o layout escolhido."""
+    applied_layout = None
+
+    if req.accepted:
+      if not req.layout_update or not isinstance(req.layout_update, dict):
+        return {'status': 'error', 'message': 'layout_update é obrigatório quando accepted=true.'}
+
+      candidate_layout = req.layout_update.get('layout')
+      if not candidate_layout:
+        return {'status': 'error', 'message': 'layout_update.layout ausente.'}
+
+      await _apply_layout(ctx, sio, candidate_layout)
+      applied_layout = candidate_layout
+      log_event('layout_applied', widget_count=len(candidate_layout.get('widgets', [])))
+
+    current_layout = applied_layout or ctx.current_layout or {'columns': 2, 'widgets': []}
+
+    log_event(
+      'layout_full_decision',
+      phase='resolved',
+      decision_id=req.decision_id,
+      accepted=req.accepted,
+      option_id=req.option_id,
+      strategy=req.strategy,
+      target_columns=req.target_columns,
+      remove_widget_id=req.remove_widget_id,
+      remove_widget_label=req.remove_widget_label,
+      columns=current_layout.get('columns', 2),
+      widget_count=len(current_layout.get('widgets', [])),
+    )
+
+    return {
+      'status': 'success',
+      'accepted': req.accepted,
+      'layout': current_layout,
+    }
 
   @app.post('/api/chat')
   async def process_chat(req: ChatRequest):

@@ -27,6 +27,13 @@ interface MetricsData {
     latency_mean_ms: number; latency_p95_ms: number
     by_domain: { domain: string; ok: number; fail: number; avg_ms: number }[]
   }
+  layout_full?: {
+    required_total: number
+    resolved_total: number
+    accepted_total: number
+    accepted_rate: number
+    strategy_counts: Record<string, number>
+  }
   recent_events?: Record<string, unknown>[]
 }
 
@@ -74,6 +81,7 @@ function EventBadge({ type }: { type: string }) {
     api_health: 'var(--stat-cyan)',
     layout_applied: 'var(--timer-orange)',
     layout_change: 'var(--cpu-blue)',
+    layout_full_decision: 'var(--timer-orange)',
   }
   return (
     <span className="text-[10px] px-1.5 py-0.5 rounded font-mono" style={{
@@ -146,7 +154,7 @@ export function MetricsPanel() {
     )
   }
 
-  const { llm, fast_path, tick, api_health, recent_events, period } = data
+  const { llm, fast_path, tick, api_health, layout_full, recent_events, period } = data
 
   const maxPluginCount = Math.max(...(llm?.top_plugins.map(p => p.count) ?? [1]))
   const maxCmdCount = Math.max(...(fast_path?.top_commands.map(c => c.count) ?? [1]))
@@ -298,6 +306,22 @@ export function MetricsPanel() {
                   <BarRow label="" value={avg_ms} max={maxDomainMs} unit="ms" color="var(--stat-cyan)" />
                 </div>
               ))}
+            </div>
+          </Section>
+        </div>
+      )}
+
+      {/* Layout cheio */}
+      {layout_full && layout_full.required_total > 0 && (
+        <div className="mb-6">
+          <Section title="Layout Cheio — Decisões do Usuário">
+            <div className="rounded-xl p-4 flex flex-col gap-2" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
+              <div className="flex gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                <span>Solicitações: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{layout_full.required_total}</span></span>
+                <span>Resolvidas: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{layout_full.resolved_total}</span></span>
+                <span>Aceitas: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{layout_full.accepted_total}</span></span>
+                <span>Taxa de aceite: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{fmtPct(layout_full.accepted_rate)}</span></span>
+              </div>
             </div>
           </Section>
         </div>

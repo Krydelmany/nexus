@@ -36,16 +36,42 @@ export function RightPanel({
   handleQuickAction,
   isGenerating,
 }: RightPanelProps) {
+  const replaceByClickOptions = pendingActions.filter(
+    action => action.kind === 'layout_full_option' && action.strategy === 'remove_widget' && !!action.removeWidgetId
+  )
+  const hasReplaceByClickMode = replaceByClickOptions.length > 0
+
+  const actionsToRender = pendingActions.filter(
+    action => !(action.kind === 'layout_full_option' && action.strategy === 'remove_widget')
+  )
+
+  const getReplaceActionForWidget = (widgetId: string) => (
+    replaceByClickOptions.find(action => action.removeWidgetId === widgetId)
+  )
+
   return (
     <div className="flex-1 flex flex-col overflow-y-auto nexus-scroll min-w-0">
       {pendingActions.length > 0 && (
         <div className="px-8 pt-4">
-          {pendingActions.map(action => {
+          {hasReplaceByClickMode && (
+            <div
+              className="flex items-center gap-3 px-4 py-3 rounded-xl border mb-2"
+              style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />
+              <span className="text-sm flex-1" style={{ color: 'var(--text-secondary)' }}>
+                Clique no widget da tela para escolher qual substituir.
+              </span>
+            </div>
+          )}
+
+          {actionsToRender.map(action => {
             const opDotColor: Record<string, string> = {
               add_widget: 'bg-green-500',
               update_widget: 'bg-blue-500',
               remove_widget: 'bg-red-500',
               reorder_widget: 'bg-purple-500',
+              layout_full_option: 'bg-amber-500',
             }
             const dotColor = action.operation ? (opDotColor[action.operation] ?? 'bg-amber-500') : 'bg-amber-500'
             return (
@@ -112,6 +138,8 @@ export function RightPanel({
                     const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
                     const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
                     const clampedCols = Math.min(cols, 2)
+                    const replaceAction = getReplaceActionForWidget(widget.id)
+                    const isReplaceTarget = Boolean(replaceAction)
                     const spanStyle: React.CSSProperties = {}
                     if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
                       spanStyle.gridColumn = `${widget.gridColumn + 1} / span ${clampedCols}`
@@ -121,7 +149,16 @@ export function RightPanel({
                       if (rows > 1) spanStyle.gridRow = `span ${rows}`
                     }
                     return (
-                      <div key={widget.id} style={spanStyle}>
+                      <div
+                        key={widget.id}
+                        style={spanStyle}
+                        className={isReplaceTarget ? 'cursor-pointer' : undefined}
+                        onClick={() => {
+                          if (!replaceAction) return
+                          void approveAction(replaceAction.id, true)
+                        }}
+                        title={isReplaceTarget ? 'Clique para substituir este widget' : undefined}
+                      >
                         <DeviceWidget widget={widget} />
                       </div>
                     )
