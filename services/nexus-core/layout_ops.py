@@ -181,10 +181,33 @@ def _handle_reorder(args: dict, layout: dict) -> dict:
     layout['widgets'] = widgets
     return {'status': 'success', 'summary': f"Movendo '{widget.get('label') or widget_id}' para {position}{size_note}"}
 
+
   elif new_size:
-    # Só redimensionamento, sem mover
-    layout['widgets'] = widgets
-    return {'status': 'success', 'summary': f"Redimensionando '{widget.get('label') or widget_id}' para {new_size}"}
+    if check_collision(widget, layout, exclude_id=widget_id):
+      columns = layout.get('columns', DEFAULT_COLUMNS)
+      rows = layout.get('rows', DEFAULT_ROWS)
+      widgets_temp = [w for w in widgets if w.get('id') != widget_id]
+      temp_layout = {**layout, 'widgets': widgets_temp}
+      auto_position_widget(widget, temp_layout)
+      # Verifica se a nova posição realmente não colide
+      if check_collision(widget, temp_layout, exclude_id=widget_id):
+        # Não há espaço: sugere aumentar colunas
+        return {
+          'status': 'error',
+          'message': (
+            f"Não há espaço livre para redimensionar '{widget.get('label') or widget_id}' para {new_size}. "
+            f"Considere aumentar o número de colunas do grid."
+          )
+        }
+      else:
+        # Realocou com sucesso
+        widgets[idx] = widget
+        layout['widgets'] = widgets
+        return {'status': 'success', 'summary': f"Redimensionando e realocando '{widget.get('label') or widget_id}' para {new_size} em nova posição"}
+    else:
+      # Não colidiu, só aplicar
+      layout['widgets'] = widgets
+      return {'status': 'success', 'summary': f"Redimensionando '{widget.get('label') or widget_id}' para {new_size}"}
 
   else:
     return {'status': 'error', 'message': 'Nenhum destino ou tamanho fornecido.'}
