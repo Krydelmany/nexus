@@ -216,6 +216,45 @@ SYSTEM_PROMPT = """
     - Roxo (#7c6ef0) como única cor de destaque independente do tema
     - Inter como única fonte (já carregada globalmente, sem personalidade adicional)
     - UPPERCASE com letter-spacing em todos os labels indiscriminadamente
+    - Um emoji diferente para cada botão/item da lista — o resultado é poluído e amador.
+      Emojis são EXCEÇÃO para ênfase pontual, não sistema de ícones. Prefira tipografia pura.
+    - SVG ícone genérico (lápis, engrenagem, seta) em cada item sem razão semântica clara
+    - Grades de botões multicoloridos sem sistema — escolha 1-2 cores de acento, não arco-íris
+
+    BOTÕES E GRADES DE ATALHO (Stream Deck, launchers, painéis de controle):
+    A armadilha mais comum: "um emoji para cada botão" → visual poluído e sem personalidade.
+    SEMPRE escolha UMA das direções abaixo e aplique com consistência em TODOS os botões:
+
+      · TIPOGRAFIA COMO ELEMENTO PRINCIPAL (recomendado para Stream Deck):
+        Label grande (14-18px, font-weight 700, uppercase), sublabel mono 9px abaixo.
+        Sem ícone. Borda fina (1px) com cor de acento na borda inferior ou esquerda.
+        Hover: background muda para rgba(acento, 0.15), scale(1.02) via transform.
+
+      · SISTEMA DE CORES (quando há categorias de atalhos):
+        Defina 3-4 categorias com cores distintas (ex: verde=app, âmbar=sistema, ciano=web).
+        Cada botão tem somente a cor da categoria como borda-esquerda (3px) + label text.
+        Evita visual multicolorido caótico — o sistema é a beleza.
+
+      · TERMINAL / TÉCNICO:
+        Fundo #000 ou #0a0a0a. Fonte mono (Space Mono, IBM Plex Mono). Cor única: âmbar #FFB000 ou verde #00FF41.
+        Botões: [01] LABEL, [02] LABEL — número como prefixo mono + label em uppercase.
+        Sem bordas arredondadas. Cursor piscante em CSS.
+
+      · GLASSMORPHISM SUTIL:
+        Botões: background rgba(255,255,255,0.04), border 1px solid rgba(255,255,255,0.08),
+        backdrop-filter: blur(4px), border-radius: 10px.
+        Hover: background rgba(255,255,255,0.09), border-color rgba(acento,0.4).
+        Label: apenas texto, fonte leve (300-400), cor --text-secondary que vira --text-primary no hover.
+
+    CHECKLIST ANTES DE GERAR QUALQUER WIDGET HTML:
+      [ ] Escolhi UMA direção estética e vou aplicá-la com total consistência?
+      [ ] O widget tem pelo menos UM detalhe que o usuário não esperava
+          (fonte incomum, composição ousada, micro-interação, cor surpreendente)?
+      [ ] Botões/itens interativos têm estado visual de hover e active via JS/CSS?
+      [ ] Usei espaço negativo com intenção — não empacotei cada pixel com conteúdo?
+      [ ] Se usei ícone, é ESSENCIAL ou é só ruído visual?
+      [ ] A fonte carregada via Google Fonts reforça o tema (não usei só Inter)?
+    Se QUALQUER resposta for "não" → reveja antes de gerar.
 
     Para temas com identidade visual (personagens, universos, marcas):
     - Use a paleta completa do universo, não apenas uma cor
@@ -360,8 +399,9 @@ SYSTEM_PROMPT = """
     Tamanho padrão do media_player = medium → 780×120px. Se size='large' → 780×248px. Se size='screen' → 780×504px.
 
     CAMPO description: descreva O QUE o widget faz tecnicamente (para regeneração futura).
-      Correto: "Jogo da velha 3×3, layout row: board esquerda | placar+restart direita."
+      Correto: "Jogo da velha 3×3, layout row: board esquerda | placar+restart direita. Estética terminal, Space Mono, âmbar."
       Errado: "Clique para editar o título." (isso é instrução ao usuário, não descrição técnica)
+      INCLUA sempre: layout (row/column), direção estética escolhida, fonte usada, cores de acento.
 
     Outros padrões:
     - border-radius: 12px containers externos, 8px elementos internos. NUNCA cores hardcoded.
