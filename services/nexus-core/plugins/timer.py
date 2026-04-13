@@ -45,6 +45,8 @@ class TimerPlugin(BasePlugin):
         if action == 'create':
             mode = args.get('mode', 'countdown')
             duration = args.get('duration', 60)
+            if not isinstance(duration, int) or duration <= 0:
+                return {'status': 'error', 'message': f"duration deve ser um inteiro positivo. Recebido: {duration!r}"}
             label = args.get('label', f"{mode.capitalize()} Timer")
             
             widget_id = f"timer_{str(uuid.uuid4())[:8]}"

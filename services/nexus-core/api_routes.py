@@ -43,6 +43,11 @@ class SetModelRequest(BaseModel):
   model_id: str
 
 
+class TelemetryRequest(BaseModel):
+  type: str
+  data: dict = {}
+
+
 def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/model')
   async def get_model():
@@ -63,6 +68,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
     return read_metrics(tail=tail)
+
+  @app.post('/api/telemetry')
+  async def post_telemetry(req: TelemetryRequest):
+    log_event(req.type, **req.data)
+    return {'status': 'ok'}
 
   @app.post('/api/update_config')
   async def update_config(payload: UpdateConfigRequest):

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import type { WidgetType, WidgetSize, HtmlWidget } from 'shared-types'
+import type { WidgetType, HtmlWidget } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import { DeviceWidget } from '../widgets/DeviceWidget'
 import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
@@ -9,18 +10,6 @@ import type { PendingWidget, WidgetData } from '../../types/desktop'
 import type { Theme } from '../../themes'
 import { SERVER_URL } from '../../config'
 
-const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
-  button: 'small', stat: 'small', timer: 'small',
-  text: 'small', slider: 'medium', media_player: 'medium', html: 'medium',
-}
-const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
-  small:  { cols: 1, rows: 1 },
-  medium: { cols: 2, rows: 1 },
-  tall:   { cols: 1, rows: 2 },
-  large:  { cols: 2, rows: 2 },
-  full:   { cols: 4, rows: 1 },
-  screen: { cols: 4, rows: 4 },
-}
 
 const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
   timer: 'amber',

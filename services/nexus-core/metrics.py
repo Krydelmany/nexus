@@ -25,7 +25,7 @@ _LOG_FILE = Path(__file__).parent / "logs" / "metrics.jsonl"
 
 # Queue assíncrona — criada no nível de módulo, compatível com Python 3.10+
 # sem necessidade de loop ativo na criação.
-_queue: asyncio.Queue = asyncio.Queue()
+_queue: asyncio.Queue = asyncio.Queue(maxsize=10000)
 
 
 def log_event(event_type: str, **data) -> None:

@@ -132,7 +132,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     text: 'small',
     slider: 'medium',
     media_player: 'medium',
-    html: 'large',
+    html: 'medium',
 }
 
 export interface DeviceLayout {

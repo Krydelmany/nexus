@@ -1,4 +1,5 @@
-import type { Widget, ActionPayload, WidgetSize, HtmlWidget as HtmlWidgetType } from 'shared-types'
+import type { Widget, ActionPayload, HtmlWidget as HtmlWidgetType } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import { ButtonWidget } from './ButtonWidget'
 import { SliderWidget } from './SliderWidget'
 import { TextWidget } from './TextWidget'
@@ -7,29 +8,9 @@ import { StatWidget } from './StatWidget'
 import { MediaPlayerWidget } from './MediaPlayerWidget'
 import { HtmlWidget } from './HtmlWidget'
 
-// Importa constantes de tamanho do shared-types
-const DEFAULT_SIZES: Record<string, WidgetSize> = {
-  button: 'small',
-  stat: 'small',
-  timer: 'small',
-  text: 'small',
-  slider: 'medium',
-  media_player: 'medium',
-  html: 'medium',
-}
-
-const SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
-  small:  { cols: 1, rows: 1 },
-  medium: { cols: 2, rows: 1 },
-  tall:   { cols: 1, rows: 2 },
-  large:  { cols: 2, rows: 2 },
-  full:   { cols: 4, rows: 1 },
-  screen: { cols: 4, rows: 4 },
-}
-
 function getEffectiveCols(widget: Widget, layoutColumns: number): number {
-  const size = widget.size ?? DEFAULT_SIZES[widget.type] ?? 'small'
-  const { cols } = SIZE_DIMENSIONS[size]
+  const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
+  const { cols } = WIDGET_SIZE_DIMENSIONS[size]
   const startCol = widget.gridColumn ?? 0
   // Clamp span para não ultrapassar a borda do grid a partir da coluna inicial
   const maxSpan = layoutColumns - startCol
@@ -37,8 +18,8 @@ function getEffectiveCols(widget: Widget, layoutColumns: number): number {
 }
 
 function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
-  const size = widget.size ?? DEFAULT_SIZES[widget.type] ?? 'small'
-  const { rows } = SIZE_DIMENSIONS[size]
+  const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
+  const { rows } = WIDGET_SIZE_DIMENSIONS[size]
   const clampedCols = getEffectiveCols(widget, layoutColumns)
   const style: React.CSSProperties = {}
 

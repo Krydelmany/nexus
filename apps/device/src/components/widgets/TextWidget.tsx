@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TextWidget as TextWidgetData } from 'shared-types'
 
 type TextWidgetExtended = TextWidgetData & { action?: { command?: string } }
@@ -8,21 +8,13 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
   const widgetId = widget.id || ''
   const widgetLabel = widget.label ?? ''
 
-  const isTimeWidget = useMemo(() =>
-    command === 'time.display' || widgetId.includes('time') || widgetLabel.toLowerCase().includes('horário'),
-    [command, widgetId, widgetLabel]
-  )
+  const isTimeWidget =
+    command === 'time.display' || widgetId.includes('time') || widgetLabel.toLowerCase().includes('horário')
 
-  const isWeatherWidget = useMemo(() =>
-    command === 'weather.display' || widgetId.includes('weather') || widgetLabel.toLowerCase().includes('tempo'),
-    [command, widgetId, widgetLabel]
-  )
-
-  // Para widgets dinâmicos (time/weather), usamos estado local
-  // Para widgets normais, usamos a prop diretamente
+  // Para widgets de relógio local, usamos estado local atualizado a cada segundo
+  // Para todos os outros, o conteúdo vem diretamente do servidor via widget.content
   const [dynamicContent, setDynamicContent] = useState<string | null>(() => {
     if (isTimeWidget) return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    if (isWeatherWidget) return 'Buscando satélite...'
     return null
   })
 
@@ -34,17 +26,9 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
       intervalRef.current = setInterval(update, 1000)
       return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
     }
+  }, [isTimeWidget])
 
-    if (isWeatherWidget) {
-      const timer = setTimeout(() => {
-        const temps = ['24°C ☀️', '22°C ☁️', '26°C 🌤️']
-        setDynamicContent(temps[Math.floor(Math.random() * temps.length)])
-      }, 1500)
-      return () => clearTimeout(timer)
-    }
-  }, [isTimeWidget, isWeatherWidget])
-
-  // Content final: usa dynamicContent para widgets dinâmicos, senão usa a prop
+  // Content final: relógio usa estado local, demais usam a prop do servidor
   const content = dynamicContent ?? widget.content
 
   return (

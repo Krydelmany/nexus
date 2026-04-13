@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react'
-
+import { useTheme } from '../../contexts/ThemeContext'
+import type { Theme } from '../../themes'
 import { SERVER_URL } from '../../config'
+
 const REFRESH_INTERVAL = 15_000
 
 interface MetricsData {
@@ -30,56 +32,82 @@ interface MetricsData {
   recent_events?: Record<string, unknown>[]
 }
 
-function StatCard({ label, value, sub, accent }: {
-  label: string; value: string; sub?: string; accent?: string
+function StatCard({ label, value, sub, accent, T }: {
+  label: string; value: string; sub?: string; accent?: string; T: Theme
 }) {
   return (
-    <div className="rounded-xl p-4 flex flex-col gap-1" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
-      <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{label}</span>
-      <span className="text-2xl font-semibold" style={{ color: accent || 'var(--text-primary)' }}>{value}</span>
-      {sub && <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{sub}</span>}
+    <div style={{
+      background: T.s1,
+      border: `1px solid ${T.border}`,
+      borderRadius: 10,
+      padding: '14px 16px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 4,
+    }}>
+      <span style={{ fontSize: 10, color: T.t3, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</span>
+      <span style={{ fontSize: 22, fontWeight: 600, color: accent || T.t1, fontFamily: T.mono, lineHeight: 1.1 }}>{value}</span>
+      {sub && <span style={{ fontSize: 11, color: T.t3 }}>{sub}</span>}
     </div>
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, T }: { title: string; children: React.ReactNode; T: Theme }) {
   return (
-    <div className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--text-tertiary)' }}>{title}</h3>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h3 style={{
+        fontSize: 10,
+        fontWeight: 600,
+        textTransform: 'uppercase',
+        letterSpacing: '0.12em',
+        color: T.t3,
+        margin: 0,
+      }}>{title}</h3>
       {children}
     </div>
   )
 }
 
-function BarRow({ label, value, max, unit = 'ms', color }: {
-  label: string; value: number; max: number; unit?: string; color?: string
+function BarRow({ label, value, max, unit = 'ms', color, T }: {
+  label: string; value: number; max: number; unit?: string; color?: string; T: Theme
 }) {
   const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs w-36 truncate shrink-0" style={{ color: 'var(--text-secondary)' }}>{label}</span>
-      <div className="flex-1 h-1.5 rounded-full" style={{ background: 'var(--surface-3)' }}>
-        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: color || 'var(--accent)' }} />
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <span style={{ fontSize: 11, width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{label}</span>
+      <div style={{ flex: 1, height: 4, borderRadius: 2, background: T.s3 }}>
+        <div style={{ height: '100%', borderRadius: 2, width: `${pct}%`, background: color || T.violet, transition: 'width 0.3s ease' }} />
       </div>
-      <span className="text-xs w-16 text-right font-mono" style={{ color: 'var(--text-secondary)' }}>{value}{unit}</span>
+      <span style={{ fontSize: 11, width: 56, textAlign: 'right', fontFamily: T.mono, color: T.t2 }}>{value}{unit}</span>
     </div>
   )
 }
 
-function EventBadge({ type }: { type: string }) {
-  const colors: Record<string, string> = {
-    llm_call: 'var(--accent)',
-    user_action: 'var(--success)',
-    tick_cycle: 'var(--text-tertiary)',
-    api_health: 'var(--stat-cyan)',
-    layout_applied: 'var(--timer-orange)',
-    layout_change: 'var(--cpu-blue)',
-  }
+const EVENT_COLORS: Record<string, keyof Theme> = {
+  llm_call:       'violet',
+  user_action:    'green',
+  tick_cycle:     't3',
+  api_health:     'cyan',
+  layout_applied: 'amber',
+  layout_change:  'cyan',
+  widget_approved:'green',
+  widget_rejected:'rose',
+  llm_retry:      'amber',
+}
+
+function EventBadge({ type, T }: { type: string; T: Theme }) {
+  const key = EVENT_COLORS[type]
+  const color = key ? (T[key] as string) : T.t3
   return (
-    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono" style={{
-      background: `${colors[type] || 'var(--surface-3)'}22`,
-      color: colors[type] || 'var(--text-tertiary)',
-      border: `1px solid ${colors[type] || 'var(--border)'}44`,
+    <span style={{
+      fontSize: 10,
+      padding: '2px 6px',
+      borderRadius: 4,
+      fontFamily: T.mono,
+      background: `${color}18`,
+      color,
+      border: `1px solid ${color}30`,
+      flexShrink: 0,
     }}>
       {type}
     </span>
@@ -99,6 +127,7 @@ function fmtPct(rate: number): string {
 }
 
 export function MetricsPanel() {
+  const { T } = useTheme()
   const [data, setData] = useState<MetricsData | null>(null)
   const [loading, setLoading] = useState(true)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
@@ -123,7 +152,6 @@ export function MetricsPanel() {
     return () => clearInterval(interval)
   }, [fetchMetrics])
 
-  // Countdown visual
   useEffect(() => {
     const t = setInterval(() => setCountdown(c => Math.max(0, c - 1)), 1000)
     return () => clearInterval(t)
@@ -131,17 +159,17 @@ export function MetricsPanel() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center" style={{ color: 'var(--text-tertiary)' }}>
-        <span className="text-sm">Carregando métricas...</span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.t3 }}>
+        <span style={{ fontSize: 13 }}>Carregando métricas...</span>
       </div>
     )
   }
 
   if (!data || data.empty) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-3" style={{ color: 'var(--text-tertiary)' }}>
-        <span className="text-sm">Nenhuma métrica ainda.</span>
-        <span className="text-xs">Use o sistema normalmente — os dados aparecem aqui automaticamente.</span>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: T.t3 }}>
+        <span style={{ fontSize: 13 }}>Nenhuma métrica ainda.</span>
+        <span style={{ fontSize: 11 }}>Use o sistema normalmente — os dados aparecem aqui automaticamente.</span>
       </div>
     )
   }
@@ -152,26 +180,51 @@ export function MetricsPanel() {
   const maxCmdCount = Math.max(...(fast_path?.top_commands.map(c => c.count) ?? [1]))
   const maxDomainMs = Math.max(...(api_health?.by_domain.map(d => d.avg_ms) ?? [1]))
 
+  const cardStyle = {
+    background: T.s1,
+    border: `1px solid ${T.border}`,
+    borderRadius: 10,
+    padding: '14px 16px',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 14,
+  }
+
+  const dividerStyle = {
+    borderTop: `1px solid ${T.border}`,
+    paddingTop: 12,
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 8,
+  }
+
   return (
-    <div className="flex-1 overflow-y-auto p-6" style={{ background: 'var(--bg)' }}>
+    <div style={{ flex: 1, overflowY: 'auto', padding: 24, background: T.bg, display: 'flex', flexDirection: 'column', gap: 20 }}>
+
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Métricas do Sistema</h2>
+          <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.t1 }}>Métricas do Sistema</h2>
           {period && (
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+            <p style={{ margin: '3px 0 0', fontSize: 11, color: T.t3 }}>
               {period.event_count} eventos · {fmtTime(period.first)} → {fmtTime(period.last)}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-            Atualiza em {countdown}s
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 11, color: T.t3 }}>Atualiza em {countdown}s</span>
           <button
             onClick={fetchMetrics}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
-            style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+            style={{
+              padding: '5px 12px',
+              borderRadius: 7,
+              fontSize: 11,
+              fontWeight: 500,
+              background: T.s2,
+              color: T.t2,
+              border: `1px solid ${T.border}`,
+              cursor: 'pointer',
+            }}
           >
             Atualizar agora
           </button>
@@ -179,62 +232,42 @@ export function MetricsPanel() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-4 gap-3 mb-6">
-        <StatCard
-          label="Chamadas LLM"
-          value={String(llm?.total ?? 0)}
-          sub={llm?.errors ? `${llm.errors} erro(s)` : 'sem erros'}
-          accent="var(--accent)"
-        />
-        <StatCard
-          label="Auto-aprovação"
-          value={fmtPct(llm?.auto_approve_rate ?? 0)}
-          sub="das chamadas LLM"
-          accent="var(--success)"
-        />
-        <StatCard
-          label="Ações do Device"
-          value={String(fast_path?.total ?? 0)}
-          sub={`avg ${fast_path?.latency_mean_ms ?? 0}ms`}
-          accent="var(--stat-cyan)"
-        />
-        <StatCard
-          label="API Health"
-          value={fmtPct(api_health?.success_rate ?? 1)}
-          sub={`${api_health?.total ?? 0} fetches`}
-          accent={(api_health?.success_rate ?? 1) >= 0.95 ? 'var(--success)' : 'var(--error)'}
-        />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+        <StatCard T={T} label="Chamadas LLM" value={String(llm?.total ?? 0)} sub={llm?.errors ? `${llm.errors} erro(s)` : 'sem erros'} accent={T.violet} />
+        <StatCard T={T} label="Auto-aprovação" value={fmtPct(llm?.auto_approve_rate ?? 0)} sub="das chamadas LLM" accent={T.green} />
+        <StatCard T={T} label="Ações do Device" value={String(fast_path?.total ?? 0)} sub={`avg ${fast_path?.latency_mean_ms ?? 0}ms`} accent={T.cyan} />
+        <StatCard T={T} label="API Health" value={fmtPct(api_health?.success_rate ?? 1)} sub={`${api_health?.total ?? 0} fetches`} accent={(api_health?.success_rate ?? 1) >= 0.95 ? T.green : T.rose} />
       </div>
 
-      <div className="grid grid-cols-2 gap-6 mb-6">
-        {/* LLM */}
+      {/* LLM + Fast Path */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
         {llm && (
-          <Section title="LLM — Gemini">
-            <div className="rounded-xl p-4 flex flex-col gap-4" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
-              <div className="grid grid-cols-3 gap-3">
+          <Section T={T} title="LLM — Gemini">
+            <div style={cardStyle}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                 {[
                   { label: 'Latência média', value: `${llm.latency_mean_ms}ms` },
                   { label: 'p95', value: `${llm.latency_p95_ms}ms` },
                   { label: 'Gemini puro', value: `${llm.gemini_mean_ms}ms` },
                 ].map(({ label, value }) => (
-                  <div key={label} className="flex flex-col gap-0.5">
-                    <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{label}</span>
-                    <span className="text-sm font-mono font-medium" style={{ color: 'var(--text-primary)' }}>{value}</span>
+                  <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 10, color: T.t3 }}>{label}</span>
+                    <span style={{ fontSize: 13, fontFamily: T.mono, fontWeight: 500, color: T.t1 }}>{value}</span>
                   </div>
                 ))}
               </div>
-              <div className="flex flex-col gap-1.5 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
-                <span className="text-[10px] mb-1" style={{ color: 'var(--text-tertiary)' }}>Tokens médios</span>
-                <div className="flex gap-4">
-                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Entrada: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{llm.tokens_in_mean}</span></span>
-                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Saída: <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{llm.tokens_out_mean}</span></span>
+              <div style={dividerStyle}>
+                <span style={{ fontSize: 10, color: T.t3 }}>Tokens médios</span>
+                <div style={{ display: 'flex', gap: 16 }}>
+                  <span style={{ fontSize: 11, color: T.t2 }}>Entrada: <span style={{ fontFamily: T.mono, color: T.t1 }}>{llm.tokens_in_mean}</span></span>
+                  <span style={{ fontSize: 11, color: T.t2 }}>Saída: <span style={{ fontFamily: T.mono, color: T.t1 }}>{llm.tokens_out_mean}</span></span>
                 </div>
               </div>
               {llm.top_plugins.length > 0 && (
-                <div className="flex flex-col gap-2 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
-                  <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>Plugins mais usados</span>
+                <div style={dividerStyle}>
+                  <span style={{ fontSize: 10, color: T.t3 }}>Plugins mais usados</span>
                   {llm.top_plugins.map(({ plugin, count }) => (
-                    <BarRow key={plugin} label={plugin} value={count} max={maxPluginCount} unit="x" color="var(--accent)" />
+                    <BarRow key={plugin} T={T} label={plugin} value={count} max={maxPluginCount} unit="x" color={T.violet} />
                   ))}
                 </div>
               )}
@@ -242,37 +275,36 @@ export function MetricsPanel() {
           </Section>
         )}
 
-        {/* Fast Path */}
         {fast_path && (
-          <Section title="Fast Path — Device">
-            <div className="rounded-xl p-4 flex flex-col gap-4" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
-              <div className="grid grid-cols-2 gap-3">
+          <Section T={T} title="Fast Path — Device">
+            <div style={cardStyle}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
                 {[
                   { label: 'Latência média', value: `${fast_path.latency_mean_ms}ms` },
                   { label: 'p95', value: `${fast_path.latency_p95_ms}ms` },
                 ].map(({ label, value }) => (
-                  <div key={label} className="flex flex-col gap-0.5">
-                    <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{label}</span>
-                    <span className="text-sm font-mono font-medium" style={{ color: 'var(--text-primary)' }}>{value}</span>
+                  <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 10, color: T.t3 }}>{label}</span>
+                    <span style={{ fontSize: 13, fontFamily: T.mono, fontWeight: 500, color: T.t1 }}>{value}</span>
                   </div>
                 ))}
               </div>
               {fast_path.top_commands.length > 0 && (
-                <div className="flex flex-col gap-2 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
-                  <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>Comandos mais usados</span>
+                <div style={dividerStyle}>
+                  <span style={{ fontSize: 10, color: T.t3 }}>Comandos mais usados</span>
                   {fast_path.top_commands.map(({ command, count }) => (
-                    <BarRow key={command} label={command} value={count} max={maxCmdCount} unit="x" color="var(--stat-cyan)" />
+                    <BarRow key={command} T={T} label={command} value={count} max={maxCmdCount} unit="x" color={T.cyan} />
                   ))}
                 </div>
               )}
               {tick && (
-                <div className="flex flex-col gap-2 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
-                  <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>Tick loop ({tick.total} ciclos)</span>
-                  <div className="flex gap-4">
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>avg <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{tick.duration_mean_ms}ms</span></span>
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>p95 <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{tick.duration_p95_ms}ms</span></span>
+                <div style={dividerStyle}>
+                  <span style={{ fontSize: 10, color: T.t3 }}>Tick loop ({tick.total} ciclos)</span>
+                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, color: T.t2 }}>avg <span style={{ fontFamily: T.mono, color: T.t1 }}>{tick.duration_mean_ms}ms</span></span>
+                    <span style={{ fontSize: 11, color: T.t2 }}>p95 <span style={{ fontFamily: T.mono, color: T.t1 }}>{tick.duration_p95_ms}ms</span></span>
                     {tick.error_rate > 0 && (
-                      <span className="text-xs" style={{ color: 'var(--error)' }}>{fmtPct(tick.error_rate)} com erro</span>
+                      <span style={{ fontSize: 11, color: T.rose }}>{fmtPct(tick.error_rate)} com erro</span>
                     )}
                   </div>
                 </div>
@@ -284,29 +316,38 @@ export function MetricsPanel() {
 
       {/* API Health */}
       {api_health && api_health.by_domain.length > 0 && (
-        <div className="mb-6">
-          <Section title="API Health — Serviços Externos">
-            <div className="rounded-xl p-4 flex flex-col gap-2" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
-              <div className="grid grid-cols-4 gap-2 pb-2 text-[10px]" style={{ color: 'var(--text-tertiary)', borderBottom: '1px solid var(--border)' }}>
-                <span>Domínio</span><span className="text-right">OK</span><span className="text-right">Falhas</span><span className="text-right">Avg</span>
-              </div>
-              {api_health.by_domain.map(({ domain, ok, fail, avg_ms }) => (
-                <div key={domain} className="grid grid-cols-4 gap-2 items-center">
-                  <span className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{domain}</span>
-                  <span className="text-xs text-right font-mono" style={{ color: 'var(--success)' }}>{ok}</span>
-                  <span className="text-xs text-right font-mono" style={{ color: fail > 0 ? 'var(--error)' : 'var(--text-tertiary)' }}>{fail}</span>
-                  <BarRow label="" value={avg_ms} max={maxDomainMs} unit="ms" color="var(--stat-cyan)" />
-                </div>
-              ))}
+        <Section T={T} title="API Health — Serviços Externos">
+          <div style={{ ...cardStyle, gap: 8 }}>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 48px 48px 1fr',
+              gap: 8,
+              paddingBottom: 8,
+              borderBottom: `1px solid ${T.border}`,
+              fontSize: 10,
+              color: T.t3,
+            }}>
+              <span>Domínio</span>
+              <span style={{ textAlign: 'right' }}>OK</span>
+              <span style={{ textAlign: 'right' }}>Falhas</span>
+              <span style={{ textAlign: 'right' }}>Avg</span>
             </div>
-          </Section>
-        </div>
+            {api_health.by_domain.map(({ domain, ok, fail, avg_ms }) => (
+              <div key={domain} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 48px 1fr', gap: 8, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{domain}</span>
+                <span style={{ fontSize: 11, textAlign: 'right', fontFamily: T.mono, color: T.green }}>{ok}</span>
+                <span style={{ fontSize: 11, textAlign: 'right', fontFamily: T.mono, color: fail > 0 ? T.rose : T.t3 }}>{fail}</span>
+                <BarRow T={T} label="" value={avg_ms} max={maxDomainMs} unit="ms" color={T.cyan} />
+              </div>
+            ))}
+          </div>
+        </Section>
       )}
 
       {/* Recent events */}
       {recent_events && recent_events.length > 0 && (
-        <Section title="Eventos Recentes">
-          <div className="rounded-xl overflow-hidden" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
+        <Section T={T} title="Eventos Recentes">
+          <div style={{ background: T.s1, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden' }}>
             {recent_events.map((e, i) => {
               const type = e.type as string
               const ts = e.ts as string
@@ -317,15 +358,20 @@ export function MetricsPanel() {
               return (
                 <div
                   key={i}
-                  className="flex items-start gap-3 px-4 py-2.5 text-xs font-mono"
                   style={{
-                    borderBottom: i < recent_events.length - 1 ? '1px solid var(--border)' : undefined,
-                    color: 'var(--text-tertiary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 14px',
+                    borderBottom: i < recent_events.length - 1 ? `1px solid ${T.border}` : undefined,
+                    fontSize: 11,
+                    fontFamily: T.mono,
+                    color: T.t3,
                   }}
                 >
-                  <span className="shrink-0 w-20 text-right">{fmtTime(ts)}</span>
-                  <EventBadge type={type} />
-                  <span className="truncate" style={{ color: 'var(--text-secondary)' }}>{rest}</span>
+                  <span style={{ flexShrink: 0, width: 76, textAlign: 'right' }}>{fmtTime(ts)}</span>
+                  <EventBadge T={T} type={type} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{rest}</span>
                 </div>
               )
             })}

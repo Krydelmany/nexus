@@ -6,6 +6,7 @@ from google.genai import types
 from logger import setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
+from metrics import log_event
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
@@ -400,11 +401,6 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
                         system_instruction=full_system_prompt,
                         temperature=0.3,
                         tools=gemini_tools,
-                        # Desabilita thinking do Gemini 2.5 Flash.
-                        # Por padrão o modelo gera raciocínio interno antes de responder,
-                        # o que pode levar 120s+ para gerar HTML em function calls.
-                        # Para um dashboard IoT em tempo real, velocidade > profundidade de raciocínio.
-                        # thinking_config=types.ThinkingConfig(thinking_budget=1),
                         # força o modelo a sempre chamar uma tool quando há tools disponíveis,
                         # evitando respostas vazias com finish_reason=STOP
                         tool_config=types.ToolConfig(
@@ -421,6 +417,7 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
             )
             if attempt < _MAX_RETRIES:
                 logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
+                log_event('llm_retry', attempt=attempt + 1, reason='TIMEOUT', delay_s=1)
                 await asyncio.sleep(1)
                 continue
             text_response = "A geração demorou mais que o esperado e foi cancelada. Tente novamente."
@@ -457,6 +454,7 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
 
         if attempt < _MAX_RETRIES:
             logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
+            log_event('llm_retry', attempt=attempt + 1, reason=finish_reason, delay_s=1)
             await asyncio.sleep(1)
         else:
             text_response = f"Não consegui processar essa solicitação. (finish_reason={finish_reason})"

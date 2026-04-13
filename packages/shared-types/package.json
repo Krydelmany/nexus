@@ -2,6 +2,7 @@
   "name": "shared-types",
   "version": "1.0.0",
   "description": "Shared interfaces and widgets definition for Nexus",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {

@@ -132,12 +132,22 @@ export function useDesktopController() {
             summary: action.actionName,
             timestamp: new Date().toISOString(),
           })
+          fetch(`${SERVER_URL}/api/telemetry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'widget_approved', data: { action: action.actionName, operation: action.operation ?? 'add_widget' } }),
+          }).catch(() => {})
         }
       } catch (e) {
         console.error('Failed to push update', e)
       }
     } else {
       addMessage({ role: 'model', content: `Ação cancelada: ${action.actionName}`, variant: 'muted' })
+      fetch(`${SERVER_URL}/api/telemetry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'widget_rejected', data: { action: action.actionName } }),
+      }).catch(() => {})
     }
   }
 

@@ -93,7 +93,7 @@ interface ChatResponseData {
   resulting_layout?: ConfigUpdatePayload
   plugin_namespace?: string
   action?: string
-  operation?: string
+  operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
   operation_summary?: string
   auto_approve?: boolean
 }
@@ -167,7 +167,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatHistory, isGenerating])
+  }, [chatHistory.length])
 
   // Persiste a sessão sempre que histórico ou log mudam
   useEffect(() => {

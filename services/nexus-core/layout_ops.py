@@ -312,7 +312,7 @@ def _handle_apply_skin(args: dict, layout: dict) -> dict:
     widget.pop('_skin_html', None)
     summary = f"Skin removido de '{widget.get('label') or widget_id}'"
 
-  return {'status': 'ok', 'summary': summary}
+  return {'status': 'success', 'summary': summary}
 
 
 _OPERATION_HANDLERS: dict[str, callable] = {

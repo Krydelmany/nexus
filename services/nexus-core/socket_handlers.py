@@ -1,3 +1,4 @@
+import asyncio
 import time
 from metrics import log_event
 
@@ -46,8 +47,11 @@ def register_socket_handlers(sio, ctx):
     if namespace in ctx.plugins:
       t_start = time.perf_counter()
       try:
-        result = await ctx.plugins[namespace].execute(action, args)
-        ctx.logger.info(f'Plugin Output -> {result}')
+        result = await asyncio.wait_for(
+          ctx.plugins[namespace].execute(action, args),
+          timeout=10.0,
+        )
+        ctx.logger.info(f'Plugin {namespace}.{action} → status={result.get("status", "unknown")}')
 
         if result and result.get('status') == 'widget_update':
           updated_widget = result.get('widget')
