@@ -6,8 +6,8 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player';
-export type WidgetSize = 'small' | 'medium' | 'tall' | 'large';
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html';
+export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
     id: string;
@@ -15,6 +15,7 @@ export interface BaseWidget {
     gridColumn?: number;
     gridRow?: number;
     size?: WidgetSize;
+    _source_plugin?: string;
 }
 export interface ButtonWidget extends BaseWidget {
     type: 'button';
@@ -63,8 +64,26 @@ export interface MediaPlayerWidget extends BaseWidget {
         set_volume: ActionPayload;
         seek: ActionPayload;
     };
+    _skin_html?: string;
 }
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget;
+export interface ConfigField {
+    key: string;
+    label: string;
+    type: 'text' | 'number' | 'range' | 'toggle';
+    default?: string | number | boolean;
+    min?: number;
+    max?: number;
+    step?: number;
+}
+export interface HtmlWidget extends BaseWidget {
+    type: 'html';
+    html: string;
+    _config_schema?: ConfigField[];
+    _config?: Record<string, string | number | boolean>;
+    _dynamic_html?: string;
+    _dynamic_description?: string;
+}
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -13,6 +14,9 @@ class NexusContext:
     current_layout: dict | None = None
     singleton_namespaces: set[str] = field(default_factory=set)
     widget_type_to_plugin: dict[str, str] = field(default_factory=dict)
+    # Lock para serializar leituras e escritas de current_layout entre tick_loop,
+    # update_config e chat_service. Evita corrupção quando o layout muda durante on_tick.
+    layout_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""

@@ -18,7 +18,7 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player']
+WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player', 'html']
 WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
 Columns = Literal[2, 3, 4]
 
@@ -100,8 +100,16 @@ class MediaPlayerWidget(BaseWidget, total=False):
     actions: MediaPlayerActionsDict  # obrigatório
 
 
+class HtmlWidget(BaseWidget, total=False):
+    html: str                   # obrigatório — HTML gerado pelo LLM
+    _config_schema: list        # schema de campos configuráveis
+    _config: dict               # valores atuais (persistidos em layout.json)
+    _dynamic_html: str
+    _dynamic_description: str
+
+
 # Union — qualquer widget válido
-Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget
+Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget
 
 
 # ---------------------------------------------------------------------------

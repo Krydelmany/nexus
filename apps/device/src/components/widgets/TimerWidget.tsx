@@ -1,11 +1,29 @@
+import { useEffect, useState } from 'react'
 import type { TimerWidget as TimerWidgetData, ActionPayload } from 'shared-types'
 
 export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
+  // Exibe contagem local entre ticks do servidor para evitar timer congelado
+  const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
+
+  // Sincroniza com o servidor quando chega nova posição
+  useEffect(() => {
+    setDisplayed(widget.remaining ?? 0)
+  }, [widget.remaining])
+
+  // Countdown local a cada 1s quando rodando
+  useEffect(() => {
+    if (!widget.running) return
+    const id = setInterval(() => {
+      setDisplayed(prev => Math.max(0, prev - 1))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [widget.running, widget.remaining])
+
   const circumference = 2 * Math.PI * 34
-  const pct = widget.duration > 0 ? widget.remaining / widget.duration : 0
+  const pct = widget.duration > 0 ? displayed / widget.duration : 0
   const offset = circumference * (1 - pct)
-  const mins = Math.floor((widget.remaining || 0) / 60)
-  const secs = (widget.remaining || 0) % 60
+  const mins = Math.floor(displayed / 60)
+  const secs = displayed % 60
 
   return (
     <div

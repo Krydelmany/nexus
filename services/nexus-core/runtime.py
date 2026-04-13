@@ -14,21 +14,25 @@ async def _tick_widget(plugin, widget):
 async def tick_loop(ctx, sio):
   while True:
     await asyncio.sleep(1)
-    if not (ctx.current_layout and 'widgets' in ctx.current_layout):
-      continue
+
+    # Snapshot protegido — evita race condition com update_config ou chat_service
+    async with ctx.layout_lock:
+      if not (ctx.current_layout and 'widgets' in ctx.current_layout):
+        continue
+      # Copia rasa da lista — os dicts de widget são imutáveis durante on_tick
+      widgets_snapshot = list(ctx.current_layout['widgets'])
 
     t_tick_start = time.perf_counter()
-    widgets = ctx.current_layout['widgets']
 
     # Monta tarefas apenas para widgets que têm plugin com on_tick
     tasks = []
-    indices = []
-    for i, widget in enumerate(widgets):
+    task_meta = []  # (widget_id, plugin_namespace)
+    for widget in widgets_snapshot:
       plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget.get('type'))
       plugin = ctx.plugins.get(plugin_namespace) if plugin_namespace else None
       if plugin and hasattr(plugin, 'on_tick'):
         tasks.append(_tick_widget(plugin, widget))
-        indices.append((i, plugin_namespace))
+        task_meta.append((widget.get('id'), plugin_namespace))
 
     if not tasks:
       continue
@@ -36,35 +40,45 @@ async def tick_loop(ctx, sio):
     # Executa todos os on_tick em paralelo — um plugin lento não bloqueia os outros
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    changed = False
-    errors: list[str] = []
-    slowest_plugin = None
-    slowest_ms = 0
-
     t_tick_ms = int((time.perf_counter() - t_tick_start) * 1000)
 
-    for result, (i, plugin_namespace) in zip(results, indices):
+    errors: list[str] = []
+    updates: dict[str, dict] = {}  # widget_id → novo dict
+
+    for result, (widget_id, plugin_namespace) in zip(results, task_meta):
       if isinstance(result, Exception):
         ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {result}')
         errors.append(plugin_namespace)
         continue
-      if result != widgets[i]:
-        ctx.current_layout['widgets'][i] = result
-        changed = True
+      # Compara por identidade e conteúdo — se mudou, agenda atualização
+      original = next((w for w in widgets_snapshot if w.get('id') == widget_id), None)
+      if original is not None and result is not original:
+        updates[widget_id] = result
 
-    # Calcula plugin mais lento aproximado via t_tick_ms total (gather não fornece por-task)
-    if indices:
-      slowest_plugin = indices[0][1] if len(indices) == 1 else None
+    changed = False
+    if updates:
+      # Aplica os resultados no layout atual protegido pelo lock
+      # Busca por ID para não corromper caso o layout tenha sido substituído durante o gather
+      async with ctx.layout_lock:
+        if ctx.current_layout:
+          for j, w in enumerate(ctx.current_layout['widgets']):
+            wid = w.get('id')
+            if wid in updates:
+              ctx.current_layout['widgets'][j] = updates[wid]
+              changed = True
 
+    slowest_plugin = task_meta[0][1] if len(task_meta) == 1 else None
     log_event('tick_cycle',
               t_tick_ms=t_tick_ms,
-              widget_count=len(widgets),
+              widget_count=len(widgets_snapshot),
               slowest_plugin=slowest_plugin,
-              slowest_ms=slowest_ms,
+              slowest_ms=0,
               errors=errors if errors else None)
 
     if changed:
-      await sio.emit('config_update', {'layout': ctx.current_layout})
+      async with ctx.layout_lock:
+        layout_to_emit = ctx.current_layout
+      await sio.emit('config_update', {'layout': layout_to_emit})
 
 
 def create_lifespan(sio, ctx):

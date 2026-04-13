@@ -38,7 +38,7 @@ def _log_layout_state(op_summary: str, operation: str, layout: dict) -> None:
     )
 
 
-def _determine_approval(ops_performed: list[str]) -> bool:
+def _determine_approval(ops_performed: list[str], plugin_namespace: str | None = None) -> bool:
     """
     Decide se o conjunto de operações pode ser auto-aprovado.
 
@@ -46,8 +46,8 @@ def _determine_approval(ops_performed: list[str]) -> bool:
     Pede confirmação manual apenas para REMOVE isolado (sem ADD compensatório).
     Widgets dinâmicos (ai_dynamic) NUNCA são auto-aprovados — segurança obrigatória.
     """
-    # Widgets gerados pelo LLM em código sempre exigem revisão humana
-    if any('ai_dynamic' in op for op in ops_performed):
+    # Widgets gerados pelo LLM em código/HTML sempre exigem revisão humana
+    if plugin_namespace == 'ai_dynamic':
         return False
 
     has_remove = 'remove_widget' in ops_performed
@@ -293,7 +293,10 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             'operation': final_op,
             'operation_summary': exec_result.last_summary,
             'resulting_layout': {'version': '1.0', 'layout': exec_result.working_layout},
-            'auto_approve': _determine_approval(exec_result.ops_performed),
+            'auto_approve': _determine_approval(
+                exec_result.ops_performed,
+                plugin_namespace=exec_result.extra_payload.get('plugin_namespace'),
+            ),
         })
 
     # 6. Registra trace do pipeline LLM
@@ -379,7 +382,10 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
             "operation": final_op,
             "operation_summary": exec_result.last_summary,
             "resulting_layout": {"version": "1.0", "layout": exec_result.working_layout},
-            "auto_approve": _determine_approval(exec_result.ops_performed),
+            "auto_approve": _determine_approval(
+                exec_result.ops_performed,
+                plugin_namespace=exec_result.extra_payload.get("plugin_namespace"),
+            ),
         })
 
     yield _sse("complete", {"result": result_payload})

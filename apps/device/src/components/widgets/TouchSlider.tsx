@@ -40,7 +40,7 @@ export function TouchSlider({ value, trackColor, fillColor, height, knob, onChan
         const v = clamp(e.clientX)
         onChange(v)
         const now = Date.now()
-        if (now - lastCommitRef.current > 200) {
+        if (now - lastCommitRef.current > 80) {
           lastCommitRef.current = now
           onChangeEnd(v)
         }

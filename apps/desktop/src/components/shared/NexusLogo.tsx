@@ -72,7 +72,6 @@ export function NexusLogo({ size = 18, color, thinking = false }: NexusLogoProps
             />
             {thinking && (
               <circle r="0.8" fill={c} style={{ animation: `logoParticle 1.2s ease-in-out ${DELAYS[i]}s infinite` }}>
-                {/* @ts-expect-error — animateMotion is valid SVG but not fully typed in React */}
                 <animateMotion
                   dur="1.2s"
                   begin={`${DELAYS[i]}s`}

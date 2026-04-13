@@ -253,7 +253,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         actionName: summary,
         layoutUpdate: computedLayout,
         timestamp: new Date().toISOString(),
-        operation: data.operation,
+        operation: data.operation as PendingWidget['operation'],
         ...(dynWidget && {
           isDynamic: true,
           dynamicCode: dynWidget._dynamic_code,

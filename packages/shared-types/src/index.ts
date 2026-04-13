@@ -29,6 +29,8 @@ export interface BaseWidget {
     gridRow?: number      // 0, 1, 2, ...
     // Tamanho do widget no grid
     size?: WidgetSize     // small=1x1, medium=2x1, large=2x2
+    // Campo interno: namespace do plugin responsável (usado pelo tick_loop)
+    _source_plugin?: string
 }
 
 export interface ButtonWidget extends BaseWidget {
@@ -130,7 +132,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     text: 'small',
     slider: 'medium',
     media_player: 'medium',
-    html: 'medium',
+    html: 'large',
 }
 
 export interface DeviceLayout {

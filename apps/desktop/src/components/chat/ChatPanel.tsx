@@ -454,7 +454,8 @@ export function ChatPanel({
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSend()}
-            placeholder="Descreva o que deseja no dispositivo..."
+            disabled={!connected || isGenerating}
+            placeholder={connected ? 'Descreva o que deseja no dispositivo...' : 'Sem conexão com o servidor...'}
             style={{
               flex: 1,
               background: 'none',
@@ -462,13 +463,14 @@ export function ChatPanel({
               outline: 'none',
               fontFamily: T.sans,
               fontSize: 13,
-              color: T.t1,
+              color: connected ? T.t1 : T.t4,
               padding: '9px 0',
+              cursor: connected ? 'text' : 'not-allowed',
             }}
           />
           <button
             onClick={handleSend}
-            disabled={isGenerating || !promptInput.trim()}
+            disabled={!connected || isGenerating || !promptInput.trim()}
             style={{
               width: 36,
               height: 36,

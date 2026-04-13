@@ -13,7 +13,8 @@ from llm import get_current_model, set_current_model, GEMINI_MODELS
 
 async def _apply_layout(ctx, sio, layout: dict):
   """Persiste o layout no disco e transmite para todos os clientes."""
-  ctx.current_layout = layout
+  async with ctx.layout_lock:
+    ctx.current_layout = layout
   save_layout(layout)
   await sio.emit('config_update', {'layout': layout})
 
@@ -96,15 +97,16 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if not new_widgets:
       return {'status': 'error', 'message': 'Plugin não retornou widgets.'}
 
-    if ctx.current_layout is None:
-      ctx.current_layout = {'columns': 2, 'rows': 4, 'widgets': []}
+    async with ctx.layout_lock:
+      if ctx.current_layout is None:
+        ctx.current_layout = {'columns': 2, 'rows': 4, 'widgets': []}
+      # Auto-posiciona widgets
+      for w in new_widgets:
+        auto_position_widget(w, ctx.current_layout)
+        ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + [w]
+      updated_layout = ctx.current_layout
 
-    # Auto-posiciona widgets
-    for w in new_widgets:
-      auto_position_widget(w, ctx.current_layout)
-      ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + [w]
-
-    await _apply_layout(ctx, sio, ctx.current_layout)
+    await _apply_layout(ctx, sio, updated_layout)
 
     return {'status': 'success', 'layout': ctx.current_layout}
 
