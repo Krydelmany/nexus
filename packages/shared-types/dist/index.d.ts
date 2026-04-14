@@ -6,7 +6,7 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html';
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro';
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
@@ -16,6 +16,7 @@ export interface BaseWidget {
     gridRow?: number;
     size?: WidgetSize;
     _source_plugin?: string;
+    _style?: Record<string, string>;
 }
 export interface ButtonWidget extends BaseWidget {
     type: 'button';
@@ -35,7 +36,7 @@ export interface TextWidget extends BaseWidget {
 }
 export interface TimerWidget extends BaseWidget {
     type: 'timer';
-    mode: 'countdown' | 'pomodoro' | 'alarm';
+    mode: 'countdown' | 'alarm';
     duration: number;
     remaining: number;
     running: boolean;
@@ -83,7 +84,33 @@ export interface HtmlWidget extends BaseWidget {
     _dynamic_html?: string;
     _dynamic_description?: string;
 }
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget;
+export type PomodoroPhase = 'focus' | 'short_break' | 'long_break';
+export interface PomodoroWidget extends BaseWidget {
+    type: 'pomodoro';
+    phase: PomodoroPhase;
+    remaining: number;
+    running: boolean;
+    sessions_completed: number;
+    total_sessions: number;
+    work_duration: number;
+    short_break_duration: number;
+    long_break_duration: number;
+    auto_advance: boolean;
+}
+export type SystemMonitorField = 'cpu' | 'ram' | 'net' | 'disk' | 'sparkline';
+export interface SystemMonitorWidget extends BaseWidget {
+    type: 'system_monitor';
+    cpu_percent: number;
+    ram_used_mb: number;
+    ram_total_mb: number;
+    net_sent_mb?: number;
+    net_recv_mb?: number;
+    disk_used_gb?: number;
+    disk_total_gb?: number;
+    display_fields?: SystemMonitorField[];
+    _skin_html?: string;
+}
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;

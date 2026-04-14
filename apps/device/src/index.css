@@ -1,24 +1,35 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
+/* ============================================================
+   NEXUS DEVICE — Design System
+   Touch-first · neutral · modular · alive
+   ============================================================ */
 :root {
-  --bg: #0c0c0e;
+  --bg: #111113;
   --surface-1: #1a1a1d;
   --surface-2: #232326;
   --surface-3: #2d2d31;
   --border: #2d2d31;
+  --border-hover: #3d3d42;
+
   --text-primary: #ececef;
   --text-secondary: #a0a0a8;
   --text-tertiary: #6b6b73;
   --text-disabled: #4a4a52;
+
   --accent: #7c6ef0;
+  --accent-subtle: rgba(124, 110, 240, 0.08);
+  --accent-glow: rgba(124, 110, 240, 0.15);
+
   --timer-orange: #F59E0B;
   --cpu-blue: #3B82F6;
   --stat-cyan: #22D3EE;
   --spotify-green: #1DB954;
   --success: #22C55E;
   --error: #EF4444;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --font-sans: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 }
 
@@ -45,65 +56,148 @@ body {
   flex-direction: column;
 }
 
-/* Widget hover lift — GPU accelerated */
+/* ============================================================
+   KEYFRAMES
+   ============================================================ */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes breathe {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.2); }
+}
+
+@keyframes colonBlink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.3; }
+}
+
+@keyframes ringPulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.15)); }
+  50%      { filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.35)); }
+}
+
+@keyframes glowPulse {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 0.7; }
+}
+
+@keyframes art-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes thumbFadeIn {
+  from { opacity: 0; transform: scale(1.04); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes thumbFadeOut {
+  from { opacity: 1; transform: scale(1); filter: blur(0); }
+  to   { opacity: 0; transform: scale(0.96); filter: blur(2px); }
+}
+
+/* ============================================================
+   WIDGET BASE
+   ============================================================ */
 .widget-card {
   position: relative;
   will-change: transform;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 300ms ease;
+  border-radius: 16px;
+  overflow: hidden;
 }
+
 .widget-card::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
   opacity: 0;
   transition: opacity 200ms ease;
   pointer-events: none;
   z-index: -1;
 }
-.widget-card:hover {
-  transform: translateY(-2px);
-}
-.widget-card:hover::after {
-  opacity: 1;
+
+.widget-card:active {
+  transform: scale(0.98);
 }
 
-/* Timer arc */
-.timer-ring { filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.15)); }
+.widget-card:active::after {
+  opacity: 0.6;
+}
+
+/* Widget entrance */
+.widget-enter {
+  animation: fadeSlideUp 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Breathing dot */
+.indicator-breathe {
+  animation: breathe 2.8s ease-in-out infinite;
+}
+
+/* Colon blink for clock */
+.colon-blink {
+  animation: colonBlink 1.8s ease-in-out infinite;
+}
+
+/* Ring pulse for active timer */
+.ring-pulse-active {
+  animation: ringPulse 2s ease-in-out infinite;
+}
+
+/* Ambient glow for widget personality */
+.ambient-glow {
+  animation: glowPulse 3s ease-in-out infinite;
+}
+
+/* ============================================================
+   TIMER ARC
+   ============================================================ */
+.timer-ring {
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.15));
+}
 .timer-arc {
   transition: stroke-dashoffset 1s linear;
-  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.3));
+  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.3));
 }
 
-/* Media player — glassmorphism card */
+/* ============================================================
+   MEDIA PLAYER — glassmorphism
+   ============================================================ */
 .media-player {
-  background: linear-gradient(135deg, rgba(28,28,34,0.85) 0%, rgba(16,16,20,0.92) 100%);
-  border: 1px solid rgba(255,255,255,0.06);
+  background: linear-gradient(
+    145deg,
+    rgba(28, 28, 34, 0.88) 0%,
+    rgba(16, 16, 20, 0.94) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.07);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.04),
-    inset 0 0 20px rgba(255,255,255,0.01),
-    0 4px 24px rgba(0,0,0,0.4);
-  backdrop-filter: blur(2px) saturate(180%);
-  -webkit-backdrop-filter: blur(2px) saturate(180%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 4px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px) saturate(160%);
+  -webkit-backdrop-filter: blur(4px) saturate(160%);
+  border-radius: 16px;
 }
 
-/* Play/Pause button */
 .media-play {
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
               background-color 150ms ease,
               box-shadow 200ms ease;
-  box-shadow: 0 0 0 0 rgba(255,255,255,0);
 }
 .media-play:active {
   transform: scale(0.82);
-  background-color: rgba(255,255,255,0.25) !important;
-  box-shadow: 0 0 20px rgba(255,255,255,0.1);
+  background-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.12);
 }
 
-/* Skip buttons — directional slide */
 .media-skip {
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -111,29 +205,19 @@ body {
               opacity 150ms ease;
 }
 .media-skip-prev:active {
-  transform: translateX(-4px) scale(0.82);
+  transform: translateX(-5px) scale(0.82);
   opacity: 0.4;
 }
 .media-skip-next:active {
-  transform: translateX(4px) scale(0.82);
+  transform: translateX(5px) scale(0.82);
   opacity: 0.4;
 }
 
-/* Album art shimmer — skeleton loading while thumbnail downloads */
-@keyframes art-shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-@keyframes thumbFadeIn {
-  from { opacity: 0; transform: scale(1.04); }
-  to { opacity: 1; transform: scale(1); }
-}
-@keyframes thumbFadeOut {
-  from { opacity: 1; transform: scale(1); filter: blur(0); }
-  to { opacity: 0; transform: scale(0.96); filter: blur(2px); }
-}
+/* ============================================================
+   ART SHIMMER
+   ============================================================ */
 .art-shimmer {
-  background: rgba(255,255,255,0.04);
+  background: rgba(255, 255, 255, 0.04);
   overflow: hidden;
   border-radius: inherit;
 }
@@ -144,15 +228,54 @@ body {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255,255,255,0.08) 40%,
-    rgba(255,255,255,0.12) 50%,
-    rgba(255,255,255,0.08) 60%,
+    rgba(255, 255, 255, 0.08) 40%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.08) 60%,
     transparent 100%
   );
   animation: art-shimmer 1.4s ease-in-out infinite;
 }
 
-/* Scrollbar */
-.nexus-scroll::-webkit-scrollbar { width: 4px; }
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+.nexus-scroll::-webkit-scrollbar { width: 3px; }
 .nexus-scroll::-webkit-scrollbar-track { background: transparent; }
-.nexus-scroll::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; }
+.nexus-scroll::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 3px;
+}
+
+/* ============================================================
+   NEXUS LOGO ANIMATIONS (empty state)
+   ============================================================ */
+@keyframes logoCenterIdle {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50%      { opacity: 0.5;  transform: scale(0.92); }
+}
+@keyframes logoNodeIdle {
+  0%, 100% { fill-opacity: 0.45; }
+  50%      { fill-opacity: 0.85; }
+}
+@keyframes logoLineIdle {
+  0%, 100% { opacity: 0.2; }
+  50%      { opacity: 0.5; }
+}
+@keyframes logoOrbit {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes logoGlow {
+  0%, 100% { opacity: 0.06; }
+  50%      { opacity: 0.15; }
+}
+
+/* ============================================================
+   REDUCED MOTION
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -293,8 +293,10 @@ def _handle_swap(args: dict, layout: dict) -> dict:
 # Registry de operações — adicionar nova operação = adicionar uma entrada aqui
 # ---------------------------------------------------------------------------
 
+_SKIN_SUPPORTED_TYPES = {'media_player', 'system_monitor'}
+
 def _handle_apply_skin(args: dict, layout: dict) -> dict:
-  """Aplica ou remove um skin HTML em um widget media_player."""
+  """Aplica ou remove um skin HTML em um widget media_player ou system_monitor."""
   widget_id = args.get('widget_id')
   skin_html = args.get('skin_html', '')
 
@@ -302,8 +304,10 @@ def _handle_apply_skin(args: dict, layout: dict) -> dict:
   _, widget = _find_widget_by_id(widgets, widget_id)
   if widget is None:
     return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado no layout."}
-  if widget.get('type') != 'media_player':
-    return {'status': 'error', 'message': f"layout_apply_skin só funciona em widgets media_player (tipo atual: '{widget.get('type')}')."}
+  widget_type = widget.get('type')
+  if widget_type not in _SKIN_SUPPORTED_TYPES:
+    supported = ', '.join(sorted(_SKIN_SUPPORTED_TYPES))
+    return {'status': 'error', 'message': f"layout_apply_skin só funciona em widgets {supported} (tipo atual: '{widget_type}')."}
 
   if skin_html:
     widget['_skin_html'] = skin_html
@@ -315,6 +319,31 @@ def _handle_apply_skin(args: dict, layout: dict) -> dict:
   return {'status': 'success', 'summary': summary}
 
 
+_MAX_ROLLBACK_STEPS = 20  # espelha MAX_HISTORY_ENTRIES de layout_store.py
+
+def _handle_rollback(args: dict, layout: dict) -> dict:
+  """
+  Desfaz as últimas N operações de layout restaurando um snapshot do histórico.
+  Diferente dos outros handlers: opera diretamente sobre o arquivo de histórico
+  e substitui o conteúdo de `layout` pelo estado restaurado (in-place).
+  """
+  from layout_store import rollback_layout
+  steps = max(1, min(int(args.get('steps', 1)), _MAX_ROLLBACK_STEPS))
+  restored = rollback_layout(steps)
+  if restored is None:
+    return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s). Tente um número menor.'}
+
+  # Substitui o conteúdo do layout in-place para o dispatcher retornar o estado correto
+  layout.clear()
+  layout.update(restored)
+
+  if steps == 1:
+    summary = 'Última operação desfeita'
+  else:
+    summary = f'Últimas {steps} operações desfeitas'
+  return {'status': 'success', 'summary': summary}
+
+
 _OPERATION_HANDLERS: dict[str, callable] = {
   'update_widget':      _handle_update,
   'update_html_widget': _handle_update_html,
@@ -323,6 +352,7 @@ _OPERATION_HANDLERS: dict[str, callable] = {
   'change_columns':     _handle_change_columns,
   'swap_widgets':       _handle_swap,
   'apply_skin':         _handle_apply_skin,
+  'rollback':           _handle_rollback,
 }
 
 

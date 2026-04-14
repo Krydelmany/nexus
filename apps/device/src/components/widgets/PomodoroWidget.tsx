@@ -1,0 +1,362 @@
+import { useEffect, useState } from 'react'
+import type { PomodoroWidget as PomodoroData, ActionPayload, PomodoroPhase } from 'shared-types'
+
+/**
+ * PomodoroWidget — Técnica Pomodoro completa.
+ *
+ * Fases: FOCO → PAUSA CURTA → [N vezes] → PAUSA LONGA → recomeça
+ * Controles: Pular fase | Iniciar/Pausar | Reiniciar fase
+ * Toque no card: inicia/pausa (igual ao TimerWidget)
+ */
+
+// ── Cores por fase ────────────────────────────────────────────────────────
+
+const PHASE_COLOR: Record<PomodoroPhase, string> = {
+  focus:       'var(--timer-orange)',
+  short_break: 'var(--success)',
+  long_break:  'var(--stat-cyan)',
+}
+
+const PHASE_LABEL: Record<PomodoroPhase, string> = {
+  focus:       'FOCO',
+  short_break: 'PAUSA CURTA',
+  long_break:  'PAUSA LONGA',
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────
+
+function fmt(seconds: number): string {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function phaseDuration(widget: PomodoroData): number {
+  if (widget.phase === 'focus') return widget.work_duration
+  if (widget.phase === 'short_break') return widget.short_break_duration
+  return widget.long_break_duration
+}
+
+// ── Componente principal ──────────────────────────────────────────────────
+
+export function PomodoroWidget({
+  widget,
+  onAction,
+}: {
+  widget: PomodoroData
+  onAction: (a: ActionPayload) => void
+}) {
+  const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
+
+  // Sincroniza com o servidor
+  useEffect(() => {
+    setDisplayed(widget.remaining ?? 0)
+  }, [widget.remaining])
+
+  // Interpolação local entre ticks do servidor (igual ao TimerWidget)
+  useEffect(() => {
+    if (!widget.running) return
+    const id = setInterval(() => {
+      setDisplayed(prev => Math.max(0, prev - 1))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [widget.running, widget.remaining])
+
+  const color = PHASE_COLOR[widget.phase] ?? 'var(--timer-orange)'
+  const isRunning = widget.running
+  const total = phaseDuration(widget)
+  const pct = total > 0 ? displayed / total : 0
+
+  const R = 52
+  const circumference = 2 * Math.PI * R
+  const offset = circumference * (1 - pct)
+
+  const toggle = () => onAction({ command: 'pomodoro.toggle', args: { widget_state: widget } })
+  const skip   = (e: React.MouseEvent) => { e.stopPropagation(); onAction({ command: 'pomodoro.skip',   args: { widget_state: widget } }) }
+  const reset  = (e: React.MouseEvent) => { e.stopPropagation(); onAction({ command: 'pomodoro.reset',  args: { widget_state: widget } }) }
+
+  return (
+    <div
+      onClick={toggle}
+      className="widget-card h-full rounded-[16px] border flex flex-col cursor-pointer relative overflow-hidden"
+      style={{
+        background: `linear-gradient(170deg,
+          color-mix(in srgb, ${color} ${isRunning ? 6 : 2}%, transparent) 0%,
+          var(--surface-1) 40%,
+          rgba(17,17,19,0.97) 100%
+        )`,
+        borderColor: isRunning
+          ? `color-mix(in srgb, ${color} 25%, transparent)`
+          : 'rgba(255,255,255,0.06)',
+        transition: 'border-color 400ms ease, background 400ms ease',
+        WebkitTapHighlightColor: 'transparent',
+        userSelect: 'none',
+      }}
+    >
+      {/* Top glow */}
+      {isRunning && (
+        <div
+          className="ambient-glow"
+          style={{
+            position: 'absolute',
+            top: 0, left: '15%', right: '15%',
+            height: 1,
+            background: `linear-gradient(90deg, transparent, ${color}, transparent)`,
+          }}
+        />
+      )}
+
+      {/* ── Header ── */}
+      <div
+        className="flex items-center justify-between"
+        style={{ padding: '12px 14px 0' }}
+      >
+        {/* Ícone + label */}
+        <div className="flex items-center gap-1.5">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill={color} style={{ flexShrink: 0, opacity: 0.9 }}>
+            <circle cx="12" cy="12" r="10" />
+            <path d="M8 12h8M12 8v8" fill="none" stroke="var(--surface-1)" strokeWidth="2" strokeLinecap="round"/>
+          </svg>
+          <span style={{
+            fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500,
+            color: 'var(--text-tertiary)',
+          }}>
+            {widget.label || 'Pomodoro'}
+          </span>
+        </div>
+
+        {/* Dots de sessão */}
+        <SessionDots
+          completed={widget.sessions_completed}
+          total={widget.total_sessions}
+          color={color}
+          phase={widget.phase}
+        />
+      </div>
+
+      {/* ── Abas de fase ── */}
+      <PhaseTabs phase={widget.phase} />
+
+      {/* ── Ring + tempo ── */}
+      <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: '0 16px' }}>
+        <div className="relative flex items-center justify-center" style={{ width: 136, height: 136 }}>
+          <svg
+            className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
+            width="136" height="136"
+            viewBox="0 0 136 136"
+            style={{ position: 'absolute', inset: 0 }}
+          >
+            {/* Track */}
+            <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="4" opacity="0.4" />
+            {/* Progresso */}
+            <circle
+              className="timer-arc"
+              cx="68" cy="68" r={R}
+              fill="none"
+              stroke={color}
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={offset}
+              transform="rotate(-90 68 68)"
+              style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+            />
+          </svg>
+
+          {/* Tempo */}
+          <div className="relative flex flex-col items-center gap-0.5">
+            <span
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 28,
+                fontWeight: 600,
+                color: 'var(--text-primary)',
+                fontFeatureSettings: '"tnum"',
+                letterSpacing: '-0.03em',
+                lineHeight: 1,
+              }}
+            >
+              {fmt(displayed).slice(0, 2)}
+              <span style={{ color: isRunning ? color : 'var(--text-disabled)', opacity: 0.7 }}>:</span>
+              {fmt(displayed).slice(3)}
+            </span>
+            <span style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: 9,
+              fontWeight: 600,
+              letterSpacing: '0.12em',
+              color: isRunning ? color : 'var(--text-disabled)',
+              textTransform: 'uppercase',
+              transition: 'color 300ms ease',
+            }}>
+              {PHASE_LABEL[widget.phase]}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Controles ── */}
+      <div
+        className="flex items-center justify-center gap-3"
+        style={{ padding: '4px 16px 14px' }}
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Pular fase */}
+        <ControlButton onClick={skip} title="Pular fase">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <polygon points="5 4 15 12 5 20" />
+            <line x1="19" y1="5" x2="19" y2="19" />
+          </svg>
+        </ControlButton>
+
+        {/* Iniciar / Pausar */}
+        <button
+          onClick={toggle}
+          style={{
+            width: 52, height: 52,
+            borderRadius: '50%',
+            background: isRunning
+              ? `color-mix(in srgb, ${color} 18%, transparent)`
+              : `color-mix(in srgb, ${color} 12%, transparent)`,
+            border: `1.5px solid color-mix(in srgb, ${color} 35%, transparent)`,
+            color: color,
+            cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transition: 'all 200ms ease',
+            WebkitTapHighlightColor: 'transparent',
+          }}
+        >
+          {isRunning ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16" rx="1.5"/>
+              <rect x="14" y="4" width="4" height="16" rx="1.5"/>
+            </svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="8 4 20 12 8 20" />
+            </svg>
+          )}
+        </button>
+
+        {/* Reiniciar fase */}
+        <ControlButton onClick={reset} title="Reiniciar fase">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </ControlButton>
+      </div>
+    </div>
+  )
+}
+
+// ── Sub-componentes ───────────────────────────────────────────────────────
+
+function PhaseTabs({ phase }: { phase: PomodoroPhase }) {
+  const tabs: { key: PomodoroPhase; label: string }[] = [
+    { key: 'focus',       label: 'Foco' },
+    { key: 'short_break', label: 'Pausa' },
+    { key: 'long_break',  label: 'Pausa Longa' },
+  ]
+  return (
+    <div
+      className="flex items-center gap-1"
+      style={{ padding: '6px 14px 0', flexShrink: 0 }}
+    >
+      {tabs.map(t => {
+        const active = t.key === phase
+        const color = PHASE_COLOR[t.key]
+        return (
+          <div
+            key={t.key}
+            style={{
+              padding: '3px 8px',
+              borderRadius: 6,
+              background: active ? `color-mix(in srgb, ${color} 15%, transparent)` : 'transparent',
+              border: `1px solid ${active ? `color-mix(in srgb, ${color} 30%, transparent)` : 'transparent'}`,
+              transition: 'all 300ms ease',
+            }}
+          >
+            <span style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: 9,
+              fontWeight: 600,
+              letterSpacing: '0.07em',
+              textTransform: 'uppercase',
+              color: active ? color : 'var(--text-disabled)',
+              transition: 'color 300ms ease',
+            }}>
+              {t.label}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function SessionDots({
+  completed, total, color, phase,
+}: {
+  completed: number
+  total: number
+  color: string
+  phase: PomodoroPhase
+}) {
+  // Mostra no máximo 8 dots para não transbordar
+  const cap = Math.min(total, 8)
+  return (
+    <div className="flex items-center gap-1">
+      {Array.from({ length: cap }, (_, i) => {
+        // dot preenchido = sessão concluída; dot atual (em foco) = meio preenchido
+        const done = i < completed
+        const current = i === completed && phase === 'focus'
+        return (
+          <div
+            key={i}
+            style={{
+              width: 5, height: 5,
+              borderRadius: '50%',
+              background: done
+                ? color
+                : current
+                  ? `color-mix(in srgb, ${color} 40%, transparent)`
+                  : 'var(--surface-3)',
+              border: `1px solid ${done || current ? color : 'transparent'}`,
+              transition: 'all 300ms ease',
+              flexShrink: 0,
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function ControlButton({
+  onClick, title, children,
+}: {
+  onClick: (e: React.MouseEvent) => void
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      style={{
+        width: 34, height: 34,
+        borderRadius: 10,
+        background: 'var(--surface-2)',
+        border: '1px solid var(--border)',
+        color: 'var(--text-tertiary)',
+        cursor: 'pointer',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        transition: 'all 150ms ease',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+    >
+      {children}
+    </button>
+  )
+}

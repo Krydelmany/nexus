@@ -18,7 +18,7 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player', 'html']
+WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro']
 WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
 Columns = Literal[2, 3, 4]
 
@@ -44,6 +44,10 @@ class BaseWidget(TypedDict, total=False):
     gridColumn: int
     gridRow: int
     size: WidgetSize
+    _source_plugin: str
+    # CSS custom properties sobrepostas ao wrapper do widget
+    # Ex: {"--accent": "#a855f7"} muda cor de destaque só neste widget
+    _style: dict[str, str]
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +71,7 @@ class TextWidget(BaseWidget, total=False):
 
 
 class TimerWidget(BaseWidget, total=False):
-    mode: Literal['countdown', 'pomodoro', 'alarm']  # obrigatório
+    mode: Literal['countdown', 'alarm']  # obrigatório
     duration: int    # obrigatório
     remaining: int   # obrigatório
     running: bool    # obrigatório
@@ -108,8 +112,35 @@ class HtmlWidget(BaseWidget, total=False):
     _dynamic_description: str
 
 
+class PomodoroWidget(BaseWidget, total=False):
+    phase: Literal['focus', 'short_break', 'long_break']  # obrigatório
+    remaining: int          # obrigatório — segundos restantes na fase atual
+    running: bool           # obrigatório
+    sessions_completed: int # obrigatório — sessões de foco concluídas no ciclo
+    total_sessions: int     # obrigatório — sessões antes da pausa longa
+    work_duration: int      # obrigatório
+    short_break_duration: int  # obrigatório
+    long_break_duration: int   # obrigatório
+    auto_advance: bool      # obrigatório — avança fase automaticamente
+
+
+class SystemMonitorWidget(BaseWidget, total=False):
+    cpu_percent: float        # obrigatório
+    ram_used_mb: int          # obrigatório
+    ram_total_mb: int         # obrigatório
+    # Opcionais — presentes quando detailed=true
+    net_sent_mb: int
+    net_recv_mb: int
+    disk_used_gb: float
+    disk_total_gb: float
+    # Controla quais seções são exibidas. Ausente/vazio = mostra tudo.
+    display_fields: list[str]
+    # HTML de tema visual alternativo (igual ao media_player)
+    _skin_html: str
+
+
 # Union — qualquer widget válido
-Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget
+Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
 
 
 # ---------------------------------------------------------------------------

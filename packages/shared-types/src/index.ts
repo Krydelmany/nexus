@@ -16,7 +16,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html'
+export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
 
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
@@ -31,6 +31,9 @@ export interface BaseWidget {
     size?: WidgetSize     // small=1x1, medium=2x1, large=2x2
     // Campo interno: namespace do plugin responsável (usado pelo tick_loop)
     _source_plugin?: string
+    // CSS custom property overrides escopadas ao wrapper deste widget
+    // Ex: { "--accent": "#a855f7" } → muda cor de destaque só neste widget
+    _style?: Record<string, string>
 }
 
 export interface ButtonWidget extends BaseWidget {
@@ -54,7 +57,7 @@ export interface TextWidget extends BaseWidget {
 
 export interface TimerWidget extends BaseWidget {
     type: 'timer'
-    mode: 'countdown' | 'pomodoro' | 'alarm'
+    mode: 'countdown' | 'alarm'
     duration: number
     remaining: number
     running: boolean
@@ -107,8 +110,44 @@ export interface HtmlWidget extends BaseWidget {
     _dynamic_description?: string
 }
 
+export type PomodoroPhase = 'focus' | 'short_break' | 'long_break'
+
+export interface PomodoroWidget extends BaseWidget {
+    type: 'pomodoro'
+    phase: PomodoroPhase
+    remaining: number            // segundos restantes na fase atual
+    running: boolean
+    sessions_completed: number   // sessões de foco concluídas neste ciclo
+    total_sessions: number       // sessões de foco antes da pausa longa (padrão: 4)
+    work_duration: number        // duração do foco em segundos (padrão: 1500)
+    short_break_duration: number // pausa curta em segundos (padrão: 300)
+    long_break_duration: number  // pausa longa em segundos (padrão: 900)
+    auto_advance: boolean        // avança fase automaticamente ao terminar (padrão: false)
+}
+
+export type SystemMonitorField = 'cpu' | 'ram' | 'net' | 'disk' | 'sparkline'
+
+export interface SystemMonitorWidget extends BaseWidget {
+    type: 'system_monitor'
+    cpu_percent: number
+    ram_used_mb: number
+    ram_total_mb: number
+    // Campos opcionais — presentes quando detailed=true
+    net_sent_mb?: number
+    net_recv_mb?: number
+    disk_used_gb?: number
+    disk_total_gb?: number
+    // Controla quais seções são exibidas. Ausente/vazio = mostra tudo.
+    // Ex: ["ram"] mostra só o gauge de RAM; ["cpu", "sparkline"] CPU + histórico.
+    display_fields?: SystemMonitorField[]
+    // HTML de tema visual alternativo (igual ao media_player._skin_html).
+    // Recebe dados via postMessage { type: 'nexus_sysmon', data: {...} }.
+    // String vazia = remove skin e volta ao tema nativo.
+    _skin_html?: string
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget
+export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -133,6 +172,8 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     slider: 'medium',
     media_player: 'medium',
     html: 'medium',
+    system_monitor: 'medium',
+    pomodoro: 'large',
 }
 
 export interface DeviceLayout {

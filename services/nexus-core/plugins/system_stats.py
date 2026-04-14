@@ -8,7 +8,7 @@ class SystemStatsPlugin(BasePlugin):
 
     @property
     def widget_type(self) -> str:
-        return 'text'
+        return 'system_monitor'
 
     @property
     def is_singleton(self) -> bool:
@@ -40,30 +40,25 @@ class SystemStatsPlugin(BasePlugin):
             mem_usage_mb = int(mem.used / (1024 * 1024))
             mem_total_mb = int(mem.total / (1024 * 1024))
             
-            content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
+            widget = {
+                "type": "system_monitor",
+                "id": "sys_monitor",
+                "label": "System Monitor",
+                "cpu_percent": cpu_usage,
+                "ram_used_mb": mem_usage_mb,
+                "ram_total_mb": mem_total_mb,
+                "detailed": detailed,
+            }
 
             if detailed:
                 net = psutil.net_io_counters()
                 disk = psutil.disk_usage('/')
-                net_sent_mb = int(net.bytes_sent / (1024 * 1024))
-                net_recv_mb = int(net.bytes_recv / (1024 * 1024))
-                disk_used_gb = round(disk.used / (1024 ** 3), 1)
-                disk_total_gb = round(disk.total / (1024 ** 3), 1)
-                content += f" | Net: ↑{net_sent_mb}MB ↓{net_recv_mb}MB | Disk: {disk_used_gb}/{disk_total_gb}GB"
+                widget["net_sent_mb"] = int(net.bytes_sent / (1024 * 1024))
+                widget["net_recv_mb"] = int(net.bytes_recv / (1024 * 1024))
+                widget["disk_used_gb"] = round(disk.used / (1024 ** 3), 1)
+                widget["disk_total_gb"] = round(disk.total / (1024 ** 3), 1)
 
-            widget = {
-                "type": "text",
-                "id": "sys_stats_display",
-                "label": "System Performance",
-                "content": content,
-                "detailed": detailed,
-                "action": {
-                    "command": "system_stats.get",
-                    "args": {"detailed": detailed}
-                }
-            }
-            
-            self.logger.info(f"[SYSTEM STATS GATHERED]: {content}")
+            self.logger.info(f"[SYSTEM MONITOR]: CPU {cpu_usage}% | RAM {mem_usage_mb}/{mem_total_mb}MB")
             return {"status": "success", "widget": widget}
             
         else:
@@ -72,7 +67,7 @@ class SystemStatsPlugin(BasePlugin):
 
     async def on_tick(self, widget: dict) -> dict:
         """Called each second by tick_loop to refresh system stats."""
-        if widget.get('type') != 'text':
+        if widget.get('type') != 'system_monitor':
             return widget
 
         detailed = widget.get('detailed', False)
@@ -82,18 +77,19 @@ class SystemStatsPlugin(BasePlugin):
         mem_usage_mb = int(mem.used / (1024 * 1024))
         mem_total_mb = int(mem.total / (1024 * 1024))
 
-        content = f"CPU: {cpu_usage}% | RAM: {mem_usage_mb}MB / {mem_total_mb}MB"
+        new_widget = {
+            **widget,
+            "cpu_percent": cpu_usage,
+            "ram_used_mb": mem_usage_mb,
+            "ram_total_mb": mem_total_mb,
+        }
 
         if detailed:
             net = psutil.net_io_counters()
             disk = psutil.disk_usage('/')
-            net_sent_mb = int(net.bytes_sent / (1024 * 1024))
-            net_recv_mb = int(net.bytes_recv / (1024 * 1024))
-            disk_used_gb = round(disk.used / (1024 ** 3), 1)
-            disk_total_gb = round(disk.total / (1024 ** 3), 1)
-            content += f" | Net: ↑{net_sent_mb}MB ↓{net_recv_mb}MB | Disk: {disk_used_gb}/{disk_total_gb}GB"
+            new_widget["net_sent_mb"] = int(net.bytes_sent / (1024 * 1024))
+            new_widget["net_recv_mb"] = int(net.bytes_recv / (1024 * 1024))
+            new_widget["disk_used_gb"] = round(disk.used / (1024 ** 3), 1)
+            new_widget["disk_total_gb"] = round(disk.total / (1024 ** 3), 1)
 
-        if widget.get('content') != content:
-            widget = {**widget, "content": content}
-
-        return widget
+        return new_widget

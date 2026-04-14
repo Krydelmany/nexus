@@ -137,9 +137,28 @@ def _load_tool_schemas():
                 "name": "layout_update_widget",
                 "description": (
                     "Atualiza um widget já existente no layout do dispositivo aplicando um JSON Patch (RFC 6902). "
-                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades simples de um widget existente. "
-                    "Exemplos: mudar o label de um timer, ajustar o intervalo de um monitor HTTP. "
-                    "NUNCA use para widgets do tipo 'html' — use layout_update_html_widget para isso."
+                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades de um widget existente. "
+                    "Exemplos: mudar label, ajustar intervalo, mudar cor, ocultar seções. "
+                    "NUNCA use para widgets do tipo 'html' — use layout_update_html_widget para isso. "
+                    "\n"
+                    "CAMPOS ESPECIAIS DISPONÍVEIS:\n"
+                    "• display_fields (system_monitor): lista das seções visíveis. Valores: 'cpu', 'ram', 'net', 'disk', 'sparkline'. "
+                    "  Ausente = mostra tudo. Ex: patch [{\"op\":\"add\",\"path\":\"/display_fields\",\"value\":[\"ram\"]}] mostra só RAM.\n"
+                    "• _style (qualquer widget): dict de CSS custom properties sobrepostas APENAS nesse widget (não vaza para outros). "
+                    "  Variáveis de acento por tipo de widget:\n"
+                    "    system_monitor → --sysmon-accent  (ex: {\"--sysmon-accent\":\"#a855f7\"} → gauges roxos)\n"
+                    "    stat           → --stat-accent    (ex: {\"--stat-accent\":\"#00ff41\"} → verde terminal)\n"
+                    "    timer          → --timer-accent   (ex: {\"--timer-accent\":\"#a855f7\"} → anel roxo)\n"
+                    "    slider         → --slider-accent  (ex: {\"--slider-accent\":\"#22d3ee\"} → track ciano)\n"
+                    "    text           → --text-accent    (ex: {\"--text-accent\":\"#00ff41\"} → relógio verde)\n"
+                    "  Variáveis globais que funcionam em escopo do widget (afetam fundo e texto):\n"
+                    "    --surface-1 (fundo principal), --text-primary, --text-secondary, --text-tertiary\n"
+                    "  Exemplos de temas prontos (use como referência):\n"
+                    "    Terminal stat:    {\"--stat-accent\":\"#00ff41\",\"--surface-1\":\"#000000\",\"--text-primary\":\"#00ff41\",\"--text-tertiary\":\"#00cc33\"}\n"
+                    "    Roxo timer:       {\"--timer-accent\":\"#a855f7\"}\n"
+                    "    Neon ciano stat:  {\"--stat-accent\":\"#22d3ee\"}\n"
+                    "    Âmbar slider:     {\"--slider-accent\":\"#f59e0b\"}\n"
+                    "    Minimalista dark stat: {\"--stat-accent\":\"#ffffff\",\"--surface-1\":\"#000000\",\"--text-primary\":\"#ffffff\",\"--text-tertiary\":\"#888888\"}\n"
                 ),
                 "parameters": {
                     "type": "OBJECT",
@@ -153,7 +172,10 @@ def _load_tool_schemas():
                             "description": (
                                 "Array JSON Patch (RFC 6902). Cada item é um objeto com "
                                 "'op' (replace/add/remove), 'path' ('/campo') e 'value'. "
-                                "Exemplo: [{\"op\": \"replace\", \"path\": \"/label\", \"value\": \"Pomodoro\"}]"
+                                "Exemplos: "
+                                "[{\"op\":\"replace\",\"path\":\"/label\",\"value\":\"Pomodoro\"}] renomeia. "
+                                "[{\"op\":\"add\",\"path\":\"/_style\",\"value\":{\"--sysmon-accent\":\"#a855f7\"}}] muda cor. "
+                                "[{\"op\":\"add\",\"path\":\"/display_fields\",\"value\":[\"ram\"]}] mostra só RAM."
                             ),
                             "items": {"type": "OBJECT"}
                         }
@@ -269,9 +291,9 @@ def _load_tool_schemas():
             {
                 "name": "layout_apply_skin",
                 "description": (
-                    "Aplica um tema visual HTML (skin) em um widget media_player existente. "
-                    "O skin renderiza dados reais de mídia (título, artista, progresso) recebidos via postMessage. "
-                    "Use quando o usuário pedir um tema visual diferente para o media player (ex: terminal, spotify, dark, minimal). "
+                    "Aplica um tema visual HTML (skin) em um widget media_player ou system_monitor existente. "
+                    "O skin renderiza dados reais recebidos via postMessage. "
+                    "Use quando o usuário pedir um tema visual diferente (ex: terminal, minimal, dark, roxo, neon). "
                     "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_html vazio."
                 ),
                 "parameters": {
@@ -279,14 +301,15 @@ def _load_tool_schemas():
                     "properties": {
                         "widget_id": {
                             "type": "STRING",
-                            "description": "ID do widget media_player. Use '__last_added__' para o widget recém-criado no mesmo turno."
+                            "description": "ID do widget media_player ou system_monitor. Use '__last_added__' para o widget recém-criado no mesmo turno."
                         },
                         "skin_html": {
                             "type": "STRING",
                             "description": (
                                 "HTML completo do skin (sem <html>/<head>/<body> — apenas conteúdo com <style> e <script>). "
-                                "O skin recebe dados reais via: window.addEventListener('message', e => { if(e.data?.type==='nexus_media') { const d=e.data.data; /* title,artist,playing,position_s,duration_s,volume,ts */ } }). "
-                                "Envie comandos: window.parent.postMessage({command:'media.play_pause',args:{}}, '*'). "
+                                "Para media_player: window.addEventListener('message', e => { if(e.data?.type==='nexus_media') { const d=e.data.data; /* title,artist,album,playing,position_s,duration_s,volume,thumbnail_b64,ts */ } }). "
+                                "Comandos media: window.parent.postMessage({command:'media.play_pause',args:{}}, '*'). "
+                                "Para system_monitor: window.addEventListener('message', e => { if(e.data?.type==='nexus_sysmon') { const d=e.data.data; /* cpu_percent,ram_used_mb,ram_total_mb,ram_pct,net_sent_mb,net_recv_mb,disk_used_gb,disk_total_gb,display_fields,ts */ } }). "
                                 "Para REMOVER o skin, passe string vazia ''."
                             )
                         },
@@ -340,6 +363,28 @@ def _load_tool_schemas():
                 }
             },
             "layout", "reorder_widget"
+        ),
+        (
+            {
+                "name": "layout_rollback",
+                "description": (
+                    "Desfaz as últimas N operações de layout, restaurando o estado anterior. "
+                    "Use quando o usuário disser 'desfaz', 'undo', 'volta', 'reverte', 'não era isso', "
+                    "'volte como estava', 'desfaça o que fez', 'quero o anterior', ou qualquer pedido de reverter mudança. "
+                    "steps=1 (padrão) desfaz a última operação. steps=2 desfaz as duas últimas, etc. Máximo: 20 passos."
+                ),
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "steps": {
+                            "type": "INTEGER",
+                            "description": "Número de operações a desfazer (padrão: 1, máximo: 20)"
+                        }
+                    },
+                    "required": []
+                }
+            },
+            "layout", "rollback"
         ),
     ]
 

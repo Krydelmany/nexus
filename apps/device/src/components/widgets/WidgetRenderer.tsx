@@ -7,12 +7,13 @@ import { TimerWidget } from './TimerWidget'
 import { StatWidget } from './StatWidget'
 import { MediaPlayerWidget } from './MediaPlayerWidget'
 import { HtmlWidget } from './HtmlWidget'
+import { SystemMonitorWidget } from './SystemMonitorWidget'
+import { PomodoroWidget } from './PomodoroWidget'
 
 function getEffectiveCols(widget: Widget, layoutColumns: number): number {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
   const { cols } = WIDGET_SIZE_DIMENSIONS[size]
   const startCol = widget.gridColumn ?? 0
-  // Clamp span para não ultrapassar a borda do grid a partir da coluna inicial
   const maxSpan = layoutColumns - startCol
   return Math.min(cols, maxSpan > 0 ? maxSpan : layoutColumns)
 }
@@ -23,12 +24,10 @@ function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSPro
   const clampedCols = getEffectiveCols(widget, layoutColumns)
   const style: React.CSSProperties = {}
 
-  // Posição explícita via gridColumn/gridRow
   if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
     style.gridColumn = `${widget.gridColumn + 1} / span ${clampedCols}`
     style.gridRow = `${widget.gridRow + 1} / span ${rows}`
   } else {
-    // Fallback: apenas aplica span (posição automática pelo grid)
     if (clampedCols > 1) style.gridColumn = `span ${clampedCols}`
     if (rows > 1) style.gridRow = `span ${rows}`
   }
@@ -36,7 +35,19 @@ function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSPro
   return style
 }
 
-export function WidgetRenderer({ widget, onAction, layoutColumns = 2, onConfigEdit }: { widget: Widget, onAction: (action: ActionPayload) => void, layoutColumns?: number, onConfigEdit?: (widget: HtmlWidgetType) => void }) {
+export function WidgetRenderer({
+  widget,
+  onAction,
+  layoutColumns = 2,
+  onConfigEdit,
+  enterIndex,
+}: {
+  widget: Widget
+  onAction: (action: ActionPayload) => void
+  layoutColumns?: number
+  onConfigEdit?: (widget: HtmlWidgetType) => void
+  enterIndex?: number
+}) {
   const gridStyle = getWidgetGridStyle(widget, layoutColumns)
 
   const renderWidget = () => {
@@ -51,15 +62,48 @@ export function WidgetRenderer({ widget, onAction, layoutColumns = 2, onConfigEd
         return <TimerWidget widget={widget} onAction={onAction} />
       case 'stat':
         return <StatWidget widget={widget} />
+      case 'system_monitor':
+        return (
+          <SystemMonitorWidget
+            widget={widget}
+            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            layoutColumns={layoutColumns}
+          />
+        )
+      case 'pomodoro':
+        return <PomodoroWidget widget={widget} onAction={onAction} />
       case 'media_player':
-        return <MediaPlayerWidget widget={widget} onAction={onAction} effectiveCols={getEffectiveCols(widget, layoutColumns)} layoutColumns={layoutColumns} />
+        return (
+          <MediaPlayerWidget
+            widget={widget}
+            onAction={onAction}
+            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            layoutColumns={layoutColumns}
+          />
+        )
       case 'html':
-        return <HtmlWidget widget={widget} effectiveCols={getEffectiveCols(widget, layoutColumns)} layoutColumns={layoutColumns} onConfigEdit={onConfigEdit} />
+        return (
+          <HtmlWidget
+            widget={widget}
+            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            layoutColumns={layoutColumns}
+            onConfigEdit={onConfigEdit}
+          />
+        )
       default:
         return (
-          <div className="h-full rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
-            <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-              Widget desconhecido: {(widget as { type: string }).type}
+          <div
+            className="h-full rounded-[16px] p-4 border flex items-center justify-center"
+            style={{
+              background: 'var(--surface-1)',
+              borderColor: 'rgba(255,255,255,0.05)',
+            }}
+          >
+            <span
+              className="text-[11px]"
+              style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}
+            >
+              {(widget as { type: string }).type}
             </span>
           </div>
         )
@@ -67,7 +111,15 @@ export function WidgetRenderer({ widget, onAction, layoutColumns = 2, onConfigEd
   }
 
   return (
-    <div style={gridStyle} className="h-full">
+    <div
+      className={enterIndex !== undefined ? 'widget-enter' : undefined}
+      style={{
+        ...gridStyle,
+        ...(widget._style ?? {}),
+        height: '100%',
+        animationDelay: enterIndex !== undefined ? `${enterIndex * 35}ms` : undefined,
+      }}
+    >
       {renderWidget()}
     </div>
   )

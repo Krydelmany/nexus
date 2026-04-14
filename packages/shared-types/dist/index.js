@@ -22,4 +22,6 @@ export const DEFAULT_WIDGET_SIZE = {
     slider: 'medium',
     media_player: 'medium',
     html: 'medium',
+    system_monitor: 'medium',
+    pomodoro: 'large',
 };

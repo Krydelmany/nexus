@@ -24,9 +24,120 @@ logger = setup_logger()
 # Caminho do arquivo de layout (relativo ao diretório deste arquivo)
 LAYOUT_FILE = os.path.join(os.path.dirname(__file__), "layout.json")
 LAYOUT_BACKUP = LAYOUT_FILE + ".bak"
+LAYOUT_HISTORY_FILE = os.path.join(os.path.dirname(__file__), "layout_history.json")
+
+MAX_HISTORY_ENTRIES = 20
+_history_seq = 0   # contador monotônico em memória (reinicia a cada restart, mas seq persiste no arquivo)
 
 
-def save_layout(layout: Dict[str, Any]) -> bool:
+# ---------------------------------------------------------------------------
+# Histórico de layout (rollback)
+# ---------------------------------------------------------------------------
+
+def push_history(layout: Dict[str, Any], summary: str = '', operation: str = '') -> None:
+    """
+    Persiste um snapshot do layout atual no histórico (estado ANTES da próxima mudança).
+    Mantém no máximo MAX_HISTORY_ENTRIES entradas (FIFO).
+    """
+    global _history_seq
+    try:
+        entries = _load_history_raw()
+        # Determina próximo seq
+        last_seq = entries[-1]['seq'] if entries else 0
+        _history_seq = last_seq + 1
+
+        entry = {
+            'seq': _history_seq,
+            'timestamp': datetime.utcnow().isoformat() + 'Z',
+            'summary': summary,
+            'operation': operation,
+            'layout': layout,
+        }
+        entries.append(entry)
+
+        # Truncar ao limite
+        if len(entries) > MAX_HISTORY_ENTRIES:
+            entries = entries[-MAX_HISTORY_ENTRIES:]
+
+        _write_history(entries)
+        logger.debug(f"Histórico: {len(entries)} entradas (seq {_history_seq}) — '{summary or operation}'")
+    except Exception as e:
+        logger.error(f"Erro ao salvar histórico: {e}")
+
+
+def load_history() -> list[Dict[str, Any]]:
+    """
+    Retorna a lista de entradas do histórico sem o campo 'layout' (apenas metadados).
+    Útil para o endpoint GET /api/layout/history.
+    """
+    entries = _load_history_raw()
+    return [
+        {k: v for k, v in e.items() if k != 'layout'}
+        for e in entries
+    ]
+
+
+def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
+    """
+    Desfaz as últimas `steps` operações restaurando o snapshot correspondente.
+
+    Remove as `steps` entradas mais recentes do histórico e retorna o layout
+    da entrada que ficou no topo. Se não há entradas suficientes, retorna None.
+
+    Returns:
+        Layout restaurado, ou None se histórico insuficiente.
+    """
+    steps = max(1, min(steps, MAX_HISTORY_ENTRIES))
+    try:
+        entries = _load_history_raw()
+        if len(entries) < steps:
+            logger.warning(f"Rollback de {steps} passo(s) solicitado, mas histórico tem só {len(entries)} entradas.")
+            return None
+
+        # A entry que vamos restaurar é a que ficará no topo após remover `steps`
+        # entries[-steps] = estado de `steps` operações atrás
+        target_entry = entries[-steps]
+        restored_layout = target_entry['layout']
+
+        # Remove as entradas mais recentes (as que estamos desfazendo)
+        trimmed = entries[:-steps]
+        _write_history(trimmed)
+
+        logger.info(f"Rollback {steps} passo(s): restaurando seq {target_entry['seq']} — '{target_entry.get('summary', '')}'")
+        return restored_layout
+
+    except Exception as e:
+        logger.error(f"Erro no rollback: {e}")
+        return None
+
+
+def _load_history_raw() -> list[Dict[str, Any]]:
+    """Carrega todas as entradas do histórico (incluindo layout). Retorna [] em caso de erro."""
+    if not os.path.exists(LAYOUT_HISTORY_FILE):
+        return []
+    try:
+        with open(LAYOUT_HISTORY_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data.get('entries', [])
+    except Exception as e:
+        logger.error(f"Erro ao ler histórico: {e}")
+        return []
+
+
+def _write_history(entries: list) -> None:
+    """Escrita atômica do arquivo de histórico."""
+    data = {'version': '1.0', 'entries': entries}
+    tmp = LAYOUT_HISTORY_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, LAYOUT_HISTORY_FILE)
+
+
+# ---------------------------------------------------------------------------
+# Persistência principal do layout
+# ---------------------------------------------------------------------------
+
+def save_layout(layout: Dict[str, Any], summary: str = '', operation: str = '', _skip_history: bool = False) -> bool:
     """
     Salva o layout no disco de forma atômica com backup automático.
     
@@ -52,6 +163,12 @@ def save_layout(layout: Dict[str, Any]) -> bool:
         return False
     
     try:
+        # Snapshot do layout atual para histórico (antes de sobrescrever)
+        if not _skip_history and os.path.exists(LAYOUT_FILE):
+            current = _load_from_file(LAYOUT_FILE)
+            if current is not None:
+                push_history(current, summary=summary, operation=operation)
+
         # Cria backup do layout anterior (se existir)
         if os.path.exists(LAYOUT_FILE):
             shutil.copy2(LAYOUT_FILE, LAYOUT_BACKUP)

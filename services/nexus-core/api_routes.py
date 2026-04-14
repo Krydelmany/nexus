@@ -5,17 +5,17 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from chat_service import process_chat_request, stream_chat_request
-from layout_store import save_layout
-from layout_ops import check_duplicate_in, auto_position_widget
+from layout_store import save_layout, load_history, rollback_layout
+from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation
 from metrics import log_event, read_metrics
 from llm import get_current_model, set_current_model, GEMINI_MODELS
 
 
-async def _apply_layout(ctx, sio, layout: dict):
+async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: str = '', _skip_history: bool = False):
   """Persiste o layout no disco e transmite para todos os clientes."""
   async with ctx.layout_lock:
     ctx.current_layout = layout
-  save_layout(layout)
+  save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
   await sio.emit('config_update', {'layout': layout})
 
 
@@ -28,6 +28,22 @@ class QuickActionRequest(BaseModel):
 class UpdateConfigRequest(BaseModel):
   version: str = '1.0'
   layout: dict   # estrutura validada em runtime por validate_widget nas camadas inferiores
+  # Metadados opcionais — passados pelo frontend para contextualizar o histórico
+  _operation_summary: str = ''
+  _operation: str = ''
+
+
+class RollbackRequest(BaseModel):
+  steps: int = 1
+
+
+class SaveSkinRequest(BaseModel):
+  widget_id: str
+  name: str
+
+
+class ApplySkinRequest(BaseModel):
+  widget_id: str
 
 
 class ChatMessage(BaseModel):
@@ -78,10 +94,89 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def update_config(payload: UpdateConfigRequest):
     ctx.logger.info('Broadcasting config_update to devices...')
     layout = payload.layout
-    await _apply_layout(ctx, sio, layout)
+    await _apply_layout(ctx, sio, layout,
+                        summary=payload._operation_summary,
+                        operation=payload._operation)
     log_event('layout_applied',
               widget_count=len(layout.get('widgets', [])))
     return {'status': 'ok', 'message': 'Broadcast sent'}
+
+  @app.get('/api/layout/history')
+  async def get_layout_history():
+    """Retorna metadados das últimas N operações de layout (sem o layout completo)."""
+    entries = load_history()
+    return {'count': len(entries), 'entries': entries}
+
+  @app.post('/api/layout/rollback')
+  async def post_layout_rollback(req: RollbackRequest):
+    """Desfaz as últimas N operações de layout."""
+    steps = max(1, min(req.steps, 20))
+    restored = rollback_layout(steps)
+    if restored is None:
+      return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
+
+    summary_text = 'Última operação desfeita' if steps == 1 else f'Últimas {steps} operações desfeitas'
+    await _apply_layout(ctx, sio, restored, summary=summary_text, operation='rollback', _skip_history=True)
+    log_event('layout_applied',
+              widget_count=len(restored.get('widgets', [])),
+              rollback_steps=steps)
+    return {'status': 'ok', 'steps_undone': steps, 'layout': restored}
+
+  # ── Skin library ────────────────────────────────────────────────────────────
+
+  @app.get('/api/skins')
+  async def get_skins(widget_type: str | None = None):
+    """Lista todas as skins salvas, opcionalmente filtradas por widget_type."""
+    from skins_store import list_skins
+    return {'skins': list_skins(widget_type)}
+
+  @app.post('/api/skins')
+  async def create_skin(req: SaveSkinRequest):
+    """Salva a skin ativa (_skin_html) de um widget como entrada nomeada na biblioteca."""
+    from skins_store import save_skin
+    from layout_store import load_layout
+    layout = load_layout() or ctx.current_layout or {'widgets': []}
+    widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
+    if not widget:
+      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+    html = widget.get('_skin_html', '')
+    if not html:
+      return {'status': 'error', 'message': 'Widget não possui skin ativa.'}
+    entry = save_skin(req.name, widget['type'], html)
+    return {'status': 'ok', 'skin': entry}
+
+  @app.delete('/api/skins/{skin_id}')
+  async def remove_skin(skin_id: str):
+    """Remove uma skin da biblioteca."""
+    from skins_store import delete_skin
+    deleted = delete_skin(skin_id)
+    if not deleted:
+      return {'status': 'error', 'message': 'Skin não encontrada.'}
+    return {'status': 'ok'}
+
+  @app.post('/api/skins/{skin_id}/apply')
+  async def apply_saved_skin(skin_id: str, req: ApplySkinRequest):
+    """Aplica uma skin salva a um widget existente no layout."""
+    from skins_store import get_skin
+    skin = get_skin(skin_id)
+    if not skin:
+      return {'status': 'error', 'message': 'Skin não encontrada.'}
+    layout = ctx.current_layout or {'widgets': [], 'columns': 2}
+    widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
+    if not widget:
+      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+    result = apply_layout_operation(
+      'apply_skin', {'widget_id': req.widget_id, 'skin_html': skin['html']}, layout
+    )
+    if result['status'] == 'error':
+      return result
+    updated_layout = result['resulting_layout']['layout']
+    await _apply_layout(ctx, sio, updated_layout,
+                        summary=f"Skin '{skin['name']}' aplicada",
+                        operation='apply_skin')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  # ── Quick action ────────────────────────────────────────────────────────────
 
   @app.post('/api/quick_action')
   async def quick_action(req: QuickActionRequest):

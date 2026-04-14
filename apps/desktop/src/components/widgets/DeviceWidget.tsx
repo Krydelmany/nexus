@@ -1,9 +1,11 @@
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget } from 'shared-types'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget } from 'shared-types'
 
 export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void }) {
   switch (widget.type) {
     case 'timer':
       return <TimerWidgetPreview widget={widget} />
+    case 'pomodoro':
+      return <PomodoroWidgetPreview widget={widget} />
     case 'stat':
       return <StatWidgetPreview widget={widget} />
     case 'text':
@@ -14,6 +16,8 @@ export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditC
       return <MediaPlayerPreview widget={widget} />
     case 'html':
       return <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} />
+    case 'system_monitor':
+      return <SystemMonitorPreview widget={widget} />
     default:
       return (
         <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
@@ -31,7 +35,7 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
   const secs = (widget.remaining || 0) % 60
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(245, 158, 11, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--timer-orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -58,11 +62,68 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
   )
 }
 
+function PomodoroWidgetPreview({ widget }: { widget: PomodoroWidget }) {
+  const PHASE_COLOR: Record<string, string> = {
+    focus:       'var(--timer-orange)',
+    short_break: 'var(--success)',
+    long_break:  'var(--stat-cyan)',
+  }
+  const PHASE_LABEL: Record<string, string> = {
+    focus: 'FOCO', short_break: 'PAUSA CURTA', long_break: 'PAUSA LONGA',
+  }
+  const color = PHASE_COLOR[widget.phase] ?? 'var(--timer-orange)'
+  const total_dur = widget.phase === 'focus' ? widget.work_duration
+    : widget.phase === 'short_break' ? widget.short_break_duration
+    : widget.long_break_duration
+  const pct = total_dur > 0 ? widget.remaining / total_dur : 0
+  const circ = 2 * Math.PI * 28
+  const offset = circ * (1 - pct)
+  const mins = Math.floor((widget.remaining || 0) / 60)
+  const secs = (widget.remaining || 0) % 60
+  const cap = Math.min(widget.total_sessions, 6)
+
+  return (
+    <div className="widget-card rounded-xl p-3 border flex flex-col h-full"
+      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      {/* Header */}
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
+          {widget.label || 'Pomodoro'}
+        </span>
+        <div className="flex gap-0.5">
+          {Array.from({ length: cap }, (_, i) => (
+            <div key={i} style={{
+              width: 4, height: 4, borderRadius: '50%',
+              background: i < widget.sessions_completed ? color : 'var(--surface-3)',
+            }} />
+          ))}
+        </div>
+      </div>
+      {/* Ring */}
+      <div className="flex-1 flex flex-col items-center justify-center gap-1">
+        <div className="relative flex items-center justify-center" style={{ width: 72, height: 72 }}>
+          <svg className="timer-ring" width="72" height="72" viewBox="0 0 72 72" style={{ position: 'absolute' }}>
+            <circle cx="36" cy="36" r="28" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
+            <circle className="timer-arc" cx="36" cy="36" r="28" fill="none" stroke={color} strokeWidth="3"
+              strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 36 36)" />
+          </svg>
+          <span className="relative text-sm font-semibold" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
+            {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+          </span>
+        </div>
+        <span className="text-[9px] font-semibold uppercase tracking-widest" style={{ color }}>
+          {PHASE_LABEL[widget.phase] ?? widget.phase}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function StatWidgetPreview({ widget }: { widget: StatWidget }) {
   const isLoading = widget.value === '--'
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col relative overflow-hidden"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full relative overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="absolute top-2.5 right-3">
         <span className="relative flex h-1.5 w-1.5">
@@ -96,7 +157,7 @@ function StatWidgetPreview({ widget }: { widget: StatWidget }) {
 
 function SystemStatsPreview({ widget }: { widget: TextWidget }) {
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -113,11 +174,67 @@ function SystemStatsPreview({ widget }: { widget: TextWidget }) {
   )
 }
 
+function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
+  const cyan = 'var(--stat-cyan)'
+  const cpuPct = widget.cpu_percent ?? 0
+  const R = 26
+  const circ = 2 * Math.PI * R
+  const offset = circ * (1 - cpuPct / 100)
+  const ramPct = widget.ram_total_mb > 0 ? (widget.ram_used_mb / widget.ram_total_mb) * 100 : 0
+  const ramUsedGb = (widget.ram_used_mb / 1024).toFixed(1)
+  const ramTotalGb = (widget.ram_total_mb / 1024).toFixed(1)
+  const cpuColor = cpuPct > 85 ? 'var(--error)' : cpuPct > 60 ? 'var(--timer-orange)' : cyan
+
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex items-center gap-3.5 h-full"
+      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      {/* CPU Gauge */}
+      <div className="relative flex items-center justify-center" style={{ width: 64, height: 64, flexShrink: 0 }}>
+        <svg width="64" height="64" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="3" opacity="0.4" />
+          <circle cx="32" cy="32" r={R} fill="none" stroke={cpuColor} strokeWidth="3" strokeLinecap="round"
+            strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 32 32)"
+            style={{ transition: 'stroke-dashoffset 1s linear, stroke 300ms ease' }} />
+        </svg>
+        <div className="absolute flex flex-col items-center">
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"', lineHeight: 1 }}>
+            {Math.round(cpuPct)}
+          </span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8, color: cpuColor, letterSpacing: '0.05em' }}>CPU%</span>
+        </div>
+      </div>
+      {/* Right: label + RAM */}
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={cyan} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
+            <line x1="9" y1="2" x2="9" y2="4" /><line x1="15" y1="2" x2="15" y2="4" />
+          </svg>
+          <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'System Monitor'}</span>
+          <span className="relative flex h-1.5 w-1.5 ml-auto">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between">
+          <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>RAM</span>
+          <span className="text-[10px]" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"' }}>
+            {ramUsedGb} / {ramTotalGb} GB
+          </span>
+        </div>
+        <div className="h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
+          <div className="h-full rounded-full" style={{ width: `${Math.min(ramPct, 100)}%`, background: ramPct > 85 ? 'var(--error)' : cyan, transition: 'width 1s linear' }} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
@@ -139,7 +256,7 @@ function HtmlWidgetPreview({ widget, onEdit }: { widget: HtmlWidget, onEdit?: (w
   const hasConfig = !!widget._config_schema?.length
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col items-center justify-center gap-2 relative"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full items-center justify-center gap-2 relative"
       style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)', minHeight: 80 }}>
       {hasConfig && onEdit && (
         <button
@@ -182,7 +299,7 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
   const volumePct = widget.volume ?? 50
 
   return (
-    <div className="widget-card rounded-xl border overflow-hidden group"
+    <div className="widget-card rounded-xl border overflow-hidden group h-full"
       style={{ background: 'linear-gradient(135deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.04) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-3.5 p-3">
         <div className="w-[72px] h-[72px] rounded-xl shrink-0 overflow-hidden flex items-center justify-center relative"

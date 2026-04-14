@@ -3,67 +3,11 @@ import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload, WidgetS
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
+import { SKIN_TOTAL_WIDTH, SKIN_GAP, SKIN_SIZE_HEIGHT, buildSkinSrcDoc } from '../../utils/skinUtils'
 
 // ---------------------------------------------------------------------------
 // MediaSkin — renderiza iframe de tema visual com dados reais de mídia
 // ---------------------------------------------------------------------------
-
-const SKIN_TOTAL_WIDTH = 780
-const SKIN_GAP = 8
-const SKIN_ROW_HEIGHT = 120
-const SKIN_ROW_GAP = 8
-
-const SKIN_SIZE_HEIGHT: Record<WidgetSize, number> = {
-  small:  120,
-  medium: 120,
-  tall:   SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
-  large:  SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
-  full:   120,
-  screen: SKIN_ROW_HEIGHT * 4 + SKIN_ROW_GAP * 3,
-}
-
-const SKIN_CSS_VARS = `
-  --bg: #0c0c0e;
-  --surface-1: #1a1a1d;
-  --surface-2: #232326;
-  --surface-3: #2d2d31;
-  --border: #2d2d31;
-  --text-primary: #ececef;
-  --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73;
-  --text-disabled: #4a4a52;
-  --accent: #7c6ef0;
-  --success: #22C55E;
-  --error: #EF4444;
-  --timer-orange: #F59E0B;
-  --stat-cyan: #22D3EE;
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-`
-
-function buildSkinSrcDoc(html: string, w: number, h: number): string {
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    :root {
-      ${SKIN_CSS_VARS}
-      --widget-width: ${w}px;
-      --widget-height: ${h}px;
-    }
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0;
-      width: ${w}px; height: ${h}px;
-      overflow: hidden;
-      position: relative;
-    }
-  </style>
-</head>
-<body>${html}</body>
-</html>`
-}
 
 function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
   widget: MediaPlayerWidgetData
@@ -143,29 +87,33 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
   const displayVolume = localVolume ?? (widget.volume ?? 50)
 
   return (
-    <div className="media-player rounded-2xl overflow-hidden relative h-full">
+    <div className="media-player overflow-hidden relative h-full">
+      {/* Background blur from album art */}
       {displayThumb && (
         <div className="absolute inset-0 pointer-events-none" style={{
           backgroundImage: `url(data:image/jpeg;base64,${displayThumb})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          filter: 'blur(40px) brightness(0.35) saturate(1.6)',
-          transform: 'scale(1.3)',
+          filter: 'blur(44px) brightness(0.30) saturate(1.8)',
+          transform: 'scale(1.4)',
         }} />
       )}
 
+      {/* Gradient overlay for readability */}
       <div className="absolute inset-0 pointer-events-none" style={{
-        background: 'linear-gradient(180deg, rgba(18,18,22,0.55) 0%, rgba(10,10,14,0.8) 100%)',
+        background: 'linear-gradient(180deg, rgba(17,17,19,0.45) 0%, rgba(10,10,14,0.82) 100%)',
       }} />
 
-      <div className="relative z-10">
+      <div className="relative z-10 flex flex-col h-full">
+        {/* Art + Info */}
         <div className="flex gap-4 p-4 pb-2">
-          <div className="w-[100px] h-[100px] rounded-2xl shrink-0 overflow-hidden flex items-center justify-center relative"
+          {/* Album art — rounded-[14px] with strong shadow */}
+          <div className="w-[100px] h-[100px] rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center relative"
             style={{
-              background: 'linear-gradient(135deg, rgba(60,50,80,0.6) 0%, rgba(30,50,30,0.6) 100%)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+              background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
+              boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
+              border: '1px solid rgba(255,255,255,0.06)',
             }}>
-            {/* Capa saindo — crossfade overlay */}
             {exitingThumb && (
               <img
                 src={`data:image/jpeg;base64,${exitingThumb}`}
@@ -174,7 +122,6 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
                 style={{ animation: 'thumbFadeOut 0.25s ease-out forwards', zIndex: 2 }}
               />
             )}
-            {/* Capa atual (controlada pelo preload) */}
             {displayThumb ? (
               <img
                 src={`data:image/jpeg;base64,${displayThumb}`}
@@ -186,47 +133,58 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
                 <div className="absolute inset-0" style={{
                   background: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(255,255,255,0.04) 0%, transparent 40%)'
                 }} />
-                <svg className="relative z-10" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5">
+                <svg className="relative z-10" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5">
                   <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
                 </svg>
               </>
             )}
           </div>
 
-          <div className="flex-1 min-w-0 flex flex-col justify-between py-1">
+          {/* Track info */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
             <div className="flex flex-col gap-0.5">
-              <span className="text-[15px] font-semibold truncate" style={{ color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em' }}>
+              <span
+                className="text-[15px] font-semibold truncate"
+                style={{ color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)' }}
+              >
                 {widget.title || 'Nenhuma mídia'}
               </span>
               {widget.artist && (
-                <span className="text-[12px] truncate" style={{ color: 'rgba(255,255,255,0.55)' }}>{widget.artist}</span>
+                <span className="text-[12px] truncate" style={{ color: 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
               )}
               {widget.album && (
-                <span className="text-[11px] truncate" style={{ color: 'rgba(255,255,255,0.3)' }}>{widget.album}</span>
+                <span className="text-[11px] truncate" style={{ color: 'rgba(255,255,255,0.28)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
               )}
             </div>
 
-            <div className="flex items-center gap-6 mt-2">
+            {/* Controls — larger touch targets */}
+            <div className="flex items-center gap-5 mt-2">
               <button
                 onClick={() => onAction(widget.actions?.previous)}
-                className="media-skip media-skip-prev w-10 h-10 flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.7)' }}>
+                className="media-skip media-skip-prev flex items-center justify-center"
+                style={{ color: 'rgba(255,255,255,0.65)', width: 44, height: 44 }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
               </button>
               <button
                 onClick={() => onAction(widget.actions?.play_pause)}
-                className="media-play w-[46px] h-[46px] rounded-full flex items-center justify-center"
-                style={{ background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(8px)', color: '#fff' }}>
+                className="media-play rounded-full flex items-center justify-center"
+                style={{
+                  width: 52, height: 52,
+                  background: 'rgba(255,255,255,0.15)',
+                  backdropFilter: 'blur(12px)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  color: '#fff',
+                }}>
                 {widget.playing ? (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
                 ) : (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 3 21 12 7 21" /></svg>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
                 )}
               </button>
               <button
                 onClick={() => onAction(widget.actions?.next)}
-                className="media-skip media-skip-next w-10 h-10 flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.7)' }}>
+                className="media-skip media-skip-next flex items-center justify-center"
+                style={{ color: 'rgba(255,255,255,0.65)', width: 44, height: 44 }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
               </button>
             </div>
@@ -235,15 +193,16 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
 
         <MediaProgressSlider widget={widget} onAction={onAction} />
 
+        {/* Volume bar — slightly thicker */}
         <div className="flex items-center gap-2.5 px-4 pb-4">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>
           <TouchSlider
             value={displayVolume}
-            trackColor="rgba(255,255,255,0.1)"
-            fillColor="rgba(255,255,255,0.4)"
-            height="4px"
+            trackColor="rgba(255,255,255,0.08)"
+            fillColor="rgba(255,255,255,0.45)"
+            height="5px"
             knob={false}
             onChange={(v) => {
               setLocalVolume(v)

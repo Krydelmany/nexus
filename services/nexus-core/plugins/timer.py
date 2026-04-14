@@ -1,6 +1,7 @@
 from .base import BasePlugin
 import uuid
 
+
 class TimerPlugin(BasePlugin):
     @property
     def namespace(self) -> str:
@@ -13,68 +14,74 @@ class TimerPlugin(BasePlugin):
     @property
     def is_singleton(self) -> bool:
         return True
-        
+
     def get_tool_schema(self) -> dict:
         return {
             "name": "timer_create",
-            "description": "Creates a timer, alarm, or pomodoro session.",
+            "description": (
+                "Cria um timer de contagem regressiva simples. "
+                "Use para timers de duração fixa sem ciclos (ex: timer de cozinha, tempo de estudo pontual). "
+                "Para sessões Pomodoro com ciclos de foco+pausa, use pomodoro_create."
+            ),
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "mode": {
-                        "type": "STRING",
-                        "description": "The mode of the timer: 'countdown', 'pomodoro', or 'alarm'",
-                        "enum": ["countdown", "pomodoro", "alarm"]
-                    },
                     "duration": {
                         "type": "INTEGER",
-                        "description": "The duration of the timer in seconds"
+                        "description": "Duração do timer em segundos (ex: 300 = 5min, 3600 = 1h)"
                     },
                     "label": {
                         "type": "STRING",
-                        "description": "An optional label for the timer"
+                        "description": "Nome do timer (ex: 'Macarrão', 'Reunião', 'Descanso')"
                     }
                 },
-                "required": ["mode", "duration"]
+                "required": ["duration"]
             }
         }
-        
+
     async def execute(self, action: str, args: dict) -> dict:
         self.logger.info(f"TimerPlugin executing -> Action: {action} | Args: {args}")
-        
+
         if action == 'create':
-            mode = args.get('mode', 'countdown')
             duration = args.get('duration', 60)
-            if not isinstance(duration, int) or duration <= 0:
+            if not isinstance(duration, (int, float)) or duration <= 0:
                 return {'status': 'error', 'message': f"duration deve ser um inteiro positivo. Recebido: {duration!r}"}
-            label = args.get('label', f"{mode.capitalize()} Timer")
-            
-            widget_id = f"timer_{str(uuid.uuid4())[:8]}"
-            
+            duration = int(duration)
+            label = args.get('label', 'Timer')
+
             widget = {
                 "type": "timer",
-                "id": widget_id,
+                "id": f"timer_{str(uuid.uuid4())[:8]}",
                 "label": label,
-                "mode": mode,
+                "mode": "countdown",
                 "duration": duration,
                 "remaining": duration,
-                "running": False
+                "running": False,
             }
-            
-            self.logger.info(f"[TIMER CREATED]: {label} for {duration}s")
+
+            self.logger.info(f"[TIMER CREATED]: {label} — {duration}s")
             return {"status": "success", "widget": widget}
-            
+
         elif action == 'toggle':
             widget_state = args.get('widget_state')
-            if widget_state:
-                # Toggle the running state
-                widget_state['running'] = not widget_state.get('running', False)
-                return {"status": "widget_update", "widget": widget_state}
-            return {"status": "error", "message": "No widget state provided"}
-            
+            if not widget_state:
+                return {"status": "error", "message": "widget_state não fornecido."}
+            w = dict(widget_state)
+            w['running'] = not w.get('running', False)
+            return {"status": "widget_update", "widget": w}
+
+        elif action == 'reset':
+            widget_state = args.get('widget_state')
+            if not widget_state:
+                return {"status": "error", "message": "widget_state não fornecido."}
+            w = dict(widget_state)
+            w['remaining'] = w.get('duration', 0)
+            w['running'] = False
+            return {"status": "widget_update", "widget": w}
+
         else:
-            self.logger.warning(f"TimerPlugin: Unknown action '{action}'")
-            return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
+            self.logger.warning(f"TimerPlugin: ação desconhecida '{action}'")
+            return {"status": "error", "message": f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
 
     async def on_tick(self, widget_state: dict) -> dict:
         """
@@ -91,12 +98,6 @@ class TimerPlugin(BasePlugin):
         if remaining > 0:
             new_state['remaining'] = remaining - 1
         else:
-            if mode == 'pomodoro':
-                is_break = 'Break' in new_state.get('label', '')
-                new_state['label'] = "Focus Time" if is_break else "Break Time"
-                new_state['duration'] = 25 * 60 if is_break else 5 * 60
-                new_state['remaining'] = new_state['duration']
-            else:
-                new_state['running'] = False
+            new_state['running'] = False
                 
         return new_state

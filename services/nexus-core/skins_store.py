@@ -1,0 +1,69 @@
+"""
+Skin library — saves and retrieves HTML skins for media_player and system_monitor widgets.
+"""
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+
+_SKINS_FILE = os.path.join(os.path.dirname(__file__), "skins.json")
+
+
+def _load_raw() -> list[dict]:
+    if not os.path.exists(_SKINS_FILE):
+        return []
+    try:
+        with open(_SKINS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f).get("skins", [])
+    except Exception:
+        return []
+
+
+def _write(skins: list[dict]) -> None:
+    with open(_SKINS_FILE, "w", encoding="utf-8") as f:
+        json.dump({"version": "1.0", "skins": skins}, f, ensure_ascii=False, indent=2)
+
+
+def list_skins(widget_type: str | None = None) -> list[dict]:
+    """Returns all skins (without html body) optionally filtered by widget_type.
+    Includes html_length for fingerprint matching on the frontend."""
+    skins = _load_raw()
+    if widget_type:
+        skins = [s for s in skins if s.get("widget_type") == widget_type]
+    return [
+        {**{k: v for k, v in s.items() if k != "html"}, "html_length": len(s.get("html", ""))}
+        for s in skins
+    ]
+
+
+def save_skin(name: str, widget_type: str, html: str) -> dict:
+    """Saves a new skin entry. Returns the metadata (without html)."""
+    skins = _load_raw()
+    entry = {
+        "id": f"skin_{uuid.uuid4().hex[:8]}",
+        "name": name,
+        "widget_type": widget_type,
+        "html": html,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    skins.append(entry)
+    _write(skins)
+    return {k: v for k, v in entry.items() if k != "html"}
+
+
+def get_skin(skin_id: str) -> dict | None:
+    """Returns the full skin including html, or None if not found."""
+    for s in _load_raw():
+        if s["id"] == skin_id:
+            return s
+    return None
+
+
+def delete_skin(skin_id: str) -> bool:
+    """Deletes a skin by ID. Returns True if deleted."""
+    skins = _load_raw()
+    new_skins = [s for s in skins if s["id"] != skin_id]
+    if len(new_skins) == len(skins):
+        return False
+    _write(new_skins)
+    return True
