@@ -9,13 +9,19 @@ from nexus_context import NexusContext
 from metrics import log_event
 from llm_trace import write_trace
 from widget_models import validate_widget
+from user_profile_store import get_active_profile
 
 
 # ---------------------------------------------------------------------------
 # Helpers internos
 # ---------------------------------------------------------------------------
 
-def _log_layout_state(op_summary: str, operation: str, layout: dict) -> None:
+def _log_layout_state(
+    op_summary: str,
+    operation: str,
+    layout: dict,
+    user_profile_id: str | None = None,
+) -> None:
     """Registra o estado do layout nas métricas após cada operação."""
     widgets = layout.get('widgets', [])
     log_event(
@@ -24,6 +30,7 @@ def _log_layout_state(op_summary: str, operation: str, layout: dict) -> None:
         summary=op_summary,
         columns=layout.get('columns', 2),
         widget_count=len(widgets),
+        user_profile_id=user_profile_id,
         widgets=[
             {
                 'id': w.get('id'),
@@ -72,6 +79,7 @@ async def _execute_function_calls(
     fc_list: list[dict],
     ctx: NexusContext,
     working_layout: dict,
+    user_profile_id: str | None = None,
 ) -> _FunctionCallResult:
     """
     Itera sobre todos os function calls retornados pelo LLM e executa cada um.
@@ -144,7 +152,7 @@ async def _execute_function_calls(
                 result.working_layout = op_result['resulting_layout']['layout']
                 result.ops_performed.append(action)
                 result.last_summary = op_result['summary']
-                _log_layout_state(op_result['summary'], action, result.working_layout)
+                _log_layout_state(op_result['summary'], action, result.working_layout, user_profile_id)
                 result.ops_log.append(_ops_log_entry(action, args, 'ok', summary=op_result.get('summary')))
             continue
 
@@ -212,7 +220,7 @@ async def _execute_function_calls(
             last_new_widgets = new_widgets
             first = new_widgets[0]
             result.last_summary = f"Adicionando '{first.get('label') or first.get('type', 'widget')}'"
-            _log_layout_state(result.last_summary, 'add_widget', result.working_layout)
+            _log_layout_state(result.last_summary, 'add_widget', result.working_layout, user_profile_id)
             result.ops_log.append(_ops_log_entry(
                 f'{namespace}.{action}', args, 'ok', summary=result.last_summary,
             ))
@@ -237,9 +245,16 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     Sempre retorna dict — nunca lança exceções de negócio.
     Não persiste no disco nem emite eventos Socket.IO (responsabilidade do handler).
     """
-    # 1. Chamada ao LLM
+    # 1. Chamada ao LLM (com perfil ativo, se houver)
+    active_profile = get_active_profile(ctx.user_profile_state)
+    user_profile_id = active_profile.get('id') if active_profile else None
+
     t_llm_start = time.perf_counter()
-    action_data = await get_action_from_history(history, current_layout=ctx.current_layout)
+    action_data = await get_action_from_history(
+        history,
+        current_layout=ctx.current_layout,
+        user_profile=active_profile,
+    )
     t_llm_ms = action_data.get('t_llm_ms') or int((time.perf_counter() - t_llm_start) * 1000)
 
     if action_data.get('status') != 'success':
@@ -262,12 +277,13 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             t_total_ms=t_llm_ms,
             tokens_in=action_data.get('tokens_in', 0),
             tokens_out=action_data.get('tokens_out', 0),
+            user_profile_id=user_profile_id,
         )
         return {'status': 'success', 'text_response': text_response}
 
     # 2. Executa todos os function calls
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout)
+    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id)
 
     # 3. Monta o texto final (resposta do LLM + warnings/erros acumulados no loop)
     all_text_parts = [text_response] + exec_result.text_additions
@@ -283,6 +299,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             't_plugin_ms': exec_result.t_plugin_ms,
             'tokens_in': action_data.get('tokens_in', 0),
             'tokens_out': action_data.get('tokens_out', 0),
+            'user_profile_id': user_profile_id,
         },
     }
 
@@ -311,6 +328,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         t_total_ms=t_llm_ms + exec_result.t_plugin_ms,
         tokens_in=action_data.get('tokens_in', 0),
         tokens_out=action_data.get('tokens_out', 0),
+        user_profile_id=user_profile_id,
     )
 
     return result_payload
@@ -335,9 +353,15 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     accumulated_text = ""
     action_data: dict | None = None
+    active_profile = get_active_profile(ctx.user_profile_state)
+    user_profile_id = active_profile.get('id') if active_profile else None
 
-    # 1. Consome o stream do LLM
-    async for chunk in stream_llm_response(history, current_layout=ctx.current_layout):
+    # 1. Consome o stream do LLM (com perfil ativo, se houver)
+    async for chunk in stream_llm_response(
+        history,
+        current_layout=ctx.current_layout,
+        user_profile=active_profile,
+    ):
         if chunk["type"] == "text":
             accumulated_text += chunk["content"]
             yield _sse("text", {"content": chunk["content"]})
@@ -364,7 +388,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     # 3. Executa os function calls (mesma lógica do process_chat_request)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout)
+    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id)
 
     # 4. Monta o payload final
     all_text_parts = ([accumulated_text] if accumulated_text else []) + exec_result.text_additions

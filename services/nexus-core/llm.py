@@ -19,10 +19,12 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
-    'gemini-2.5-flash-preview-04-17': '2.5 Flash',
-    'gemini-2.5-pro-preview-03-25': '2.5 Pro',
-    'gemini-2.0-flash': '2.0 Flash',
     'gemini-3.1-pro-preview': '3.1 Pro',
+    'gemini-3.1-pro-preview-customtools': '3.1 Pro (Tools)',
+    'gemini-3.1-flash-lite-preview': '3.1 Flash Lite',
+    'gemini-3-flash-preview': '3.0 Flash',
+    'gemini-2.5-pro': '2.5 Pro',
+    'gemini-2.5-flash': '2.5 Flash',
 }
 _current_model: str = 'gemini-3.1-pro-preview'
 
@@ -404,11 +406,18 @@ _FINISH_REASON_MESSAGES: dict[str, str] = {
 }
 
 
-async def get_action_from_history(history: list, current_layout: dict | None = None) -> dict:
+async def get_action_from_history(
+    history: list,
+    current_layout: dict | None = None,
+    user_profile: dict | None = None,
+) -> dict:
     """
     Calls Gemini API with the available plugin schemas as tools,
     using a conversation history to maintain context.
     Returns the resolved function call data and any text response without executing it.
+
+    user_profile (opcional): perfil ativo do usuário; quando não-neutro, é injetado
+    no fim do system prompt para adaptar decisões estéticas dos widgets gerados.
     """
     if not GEMINI_API_KEY:
         raise ValueError("Gemini API key is not configured.")
@@ -417,7 +426,7 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
 
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
 
-    full_system_prompt, layout_context = build_full_prompt(current_layout)
+    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile)
 
     contents = []
     for msg in history:
@@ -534,7 +543,11 @@ async def get_action_from_history(history: list, current_layout: dict | None = N
     }
 
 
-async def stream_llm_response(history: list, current_layout: dict | None = None):
+async def stream_llm_response(
+    history: list,
+    current_layout: dict | None = None,
+    user_profile: dict | None = None,
+):
     """
     Async generator — versão streaming de get_action_from_history.
     Produz dicts com type='text' (chunk de texto) e type='complete' (resultado final com function_calls).
@@ -546,7 +559,7 @@ async def stream_llm_response(history: list, current_layout: dict | None = None)
 
     schemas, tool_name_map = _load_tool_schemas()
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
-    full_system_prompt, layout_context = build_full_prompt(current_layout)
+    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile)
 
     contents = [
         types.Content(role=msg.get('role', 'user'), parts=[types.Part.from_text(text=msg.get('content', ''))])
@@ -556,19 +569,25 @@ async def stream_llm_response(history: list, current_layout: dict | None = None)
     accumulated_text = ""
     accumulated_fc: list[dict] = []
 
+    _STREAM_TIMEOUT = 90.0  # segundos — timeout para o Gemini iniciar o stream
+
     try:
-        async for chunk in await client.aio.models.generate_content_stream(
-            model=_current_model,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=full_system_prompt,
-                temperature=0.3,
-                tools=gemini_tools,
-                tool_config=types.ToolConfig(
-                    function_calling_config=types.FunctionCallingConfig(mode="AUTO")
-                ) if gemini_tools else None,
+        stream = await asyncio.wait_for(
+            client.aio.models.generate_content_stream(
+                model=_current_model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=full_system_prompt,
+                    temperature=0.3,
+                    tools=gemini_tools,
+                    tool_config=types.ToolConfig(
+                        function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                    ) if gemini_tools else None,
+                ),
             ),
-        ):
+            timeout=_STREAM_TIMEOUT,
+        )
+        async for chunk in stream:
             if not chunk.candidates:
                 continue
             content = chunk.candidates[0].content
@@ -589,9 +608,18 @@ async def stream_llm_response(history: list, current_layout: dict | None = None)
                             accumulated_fc.append(entry)
                             logger.info(f"[stream] tool call: {fc.name} → {ns}.{action}")
 
+    except asyncio.TimeoutError:
+        logger.warning(f"[stream] Timeout na chamada ao Gemini ({_STREAM_TIMEOUT}s excedido)")
+        yield {"type": "error", "content": "O modelo demorou demais para responder. Tente novamente."}
+        return
     except Exception as e:
-        logger.error(f"[stream] Erro na chamada ao Gemini: {e}")
-        yield {"type": "error", "content": str(e)}
+        err_str = str(e)
+        logger.error(f"[stream] Erro na chamada ao Gemini: {err_str}")
+        # 503 de alta demanda — mensagem amigável em vez de JSON cru
+        if "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
+            yield {"type": "error", "content": "O modelo Gemini está com alta demanda no momento. Aguarde alguns segundos e tente novamente."}
+        else:
+            yield {"type": "error", "content": err_str}
         return
 
     yield {

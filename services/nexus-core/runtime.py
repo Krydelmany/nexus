@@ -2,6 +2,7 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 from layout_store import load_layout
+from user_profile_store import load_profile_state
 from metrics import log_event, start_writer as start_metrics_writer
 from llm_trace import start_writer as start_trace_writer
 
@@ -95,6 +96,12 @@ def create_lifespan(sio, ctx):
       ctx.logger.info(f"Layout restaurado: {len(ctx.current_layout.get('widgets', []))} widgets")
     else:
       ctx.logger.info('Nenhum layout salvo encontrado. Iniciando com layout vazio.')
+
+    # Carrega perfis de usuário (cria seeds se primeira execução)
+    ctx.user_profile_state = load_profile_state()
+    active_id = ctx.user_profile_state.get('active_profile_id')
+    n_profiles = len(ctx.user_profile_state.get('profiles', []))
+    ctx.logger.info(f"Perfis carregados: {n_profiles} (ativo={active_id})")
 
     ctx.logger.info('Starting background tick loop...')
     tick_task = asyncio.create_task(tick_loop(ctx, sio))

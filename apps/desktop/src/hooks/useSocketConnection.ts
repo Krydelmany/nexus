@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { WidgetData } from '../types/desktop'
+import type { WidgetData, UserProfileSocketPayload } from '../types/desktop'
 import type { ConfigUpdatePayload } from 'shared-types'
 
 import { SERVER_URL } from '../config'
 
-export function useSocketConnection(onLayoutUpdate: (update: { widgets: WidgetData[], columns: number }) => void) {
+export function useSocketConnection(
+  onLayoutUpdate: (update: { widgets: WidgetData[], columns: number }) => void,
+  onProfileUpdate?: (payload: UserProfileSocketPayload) => void,
+) {
   const [connected, setConnected] = useState(false)
   const onLayoutUpdateRef = useRef(onLayoutUpdate)
+  const onProfileUpdateRef = useRef(onProfileUpdate)
 
   useEffect(() => {
     onLayoutUpdateRef.current = onLayoutUpdate
   }, [onLayoutUpdate])
+
+  useEffect(() => {
+    onProfileUpdateRef.current = onProfileUpdate
+  }, [onProfileUpdate])
 
   useEffect(() => {
     const s: Socket = io(SERVER_URL, {
@@ -35,6 +43,10 @@ export function useSocketConnection(onLayoutUpdate: (update: { widgets: WidgetDa
           columns: data.layout.columns ?? 2,
         })
       }
+    })
+
+    s.on('user_profile_changed', (data: UserProfileSocketPayload) => {
+      if (data?.state) onProfileUpdateRef.current?.(data)
     })
 
     return () => { s.disconnect() }

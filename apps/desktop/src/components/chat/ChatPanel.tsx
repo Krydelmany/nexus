@@ -13,6 +13,7 @@ type ChatPanelProps = {
   promptInput: string
   setPromptInput: (value: string) => void
   handleSend: () => Promise<void>
+  handleStop: () => void
   clearChatHistory: () => void
   chatEndRef: RefObject<HTMLDivElement | null>
   handleQuickAction: (qa: QuickAction) => Promise<void>
@@ -74,6 +75,7 @@ export function ChatPanel({
   promptInput,
   setPromptInput,
   handleSend,
+  handleStop,
   clearChatHistory,
   chatEndRef,
   handleQuickAction,
@@ -468,29 +470,55 @@ export function ChatPanel({
               cursor: connected ? 'text' : 'not-allowed',
             }}
           />
-          <button
-            onClick={handleSend}
-            disabled={!connected || isGenerating || !promptInput.trim()}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 9,
-              background: promptInput.trim() ? T.violet : T.s4,
-              border: `1px solid ${promptInput.trim() ? T.borderV : 'transparent'}`,
-              boxShadow: promptInput.trim() ? '0 0 16px rgba(108,71,220,0.3)' : 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: isGenerating || !promptInput.trim() ? 'not-allowed' : 'pointer',
-              flexShrink: 0,
-              transition: 'all 0.2s',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round">
-              <line x1="5" y1="12" x2="19" y2="12" />
-              <polyline points="12 5 19 12 12 19" />
-            </svg>
-          </button>
+          {isGenerating ? (
+            <button
+              onClick={handleStop}
+              title="Cancelar geração"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 9,
+                background: T.rose + '22',
+                border: `1px solid ${T.rose}55`,
+                boxShadow: `0 0 12px ${T.rose}33`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+                transition: 'all 0.2s',
+                animation: 'stopPulse 1.4s ease-in-out infinite',
+              }}
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" fill={T.rose}>
+                <rect x="0" y="0" width="11" height="11" rx="2.5" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              onClick={handleSend}
+              disabled={!connected || !promptInput.trim()}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 9,
+                background: promptInput.trim() ? T.violet : T.s4,
+                border: `1px solid ${promptInput.trim() ? T.borderV : 'transparent'}`,
+                boxShadow: promptInput.trim() ? '0 0 16px rgba(108,71,220,0.3)' : 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: !promptInput.trim() ? 'not-allowed' : 'pointer',
+                flexShrink: 0,
+                transition: 'all 0.2s',
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
     </div>

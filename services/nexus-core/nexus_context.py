@@ -18,6 +18,12 @@ class NexusContext:
     # update_config e chat_service. Evita corrupção quando o layout muda durante on_tick.
     layout_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    # Perfil de usuário ativo — injetado no system prompt do Gemini para gerar widgets
+    # adaptados (faixa etária, necessidades visuais, familiaridade técnica).
+    # Estado completo (lista de perfis + active_profile_id) carregado via user_profile_store.
+    user_profile_state: dict | None = None
+    user_profile_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
         if not self.current_layout:

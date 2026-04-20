@@ -5,12 +5,14 @@ import { ChatPanel } from './components/chat/ChatPanel'
 import { Sidebar } from './components/layout/Sidebar'
 import { RightPanel } from './components/layout/RightPanel'
 import { MetricsPanel } from './components/metrics/MetricsPanel'
+import { UserProfileModal } from './components/profile/UserProfileModal'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
 
 function ThemedApp() {
   const { T, themeKey } = useTheme()
   const [activePage, setActivePage] = useState<NavPage>('dashboard')
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
 
   const {
     connected,
@@ -24,6 +26,7 @@ function ThemedApp() {
     clearConfirm,
     chatEndRef,
     handleSend,
+    handleStop,
     handleQuickAction,
     clearAllWidgets,
     approveAction,
@@ -32,6 +35,7 @@ function ThemedApp() {
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
+    userProfile,
   } = useDesktopController()
 
   return (
@@ -43,7 +47,13 @@ function ThemedApp() {
       overflow: 'hidden',
       transition: 'background 0.4s ease',
     }}>
-      <Sidebar active={activePage} setActive={setActivePage} connected={connected} />
+      <Sidebar
+        active={activePage}
+        setActive={setActivePage}
+        connected={connected}
+        activeProfile={userProfile.activeProfile}
+        onOpenProfile={() => setProfileModalOpen(true)}
+      />
 
       <div
         key={themeKey}
@@ -67,6 +77,7 @@ function ThemedApp() {
               promptInput={promptInput}
               setPromptInput={setPromptInput}
               handleSend={handleSend}
+              handleStop={handleStop}
               clearChatHistory={clearChatHistory}
               chatEndRef={chatEndRef}
               handleQuickAction={handleQuickAction}
@@ -91,6 +102,16 @@ function ThemedApp() {
           </>
         )}
       </div>
+
+      <UserProfileModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        profiles={userProfile.profiles}
+        activeProfileId={userProfile.activeProfile?.id ?? null}
+        onSetActive={userProfile.setActive}
+        onUpsert={userProfile.upsert}
+        onRemove={userProfile.remove}
+      />
     </div>
   )
 }

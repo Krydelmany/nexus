@@ -44,6 +44,33 @@ export type WidgetData = Widget
 
 export type QuickAction = { namespace: string; action: string; args: Record<string, unknown> }
 
+export type AgeRange = 'child' | 'teen' | 'adult' | 'elderly'
+export type VisualNeeds = 'standard' | 'low_vision' | 'high_contrast'
+export type TechFamiliarity = 'low' | 'medium' | 'high'
+export type InteractionStyle = 'playful' | 'balanced' | 'minimal'
+
+export interface UserProfile {
+  id: string
+  name: string
+  age_range: AgeRange
+  visual_needs: VisualNeeds
+  tech_familiarity: TechFamiliarity
+  interaction_style: InteractionStyle
+  context: string
+  notes: string
+}
+
+export interface UserProfileState {
+  version: number
+  active_profile_id: string
+  profiles: UserProfile[]
+}
+
+export interface UserProfileSocketPayload {
+  state: UserProfileState
+  active_profile: UserProfile | null
+}
+
 export const PLUGINS = [
   { name: 'Timer', color: 'bg-amber-500' },
   { name: 'System', color: 'bg-blue-500' },

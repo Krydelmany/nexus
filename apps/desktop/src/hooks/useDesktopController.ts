@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { QuickAction, WidgetData } from '../types/desktop'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
+import { useUserProfile } from './useUserProfile'
 
 import { SERVER_URL } from '../config'
 
@@ -10,12 +11,14 @@ export function useDesktopController() {
   const [currentColumns, setCurrentColumns] = useState<number>(2)
   const [clearConfirm, setClearConfirm] = useState(false)
 
+  const userProfile = useUserProfile()
+
   const handleLayoutUpdate = ({ widgets, columns }: { widgets: WidgetData[], columns: number }) => {
     setDeviceWidgets(widgets)
     setCurrentColumns(columns)
   }
 
-  const { connected } = useSocketConnection(handleLayoutUpdate)
+  const { connected } = useSocketConnection(handleLayoutUpdate, userProfile.applySocketUpdate)
 
   const {
     chatHistory,
@@ -25,6 +28,7 @@ export function useDesktopController() {
     pendingActions,
     chatEndRef,
     handleSend,
+    handleStop,
     clearChatHistory,
     removePendingAction,
     addMessage,
@@ -163,6 +167,7 @@ export function useDesktopController() {
     clearConfirm,
     chatEndRef,
     handleSend,
+    handleStop,
     handleQuickAction,
     clearAllWidgets,
     approveAction,
@@ -171,5 +176,6 @@ export function useDesktopController() {
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
+    userProfile,
   }
 }

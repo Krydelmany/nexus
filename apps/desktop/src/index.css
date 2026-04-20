@@ -263,6 +263,12 @@ body {
   50%       { opacity: 0.4; transform: scale(1.6); }
 }
 
+/* Stop button pulse (glow rose when generating) */
+@keyframes stopPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(251,113,133,0.25); }
+  50%       { box-shadow: 0 0 18px rgba(251,113,133,0.55); }
+}
+
 /* Message slide-in */
 @keyframes msgIn {
   from { opacity: 0; transform: translateY(6px); }

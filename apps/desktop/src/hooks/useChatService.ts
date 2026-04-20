@@ -156,6 +156,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
   const operationLogRef = useRef(operationLog)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     onWidgetsUpdatedRef.current = onWidgetsUpdated
@@ -276,6 +277,9 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     setThinkingStep('Analisando...')
     setStreamingContent(null)
 
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+
     try {
       const cleanHistory = updatedHistory
         .filter(msg => !msg.isError && msg.type !== 'system')
@@ -284,7 +288,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       const res = await fetch(`${SERVER_URL}/api/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ history: cleanHistory.map(({ role, content }) => ({ role, content })) })
+        body: JSON.stringify({ history: cleanHistory.map(({ role, content }) => ({ role, content })) }),
+        signal: abortController.signal,
       })
 
       if (!res.ok || !res.body) {
@@ -349,13 +354,22 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       }
 
     } catch (e: unknown) {
-      const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
-      setChatHistory(prev => [...prev, { role: 'model', content: `Erro de conexão: ${errorMsg}`, isError: true, variant: 'error' as const }])
+      if (e instanceof Error && e.name === 'AbortError') {
+        setChatHistory(prev => [...prev, { role: 'model', content: 'Geração cancelada.', variant: 'muted' as const }])
+      } else {
+        const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
+        setChatHistory(prev => [...prev, { role: 'model', content: `Erro de conexão: ${errorMsg}`, isError: true, variant: 'error' as const }])
+      }
     } finally {
+      abortControllerRef.current = null
       setIsGenerating(false)
       setThinkingStep(null)
       setStreamingContent(null)
     }
+  }
+
+  const handleStop = () => {
+    abortControllerRef.current?.abort()
   }
 
   const removePendingAction = (id: string) => {
@@ -382,6 +396,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     streamingContent,
     chatEndRef,
     handleSend,
+    handleStop,
     clearChatHistory,
     removePendingAction,
     addMessage,

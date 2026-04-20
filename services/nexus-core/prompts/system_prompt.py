@@ -11,6 +11,7 @@ Separação de responsabilidades:
 
 import json
 from layout_ops import get_widget_size, DEFAULT_COLUMNS, DEFAULT_ROWS
+from user_profile_store import is_neutral_profile
 
 # ---------------------------------------------------------------------------
 # System prompt estático
@@ -507,18 +508,119 @@ def build_size_hints_context() -> str:
 
 
 # ---------------------------------------------------------------------------
+# Contexto do usuário ativo — adapta widgets ao perfil (TCC: interfaces adaptativas)
+# ---------------------------------------------------------------------------
+
+_AGE_LABELS = {
+    "child": "criança (6–12 anos)",
+    "teen": "adolescente (13–17 anos)",
+    "adult": "adulto",
+    "elderly": "idoso (60+)",
+}
+_VISUAL_LABELS = {
+    "standard": "visão padrão",
+    "low_vision": "baixa visão (precisa fontes muito grandes e alto contraste)",
+    "high_contrast": "preferência por alto contraste",
+}
+_TECH_LABELS = {
+    "low": "baixa (não conhece termos técnicos)",
+    "medium": "média",
+    "high": "alta (desenvolvedor / power user)",
+}
+_STYLE_LABELS = {
+    "playful": "divertido (cores, ícones, animações)",
+    "balanced": "equilibrado",
+    "minimal": "minimalista (mono, denso, sem decoração)",
+}
+
+
+def build_user_profile_context(profile: dict | None) -> str:
+    """
+    Gera o bloco de contexto do perfil de usuário ativo para o prompt.
+
+    Retorna string vazia para perfis "neutros" (default sem personalização) —
+    evita inflar o prompt sem necessidade. Caso contrário, injeta perfil + diretrizes
+    obrigatórias de adaptação para widgets HTML e mensagens de chat.
+
+    Posicionado no FIM do prompt (concatenado por build_full_prompt) para mitigar
+    o efeito "Lost in the Middle" — informação no fim recebe mais atenção do LLM.
+    """
+    if is_neutral_profile(profile):
+        return ""
+
+    name = profile.get("name", "Sem nome")
+    age = profile.get("age_range", "adult")
+    visual = profile.get("visual_needs", "standard")
+    tech = profile.get("tech_familiarity", "medium")
+    style = profile.get("interaction_style", "balanced")
+    context = (profile.get("context") or "").strip() or "uso geral"
+    notes = (profile.get("notes") or "").strip()
+
+    block = f"""
+
+## CONTEXTO DO USUÁRIO ATIVO
+
+Você está gerando widgets para uma pessoa específica. Considere SEMPRE este perfil ao responder e ao criar qualquer widget (especialmente via ai_dynamic_html_create):
+
+- Nome: {name}
+- Faixa etária: {_AGE_LABELS.get(age, age)}
+- Necessidades visuais: {_VISUAL_LABELS.get(visual, visual)}
+- Familiaridade técnica: {_TECH_LABELS.get(tech, tech)}
+- Estilo de interação preferido: {_STYLE_LABELS.get(style, style)}
+- Contexto de uso: {context}
+
+### DIRETRIZES OBRIGATÓRIAS DE ADAPTAÇÃO
+
+Para widgets HTML (ai_dynamic_html_create):
+- visual_needs=low_vision: fontes mínimo 40px, peso 700, espaçamento generoso, alto contraste (texto branco sobre fundo escuro), botões mínimo 64px de altura, sem elementos decorativos pequenos.
+- visual_needs=high_contrast: manter tamanho padrão mas forçar contraste WCAG AAA (--text-primary sobre --surface-1), evitar --text-tertiary e cinzas claros.
+- age_range=child: cores vibrantes (--success, --accent, --timer-orange), emojis nos labels, fontes arredondadas (Nunito/Outfit), animações suaves permitidas.
+- age_range=elderly: máximo 3 elementos por widget, fontes 28px+, sem animações distrativas, linguagem clara e direta nos labels.
+- interaction_style=minimal: monocromático usando apenas --surface-* + --text-*, tipografia --font-mono em números, zero decoração, densidade alta de informação.
+- interaction_style=playful: uso livre de cores do design system, ícones grandes, microanimações em hover.
+
+Para mensagens de texto no chat:
+- tech_familiarity=low: linguagem cotidiana, sem termos técnicos (evite "widget", "layout", "parâmetro") — prefira "cartão", "tela", "opção".
+- tech_familiarity=high: pode usar vocabulário técnico livremente.
+
+Para qualquer widget gerado, escolha decisões de design coerentes com o perfil acima — esta adaptação é o diferencial do sistema.
+"""
+
+    if notes:
+        block += f"""
+
+### OBSERVAÇÕES ADICIONAIS — PRIORIDADE MÁXIMA
+
+As observações abaixo, escritas pelo cuidador ou pelo próprio usuário, têm PRECEDÊNCIA TOTAL sobre as diretrizes acima. Se houver conflito, siga as observações:
+
+{notes}
+"""
+
+    return block
+
+
+# ---------------------------------------------------------------------------
 # Ponto de entrada único para llm.py
 # ---------------------------------------------------------------------------
 
-def build_full_prompt(current_layout: dict | None) -> tuple[str, str]:
+def build_full_prompt(
+    current_layout: dict | None,
+    user_profile: dict | None = None,
+) -> tuple[str, str]:
     """
     Monta o system prompt completo para envio ao Gemini.
 
     Retorna uma tupla (full_prompt, layout_context) onde:
     - full_prompt: string final para system_instruction do Gemini
     - layout_context: apenas a seção do layout (usada para logging em llm_trace)
+
+    Ordem do prompt: REGRAS estáticas → LAYOUT atual → SIZE HINTS → PERFIL DO USUÁRIO.
+    Perfil vai no FIM porque LLMs prestam mais atenção ao início e ao fim do contexto
+    ("Lost in the Middle"); como o perfil determina decisões estéticas críticas para
+    o TCC, fica em posição privilegiada.
     """
     layout_context = build_layout_context(current_layout)
     size_hints = build_size_hints_context()
-    full_prompt = SYSTEM_PROMPT + layout_context + size_hints
+    profile_context = build_user_profile_context(user_profile)
+    full_prompt = SYSTEM_PROMPT + layout_context + size_hints + profile_context
     return full_prompt, layout_context

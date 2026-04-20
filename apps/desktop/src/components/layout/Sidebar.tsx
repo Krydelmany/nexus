@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import type { NavPage } from '../../types/desktop'
+import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { THEMES } from '../../themes'
 import { NexusLogo } from '../shared/NexusLogo'
+import { ProfileBadge } from '../profile/ProfileBadge'
 
 interface SidebarProps {
   active: NavPage
   setActive: (page: NavPage) => void
   connected: boolean
+  activeProfile: UserProfile | null
+  onOpenProfile: () => void
 }
 
 interface NavItem {
@@ -201,7 +204,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
   )
 }
 
-export function Sidebar({ active, setActive, connected }: SidebarProps) {
+export function Sidebar({ active, setActive, connected, activeProfile, onOpenProfile }: SidebarProps) {
   const { T, themeKey, setThemeKey } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [collapseHovered, setCollapseHovered] = useState(false)
@@ -325,6 +328,15 @@ export function Sidebar({ active, setActive, connected }: SidebarProps) {
             {!collapsed && <span style={{ fontFamily: T.sans, fontSize: 13, whiteSpace: 'nowrap' }}>{label}</span>}
           </button>
         ))}
+
+        {/* Perfil de usuário ativo */}
+        <div style={{ marginTop: 4 }}>
+          <ProfileBadge
+            activeProfile={activeProfile}
+            collapsed={collapsed}
+            onClick={onOpenProfile}
+          />
+        </div>
 
         {/* DEVICE ATIVO status */}
         <div style={{

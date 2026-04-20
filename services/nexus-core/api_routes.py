@@ -9,6 +9,15 @@ from layout_store import save_layout, load_history, rollback_layout
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation
 from metrics import log_event, read_metrics
 from llm import get_current_model, set_current_model, GEMINI_MODELS
+from user_profile_store import (
+    save_profile_state,
+    upsert_profile,
+    delete_profile,
+    set_active,
+    get_active_profile,
+    get_profile,
+    DEFAULT_PROFILE_ID,
+)
 
 
 async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: str = '', _skip_history: bool = False):
@@ -64,6 +73,21 @@ class TelemetryRequest(BaseModel):
   data: dict = {}
 
 
+class UserProfilePayload(BaseModel):
+  id: str
+  name: str
+  age_range: Literal['child', 'teen', 'adult', 'elderly'] = 'adult'
+  visual_needs: Literal['standard', 'low_vision', 'high_contrast'] = 'standard'
+  tech_familiarity: Literal['low', 'medium', 'high'] = 'medium'
+  interaction_style: Literal['playful', 'balanced', 'minimal'] = 'balanced'
+  context: str = ''
+  notes: str = ''
+
+
+class SetActiveProfileRequest(BaseModel):
+  id: str
+
+
 def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/model')
   async def get_model():
@@ -80,6 +104,76 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if not ok:
       return {'status': 'error', 'message': f"Modelo '{req.model_id}' não disponível."}
     return {'status': 'ok', 'current_model': req.model_id, 'label': GEMINI_MODELS[req.model_id]}
+
+  # ── User profile (perfis adaptativos) ───────────────────────────────────────
+
+  async def _broadcast_profile_state():
+    """Persiste o estado e avisa todos os clientes Socket.IO conectados."""
+    save_profile_state(ctx.user_profile_state)
+    await sio.emit('user_profile_changed', {
+      'state': ctx.user_profile_state,
+      'active_profile': get_active_profile(ctx.user_profile_state),
+    })
+
+  @app.get('/api/user_profile')
+  async def get_user_profile():
+    return {
+      'state': ctx.user_profile_state,
+      'active_profile': get_active_profile(ctx.user_profile_state),
+    }
+
+  @app.post('/api/user_profile')
+  async def post_user_profile(req: UserProfilePayload):
+    """Cria ou atualiza um perfil (upsert por id)."""
+    async with ctx.user_profile_lock:
+      try:
+        ctx.user_profile_state = upsert_profile(
+          ctx.user_profile_state,
+          req.model_dump(),
+        )
+      except ValueError as e:
+        return {'status': 'error', 'message': str(e)}
+      await _broadcast_profile_state()
+    return {
+      'status': 'ok',
+      'state': ctx.user_profile_state,
+      'active_profile': get_active_profile(ctx.user_profile_state),
+    }
+
+  @app.post('/api/user_profile/active')
+  async def post_user_profile_active(req: SetActiveProfileRequest):
+    """Troca o perfil ativo. Não regenera widgets existentes — só afeta novos pedidos."""
+    async with ctx.user_profile_lock:
+      try:
+        ctx.user_profile_state = set_active(ctx.user_profile_state, req.id)
+      except ValueError as e:
+        return {'status': 'error', 'message': str(e)}
+      await _broadcast_profile_state()
+    active = get_active_profile(ctx.user_profile_state)
+    log_event('user_profile_switched', user_profile_id=req.id, name=active.get('name') if active else None)
+    return {
+      'status': 'ok',
+      'state': ctx.user_profile_state,
+      'active_profile': active,
+    }
+
+  @app.delete('/api/user_profile/{profile_id}')
+  async def delete_user_profile(profile_id: str):
+    if profile_id == DEFAULT_PROFILE_ID:
+      return {'status': 'error', 'message': "O perfil 'default' não pode ser removido."}
+    async with ctx.user_profile_lock:
+      if not get_profile(ctx.user_profile_state, profile_id):
+        return {'status': 'error', 'message': f"Perfil '{profile_id}' não encontrado."}
+      try:
+        ctx.user_profile_state = delete_profile(ctx.user_profile_state, profile_id)
+      except ValueError as e:
+        return {'status': 'error', 'message': str(e)}
+      await _broadcast_profile_state()
+    return {
+      'status': 'ok',
+      'state': ctx.user_profile_state,
+      'active_profile': get_active_profile(ctx.user_profile_state),
+    }
 
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
@@ -249,6 +343,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
                 tokens_out=m.get('tokens_out', 0),
                 auto_approve=result.get('auto_approve'),
                 operation=result.get('operation'),
+                user_profile_id=m.get('user_profile_id'),
                 widget_count=len((ctx.current_layout or {}).get('widgets', [])))
       return result
     except Exception as e:

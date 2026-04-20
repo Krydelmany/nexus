@@ -1,6 +1,7 @@
 import asyncio
 import time
 from metrics import log_event
+from user_profile_store import get_active_profile
 
 
 def register_socket_handlers(sio, ctx):
@@ -22,6 +23,13 @@ def register_socket_handlers(sio, ctx):
       if ctx.current_layout:
         ctx.logger.info(f'Enviando layout atual para {client_type} (SID: {sid})')
         await sio.emit('config_update', {'layout': ctx.current_layout}, to=sid)
+
+      # Envia o estado de perfis ativos (badge na sidebar precisa ao conectar)
+      if ctx.user_profile_state:
+        await sio.emit('user_profile_changed', {
+          'state': ctx.user_profile_state,
+          'active_profile': get_active_profile(ctx.user_profile_state),
+        }, to=sid)
     else:
       ctx.logger.warning(f'Invalid registration type from {sid}: {client_type}')
 
