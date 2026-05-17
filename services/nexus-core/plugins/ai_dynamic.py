@@ -26,6 +26,7 @@ from metrics import log_event
 
 from .base import BasePlugin
 from ast_sandbox import validate, execute_generate
+from widget_intent import coerce_size_for_intent, VALID_INTENTS
 
 
 class AiDynamicPlugin(BasePlugin):
@@ -103,7 +104,33 @@ class AiDynamicPlugin(BasePlugin):
                             "'tall'=386×248px (lista vertical compacta), "
                             "'large'=780×248px (padrão: hábitos, calendário, relógio, jogos, qualquer widget com mais de 1 linha), "
                             "'screen'=780×504px (tela cheia: kanban, dashboard). "
-                            "NUNCA use 'medium' se o widget empilha elementos verticalmente — ficará cortado."
+                            "NUNCA use 'medium' se o widget empilha elementos verticalmente — ficará cortado. "
+                            "NOTA: o backend pode AUMENTAR este size automaticamente para garantir o mínimo do 'intent'. "
+                            "Você não pode escolher size MENOR do que o intent exige."
+                        ),
+                    },
+                    "intent": {
+                        "type": "STRING",
+                        "description": (
+                            "Propósito do widget (OBRIGATÓRIO — declare antes de escolher size). "
+                            "Define o size MÍNIMO; o backend aumenta automaticamente se o size pedido for menor. "
+                            "Valores permitidos: "
+                            "'compact' (info de 1 número/status — força mínimo 'small'), "
+                            "'standard' (widget rico padrão como calendário, jogos, hábitos — força mínimo 'large'; ESTE É O DEFAULT), "
+                            "'immersive' (educacional/explicativo/dashboard completo — força mínimo 'screen' tela cheia). "
+                            "GATILHOS para 'immersive': pedidos como 'ensinar X', 'explicar como funciona X', "
+                            "'para minha turma/aula', 'tutorial', 'diagrama de Y', 'fluxograma', 'demonstrar visualmente', "
+                            "'visualizar X completo', 'dashboard completo', 'kanban grande'. "
+                            "Quando usar 'immersive', você TAMBÉM deve chamar layout_change_columns(4) se não estiver "
+                            "em 4 colunas, e perguntar ao usuário sobre widgets existentes (ver SIZE MANAGEMENT RULES)."
+                        ),
+                    },
+                    "intent_reason": {
+                        "type": "STRING",
+                        "description": (
+                            "Justificativa curta (≤120 chars) do intent escolhido — usado em telemetria para "
+                            "ajustar o prompt. Ex: 'tutorial educacional sobre DB connection', "
+                            "'status simples de 1 número', 'calendário interativo padrão'."
                         ),
                     },
                     "config_schema": {
@@ -129,7 +156,7 @@ class AiDynamicPlugin(BasePlugin):
                         },
                     },
                 },
-                "required": ["html", "label", "description"],
+                "required": ["html", "label", "description", "intent"],
             },
         }
 
@@ -289,13 +316,41 @@ class AiDynamicPlugin(BasePlugin):
         html: str = args.get('html', '').strip()
         label: str = args.get('label', 'Widget HTML')
         description: str = args.get('description', '')
-        size: str = args.get('size', 'medium')
+        requested_size: str = args.get('size', 'medium')
+        intent_raw = args.get('intent')
+        intent_reason: str = (args.get('intent_reason') or '')[:120]
 
         if not html:
             return {'status': 'error', 'message': "Campo 'html' é obrigatório"}
 
-        if size not in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
-            size = 'medium'
+        # Normaliza intent: ausente/inválido vira 'standard' (default seguro).
+        if intent_raw not in VALID_INTENTS:
+            self.logger.warning(
+                f"[AI_DYNAMIC] intent ausente ou inválido ({intent_raw!r}) — usando 'standard'"
+            )
+            intent = 'standard'
+        else:
+            intent = intent_raw
+
+        # Coerção mínima: garante size compatível com o intent declarado.
+        size, was_coerced = coerce_size_for_intent(requested_size, intent)
+
+        log_event(
+            'widget_intent',
+            widget_type='html',
+            intent=intent,
+            intent_reason=intent_reason,
+            size_requested=requested_size,
+            size_final=size,
+            size_was_coerced=was_coerced,
+            label=label,
+        )
+
+        if was_coerced:
+            self.logger.info(
+                f"[AI_DYNAMIC] Size coerced para intent={intent}: "
+                f"{requested_size!r} → {size!r}"
+            )
 
         widget_id = f"html_{uuid.uuid4().hex[:8]}"
         widget: dict = {

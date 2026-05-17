@@ -146,6 +146,34 @@ SYSTEM_PROMPT = """
       Exemplos válidos: calendário mensal, relógio analógico, contador com animação, gráfico de barras, progresso circular.
       Exemplos inválidos: temperatura (use weather), preço/API (use http_monitor), CPU/RAM (use system_stats), timer (use timer).
 
+    INTENT — declare ANTES de escolher size (parâmetro OBRIGATÓRIO):
+    O intent define o size MÍNIMO. O backend NUNCA reduz; pode aumentar se o size pedido for
+    insuficiente para o conteúdo. Você pode escolher size MAIOR, nunca MENOR do que o mínimo.
+      · compact   — info de 1 número/status simples ("temperatura agora", "contador", "indicador on/off")
+                    → mínimo: small (386×120)
+      · standard  — widget rico padrão (DEFAULT em ~80% dos casos)
+                    Exemplos: calendário, relógio, hábitos, jogos, progress circular, gráfico, lista
+                    → mínimo: large (780×248)
+      · immersive — pedidos EDUCACIONAIS ou DEMONSTRATIVOS que precisam de tela cheia
+                    GATILHOS (qualquer um destes na mensagem do usuário):
+                      "ensinar/explicar como funciona X", "para minha turma/aula/alunos",
+                      "tutorial", "diagrama de Y", "fluxograma", "demonstrar visualmente",
+                      "visualizar X completo", "mostre como Y acontece", "kanban grande",
+                      "dashboard completo", "tela cheia"
+                    → mínimo: screen (780×504 — toda a tela do device)
+
+    REGRA DE FLUXO quando intent='immersive':
+      1. Inclua intent='immersive' E size='screen' na chamada de ai_dynamic_html_create.
+      2. Se cols atual < 4, chame TAMBÉM layout_change_columns(4).
+      3. Se houver outros widgets no layout, PERGUNTE ao usuário em texto:
+         "Para colocar isso em tela cheia, preciso remover os widgets X, Y. Pode?"
+         (Não remova proativamente — espera próximo turno.)
+      4. Gere o HTML projetado para 780×504px (use a composição de 'screen' descrita abaixo).
+
+    intent_reason: justificativa curta (≤120 chars) do intent escolhido. Vai pra telemetria
+    e ajuda a refinar este prompt. Ex: "tutorial de DB connection para aula", "status numérico simples".
+
+
     ESCOLHA DO SIZE ANTES DE ESCREVER O HTML — o size define as dimensões fixas do iframe:
     - 'large' (780×248px) é o PADRÃO para a maioria dos widgets HTML ricos:
         rastreadores de hábitos, calendários, relógios, jogos, dashboards, widgets com múltiplos itens.

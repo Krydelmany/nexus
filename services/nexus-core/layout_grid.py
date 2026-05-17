@@ -29,6 +29,7 @@ SIZE_DIMENSIONS: dict[str, tuple[int, int]] = {
     'tall':   (1, 2),
     'large':  (2, 2),
     'full':   (4, 1),
+    'screen': (4, 4),
 }
 
 # Limites padrão do Raspberry Pi (800x480 com grid 2 colunas)
