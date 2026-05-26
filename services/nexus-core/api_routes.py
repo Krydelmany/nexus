@@ -224,6 +224,15 @@ def register_api_routes(app: FastAPI, sio, ctx):
     from skins_store import list_skins
     return {'skins': list_skins(widget_type)}
 
+  @app.get('/api/skins/{skin_id}')
+  async def get_skin_detail(skin_id: str):
+    """Retorna uma skin completa (incluindo o HTML) — usado para preview na galeria."""
+    from skins_store import get_skin
+    skin = get_skin(skin_id)
+    if not skin:
+      return {'status': 'error', 'message': 'Skin não encontrada.'}
+    return {'status': 'ok', 'skin': skin}
+
   @app.post('/api/skins')
   async def create_skin(req: SaveSkinRequest):
     """Salva a skin ativa (_skin_html) de um widget como entrada nomeada na biblioteca."""
@@ -267,6 +276,22 @@ def register_api_routes(app: FastAPI, sio, ctx):
     updated_layout = result['resulting_layout']['layout']
     await _apply_layout(ctx, sio, updated_layout,
                         summary=f"Skin '{skin['name']}' aplicada",
+                        operation='apply_skin')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  @app.post('/api/skins/clear')
+  async def clear_widget_skin(req: ApplySkinRequest):
+    """Remove a skin de um widget, voltando ao tema nativo do componente."""
+    layout = ctx.current_layout or {'widgets': [], 'columns': 2}
+    widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
+    if not widget:
+      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+    result = apply_layout_operation('apply_skin', {'widget_id': req.widget_id, 'skin_html': ''}, layout)
+    if result['status'] == 'error':
+      return result
+    updated_layout = result['resulting_layout']['layout']
+    await _apply_layout(ctx, sio, updated_layout,
+                        summary='Tema nativo restaurado',
                         operation='apply_skin')
     return {'status': 'ok', 'layout': updated_layout}
 

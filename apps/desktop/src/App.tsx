@@ -5,6 +5,7 @@ import { ChatPanel } from './components/chat/ChatPanel'
 import { Sidebar } from './components/layout/Sidebar'
 import { RightPanel } from './components/layout/RightPanel'
 import { MetricsPanel } from './components/metrics/MetricsPanel'
+import { SkinsGallery } from './components/skins/SkinsGallery'
 import { UserProfileModal } from './components/profile/UserProfileModal'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
@@ -67,6 +68,10 @@ function ThemedApp() {
         {activePage === 'metrics' ? (
           <div style={{ flex: 1, background: T.bg, overflow: 'hidden' }}>
             <MetricsPanel />
+          </div>
+        ) : activePage === 'skins' ? (
+          <div style={{ flex: 1, background: T.bg, overflow: 'hidden', display: 'flex' }}>
+            <SkinsGallery deviceWidgets={deviceWidgets} />
           </div>
         ) : (
           <>
