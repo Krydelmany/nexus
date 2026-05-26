@@ -10,7 +10,8 @@ const HISTORY_LENGTH = 20
  */
 export function StatWidget({ widget }: { widget: StatWidgetData }) {
   const isLoading = widget.value === '--'
-  const accent = 'var(--stat-accent, var(--stat-accent))'
+  // Padrão: --stat-cyan (#22D3EE). Override por widget: _style: {"--stat-accent": "#..."}
+  const accent = 'var(--stat-accent, var(--stat-cyan))'
 
   // ── History tracking (in-memory) ──
   const historyRef = useRef<number[]>([])
