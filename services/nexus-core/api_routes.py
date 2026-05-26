@@ -342,6 +342,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
                 tokens_in=m.get('tokens_in', 0),
                 tokens_out=m.get('tokens_out', 0),
                 auto_approve=result.get('auto_approve'),
+                risk_level=result.get('risk_level'),
                 operation=result.get('operation'),
                 user_profile_id=m.get('user_profile_id'),
                 widget_count=len((ctx.current_layout or {}).get('widgets', [])))

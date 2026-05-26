@@ -44,6 +44,7 @@ def write_trace(
     tokens_in: int,
     tokens_out: int,
     user_profile_id: str | None = None,
+    risk_level: str | None = None,
 ) -> None:
     """
     Formata e enfileira um bloco de trace para escrita assíncrona. Nunca lança exceção.
@@ -61,6 +62,7 @@ def write_trace(
             text_response=text_response,
             ops_log=ops_log or [],
             auto_approve=auto_approve,
+            risk_level=risk_level,
             t_llm_ms=t_llm_ms,
             t_total_ms=t_total_ms,
             tokens_in=tokens_in,
@@ -115,6 +117,7 @@ def _format_trace(
     tokens_in: int,
     tokens_out: int,
     user_profile_id: str | None = None,
+    risk_level: str | None = None,
 ) -> list[str]:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     lines: list[str] = []
@@ -201,13 +204,12 @@ def _format_trace(
         lines.append("  (nenhuma operação de layout executada)")
     lines.append("")
 
-    # --- Auto-approve ---
+    # --- Risk Engine / Auto-approve ---
     if auto_approve is None:
         lines.append("AUTO-APPROVE: n/a (sem operações)")
-    elif auto_approve:
-        lines.append("AUTO-APPROVE: true")
     else:
-        lines.append("AUTO-APPROVE: false")
+        risk_tag = f" [risk={risk_level.upper()}]" if risk_level else ""
+        lines.append(f"AUTO-APPROVE: {'true' if auto_approve else 'false'}{risk_tag}")
 
     lines.append(_SEP)
     return lines

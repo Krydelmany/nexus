@@ -10,6 +10,7 @@ from metrics import log_event
 from llm_trace import write_trace
 from widget_models import validate_widget
 from user_profile_store import get_active_profile
+from risk import classify_risk, is_auto_approved
 
 
 # ---------------------------------------------------------------------------
@@ -43,24 +44,6 @@ def _log_layout_state(
             for w in widgets
         ],
     )
-
-
-def _determine_approval(ops_performed: list[str], plugin_namespace: str | None = None) -> bool:
-    """
-    Decide se o conjunto de operações pode ser auto-aprovado.
-
-    Regra: auto-aprova ADD, UPDATE, REORDER, SWAP, CHANGE_COLUMNS e operações compostas.
-    Pede confirmação manual apenas para REMOVE isolado (sem ADD compensatório).
-    Widgets dinâmicos (ai_dynamic) NUNCA são auto-aprovados — segurança obrigatória.
-    """
-    # Widgets gerados pelo LLM em código/HTML sempre exigem revisão humana
-    if plugin_namespace == 'ai_dynamic':
-        return False
-
-    has_remove = 'remove_widget' in ops_performed
-    has_add = 'add_widget' in ops_performed
-    has_compound_replace = 'change_weather_city' in ops_performed
-    return not has_remove or (has_remove and has_add) or has_compound_replace
 
 
 @dataclass
@@ -306,14 +289,16 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     # 5. Adiciona layout resultante e decisão de aprovação (apenas se houve operações)
     if exec_result.ops_performed:
         final_op = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else 'compound'
+        risk_level = classify_risk(
+            exec_result.ops_performed,
+            plugin_namespace=exec_result.extra_payload.get('plugin_namespace'),
+        )
         result_payload.update({
             'operation': final_op,
             'operation_summary': exec_result.last_summary,
             'resulting_layout': {'version': '1.0', 'layout': exec_result.working_layout},
-            'auto_approve': _determine_approval(
-                exec_result.ops_performed,
-                plugin_namespace=exec_result.extra_payload.get('plugin_namespace'),
-            ),
+            'auto_approve': is_auto_approved(risk_level),
+            'risk_level': risk_level.value,
         })
 
     # 6. Registra trace do pipeline LLM
@@ -324,6 +309,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         text_response=text_response,
         ops_log=exec_result.ops_log,
         auto_approve=result_payload.get('auto_approve'),
+        risk_level=result_payload.get('risk_level'),
         t_llm_ms=t_llm_ms,
         t_total_ms=t_llm_ms + exec_result.t_plugin_ms,
         tokens_in=action_data.get('tokens_in', 0),
@@ -402,14 +388,16 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     if exec_result.ops_performed:
         final_op = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else "compound"
+        risk_level = classify_risk(
+            exec_result.ops_performed,
+            plugin_namespace=exec_result.extra_payload.get("plugin_namespace"),
+        )
         result_payload.update({
             "operation": final_op,
             "operation_summary": exec_result.last_summary,
             "resulting_layout": {"version": "1.0", "layout": exec_result.working_layout},
-            "auto_approve": _determine_approval(
-                exec_result.ops_performed,
-                plugin_namespace=exec_result.extra_payload.get("plugin_namespace"),
-            ),
+            "auto_approve": is_auto_approved(risk_level),
+            "risk_level": risk_level.value,
         })
 
     yield _sse("complete", {"result": result_payload})

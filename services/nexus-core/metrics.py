@@ -126,6 +126,10 @@ def read_metrics(tail: int = 2000) -> dict:
     # --- LLM ---
     llm_ok = [e for e in llm if not e.get("error")]
     llm_auto = [e for e in llm_ok if e.get("auto_approve") is True]
+    risk_counts: dict[str, int] = defaultdict(int)
+    for e in llm_ok:
+        if e.get("risk_level"):
+            risk_counts[e["risk_level"]] += 1
     llm_latencies = [e["t_total_ms"] for e in llm_ok if e.get("t_total_ms")]
     llm_gemini = [e["t_llm_ms"] for e in llm_ok if e.get("t_llm_ms")]
     plugin_counts: dict[str, int] = defaultdict(int)
@@ -175,6 +179,7 @@ def read_metrics(tail: int = 2000) -> dict:
             "total": len(llm),
             "errors": len(llm) - len(llm_ok),
             "auto_approve_rate": round(len(llm_auto) / len(llm_ok), 3) if llm_ok else 0,
+            "risk_distribution": {lvl: risk_counts.get(lvl, 0) for lvl in ("low", "medium", "high", "critical")},
             "latency_mean_ms": round(_mean(llm_latencies)),
             "latency_p95_ms": round(_p95(llm_latencies)),
             "gemini_mean_ms": round(_mean(llm_gemini)),
