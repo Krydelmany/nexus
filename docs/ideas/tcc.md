@@ -1,3 +1,8 @@
+> ⚠️ **DOCUMENTO DE IDEIAS / EXPLORAÇÃO** — gerado em sessão de brainstorm (2026-03-24).
+> NÃO reflete o estado atual do código nem decisões batidas pela dupla.
+> Banco de ideias para consulta/implementação futura — **não é fonte de verdade**.
+> Fonte de verdade: `docs/TCC_OVERVIEW.md` e `CLAUDE.md` (ver `docs/README.md`).
+
 # Nexus TCC — Brainstorming e Estratégia de Diferenciação
 
 > Documento de análise para fortalecer o uso de LLM e Raspberry Pi no projeto.

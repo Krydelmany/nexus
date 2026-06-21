@@ -16,7 +16,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
 
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
@@ -40,6 +40,25 @@ export interface ButtonWidget extends BaseWidget {
     type: 'button'
     icon?: string
     action: ActionPayload
+}
+
+// Um botão dentro de um deck (button_grid). action.command DEVE existir no
+// command registry do backend — botões com comando inexistente são rejeitados
+// na criação (plugin controls) ou sinalizados como "não conectado".
+export interface ButtonItem {
+    label: string
+    icon?: string
+    sublabel?: string
+    action: ActionPayload
+    accent?: string   // cor de acento opcional (borda) para diferenciar categorias
+}
+
+// Deck estilo Stream Deck: grade de botões NATIVOS funcionais (substitui os
+// "decks" fake que a IA pintava em HTML). Cada botão dispara um comando real.
+export interface ButtonGridWidget extends BaseWidget {
+    type: 'button_grid'
+    buttons: ButtonItem[]
+    columns?: 2 | 3 | 4   // colunas internas do deck; se ausente, deriva da contagem
 }
 
 export interface SliderWidget extends BaseWidget {
@@ -147,7 +166,7 @@ export interface SystemMonitorWidget extends BaseWidget {
 }
 
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -166,6 +185,7 @@ export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: nu
 // Tamanho padrão por tipo de widget
 export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     button: 'small',
+    button_grid: 'large',
     stat: 'small',
     timer: 'small',
     text: 'small',

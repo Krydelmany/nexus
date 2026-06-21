@@ -72,3 +72,22 @@ class BasePlugin(abc.ABC):
             }
         """
         return {}
+
+    def get_actions(self) -> list[dict]:
+        """
+        Opcional. Declara os comandos CHAMÁVEIS por botões/decks (ações de controle,
+        NÃO as tools de criação). Agregados em command_registry.build_command_registry()
+        no startup e usados pela IA + validação para nunca inventar comandos.
+
+        Cada item: { 'action': str, 'label': str, 'scope': 'global'|'instance', 'args_schema'?: dict }
+          - scope='global'   → chamável por qualquer botão (ex: 'play_pause' controla o SMTC).
+          - scope='instance' → opera sobre um widget-alvo (ex: 'toggle' usa {widget_state});
+                               não deck-ável sem referenciar o widget.
+
+        Exemplo (media plugin):
+            return [
+                {'action': 'play_pause', 'label': 'Play / Pausar', 'scope': 'global'},
+                {'action': 'next',       'label': 'Próxima faixa', 'scope': 'global'},
+            ]
+        """
+        return []

@@ -2,7 +2,7 @@
 
 Interface IoT reconfigurável via LLM. O backend Python orquestra plugins/widgets com base em comandos em linguagem natural; um Raspberry Pi funciona como Stream Deck inteligente com processamento próprio.
 
-**Diferenciais do TCC:** LLM orquestra widgets em tempo real (Function Calling) + Pi como device com lógica local — nenhum Stream Deck comum faz isso.
+**Diferenciais do TCC:** LLM orquestra widgets em tempo real (Function Calling) + Pi como device com lógica local + perfis de usuário adaptativos — nenhum Stream Deck comum faz isso.
 
 ---
 
@@ -38,8 +38,8 @@ npm run setup          # instala deps Node + Python venv + copia .env.example �
 
 ### Desenvolvimento
 ```bash
-npm run start          # inicia backend (porta 8000) + frontend (5173/5174)
-npm run dev            # hot reload em todos os workspaces
+npm run start          # inicia backend (porta 8000) + frontend (5173/5174) via start.sh/start.ps1
+npm run dev            # hot reload só nos workspaces Node (apps/*, packages/*) — NÃO sobe o backend Python
 ```
 
 ### Build & verificação
@@ -58,7 +58,9 @@ cd apps/device && npx vitest run src/__tests__/mediaProgressLogic.test.ts
 # Testes unitários (backend Python):
 cd services/nexus-core
 source .venv/bin/activate
-python -m pytest tests/test_layout_grid.py tests/test_layout_ops.py -v
+python -m pytest tests/ -v
+# ou individualmente:
+python -m pytest tests/test_layout_grid.py tests/test_layout_ops.py tests/test_ast_sandbox.py tests/test_llm_trace.py -v
 ```
 
 ### Atualização de dependências
@@ -85,38 +87,46 @@ nexus/
 │   │   └── src/
 │   │       ├── App.tsx            # root component
 │   │       ├── hooks/
-│   │       │   └── useDeviceController.ts   # socket + layout state
+│   │       │   ├── useDeviceController.ts        # socket + layout state
+│   │       │   └── useMediaThumbnailCrossfade.ts # crossfade de thumbnail
 │   │       ├── components/
 │   │       │   ├── layout/
-│   │       │   │   └── DeviceScreen.tsx     # grid de widgets
+│   │       │   │   └── DeviceScreen.tsx          # grid de widgets
 │   │       │   └── widgets/
-│   │       │       ├── WidgetRenderer.tsx   # switch → componente certo
+│   │       │       ├── WidgetRenderer.tsx         # switch → componente certo
 │   │       │       ├── ButtonWidget.tsx
 │   │       │       ├── SliderWidget.tsx
 │   │       │       ├── TextWidget.tsx
 │   │       │       ├── TimerWidget.tsx
 │   │       │       ├── StatWidget.tsx
-│   │       │       ├── MediaPlayerWidget.tsx  # media player + crossfade
-│   │       │       ├── ProgressBar.tsx        # imperativo via ref/rAF
+│   │       │       ├── MediaPlayerWidget.tsx      # media player + crossfade
+│   │       │       ├── PomodoroWidget.tsx         # timer pomodoro com fases
+│   │       │       ├── SystemMonitorWidget.tsx    # CPU/RAM/NET/DISK
+│   │       │       ├── HtmlWidget.tsx             # HTML gerado por LLM (iframe)
+│   │       │       ├── ProgressBar.tsx            # imperativo via ref/rAF
 │   │       │       └── TouchSlider.tsx
-│   │       ├── hooks/
-│   │       │   └── useMediaThumbnailCrossfade.ts  # crossfade de thumbnail
 │   │       └── utils/
-│   │           └── mediaProgressLogic.ts     # lógica pura de interpolação
+│   │           └── mediaProgressLogic.ts          # lógica pura de interpolação
 │   │
 │   └── desktop/                   # UI de controle (chat + aprovação)
-│       └── src/
+│       └── src/                   # (principais arquivos — há outros componentes)
 │           ├── App.tsx
+│           ├── config.ts                     # SERVER_URL = VITE_BACKEND_URL ?? localhost:8000
 │           ├── hooks/
 │           │   ├── useDesktopController.ts   # orquestrador (thin)
 │           │   ├── useSocketConnection.ts    # lifecycle do socket
-│           │   └── useChatService.ts         # chat + LLM + pending actions
+│           │   ├── useChatService.ts         # chat + LLM + pending actions
+│           │   └── useUserProfile.ts         # CRUD de perfis adaptativos
 │           ├── components/
 │           │   ├── chat/ChatPanel.tsx
-│           │   ├── layout/
-│           │   │   ├── DesktopNavbar.tsx
-│           │   │   └── RightPanel.tsx        # preview + aprovação
-│           │   └── widgets/DeviceWidget.tsx
+│           │   ├── layout/                   # DesktopNavbar, Sidebar, RightPanel (preview + aprovação)
+│           │   ├── widgets/
+│           │   │   ├── DeviceWidget.tsx
+│           │   │   ├── DynamicPluginReviewModal.tsx  # revisão do código ai_dynamic
+│           │   │   └── HtmlConfigModal.tsx           # config de widgets HTML
+│           │   ├── skins/SkinsGallery.tsx    # galeria de skins (preview + aplicar)
+│           │   ├── profile/                  # ProfileBadge, UserProfileModal
+│           │   └── metrics/MetricsPanel.tsx  # dashboard de métricas (atualiza 15s)
 │           └── types/desktop.ts              # tipos internos do desktop
 │
 ├── packages/
@@ -125,33 +135,47 @@ nexus/
 └── services/
     └── nexus-core/                # backend Python
         ├── main.py                # FastAPI + Socket.IO init, carrega plugins
-        ├── nexus_context.py       # NexusContext: logger, plugins, layout
+        ├── nexus_context.py       # NexusContext: logger, plugins, layout, perfis
         ├── runtime.py             # tick_loop() 1s + lifespan startup
         ├── logger.py              # logging centralizado
         ├── socket_handlers.py     # eventos: register, button_press, disconnect
-        ├── api_routes.py          # REST: /api/chat, /api/update_config, /api/quick_action
+        ├── api_routes.py          # REST: chat, update_config, perfis, skins, métricas
         ├── chat_service.py        # orquestração: LLM → plugin → layout ops
         ├── llm.py                 # Gemini Function Calling + meta-tools de layout
-        ├── layout_ops.py          # operações de layout (update/remove/reorder/swap)
-        ├── layout_grid.py         # algoritmos puros de grid (posicionamento, colisão)
-        ├── layout_store.py        # persistência atômica em layout.json
+        ├── llm_trace.py           # rastreamento de chamadas LLM para debug
+        ├── layout_ops.py          # operações de layout (update/remove/reorder/swap/skin) + gravidade do grid pós-operação
+        ├── layout_grid.py         # algoritmos puros de grid (posicionamento, colisão, compact_layout = gravidade)
+        ├── layout_store.py        # persistência atômica em layout.json + histórico
         ├── widget_models.py       # TypedDicts Python + validate_widget()
+        ├── user_profile_store.py  # persistência de perfis adaptativos em user_profile.json
+        ├── skins_store.py         # biblioteca de skins HTML em skins.json
+        ├── metrics.py             # eventos JSON Lines + leitura agregada
+        ├── ast_sandbox.py         # sandbox do ai_dynamic: AST + RestrictedPython (Camadas 1+2)
+        ├── sandbox_child.py       # subprocesso isolado de execução (Camada 3, morto no timeout)
+        ├── risk.py                # Risk Engine: classifica risco das operações → auto_approve
+        ├── widget_intent.py       # coerção de size por intent (widgets HTML do ai_dynamic)
         ├── prompts/
         │   ├── __init__.py
         │   └── system_prompt.py   # SYSTEM_PROMPT, build_layout_context(), build_full_prompt()
-        └── plugins/
-            ├── base.py            # classe abstrata BasePlugin
-            ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
-            ├── timer.py           # namespace: timer
-            ├── system_stats.py    # namespace: system_stats
-            ├── weather.py         # namespace: weather
-            ├── http_monitor.py    # namespace: http_monitor
-            └── media_control/     # namespace: media
-                ├── plugin.py      # MediaControlPlugin (SMTC polling)
-                ├── state.py       # leitura assíncrona de metadados SMTC
-                ├── thumbnail.py   # extração de thumbnail via WinRT
-                ├── session.py     # session ID do SMTC
-                └── volume.py      # controle de volume via pycaw
+        ├── plugins/
+        │   ├── base.py            # classe abstrata BasePlugin
+        │   ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
+        │   ├── timer.py           # namespace: timer
+        │   ├── pomodoro.py        # namespace: pomodoro
+        │   ├── system_stats.py    # namespace: system_stats
+        │   ├── weather.py         # namespace: weather
+        │   ├── http_monitor.py    # namespace: http_monitor
+        │   ├── ai_dynamic.py      # namespace: ai_dynamic (widgets HTML/Python via LLM + sandbox AST + subprocesso)
+        │   └── media_control/     # namespace: media (Windows-only)
+        │       ├── plugin.py      # MediaControlPlugin (SMTC polling)
+        │       ├── state.py       # leitura assíncrona de metadados SMTC
+        │       ├── thumbnail.py   # extração de thumbnail via WinRT
+        │       ├── session.py     # session ID do SMTC
+        │       └── volume.py      # controle de volume via pycaw
+        ├── scripts/               # CLIs auxiliares (não são testes)
+        │   ├── analyze_metrics.py # análise de métricas via CLI
+        │   └── smtc_scanner.py    # debug/monitoramento do SMTC (Windows-only)
+        └── tests/                 # testes unitários (não commitados — ficam locais)
 ```
 
 ---
@@ -161,7 +185,7 @@ nexus/
 ### 1. Chat → Widget (fluxo principal)
 ```
 Desktop: POST /api/chat { history: [...] }
-  → chat_service.py: chama llm.py (Gemini Function Calling)
+  → chat_service.py: injeta perfil ativo no prompt + chama llm.py (Gemini Function Calling)
   → Gemini retorna: tool_call { name, args }
   → plugin.execute(action, args) → { widget: {...} }
   → layout_ops.apply_layout_operation() se for operação de layout
@@ -182,7 +206,7 @@ Device: sio.emit('button_press', { command: 'media.play_pause', args: {} })
 
 ### 3. Tick loop (1 segundo)
 ```
-runtime.py: tick_loop() a cada 1s
+runtime.py: tick_loop() a cada 1s — execução paralela com timeout 3s por plugin
   → Para cada widget no layout atual:
       determina plugin via widget._source_plugin OU WIDGET_TYPE_TO_PLUGIN
       chama plugin.on_tick(widget)
@@ -196,28 +220,44 @@ Cliente conecta → emite register { type: 'device' | 'desktop' }
   → Envia config_update com layout atual imediatamente
 ```
 
+### 5. Troca de perfil de usuário
+```
+Desktop: POST /api/user_profile/active { id: 'maria-75' }
+  → user_profile_store.set_active()
+  → sio.emit('user_profile_changed', { state, active_profile })
+  → Próximas chamadas ao LLM injetam o novo perfil no system prompt
+  → Widgets existentes não são regenerados (só afeta novos pedidos)
+```
+
 ---
 
 ## Plugin System
 
-### Interface obrigatória (`plugins/base.py`)
+### Interface (`plugins/base.py`)
 ```python
-class BasePlugin:
+class BasePlugin(abc.ABC):
     @property
-    def namespace(self) -> str: ...          # identificador único, ex: 'timer'
+    @abc.abstractmethod
+    def namespace(self) -> str: ...          # obrigatório — identificador único, ex: 'timer'
+
+    @abc.abstractmethod
+    def get_tool_schema(self) -> dict: ...   # obrigatório — schema JSON para Function Calling
+
+    @abc.abstractmethod
+    async def execute(self, action: str, args: dict) -> PluginResult: ...
+    # PluginResult (TypedDict de widget_models.py). Formatos de retorno:
+    #   {"widget": {...}} | {"widgets": [...]}
+    #   {"status": "widget_update", "widget": {...}}  (usado no button_press)
+    #   {"status": "error", "message": "..."}
 
     @property
-    def widget_type(self) -> str | None: ... # tipo de widget gerado, ex: 'timer' (None se não gera widget)
-
+    def widget_type(self) -> str | None: ... # default None — tipo gerado como handler primário
     @property
-    def is_singleton(self) -> bool: ...      # True = só pode existir um no layout
+    def is_singleton(self) -> bool: ...      # default False — True = só um no layout
+    def get_widget_sizes(self) -> dict[str, str]: ...  # opcional — tamanhos suportados p/ o LLM
 
-    def get_tool_schema(self) -> dict: ...   # schema JSON para Function Calling
-
-    async def execute(self, action: str, args: dict) -> dict: ...
-    # retorna: {"widget": {...}} ou {"widgets": [...]} ou {"status": "error", "message": "..."}
-
-    async def on_tick(self, widget: dict) -> dict: ...  # opcional, atualiza em tempo real
+    # on_tick NÃO está em BasePlugin — é uma convenção opcional. Implemente
+    # `async def on_tick(self, widget: dict) -> dict` e o tick_loop a detecta via hasattr().
 ```
 
 ### Como criar um novo plugin
@@ -234,13 +274,15 @@ class BasePlugin:
 
 ### Plugins ativos
 
-| Namespace | Arquivo | Widget gerado | on_tick? |
-|---|---|---|---|
-| `timer` | `timer.py` | `type: timer` | sim — countdown |
-| `system_stats` | `system_stats.py` | `type: text` | sim — CPU/RAM |
-| `media` | `media_control/plugin.py` | `type: media_player` | sim — SMTC polling |
-| `http_monitor` | `http_monitor.py` | `type: stat` | sim — HTTP polling |
-| `weather` | `weather.py` | `type: stat` | não |
+| Namespace | Arquivo | Widget gerado | Singleton? | on_tick? |
+|---|---|---|---|---|
+| `timer` | `timer.py` | `type: timer` | sim | sim — countdown |
+| `pomodoro` | `pomodoro.py` | `type: pomodoro` | sim | sim — fases/ciclos |
+| `system_stats` | `system_stats.py` | `type: system_monitor` | sim | sim — CPU/RAM/NET/DISK |
+| `http_monitor` | `http_monitor.py` | `type: stat` | não | sim — HTTP polling |
+| `weather` | `weather.py` | `type: stat` (via `_source_plugin`) | não | sim — atualiza temp. no `interval` |
+| `ai_dynamic` | `ai_dynamic.py` | `type: html` | não | sim — re-executa código |
+| `media` | `media_control/plugin.py` | `type: media_player` | sim | sim — SMTC polling (Windows-only) |
 
 ### WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES
 Ambos os dicts em `layout_ops.py` são populados automaticamente em startup por `register_plugins()` (chamado em `main.py`), derivando das propriedades `widget_type` e `is_singleton` de cada plugin. **Não editar manualmente.**
@@ -252,20 +294,37 @@ Um widget pode sobrescrever o plugin responsável com `widget['_source_plugin'] 
 ## Tipos de Widget (`packages/shared-types/src/index.ts`)
 
 ```typescript
-type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player'
+type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat'
+                | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
 
-interface ButtonWidget    { type: 'button';       icon?, action: ActionPayload }
-interface SliderWidget    { type: 'slider';       min, max, value, action }
-interface TextWidget      { type: 'text';         content: string }
-interface TimerWidget     { type: 'timer';        mode, duration, remaining, running }
-interface StatWidget      { type: 'stat';         value, unit?, last_updated?, interval }
-interface MediaPlayerWidget { type: 'media_player'; title, artist, album, playing,
-                              position_s, duration_s, volume, thumbnail_b64?, actions }
+type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
-interface DeviceLayout    { widgets: Widget[], columns: 2 | 3 | 4 }
+// Tamanhos padrão: button/stat/timer/text=small, slider/media_player/html/system_monitor=medium, pomodoro=large
+
+interface ButtonWidget       { type: 'button';         icon?, action: ActionPayload }
+interface SliderWidget        { type: 'slider';         min, max, value, action }
+interface TextWidget          { type: 'text';           content: string }
+interface TimerWidget         { type: 'timer';          mode: 'countdown'|'alarm', duration, remaining, running }
+interface StatWidget          { type: 'stat';           value, unit?, last_updated?, interval }
+interface MediaPlayerWidget   { type: 'media_player';   title, artist, album, playing,
+                                position_s, duration_s, volume, thumbnail_b64?, actions,
+                                _skin_html?  // HTML de tema visual alternativo }
+interface HtmlWidget          { type: 'html';           html: string,  // HTML completo gerado pelo LLM
+                                _config_schema?, _config?, _dynamic_html?, _dynamic_description? }
+interface PomodoroWidget      { type: 'pomodoro';       phase: 'focus'|'short_break'|'long_break',
+                                remaining, running, sessions_completed, total_sessions,
+                                work_duration, short_break_duration, long_break_duration, auto_advance }
+interface SystemMonitorWidget { type: 'system_monitor'; cpu_percent, ram_used_mb, ram_total_mb,
+                                net_sent_mb?, net_recv_mb?, disk_used_gb?, disk_total_gb?,
+                                display_fields?: ('cpu'|'ram'|'net'|'disk'|'sparkline')[],
+                                _skin_html?  // HTML de tema visual alternativo }
+
+interface DeviceLayout    { widgets: Widget[], columns: 2|3|4, rows?: number, theme?: Record<string,string> }
 interface ActionPayload   { command: string, args?: Record<string, any> }
 interface ConfigUpdatePayload { version: string, layout: DeviceLayout }
 ```
+
+**Campos comuns em `BaseWidget`:** `id`, `type`, `label?`, `gridColumn?`, `gridRow?`, `size?`, `_source_plugin?`, `_style?` (CSS custom properties escopadas ao wrapper do widget)
 
 ---
 
@@ -281,25 +340,103 @@ Response: {
   "resulting_layout": {...},       // layout completo após operação
   "plugin_namespace": "media",
   "action": "create",
-  "operation": "add_widget|update_widget|remove_widget|reorder_widget",
+  "operation": "add_widget|update_widget|remove_widget|reorder_widget|apply_skin",
   "operation_summary": "...",
-  "auto_approve": true             // true = aplica automaticamente
+  "auto_approve": true,            // true = aplica automaticamente
+  "risk_level": "low|medium|high|critical"  // nível do Risk Engine (risk.py)
 }
+// Telemetria (llm_call + trace) é emitida dentro do chat_service (_record_llm_call).
+```
+
+### `POST /api/chat/stream`
+```
+Request:  mesmo formato de /api/chat
+Response: text/event-stream (SSE) — eventos: thinking, text, tool_call, complete, error
+// O evento `complete` carrega o mesmo payload do /api/chat (inclui auto_approve/risk_level).
 ```
 
 ### `POST /api/update_config`
 ```json
 Request:  { "version": "1.0", "layout": { "columns": 2, "widgets": [...] } }
-Response: { "status": "ok" }
+Response: { "status": "ok", "message": "Broadcast sent" }
 // Side effect: persiste layout.json + emite config_update via Socket.IO
+```
+
+### `GET /api/layout/history`
+```json
+Response: { "count": N, "entries": [{ "timestamp", "operation", "summary", "widget_count" }] }
+```
+
+### `POST /api/layout/rollback`
+```json
+Request:  { "steps": 1 }
+Response: { "status": "ok", "steps_undone": 1, "layout": {...} }
+// Desfaz as últimas N operações de layout
 ```
 
 ### `POST /api/quick_action`
 ```json
 Request:  { "namespace": "media", "action": "create", "args": {} }
-Response: { "layout": {...} }           // sucesso
+Response: { "status": "success", "layout": {...} }
         | { "status": "duplicate", "message": "..." }  // singleton já existe
         | { "status": "error", "message": "..." }
+```
+
+### `GET /api/model` / `POST /api/model`
+```json
+// GET:  { "current_model": "...", "current_label": "...", "available": [{ "id", "label" }] }
+// POST: { "model_id": "gemini-2.5-pro" } → troca modelo ativo
+```
+
+### `GET /api/user_profile`
+```json
+Response: { "state": { "profiles": [...], "active_profile_id": "..." }, "active_profile": {...} }
+```
+
+### `POST /api/user_profile`
+```json
+Request:  { "id", "name", "age_range", "visual_needs", "tech_familiarity", "interaction_style", "context", "notes" }
+Response: { "status": "ok", "state": {...}, "active_profile": {...} }
+// Cria ou atualiza perfil (upsert por id)
+```
+
+### `POST /api/user_profile/active`
+```json
+Request:  { "id": "maria-75" }
+Response: { "status": "ok", ... }
+// Troca perfil ativo — não regenera widgets existentes
+```
+
+### `DELETE /api/user_profile/{profile_id}`
+```json
+Response: { "status": "ok" } | { "status": "error", "message": "..." }
+// Não permite remover perfil 'default' nem perfil ativo
+```
+
+### `GET /api/skins` / `GET /api/skins/{skin_id}` / `POST /api/skins` / `DELETE /api/skins/{skin_id}`
+```json
+// GET /api/skins:            lista skins salvas (filtro opcional: ?widget_type=media_player) → { "skins": [...] }
+// GET /api/skins/{skin_id}:  skin completa (com HTML) p/ preview → { "status": "ok", "skin": {...} }
+// POST /api/skins:           { "widget_id": "...", "name": "..." } → salva _skin_html ativo → { "status": "ok", "skin": {...} }
+// DELETE /api/skins/{skin_id}: remove skin por id → { "status": "ok" }
+```
+
+### `POST /api/skins/{skin_id}/apply` / `POST /api/skins/clear`
+```json
+// apply: { "widget_id": "..." } → aplica skin salva ao widget → { "status": "ok", "layout": {...} }
+// clear: { "widget_id": "..." } → remove a skin do widget (volta ao tema nativo) → { "status": "ok", "layout": {...} }
+```
+
+### `GET /api/metrics?tail=2000`
+```json
+Response: stats agregados por tipo de evento (mean, p95)
+```
+
+### `POST /api/telemetry`
+```json
+Request:  { "type": "meu_evento", "data": { "campo": "valor" } }
+Response: { "status": "ok" }
+// Registra evento de telemetria do frontend
 ```
 
 ---
@@ -309,9 +446,10 @@ Response: { "layout": {...} }           // sucesso
 | Evento | Direção | Payload | Efeito |
 |---|---|---|---|
 | `register` | client→server | `{ type: 'device'\|'desktop' }` | Registra cliente; envia layout atual via `config_update` |
-| `hello` | server→client | `{ message: '...' }` | Confirmação de registro |
+| `hello` | server→client | `{ msg: '...' }` | Confirmação de registro |
 | `config_update` | server→clients | `{ layout: DeviceLayout }` | Atualiza grid no device/desktop |
-| `button_press` | device→server | `{ command: 'ns.action', args: {} }` | Executa `plugin.execute()` |
+| `button_press` | device→server | `{ command: 'ns.action', args: {}, source?: 'touch' }` | Executa `plugin.execute()` (timeout 10s); `source` (default `'touch'`) vai para a métrica `user_action` |
+| `user_profile_changed` | server→clients | `{ state, active_profile }` | Notifica troca de perfil ativo |
 
 ---
 
@@ -322,8 +460,9 @@ Response: { "layout": {...} }           // sucesso
 useDesktopController.ts   — orquestrador thin: une socket + chat, dono de deviceWidgets
   useSocketConnection.ts  — lifecycle do socket, recebe config_update
   useChatService.ts       — chat history, LLM calls, pendingActions, handleSend
+  useUserProfile.ts       — CRUD de perfis, set active, recebe user_profile_changed
 ```
-`SERVER_URL = 'http://localhost:8000'` definido como constante em cada hook (não env var por ora).
+`SERVER_URL` vem de `apps/desktop/src/config.ts` (`import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'`); o device usa o mesmo padrão em `useDeviceController.ts`. Configurável via `.env` (`VITE_BACKEND_URL`), com fallback para localhost.
 
 ### Device (`apps/device/src/`)
 ```
@@ -347,7 +486,7 @@ Usa `anchorPos + elapsed` para interpolar suavemente entre ticks do servidor.
 ### Código
 - **Idioma:** inglês para nomes de variáveis/funções/arquivos; português nos comentários e mensagens de commit
 - **TypeScript:** strict mode ativo; usar tipos de `shared-types` nos widgets, nunca `widget: any`
-- **Plugins retornam:** `{"widget": {...}}` (singular) ou `{"widgets": [...]}` (múltiplos)
+- **Plugins retornam:** `{"widget": {...}}` (singular), `{"widgets": [...]}` (múltiplos) ou `{"status": "widget_update", "widget": {...}}` (atualização in-place via `button_press`)
 - **Erros em plugins:** retornar `{"status": "error", "message": "..."}` — nunca levantar exceção para o runtime
 
 ### Commits
@@ -355,8 +494,22 @@ Usa `anchorPos + elapsed` para interpolar suavemente entre ticks do servidor.
 - **Sem** linha `Co-Authored-By: Claude` nos commits
 - **Não commitar** arquivos de teste unitário (`.test.ts`, `__tests__/`) — ficam localmente
 
-### Auto-approve (chat_service.py)
-O backend decide `auto_approve=true` para operações não destrutivas (add, update). Operações `remove_widget` e `reorder_widget` sem add simultâneo vão para aprovação manual no desktop.
+### Gravidade do grid (`layout_grid.compact_layout` + `layout_ops._should_compact`)
+Após operações que abrem lacunas no grid, os widgets restantes "caem" para cima/esquerda
+e preenchem o espaço — como a tela de apps do Android. `apply_layout_operation` chama
+`compact_layout()` quando `_should_compact()` aprova:
+- **Compacta:** `remove_widget`, `change_columns`, redimensionamento (`reorder_widget`/`update_html_widget` com `size`, ou `update_widget` com patch em `/size`).
+- **NÃO compacta:** movimentação pura (gridColumn/gridRow, named/numeric position) e `swap_widgets` — a posição escolhida é respeitada.
+
+`compact_layout` mantém a ordem de leitura visual (linha → coluna), reescreve gridColumn/gridRow
+de cada widget para a primeira posição livre e não muta o layout original.
+
+### Auto-approve / Risk Engine (`risk.py` + `chat_service.py`)
+A classificação de risco vive em `risk.py` (`classify_risk()` → `RiskLevel` LOW/MEDIUM/HIGH/CRITICAL; `is_auto_approved()` = nível ∈ {LOW, MEDIUM}). `chat_service.py` chama essas funções e popula `auto_approve` + `risk_level` na resposta. Regras:
+- `ai_dynamic` (código/HTML gerado) → **HIGH** (sempre revisão humana)
+- `remove_widget` isolado (sem `add_widget` nem `change_weather_city` junto) → **HIGH**
+- qualquer `add_widget` → **MEDIUM** (auto)
+- só operações visuais/posicionais (`reorder`/`update`/`swap`/`apply_skin`) → **LOW** (auto)
 
 ---
 
@@ -373,6 +526,42 @@ O plugin `media` usa APIs exclusivas do Windows:
 
 ---
 
+## Sistema de Perfis de Usuário
+
+Persistência em `user_profile.json`. Quatro perfis seed pré-populados para o TCC:
+
+| ID | Perfil | Contexto |
+|---|---|---|
+| `default` | Padrão adulto | uso geral |
+| `maria-75` | Idosa, baixa visão | cozinha doméstica — fontes grandes, alto contraste |
+| `joao-8` | Criança, baixa familiaridade | sala de aula — cores vibrantes, linguagem lúdica |
+| `ana-pro` | Profissional, alta familiaridade | monitoramento de serviços — interface densa, mono |
+
+O perfil ativo é injetado via `build_user_profile_context()` no system prompt do Gemini. Perfis "neutros" (todos campos no default + sem notes) não inflam o prompt.
+
+**Campos:** `id`, `name`, `age_range` (child/teen/adult/elderly), `visual_needs` (standard/low_vision/high_contrast), `tech_familiarity` (low/medium/high), `interaction_style` (playful/balanced/minimal), `context`, `notes`
+
+---
+
+## Sistema de Skins HTML
+
+Widgets `media_player` e `system_monitor` suportam um campo `_skin_html` com HTML alternativo de tema visual. O HTML recebe dados reais do widget via `postMessage` (formato `nexus_media` / `nexus_sysmon`), permitindo temas completamente customizados sem alterar a lógica.
+
+**Biblioteca de skins** (`skins.json`): skins nomeadas podem ser salvas via `POST /api/skins` e reaplicadas depois via `POST /api/skins/{id}/apply`. A meta-tool `layout_apply_skin` no `llm.py` permite que o Gemini aplique/remova skins por linguagem natural.
+
+String vazia em `_skin_html` remove a skin e volta ao tema nativo do componente React.
+
+---
+
+## AI Dynamic Plugin (`ai_dynamic`)
+
+Gera widgets `type: html` em que o código HTML+JS é criado pelo Gemini e re-executado a cada tick (`on_tick`). O Python dentro do widget é validado em sandbox (AST + RestrictedPython em `ast_sandbox.py`) e executado em **subprocesso isolado** (`sandbox_child.py`), morto no timeout de 3s — apenas operações seguras são permitidas (sem `import`, `exec`, `eval`, `open`) e loops infinitos/CPU-bound são efetivamente terminados.
+
+`_dynamic_description`: descrição em linguagem natural do que o widget faz, usada pelo LLM para decidir se atualiza o código.
+`_config_schema` / `_config`: campos configuráveis declarados pelo LLM, persistidos no layout.
+
+---
+
 ## Pitfalls Conhecidos
 
 | Problema | Causa | Como evitar |
@@ -382,10 +571,13 @@ O plugin `media` usa APIs exclusivas do Windows:
 | Plugin duplicado no layout | Falta verificar `SINGLETON_NAMESPACES` | Usar `check_duplicate_in()` antes de add |
 | Layout perdido no restart | `.env` ausente ou `layout.json` corrompido | `layout_store.py` tem fallback — verificar logs |
 | `socket_app` não `app` | FastAPI app é wrapeado pelo Socket.IO | Uvicorn deve apontar para `main:socket_app` |
+| Skin não renderiza no device | HTML não recebe postMessage do wrapper | Verificar `HtmlWidget.tsx` — iframes sandboxados precisam de `allow-scripts` |
+| Perfil ativo não reflete no LLM | `ctx.user_profile_state` desatualizado | Perfil é lido em `chat_service.py` a cada request — verificar `get_active_profile()` |
+| Plugin `media` não carrega no Linux | Dependência WinRT/SMTC Windows-only | Esperado — `plugins/__init__.py` só importa em `sys.platform == 'win32'` |
 
 ---
 
-## Sistema de Métricas (Issue #16 — implementado)
+## Sistema de Métricas
 
 Arquivo de eventos em JSON Lines: `services/nexus-core/logs/metrics.jsonl`
 
@@ -393,12 +585,13 @@ Arquivo de eventos em JSON Lines: `services/nexus-core/logs/metrics.jsonl`
 
 | Tipo | Quem grava | Dados principais |
 |---|---|---|
-| `llm_call` | `api_routes.py` (`/api/chat`) | `t_llm_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `auto_approve` |
-| `user_action` | `socket_handlers.py` (`button_press`) | `command`, `t_response_ms` |
+| `llm_call` | `chat_service.py` (`_record_llm_call` — vale para `/api/chat` e `/api/chat/stream`) | `t_llm_ms`, `t_plugin_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `action`, `operation`, `auto_approve`, `risk_level`, `widget_count`, `user_profile_id` |
+| `user_action` | `socket_handlers.py` (`button_press`) | `command`, `source`, `t_response_ms` |
 | `tick_cycle` | `runtime.py` (tick loop 1s) | `t_tick_ms`, `widget_count`, `slowest_plugin` |
 | `api_health` | `plugins/http_monitor.py`, `weather.py` | `url`, `status_code`, `t_response_ms`, `success` |
-| `layout_applied` | `api_routes.py` (`/api/update_config`) | `widget_count` |
-| `layout_change` | `chat_service.py` (após toda operação de layout) | `operation`, `summary`, `columns`, `widget_count`, `widgets[]` com posição/tamanho |
+| `layout_applied` | `api_routes.py` (`/api/update_config`) | `widget_count`, `rollback_steps?` |
+| `layout_change` | `chat_service.py` | `operation`, `summary`, `columns`, `widget_count`, `widgets[]` com posição/tamanho |
+| `user_profile_switched` | `api_routes.py` | `user_profile_id`, `name` |
 
 ### Como usar
 
@@ -418,13 +611,13 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 
 - **Não adicionar** imports circulares — `metrics.py` não deve importar nada do projeto
 - **Não logar** dados sensíveis (senhas, tokens) nos eventos
-- `layout.json` e `metrics.jsonl` estão no `.gitignore` — nunca commitar
+- `layout.json`, `user_profile.json`, `skins.json` e `metrics.jsonl` estão no `.gitignore` — nunca commitar
 
 ---
 
 ## O que NÃO fazer
 
-- **Não commitar** `layout.json` (estado local, está no `.gitignore`)
+- **Não commitar** `layout.json`, `user_profile.json`, `skins.json` (estado local, no `.gitignore`)
 - **Não commitar** `venv/`, `.venv/`, `__pycache__/`, `.env`
 - **Não adicionar** dependências ao `requirements.txt` sem discussão — lista simplificada intencionalmente
 - **Não remover** plugins sem checar `WIDGET_TYPE_TO_PLUGIN` e `SINGLETON_NAMESPACES` em `layout_ops.py`
@@ -433,10 +626,16 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
   import type { TimerWidget as TimerWidgetData } from 'shared-types'
   ```
 - **Não atualizar** a `ProgressBar` via setState/props — usar apenas o handle imperativo `ref.current.setProgress()`
+- **Não executar** código Python arbitrário no `ai_dynamic` sem passar pelo sandbox (`ast_sandbox.py`) e pelo subprocesso isolado (`sandbox_child.py` via `execute_generate_isolated`)
+- **Não remover** o perfil `default` — é sentinel garantido pelo `user_profile_store.py`
 
 ---
 
 ## Roadmap / Próximos Passos
+
+### Documentação (`docs/`)
+- Índice em `docs/README.md` — separa **fonte de verdade** (`TCC_OVERVIEW.md`, `guia-tcc-2026.md`, `GITHUB_ISSUES_OVERVIEW.md`, este `CLAUDE.md`, `DESIGN_AI_DYNAMIC.md`) de **ideias/exploração** (`docs/ideas/` — brainstorms NÃO seguidos: `tcc.md`, `roadmap.md`, `debate-orientadores.md`).
+- Ao mudar o código, sincronizar o doc de fonte de verdade correspondente. Nunca tratar `docs/ideas/` como decisão batida.
 
 ### Issues abertas (GitHub: Krydelmany/nexus)
 - Verificar issues em: `gh issue list` ou `https://github.com/Krydelmany/nexus/issues`
@@ -446,11 +645,11 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 - **Lógica local no Pi:** processamento de ações no próprio device sem depender do backend
 - **Novos plugins:** candidatos baseados no uso — notificações, Spotify direto, integração com home automation
 - **Layout columns dinâmico:** o LLM já suporta `columns: 2|3|4` mas o desktop ainda não expõe controle manual
-- **change_weather_city invisível:** TODO em `layout_ops.py:148` — operação não deve gerar card de aprovação
+- **change_weather_city invisível:** TODO em `layout_ops.py` — operação não deve gerar card de aprovação
 
 ### Dívida técnica
 - `VITE_BACKEND_URL` configurado via `.env` em `apps/device/` e `apps/desktop/`. Default: `http://localhost:8000`. Para rodar com backend no Pi, editar o `.env` ou usar o `.env.pi` como template (`cp apps/device/.env.pi apps/device/.env`)
-- Testes unitários existem apenas para `mediaProgressLogic.ts` — expandir cobertura para `layout_ops.py` e `chat_service.py`
+- Testes unitários existem para `mediaProgressLogic.ts`, `layout_grid.py`, `layout_ops.py`, `ast_sandbox` (inclui kill do subprocesso), `llm_trace`, `risk` e `widget_intent` — expandir cobertura para `chat_service.py` e `user_profile_store.py`
 - `desktop.ts`: `layoutUpdate: any` no tipo `PendingWidget` — fortalecer para `ConfigUpdatePayload`
 
 ---
@@ -459,6 +658,6 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 
 - **Dupla** — desenvolvimento colaborativo
 - **Defesa:** 2026 — ainda em desenvolvimento ativo
-- **Diferencial acadêmico:** a combinação de LLM orquestrando hardware real (Pi) em tempo real é o ponto central da apresentação
-- **LLM atual:** Gemini (tier gratuito) — funcional para demos e defesa
+- **Diferencial acadêmico:** LLM orquestrando hardware real (Pi) em tempo real + perfis adaptativos de usuário + widgets HTML gerados dinamicamente — combinação única sem equivalente comercial direto
+- **LLM atual:** Gemini (tier gratuito, modelos configuráveis via `/api/model`) — funcional para demos e defesa
 - **Branch principal:** `main` — desenvolvimento direto, sem feature branches por ora

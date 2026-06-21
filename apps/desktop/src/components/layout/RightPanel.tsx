@@ -372,9 +372,6 @@ export function RightPanel({
   const [modelSwitching, setModelSwitching] = useState(false)
   const [historyCount, setHistoryCount] = useState(0)
   const [undoLoading, setUndoLoading] = useState(false)
-  const [savedSkins, setSavedSkins] = useState<Array<{ id: string; name: string; widget_type: string; created_at: string; html_length?: number }>>([])
-  const [skinsExpanded, setSkinsExpanded] = useState(true)
-  const [skinTab, setSkinTab] = useState<'media_player' | 'system_monitor'>('media_player')
   const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null)
   const [skinNameInput, setSkinNameInput] = useState('')
   const [skinSaving, setSkinSaving] = useState(false)
@@ -425,15 +422,6 @@ export function RightPanel({
 
   useEffect(() => { refreshHistoryCount() }, [refreshHistoryCount])
 
-  const refreshSkins = useCallback(() => {
-    fetch(`${SERVER_URL}/api/skins`)
-      .then(r => r.json())
-      .then(d => setSavedSkins(d.skins ?? []))
-      .catch(() => {})
-  }, [])
-
-  useEffect(() => { refreshSkins() }, [refreshSkins])
-
   const hasSkin = (w: WidgetData) => !!(w as Record<string, unknown>)._skin_html
 
   const handleSaveSkin = async () => {
@@ -445,31 +433,10 @@ export function RightPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ widget_id: savingWidgetId, name: skinNameInput.trim() }),
       })
-      refreshSkins()
       setSavingWidgetId(null)
       setSkinNameInput('')
     } catch {}
     setSkinSaving(false)
-  }
-
-  const handleApplySkin = async (skinId: string, widgetType: string) => {
-    const target = deviceWidgets.find(w => w.type === widgetType)
-    if (!target?.id) return
-    try {
-      await fetch(`${SERVER_URL}/api/skins/${skinId}/apply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ widget_id: target.id }),
-      })
-      refreshHistoryCount()
-    } catch {}
-  }
-
-  const handleDeleteSkin = async (skinId: string) => {
-    try {
-      await fetch(`${SERVER_URL}/api/skins/${skinId}`, { method: 'DELETE' })
-      setSavedSkins(prev => prev.filter(s => s.id !== skinId))
-    } catch {}
   }
 
   const handleUndo = useCallback(async () => {
@@ -805,146 +772,42 @@ export function RightPanel({
           )}
         </div>
 
-        {/* ── SKINS section ── */}
+        {/* ── SALVAR SKIN — salva a skin ativa de um widget na biblioteca ── */}
         {(() => {
-          const SKINNABLE: Array<{ type: 'media_player' | 'system_monitor'; label: string }> = [
-            { type: 'media_player', label: 'Media' },
-            { type: 'system_monitor', label: 'Monitor' },
-          ]
-          const hasAnySkin = savedSkins.length > 0 || deviceWidgets.some(hasSkin)
-          if (!hasAnySkin) return null
-
-          const tabAccent = skinTab === 'media_player' ? T.green : T.cyan
-          const tabAccentKey: keyof typeof T = skinTab === 'media_player' ? 'green' : 'cyan'
-          const activeWidget = deviceWidgets.find(w => w.type === skinTab && hasSkin(w))
-          const activeHtmlLen = activeWidget ? ((activeWidget as Record<string, unknown>)._skin_html as string)?.length ?? 0 : 0
-          const matchedSkin = activeWidget
-            ? savedSkins.find(s => s.widget_type === skinTab && s.html_length === activeHtmlLen)
-            : null
-          const tabSkins = savedSkins.filter(s => s.widget_type === skinTab)
-          const isSavingTab = savingWidgetId === activeWidget?.id
+          const skinned = deviceWidgets.filter(hasSkin)
+          if (skinned.length === 0) return null
 
           return (
             <>
               <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
               <div style={{ padding: '12px 16px 0', flexShrink: 0 }}>
-
-                {/* Header */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontFamily: T.mono, fontSize: 10, fontWeight: 600, color: T.t3, letterSpacing: '0.14em' }}>SKINS</span>
-                    {savedSkins.length > 0 && (
-                      <span style={{
-                        fontFamily: T.mono, fontSize: 8, color: T.violet2,
-                        background: `${T.violet2}18`, border: `1px solid ${T.violet2}30`,
-                        borderRadius: 4, padding: '1px 5px',
-                      }}>
-                        {savedSkins.length}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setSkinsExpanded(e => !e)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.t4, padding: 2 }}
-                  >
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
-                      style={{ transform: skinsExpanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.2s', display: 'block' }}
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+                  <span style={{ fontFamily: T.mono, fontSize: 10, fontWeight: 600, color: T.t3, letterSpacing: '0.14em' }}>SALVAR SKIN</span>
                 </div>
 
-                {skinsExpanded && (
-                  <div style={{ paddingBottom: 14 }}>
-
-                    {/* Tab bar */}
-                    <div style={{ display: 'flex', gap: 2, marginBottom: 10, background: T.s2, borderRadius: 8, padding: 3, border: `1px solid ${T.border}` }}>
-                      {SKINNABLE.map(({ type, label }) => {
-                        const isActive = skinTab === type
-                        const tAccentKey: keyof typeof T = type === 'media_player' ? 'green' : 'cyan'
-                        const tAccent = T[tAccentKey] as string
-                        const hasActiveSkin = deviceWidgets.some(w => w.type === type && hasSkin(w))
-                        const savedCount = savedSkins.filter(s => s.widget_type === type).length
-                        return (
-                          <button
-                            key={type}
-                            onClick={() => { setSkinTab(type); setSavingWidgetId(null) }}
-                            style={{
-                              flex: 1, padding: '5px 0', borderRadius: 6,
-                              background: isActive ? T.s3 : 'transparent',
-                              border: isActive ? `1px solid ${tAccent}33` : '1px solid transparent',
-                              color: isActive ? tAccent : T.t4,
-                              fontFamily: T.mono, fontSize: 9, fontWeight: isActive ? 600 : 400,
-                              letterSpacing: '0.06em', cursor: 'pointer',
-                              transition: 'all 0.15s',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-                            }}
-                          >
-                            {label}
-                            {(hasActiveSkin || savedCount > 0) && (
-                              <span style={{
-                                width: 4, height: 4, borderRadius: '50%',
-                                background: isActive ? tAccent : T.t4,
-                                flexShrink: 0, transition: 'background 0.15s',
-                              }} />
-                            )}
-                            {savedCount > 0 && (
-                              <span style={{
-                                fontFamily: T.mono, fontSize: 7,
-                                color: isActive ? tAccent : T.t4,
-                                opacity: 0.8,
-                              }}>
-                                {savedCount}
-                              </span>
-                            )}
-                          </button>
-                        )
-                      })}
-                    </div>
-
-                    {/* Active skin card */}
-                    {activeWidget ? (
-                      <div style={{
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {skinned.map(w => {
+                    const accent = w.type === 'media_player' ? T.green : T.cyan
+                    const isSaving = savingWidgetId === w.id
+                    return (
+                      <div key={w.id} style={{
                         background: T.s2,
-                        border: `1px solid ${tabAccent}22`,
-                        borderLeft: `3px solid ${tabAccent}`,
+                        border: `1px solid ${accent}22`,
+                        borderLeft: `3px solid ${accent}`,
                         borderRadius: 8, padding: '9px 10px',
-                        marginBottom: 8,
                       }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 5 }}>
-                          <WidgetTypeIcon type={skinTab} color={tabAccent} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                          <WidgetTypeIcon type={w.type as 'media_player' | 'system_monitor'} color={accent} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontFamily: T.sans, fontSize: 10, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {activeWidget.label || skinTab}
+                              {w.label || w.type}
                             </div>
-                            <div style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.04em' }}>
-                              SKIN ATIVA
-                            </div>
+                            <div style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.04em' }}>SKIN ATIVA</div>
                           </div>
-                          <div style={{
-                            width: 6, height: 6, borderRadius: '50%',
-                            background: tabAccent,
-                            boxShadow: `0 0 5px ${tabAccent}`,
-                            flexShrink: 0,
-                          }} />
+                          <div style={{ width: 6, height: 6, borderRadius: '50%', background: accent, boxShadow: `0 0 5px ${accent}`, flexShrink: 0 }} />
                         </div>
 
-                        {matchedSkin ? (
-                          <div style={{
-                            display: 'flex', alignItems: 'center', gap: 5,
-                            padding: '4px 7px', borderRadius: 6,
-                            background: `${tabAccent}10`, border: `1px solid ${tabAccent}22`,
-                          }}>
-                            <svg width="9" height="9" viewBox="0 0 24 24" fill={tabAccent} style={{ flexShrink: 0 }}>
-                              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-                            </svg>
-                            <span style={{ fontFamily: T.sans, fontSize: 9, color: tabAccent, fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {matchedSkin.name}
-                            </span>
-                            <span style={{ fontFamily: T.mono, fontSize: 8, color: T.t4 }}>salva</span>
-                          </div>
-                        ) : isSavingTab ? (
+                        {isSaving ? (
                           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                             <input
                               autoFocus
@@ -952,22 +815,12 @@ export function RightPanel({
                               onChange={e => setSkinNameInput(e.target.value)}
                               onKeyDown={e => { if (e.key === 'Enter') handleSaveSkin(); if (e.key === 'Escape') setSavingWidgetId(null) }}
                               placeholder="Nome da skin..."
-                              style={{
-                                flex: 1, padding: '4px 7px',
-                                background: T.s3, border: `1px solid ${T.borderV}`,
-                                borderRadius: 6, color: T.t1, fontFamily: T.mono, fontSize: 9,
-                                outline: 'none',
-                              }}
+                              style={{ flex: 1, padding: '4px 7px', background: T.s3, border: `1px solid ${T.borderV}`, borderRadius: 6, color: T.t1, fontFamily: T.mono, fontSize: 9, outline: 'none' }}
                             />
                             <button
                               onClick={handleSaveSkin}
                               disabled={!skinNameInput.trim() || skinSaving}
-                              style={{
-                                padding: '4px 9px', borderRadius: 6,
-                                background: `${tabAccent}20`, border: `1px solid ${tabAccent}44`,
-                                color: tabAccent, fontFamily: T.mono, fontSize: 9, fontWeight: 600,
-                                cursor: 'pointer', opacity: skinSaving ? 0.5 : 1, flexShrink: 0,
-                              }}
+                              style={{ padding: '4px 9px', borderRadius: 6, background: `${accent}20`, border: `1px solid ${accent}44`, color: accent, fontFamily: T.mono, fontSize: 9, fontWeight: 600, cursor: 'pointer', opacity: skinSaving ? 0.5 : 1, flexShrink: 0 }}
                             >
                               OK
                             </button>
@@ -980,131 +833,20 @@ export function RightPanel({
                           </div>
                         ) : (
                           <button
-                            onClick={() => { setSavingWidgetId(activeWidget.id ?? null); setSkinNameInput('') }}
-                            style={{
-                              width: '100%', padding: '4px 0', borderRadius: 6,
-                              background: 'transparent', border: `1px dashed ${T.border}`,
-                              color: T.t3, fontFamily: T.mono, fontSize: 9,
-                              cursor: 'pointer', transition: 'all 0.15s',
-                              letterSpacing: '0.05em',
-                            }}
+                            onClick={() => { setSavingWidgetId(w.id ?? null); setSkinNameInput('') }}
+                            style={{ width: '100%', padding: '4px 0', borderRadius: 6, background: 'transparent', border: `1px dashed ${T.border}`, color: T.t3, fontFamily: T.mono, fontSize: 9, cursor: 'pointer', letterSpacing: '0.05em' }}
                           >
                             + Salvar na biblioteca
                           </button>
                         )}
                       </div>
-                    ) : (
-                      <div style={{
-                        padding: '8px 10px', borderRadius: 8,
-                        background: T.s2, border: `1px dashed ${T.border}`,
-                        marginBottom: 8, textAlign: 'center',
-                      }}>
-                        <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
-                          Sem skin ativa neste widget
-                        </span>
-                      </div>
-                    )}
+                    )
+                  })}
+                </div>
 
-                    {/* Saved skins for this tab */}
-                    {tabSkins.length > 0 && (
-                      <>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-                          <div style={{ flex: 1, height: 1, background: T.border }} />
-                          <span style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.08em' }}>
-                            BIBLIOTECA
-                          </span>
-                          <div style={{ flex: 1, height: 1, background: T.border }} />
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {tabSkins.map((skin, idx) => {
-                            const compatible = deviceWidgets.some(w => w.type === skin.widget_type)
-                            const isCurrentSkin = skin.id === matchedSkin?.id
-                            return (
-                              <div
-                                key={skin.id}
-                                style={{
-                                  background: isCurrentSkin ? `${tabAccent}08` : T.s2,
-                                  border: `1px solid ${isCurrentSkin ? `${tabAccent}30` : T.border}`,
-                                  borderLeft: `3px solid ${isCurrentSkin ? tabAccent : T.border}`,
-                                  borderRadius: 8,
-                                  padding: '8px 10px',
-                                  display: 'flex', alignItems: 'center', gap: 7,
-                                  transition: 'all 0.15s',
-                                }}
-                              >
-                                {/* Index */}
-                                <span style={{
-                                  fontFamily: T.mono, fontSize: 8, color: isCurrentSkin ? tabAccent : T.t4,
-                                  width: 12, flexShrink: 0, textAlign: 'right',
-                                }}>
-                                  {String(idx + 1).padStart(2, '0')}
-                                </span>
-
-                                {/* Name + type */}
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{
-                                    fontFamily: T.sans, fontSize: 11, fontWeight: 600,
-                                    color: isCurrentSkin ? tabAccent : T.t1,
-                                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                                  }}>
-                                    {skin.name}
-                                  </div>
-                                  <div style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, marginTop: 1, letterSpacing: '0.04em' }}>
-                                    {skin.widget_type === 'media_player' ? 'Media Player' : 'System Monitor'}
-                                  </div>
-                                </div>
-
-                                {/* Apply */}
-                                <button
-                                  onClick={() => handleApplySkin(skin.id, skin.widget_type)}
-                                  disabled={!compatible}
-                                  title={compatible ? 'Aplicar' : 'Nenhum widget compatível no layout'}
-                                  style={{
-                                    width: 26, height: 26, borderRadius: 7,
-                                    background: compatible ? `${tabAccent}18` : 'transparent',
-                                    border: `1px solid ${compatible ? `${tabAccent}40` : T.border}`,
-                                    color: compatible ? tabAccent : T.t4,
-                                    cursor: compatible ? 'pointer' : 'not-allowed',
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    flexShrink: 0, transition: 'all 0.15s',
-                                  }}
-                                >
-                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                                  </svg>
-                                </button>
-
-                                {/* Delete */}
-                                <button
-                                  onClick={() => handleDeleteSkin(skin.id)}
-                                  title="Remover da biblioteca"
-                                  style={{
-                                    width: 22, height: 22, borderRadius: 6,
-                                    background: 'transparent', border: `1px solid transparent`,
-                                    color: T.t4, cursor: 'pointer',
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    flexShrink: 0, transition: 'all 0.15s',
-                                    fontSize: 13,
-                                  }}
-                                >
-                                  ✕
-                                </button>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </>
-                    )}
-
-                    {tabSkins.length === 0 && !activeWidget && (
-                      <div style={{ textAlign: 'center', paddingTop: 4 }}>
-                        <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
-                          Nenhuma skin salva para este plugin
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <div style={{ marginTop: 8, fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.04em' }}>
+                  Gerencie e aplique skins na aba <span style={{ color: T.t3 }}>Skins</span>.
+                </div>
               </div>
             </>
           )

@@ -23,7 +23,7 @@ subprocess isolado, e o usuário aprova antes de qualquer execução.
 |---|---|---|
 | Tipos de widget gerados | `stat` e `text` | Flexível o suficiente para 99% dos casos |
 | Mecanismo de sandbox | RestrictedPython + subprocess | AST-only tem bypasses conhecidos (ver Pitfalls) |
-| Timeout | `threading.Timer` (3s) | `signal.alarm` não existe no Windows |
+| Timeout | `subprocess.run(timeout=3)` + `kill` | mata o processo filho de verdade; portável (Windows + Linux/Pi) |
 | Catálogo | Sim, mas opcional (usuário decide) | Valor acadêmico alto + reutilização de tokens |
 | Erro no `on_tick` | Widget congela no último valor + `_dynamic_error` | Não quebra a UI |
 | `refresh_interval` | LLM decide, informa usuário no texto | Transparência + controle |
@@ -49,9 +49,9 @@ Camada 2 — RestrictedPython compile_restricted()
   → restricted_globals: whitelist explícita de builtins seguros
   → Bloqueia __builtins__ completamente
 
-Camada 3 — subprocess isolado + threading.Timer
-  → Execução em processo filho separado (não polui o processo principal)
-  → Timeout de 3s via threading.Timer (funciona no Windows)
+Camada 3 — subprocess isolado, morto no timeout
+  → Execução em processo filho separado (sandbox_child.py)
+  → Timeout de 3s via subprocess.run(timeout=) → kill (mata loop CPU-bound; portável)
   → Resultado via stdout JSON — sem referências compartilhadas
 ```
 
@@ -249,7 +249,7 @@ async def execute(self, action: str, args: dict) -> PluginResult:
     refresh_interval = args.get('refresh_interval', 0)
 
     # Camada 1+2: Sandbox
-    sandbox_result = validate_and_compile(code)  # ast_sandbox.py
+    sandbox_result = validate(code)  # ast_sandbox.py
     if not sandbox_result['safe']:
         return {
             'status': 'error',
@@ -269,7 +269,7 @@ async def execute(self, action: str, args: dict) -> PluginResult:
         '_dynamic_description': description,
         '_refresh_interval': refresh_interval,
         '_dynamic_error': None,
-        '_ast_analysis': sandbox_result['analysis'],  # enviado pro frontend
+        '_ast_analysis': sandbox_result['checks'],  # enviado pro frontend
     }
 
     return {'status': 'success', 'widget': widget}
@@ -294,8 +294,8 @@ async def on_tick(self, widget: dict) -> dict:
     if time.time() - last_run < refresh:
         return widget
 
-    # Executa em subprocess com timeout
-    result = await run_in_subprocess(code, timeout=3.0)
+    # Executa em subprocess com timeout (mata o filho se estourar)
+    result = await execute_generate_isolated(code, timeout=3.0)
 
     if result['success']:
         widget.update(result['widget'])
@@ -438,7 +438,7 @@ log_event('dynamic_plugin_tick',
 | Problema | Causa | Mitigação |
 |---|---|---|
 | Bypass AST via `'__import__'` string | AST não vê strings como código | RestrictedPython bloqueia via restricted_globals |
-| `signal.alarm` não existe no Windows | API Linux-only | Usar `threading.Timer` |
+| `signal.alarm` não existe no Windows | API Linux-only | `subprocess.run(timeout=)` mata o filho — portável |
 | `resource.setrlimit` não existe no Windows | API Linux-only | Ignorar no Windows; funciona no Pi (Linux) |
 | LLM gera `id` sem prefixo `dynamic_` | Prompt incompleto | Validar no execute() e adicionar prefixo se ausente |
 | `generate()` retorna tipo diferente de `stat`/`text` | LLM livre | Validar retorno e fazer fallback para `stat` |

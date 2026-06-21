@@ -3,7 +3,7 @@ import { io, type Socket } from 'socket.io-client'
 import type { WidgetData, UserProfileSocketPayload } from '../types/desktop'
 import type { ConfigUpdatePayload } from 'shared-types'
 
-import { SERVER_URL } from '../config'
+import { SERVER_URL, NEXUS_TOKEN } from '../config'
 
 export function useSocketConnection(
   onLayoutUpdate: (update: { widgets: WidgetData[], columns: number }) => void,
@@ -27,6 +27,7 @@ export function useSocketConnection(
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 10000,
+      auth: { token: NEXUS_TOKEN },
     })
 
     s.on('connect', () => {

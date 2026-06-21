@@ -2,11 +2,17 @@ import asyncio
 import time
 from metrics import log_event
 from user_profile_store import get_active_profile
+from nexus_auth import token_ok, ENFORCED
 
 
 def register_socket_handlers(sio, ctx):
   @sio.event
-  async def connect(sid, environ):
+  async def connect(sid, environ, auth=None):
+    # Quando a auth está ativa, o cliente deve enviar io(url, { auth: { token } }).
+    # Sem token válido, recusa o handshake (return False).
+    if ENFORCED and not token_ok((auth or {}).get('token')):
+      ctx.logger.warning(f'Socket rejeitado — token inválido/ausente. SID: {sid}')
+      return False
     ctx.logger.info(f'Client connected. Awaiting registration. SID: {sid}')
 
   @sio.event

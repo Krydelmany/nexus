@@ -2,20 +2,30 @@
 Nexus Core — AST Sandbox
 Validação e compilação segura de código gerado pelo LLM para plugins dinâmicos.
 
-Duas camadas de proteção:
-  1. AST pre-check  — rejeita código obviamente perigoso antes de compilar
-  2. RestrictedPython — reescreve AST antes de compilar, substituindo acessos
-                        a atributos por guardas configuráveis
+Três camadas de proteção (defesa em profundidade):
+  1. AST pre-check     — rejeita código obviamente perigoso antes de compilar
+  2. RestrictedPython  — reescreve a AST antes de compilar, restringindo
+                         capacidades (atributos, builtins, imports) em runtime
+  3. Subprocesso + kill — a execução final ocorre em um processo do SO separado
+                         (execute_generate_isolated()), que é MORTO no timeout.
+                         Só um processo separado mata código CPU-bound; uma
+                         thread (asyncio.to_thread) não pode ser interrompida.
 
-A execução final ocorre em subprocess isolado com timeout (ver ai_dynamic.py).
-O humano sempre aprova antes da execução — esta validação é uma camada adicional,
-não a única defesa.
+Limite honesto: o subprocesso roda como o MESMO usuário — ele limita *tempo de
+execução*, não é uma fronteira de privilégio. Isolamento de SO real (cgroups,
+seccomp, container) está fora do escopo deste TCC; a aprovação humana
+(human-in-the-loop) é a defesa final e a única infalível.
 
 Referência: RestrictedPython 8.1 (Zope Foundation) — zopefoundation/RestrictedPython
 """
 
 import ast
+import asyncio
 import builtins
+import json
+import os
+import subprocess
+import sys
 import textwrap
 from typing import TypedDict
 
@@ -284,12 +294,14 @@ def validate(code: str) -> SandboxAnalysis:
     """
     Valida e compila código Python para execução no sandbox.
 
-    Executa duas camadas:
+    Executa duas camadas estáticas:
       1. AST pre-check (rápido, conservador)
       2. compile_restricted via RestrictedPython 8.1
 
-    Após validate() retornar safe=True, use execute_generate() para executar.
-    A proteção de timeout é responsabilidade do chamador (subprocess em ai_dynamic.py).
+    Após validate() retornar safe=True, a execução deve ocorrer via
+    execute_generate_isolated() (subprocesso com timeout), que é a 3ª camada.
+    execute_generate() (síncrono, in-process) é o núcleo executado dentro do
+    subprocesso — não chame direto no event loop sem proteção de timeout.
 
     Returns:
         SandboxAnalysis com safe, violations, checks, compiled_code, restricted_globals
@@ -332,7 +344,9 @@ def execute_generate(compiled_code: object, restricted_globals: dict) -> dict:
     Executa a função generate() no ambiente restrito pré-compilado.
 
     Deve ser chamado APENAS após validate() retornar safe=True.
-    Não implementa timeout — isso é responsabilidade do subprocess em ai_dynamic.py.
+    Não implementa timeout nem isolamento de processo — roda in-process.
+    Use execute_generate_isolated() em produção; esta função é o núcleo que
+    aquele subprocesso executa (e é usada diretamente apenas em testes).
 
     Returns:
         dict retornado por generate()
@@ -355,3 +369,102 @@ def execute_generate(compiled_code: object, restricted_globals: dict) -> dict:
         )
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Camada 3: execução isolada em subprocesso (mata loops infinitos de verdade)
+# ---------------------------------------------------------------------------
+
+DEFAULT_TIMEOUT_S = 3.0
+_CHILD_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sandbox_child.py')
+
+
+class SandboxTimeout(Exception):
+    """generate() excedeu o tempo limite — o subprocesso foi morto pelo SO."""
+
+
+class SandboxError(Exception):
+    """generate() falhou: código inseguro, exceção em runtime ou erro de protocolo."""
+
+
+def _run_child(code: str, timeout: float) -> dict:
+    """
+    Bloqueante. Executa o código em um subprocesso e o MATA se exceder `timeout`.
+
+    Diferente de asyncio.wait_for(asyncio.to_thread(...)), aqui há isolamento
+    real: subprocess.run(timeout=...) chama process.kill() internamente no
+    TimeoutExpired, então o processo — e qualquer loop CPU-bound dentro dele —
+    é efetivamente terminado pelo SO, liberando o núcleo de CPU.
+
+    PYTHONUTF8=1 garante stdin/stdout em UTF-8 no filho (importante no Windows).
+    """
+    payload = json.dumps({'code': code})
+    env = {**os.environ, 'PYTHONUTF8': '1'}
+    try:
+        completed = subprocess.run(
+            [sys.executable, _CHILD_SCRIPT],
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            timeout=timeout,
+            cwd=os.path.dirname(_CHILD_SCRIPT),
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SandboxTimeout(
+            f"generate() não retornou em {timeout:g}s — subprocesso terminado"
+        ) from exc
+
+    stdout = (completed.stdout or '').strip()
+    if not stdout:
+        stderr_tail = (completed.stderr or '').strip()[-200:]
+        raise SandboxError(
+            f"subprocesso não retornou resultado (rc={completed.returncode}): {stderr_tail}"
+        )
+
+    # Defensivo: usa a última linha não vazia caso algo tenha escrito antes.
+    last_line = stdout.splitlines()[-1]
+    try:
+        message = json.loads(last_line)
+    except ValueError as exc:
+        raise SandboxError(f"resposta inválida do subprocesso: {exc}") from exc
+
+    status = message.get('status')
+    if status == 'ok':
+        result = message.get('result')
+        if not isinstance(result, dict):
+            raise SandboxError("generate() não retornou um dict")
+        return result
+    if status == 'unsafe':
+        violations = '; '.join(message.get('violations', [])) or 'código inseguro'
+        raise SandboxError(f"Código inseguro: {violations}")
+    raise SandboxError(message.get('message', 'erro desconhecido no subprocesso'))
+
+
+async def execute_generate_isolated(code: str, timeout: float = DEFAULT_TIMEOUT_S) -> dict:
+    """
+    Valida e executa generate() em um SUBPROCESSO isolado, morto no timeout.
+
+    Esta é a forma correta de executar código dinâmico em produção. O filho
+    revalida o código (defesa em profundidade) antes de executar, então o
+    chamador não precisa ter chamado validate() de antemão — embora execute()
+    em ai_dynamic.py ainda valide no processo pai para obter a análise da AST
+    exibida no modal de aprovação.
+
+    O subprocesso roda dentro de asyncio.to_thread apenas para não bloquear o
+    event loop enquanto subprocess.run aguarda/mata o filho — a thread fica
+    presa por no máximo `timeout`, nunca executando o código do usuário.
+
+    Args:
+        code:    fonte Python contendo a função generate()
+        timeout: segundos antes de matar o subprocesso
+
+    Returns:
+        dict retornado por generate()
+
+    Raises:
+        SandboxTimeout: execução excedeu `timeout` (subprocesso morto)
+        SandboxError:   código inseguro ou exceção durante a execução
+    """
+    return await asyncio.to_thread(_run_child, code, timeout)

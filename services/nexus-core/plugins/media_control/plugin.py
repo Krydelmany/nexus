@@ -82,6 +82,20 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
             }
         }
 
+    # ── Actions (comandos chamáveis por botões/decks) ─────────
+
+    def get_actions(self) -> list[dict]:
+        # Todas globais: controlam o SMTC do sistema, sem precisar de widget-alvo.
+        return [
+            {'action': 'play_pause', 'label': 'Play / Pausar',  'scope': 'global'},
+            {'action': 'next',       'label': 'Próxima faixa',  'scope': 'global'},
+            {'action': 'previous',   'label': 'Faixa anterior', 'scope': 'global'},
+            {'action': 'set_volume', 'label': 'Definir volume', 'scope': 'global',
+             'args_schema': {'value': 'int 0-100'}},
+            {'action': 'seek',       'label': 'Ir para posição', 'scope': 'global',
+             'args_schema': {'position_s': 'int (segundos)'}},
+        ]
+
     # ── Execute ───────────────────────────────────────────────
 
     async def execute(self, action: str, args: dict) -> dict:

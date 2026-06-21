@@ -108,10 +108,13 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
         />
       </div>
 
-      {/* Main value */}
-      <div className="flex items-baseline gap-2 mt-auto">
+      {/* Main value — trunca com ellipsis se o valor vier longo demais (defesa
+          passiva: a IA às vezes gera value gigante; melhor cortar com … do que
+          estourar a largura do card e quebrar o layout) */}
+      <div className="flex items-baseline gap-2 mt-auto" style={{ minWidth: 0 }}>
         <span
           className={isLoading ? 'animate-pulse' : ''}
+          title={widget.value}
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: 32,
@@ -120,6 +123,10 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
             fontFeatureSettings: '"tnum"',
             letterSpacing: '-0.04em',
             lineHeight: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
           }}
         >
           {widget.value}
@@ -133,6 +140,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
               color: accent,
               opacity: 0.7,
               letterSpacing: '0.02em',
+              flexShrink: 0,
             }}
           >
             {widget.unit}

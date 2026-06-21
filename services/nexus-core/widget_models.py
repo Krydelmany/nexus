@@ -18,7 +18,7 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro']
+WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro']
 WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
 Columns = Literal[2, 3, 4]
 
@@ -57,6 +57,19 @@ class BaseWidget(TypedDict, total=False):
 class ButtonWidget(BaseWidget, total=False):
     icon: str
     action: ActionPayload   # obrigatório para button
+
+
+class ButtonItem(TypedDict, total=False):
+    label: str              # obrigatório
+    icon: str
+    sublabel: str
+    action: ActionPayload   # obrigatório — command DEVE existir no command_registry
+    accent: str
+
+
+class ButtonGridWidget(BaseWidget, total=False):
+    buttons: list[ButtonItem]  # obrigatório — deck estilo Stream Deck (botões nativos)
+    columns: int               # colunas internas do deck (2|3|4); ausente = deriva da contagem
 
 
 class SliderWidget(BaseWidget, total=False):
@@ -140,7 +153,7 @@ class SystemMonitorWidget(BaseWidget, total=False):
 
 
 # Union — qualquer widget válido
-Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
+Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
 
 
 # ---------------------------------------------------------------------------

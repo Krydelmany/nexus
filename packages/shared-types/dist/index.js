@@ -16,6 +16,7 @@ export const WIDGET_SIZE_DIMENSIONS = {
 // Tamanho padrão por tipo de widget
 export const DEFAULT_WIDGET_SIZE = {
     button: 'small',
+    button_grid: 'large',
     stat: 'small',
     timer: 'small',
     text: 'small',

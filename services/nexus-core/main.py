@@ -1,6 +1,6 @@
 import socketio
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api_routes import register_api_routes
@@ -10,6 +10,8 @@ from plugins import AVAILABLE_PLUGINS
 from runtime import create_lifespan
 from socket_handlers import register_socket_handlers
 from layout_ops import register_plugins
+from command_registry import build_command_registry
+from nexus_auth import allowed_origins, require_token
 
 logger = setup_logger()
 
@@ -20,19 +22,31 @@ for PluginClass in AVAILABLE_PLUGINS:
     plugins[plugin_instance.namespace] = plugin_instance
     logger.info(f"Loaded Plugin: {plugin_instance.namespace}")
 
-sio = socketio.AsyncServer(cors_allowed_origins='*', async_mode='asgi')
+sio = socketio.AsyncServer(cors_allowed_origins=allowed_origins(), async_mode='asgi')
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
 
 # Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
 register_plugins(ctx)
 
-# Create a FastAPI app and SocketIO server
-app = FastAPI(title="Nexus Core", lifespan=create_lifespan(sio, ctx))
+# Agrega os comandos chamáveis (get_actions) num registro único — fonte de verdade
+# para a IA e a validação, evitando botões ligados a comandos inexistentes.
+_command_registry = build_command_registry(plugins)
+logger.info(f"Command registry: {len(_command_registry)} comandos — {sorted(_command_registry)}")
 
-# Enable CORS for the REST endpoints
+# Create a FastAPI app and SocketIO server.
+# require_token é dependency GLOBAL: roda em toda rota /api. Quando NEXUS_API_TOKEN
+# não está definido, ela sempre passa (zero impacto no dev local).
+app = FastAPI(
+    title="Nexus Core",
+    lifespan=create_lifespan(sio, ctx),
+    dependencies=[Depends(require_token)],
+)
+
+# CORS restrito por env (default: localhost dev). CORSMiddleware fica por fora,
+# então respostas 401 do token ainda recebem os headers CORS corretos.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

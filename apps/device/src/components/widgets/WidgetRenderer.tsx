@@ -1,6 +1,7 @@
 import type { Widget, ActionPayload, HtmlWidget as HtmlWidgetType } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import { ButtonWidget } from './ButtonWidget'
+import { ButtonGridWidget } from './ButtonGridWidget'
 import { SliderWidget } from './SliderWidget'
 import { TextWidget } from './TextWidget'
 import { TimerWidget } from './TimerWidget'
@@ -54,6 +55,8 @@ export function WidgetRenderer({
     switch (widget.type) {
       case 'button':
         return <ButtonWidget widget={widget} onAction={onAction} />
+      case 'button_grid':
+        return <ButtonGridWidget widget={widget} onAction={onAction} />
       case 'slider':
         return <SliderWidget widget={widget} onAction={onAction} />
       case 'text':

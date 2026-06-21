@@ -36,8 +36,9 @@ def list_skins(widget_type: str | None = None) -> list[dict]:
     ]
 
 
-def save_skin(name: str, widget_type: str, html: str) -> dict:
-    """Saves a new skin entry. Returns the metadata (without html)."""
+def save_skin(name: str, widget_type: str, html: str, description: str | None = None) -> dict:
+    """Saves a new skin entry. Returns the metadata (without html).
+    `description` captures the user prompt that originated the skin (when available)."""
     skins = _load_raw()
     entry = {
         "id": f"skin_{uuid.uuid4().hex[:8]}",
@@ -46,6 +47,8 @@ def save_skin(name: str, widget_type: str, html: str) -> dict:
         "html": html,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if description:
+        entry["description"] = description
     skins.append(entry)
     _write(skins)
     return {k: v for k, v in entry.items() if k != "html"}

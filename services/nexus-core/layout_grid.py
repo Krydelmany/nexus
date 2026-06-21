@@ -12,14 +12,21 @@ import copy
 # Constantes
 # ---------------------------------------------------------------------------
 
-# Tamanho padrão por tipo de widget
+# Tamanho padrão por tipo de widget.
+# DEVE espelhar DEFAULT_WIDGET_SIZE em packages/shared-types/src/index.ts —
+# se divergir, widgets sem 'size' explícito (ex: system_monitor/html do plugin)
+# caem no fallback 'small', renderizam apertados e quebram a matemática do grid.
 DEFAULT_WIDGET_SIZES: dict[str, str] = {
-    'button': 'small',
-    'stat': 'small',
-    'timer': 'small',
-    'text': 'small',
-    'slider': 'medium',
-    'media_player': 'medium',
+    'button':         'small',
+    'button_grid':    'large',
+    'stat':           'small',
+    'timer':          'small',
+    'text':           'small',
+    'slider':         'medium',
+    'media_player':   'medium',
+    'html':           'medium',
+    'system_monitor': 'medium',
+    'pomodoro':       'large',
 }
 
 # Dimensões de cada tamanho (cols, rows)
@@ -191,6 +198,76 @@ def normalize_widget_positions(layout: dict) -> dict:
         temp_layout['widgets'].append(widget)
 
     layout['widgets'] = temp_layout['widgets']
+    return layout
+
+
+def compact_layout(layout: dict) -> dict:
+    """
+    Aplica "gravidade" ao grid: reempacota os widgets para cima/esquerda,
+    eliminando lacunas — igual à tela de apps do Android/Samsung. Ao diminuir
+    ou remover um widget, os demais sobem/encostam para preencher o espaço livre.
+
+    Mantém a ordem de leitura atual (linha → coluna) como ordem de empacotamento,
+    apenas reescrevendo gridColumn/gridRow de cada widget para a primeira posição
+    livre, varrendo de cima para baixo, da esquerda para a direita. O grid cresce
+    em linhas conforme necessário. Widgets sem posição vão ao fim, preservando a
+    ordem do array.
+
+    Não muta o layout original — retorna uma cópia compactada.
+    """
+    layout = copy.deepcopy(layout)
+    columns = layout.get('columns', DEFAULT_COLUMNS)
+    widgets = layout.get('widgets', [])
+    if not widgets:
+        return layout
+
+    # Ordem de empacotamento = ordem de leitura visual atual.
+    # Posicionados primeiro (por linha, depois coluna); não-posicionados ao fim,
+    # preservando a ordem do array (índice como desempate estável).
+    def _pack_key(pair: tuple) -> tuple:
+        idx, w = pair
+        row, col = w.get('gridRow'), w.get('gridColumn')
+        if row is None or col is None:
+            return (1, idx, idx)
+        return (0, row, col)
+
+    pack_order = [w for _, w in sorted(enumerate(widgets), key=_pack_key)]
+
+    occupied: list[list[bool]] = []
+
+    def _fits(col: int, row: int, cspan: int, rspan: int) -> bool:
+        while len(occupied) < row + rspan:
+            occupied.append([False] * columns)
+        return all(
+            not occupied[r][c]
+            for r in range(row, row + rspan)
+            for c in range(col, col + cspan)
+        )
+
+    max_row = 0
+    for w in pack_order:
+        cspan, rspan = get_size_dimensions(get_widget_size(w))
+        cspan = max(1, min(cspan, columns))
+        rspan = max(1, rspan)
+
+        row = 0
+        while True:
+            placed = False
+            for col in range(columns - cspan + 1):
+                if _fits(col, row, cspan, rspan):
+                    for r in range(row, row + rspan):
+                        for c in range(col, col + cspan):
+                            occupied[r][c] = True
+                    w['gridColumn'] = col
+                    w['gridRow'] = row
+                    max_row = max(max_row, row + rspan)
+                    placed = True
+                    break
+            if placed:
+                break
+            row += 1
+
+    layout['rows'] = max(max_row, DEFAULT_ROWS)
     return layout
 
 

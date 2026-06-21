@@ -6,7 +6,7 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro';
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro';
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
@@ -22,6 +22,18 @@ export interface ButtonWidget extends BaseWidget {
     type: 'button';
     icon?: string;
     action: ActionPayload;
+}
+export interface ButtonItem {
+    label: string;
+    icon?: string;
+    sublabel?: string;
+    action: ActionPayload;
+    accent?: string;
+}
+export interface ButtonGridWidget extends BaseWidget {
+    type: 'button_grid';
+    buttons: ButtonItem[];
+    columns?: 2 | 3 | 4;
 }
 export interface SliderWidget extends BaseWidget {
     type: 'slider';
@@ -110,7 +122,7 @@ export interface SystemMonitorWidget extends BaseWidget {
     display_fields?: SystemMonitorField[];
     _skin_html?: string;
 }
-export type Widget = ButtonWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget;
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;

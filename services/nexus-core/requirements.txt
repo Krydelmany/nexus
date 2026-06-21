@@ -11,3 +11,8 @@ psutil==6.1.1
 
 # AI (Gemini)
 google-genai==1.64.0
+
+# Sandbox de código dinâmico (ai_dynamic / ast_sandbox)
+# Camada 2 da validação: reescreve a AST e restringe capacidades em runtime.
+# Importado no startup via plugins/__init__.py — sem ele o backend não sobe.
+RestrictedPython==8.1

@@ -39,6 +39,13 @@ class TimerPlugin(BasePlugin):
             }
         }
 
+    def get_actions(self) -> list[dict]:
+        # scope='instance': operam sobre o {widget_state} do timer-alvo (ver TimerWidget.tsx).
+        return [
+            {'action': 'toggle', 'label': 'Iniciar / Pausar timer', 'scope': 'instance'},
+            {'action': 'reset',  'label': 'Resetar timer',          'scope': 'instance'},
+        ]
+
     async def execute(self, action: str, args: dict) -> dict:
         self.logger.info(f"TimerPlugin executing -> Action: {action} | Args: {args}")
 

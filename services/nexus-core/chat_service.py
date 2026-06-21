@@ -11,6 +11,7 @@ from llm_trace import write_trace
 from widget_models import validate_widget
 from user_profile_store import get_active_profile
 from risk import classify_risk, is_auto_approved
+from command_registry import find_invalid_commands
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +47,75 @@ def _log_layout_state(
     )
 
 
+def _latest_user_prompt(history: list[dict]) -> str | None:
+    """Última mensagem do usuário no histórico — usada como descrição em apply_skin."""
+    for msg in reversed(history or []):
+        if msg.get('role') == 'user':
+            content = msg.get('content')
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+    return None
+
+
+def _record_llm_call(
+    *,
+    history: list[dict],
+    layout_context_sent: str,
+    function_calls: list[dict],
+    text_response: str | None,
+    ops_log: list[dict],
+    auto_approve: bool | None,
+    risk_level: str | None,
+    operation: str | None,
+    plugin_namespace: str | None,
+    action: str | None,
+    t_llm_ms: int,
+    t_plugin_ms: int,
+    tokens_in: int,
+    tokens_out: int,
+    user_profile_id: str | None,
+    widget_count: int,
+) -> None:
+    """
+    Ponto ÚNICO de telemetria do pipeline LLM: trace legível (`llm_trace`) +
+    evento `llm_call` de métricas. Usado pelos dois caminhos (stream e não-stream)
+    para garantir que ambos produzam os mesmos dados — antes, o stream não gravava
+    nada e a defesa do TCC ficava sem números no fluxo realmente usado.
+
+    `t_total_ms = t_llm_ms + t_plugin_ms` (custo do pipeline, sem overhead de HTTP).
+    """
+    t_total_ms = t_llm_ms + t_plugin_ms
+    write_trace(
+        history=history,
+        layout_context_sent=layout_context_sent,
+        function_calls=function_calls,
+        text_response=text_response,
+        ops_log=ops_log,
+        auto_approve=auto_approve,
+        risk_level=risk_level,
+        t_llm_ms=t_llm_ms,
+        t_total_ms=t_total_ms,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        user_profile_id=user_profile_id,
+    )
+    log_event(
+        'llm_call',
+        t_llm_ms=t_llm_ms,
+        t_plugin_ms=t_plugin_ms,
+        t_total_ms=t_total_ms,
+        plugin=plugin_namespace,
+        action=action,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        auto_approve=auto_approve,
+        risk_level=risk_level,
+        operation=operation,
+        user_profile_id=user_profile_id,
+        widget_count=widget_count,
+    )
+
+
 @dataclass
 class _FunctionCallResult:
     """Resultado acumulado da execução do loop de function calls."""
@@ -63,6 +133,7 @@ async def _execute_function_calls(
     ctx: NexusContext,
     working_layout: dict,
     user_profile_id: str | None = None,
+    user_prompt: str | None = None,
 ) -> _FunctionCallResult:
     """
     Itera sobre todos os function calls retornados pelo LLM e executa cada um.
@@ -122,6 +193,11 @@ async def _execute_function_calls(
                         ))
                         continue
 
+            # Carimba a última prompt do usuário em apply_skin (vira description
+            # se a skin for salva depois). Server-side: independe do LLM.
+            if action == 'apply_skin' and args.get('skin_html') and user_prompt and 'source_prompt' not in args:
+                args = {**args, 'source_prompt': user_prompt}
+
             # change_weather_city é assíncrono (chama o plugin internamente)
             if action == 'change_weather_city':
                 op_result = await change_weather_city(args, layout=result.working_layout, plugins=ctx.plugins)
@@ -177,6 +253,10 @@ async def _execute_function_calls(
             result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error=error_msg))
             continue
 
+        # Aviso não-fatal do plugin (ex: HTML com comandos mortos) — surfaça ao usuário.
+        if plugin_result.get('warning'):
+            result.text_additions.append(f"⚠️ {plugin_result['warning']}")
+
         new_widgets = plugin_result.get('widgets') or (
             [plugin_result['widget']] if plugin_result.get('widget') else []
         )
@@ -188,10 +268,21 @@ async def _execute_function_calls(
             for w in new_widgets:
                 try:
                     validate_widget(w, origin=f'{namespace}.{action}')
-                    valid_widgets.append(w)
                 except ValueError as exc:
                     ctx.logger.error(f'validate_widget falhou: {exc}')
                     result.text_additions.append(f'⚠️ Plugin {namespace} retornou widget inválido.')
+                    continue
+                # Validação de fronteira: botões não podem apontar para comandos inexistentes
+                # (defesa em profundidade — o plugin controls já valida, mas qualquer
+                # caminho que produza widgets com ação passa por aqui).
+                bad_cmds = find_invalid_commands(w)
+                if bad_cmds:
+                    ctx.logger.warning(f'Widget com comandos inexistentes {bad_cmds} — descartado ({namespace}.{action})')
+                    result.text_additions.append(
+                        f"⚠️ Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
+                    )
+                    continue
+                valid_widgets.append(w)
             new_widgets = valid_widgets
 
         if new_widgets:
@@ -241,7 +332,10 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     t_llm_ms = action_data.get('t_llm_ms') or int((time.perf_counter() - t_llm_start) * 1000)
 
     if action_data.get('status') != 'success':
-        return {'error': action_data.get('message', 'Unknown error')}
+        error_msg = action_data.get('message', 'Unknown error')
+        log_event('llm_call', t_llm_ms=t_llm_ms, t_total_ms=t_llm_ms,
+                  error=error_msg, user_profile_id=user_profile_id)
+        return {'error': error_msg}
 
     text_response = action_data.get('text_response')
     fc_list = action_data.get('function_calls') or []
@@ -249,24 +343,29 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
 
     # Retorno antecipado: LLM respondeu apenas com texto, sem tool calls
     if not fc_list:
-        write_trace(
+        _record_llm_call(
             history=history,
             layout_context_sent=layout_context_sent,
             function_calls=[],
             text_response=text_response,
             ops_log=[],
             auto_approve=None,
+            risk_level=None,
+            operation=None,
+            plugin_namespace=None,
+            action=None,
             t_llm_ms=t_llm_ms,
-            t_total_ms=t_llm_ms,
+            t_plugin_ms=0,
             tokens_in=action_data.get('tokens_in', 0),
             tokens_out=action_data.get('tokens_out', 0),
             user_profile_id=user_profile_id,
+            widget_count=len((ctx.current_layout or {}).get('widgets', [])),
         )
         return {'status': 'success', 'text_response': text_response}
 
     # 2. Executa todos os function calls
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id)
+    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
     # 3. Monta o texto final (resposta do LLM + warnings/erros acumulados no loop)
     all_text_parts = [text_response] + exec_result.text_additions
@@ -277,44 +376,46 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         'status': 'success',
         'text_response': full_text,
         **exec_result.extra_payload,
-        '_metrics': {
-            't_llm_ms': t_llm_ms,
-            't_plugin_ms': exec_result.t_plugin_ms,
-            'tokens_in': action_data.get('tokens_in', 0),
-            'tokens_out': action_data.get('tokens_out', 0),
-            'user_profile_id': user_profile_id,
-        },
     }
 
     # 5. Adiciona layout resultante e decisão de aprovação (apenas se houve operações)
+    auto_approve: bool | None = None
+    risk_level_str: str | None = None
+    operation: str | None = None
     if exec_result.ops_performed:
-        final_op = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else 'compound'
+        operation = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else 'compound'
         risk_level = classify_risk(
             exec_result.ops_performed,
             plugin_namespace=exec_result.extra_payload.get('plugin_namespace'),
         )
+        auto_approve = is_auto_approved(risk_level)
+        risk_level_str = risk_level.value
         result_payload.update({
-            'operation': final_op,
+            'operation': operation,
             'operation_summary': exec_result.last_summary,
             'resulting_layout': {'version': '1.0', 'layout': exec_result.working_layout},
-            'auto_approve': is_auto_approved(risk_level),
-            'risk_level': risk_level.value,
+            'auto_approve': auto_approve,
+            'risk_level': risk_level_str,
         })
 
-    # 6. Registra trace do pipeline LLM
-    write_trace(
+    # 6. Telemetria unificada (trace legível + evento llm_call)
+    _record_llm_call(
         history=history,
         layout_context_sent=layout_context_sent,
         function_calls=fc_list,
         text_response=text_response,
         ops_log=exec_result.ops_log,
-        auto_approve=result_payload.get('auto_approve'),
-        risk_level=result_payload.get('risk_level'),
+        auto_approve=auto_approve,
+        risk_level=risk_level_str,
+        operation=operation,
+        plugin_namespace=exec_result.extra_payload.get('plugin_namespace'),
+        action=exec_result.extra_payload.get('action'),
         t_llm_ms=t_llm_ms,
-        t_total_ms=t_llm_ms + exec_result.t_plugin_ms,
+        t_plugin_ms=exec_result.t_plugin_ms,
         tokens_in=action_data.get('tokens_in', 0),
         tokens_out=action_data.get('tokens_out', 0),
         user_profile_id=user_profile_id,
+        widget_count=len(exec_result.working_layout.get('widgets', [])),
     )
 
     return result_payload
@@ -341,6 +442,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
     action_data: dict | None = None
     active_profile = get_active_profile(ctx.user_profile_state)
     user_profile_id = active_profile.get('id') if active_profile else None
+    t_start = time.perf_counter()
 
     # 1. Consome o stream do LLM (com perfil ativo, se houver)
     async for chunk in stream_llm_response(
@@ -354,18 +456,50 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
         elif chunk["type"] == "complete":
             action_data = chunk["result"]
         elif chunk["type"] == "error":
+            # Erro do LLM (timeout/503) também precisa de telemetria — senão a taxa
+            # de falha do caminho principal fica invisível nas métricas.
+            log_event('llm_call', t_total_ms=int((time.perf_counter() - t_start) * 1000),
+                      error=chunk["content"], user_profile_id=user_profile_id)
             yield _sse("error", {"content": chunk["content"]})
             return
 
     if not action_data or action_data.get("status") != "success":
-        yield _sse("error", {"content": action_data.get("message", "Erro na resposta do LLM") if action_data else "Sem resposta"})
+        error_msg = action_data.get("message", "Erro na resposta do LLM") if action_data else "Sem resposta"
+        log_event('llm_call', t_total_ms=int((time.perf_counter() - t_start) * 1000),
+                  error=error_msg, user_profile_id=user_profile_id)
+        yield _sse("error", {"content": error_msg})
         return
+
+    # Telemetria do LLM agora disponível no chunk 'complete' (ver llm.stream_llm_response)
+    t_llm_ms = action_data.get("t_llm_ms", 0)
+    tokens_in = action_data.get("tokens_in", 0)
+    tokens_out = action_data.get("tokens_out", 0)
+    layout_context_sent = action_data.get("layout_context_sent", "")
+    text_response = accumulated_text or action_data.get("text_response")
 
     fc_list = action_data.get("function_calls") or []
 
     # Apenas texto — retorna imediatamente
     if not fc_list:
-        yield _sse("complete", {"result": {"status": "success", "text_response": accumulated_text or action_data.get("text_response")}})
+        _record_llm_call(
+            history=history,
+            layout_context_sent=layout_context_sent,
+            function_calls=[],
+            text_response=text_response,
+            ops_log=[],
+            auto_approve=None,
+            risk_level=None,
+            operation=None,
+            plugin_namespace=None,
+            action=None,
+            t_llm_ms=t_llm_ms,
+            t_plugin_ms=0,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            user_profile_id=user_profile_id,
+            widget_count=len((ctx.current_layout or {}).get("widgets", [])),
+        )
+        yield _sse("complete", {"result": {"status": "success", "text_response": text_response}})
         return
 
     # 2. Sinaliza quais plugins estão sendo executados
@@ -374,7 +508,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     # 3. Executa os function calls (mesma lógica do process_chat_request)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id)
+    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
     # 4. Monta o payload final
     all_text_parts = ([accumulated_text] if accumulated_text else []) + exec_result.text_additions
@@ -386,18 +520,43 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
         **exec_result.extra_payload,
     }
 
+    auto_approve: bool | None = None
+    risk_level_str: str | None = None
+    operation: str | None = None
     if exec_result.ops_performed:
-        final_op = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else "compound"
+        operation = exec_result.ops_performed[-1] if len(exec_result.ops_performed) == 1 else "compound"
         risk_level = classify_risk(
             exec_result.ops_performed,
             plugin_namespace=exec_result.extra_payload.get("plugin_namespace"),
         )
+        auto_approve = is_auto_approved(risk_level)
+        risk_level_str = risk_level.value
         result_payload.update({
-            "operation": final_op,
+            "operation": operation,
             "operation_summary": exec_result.last_summary,
             "resulting_layout": {"version": "1.0", "layout": exec_result.working_layout},
-            "auto_approve": is_auto_approved(risk_level),
-            "risk_level": risk_level.value,
+            "auto_approve": auto_approve,
+            "risk_level": risk_level_str,
         })
+
+    # 5. Telemetria unificada (mesmo helper do caminho não-stream)
+    _record_llm_call(
+        history=history,
+        layout_context_sent=layout_context_sent,
+        function_calls=fc_list,
+        text_response=text_response,
+        ops_log=exec_result.ops_log,
+        auto_approve=auto_approve,
+        risk_level=risk_level_str,
+        operation=operation,
+        plugin_namespace=exec_result.extra_payload.get("plugin_namespace"),
+        action=exec_result.extra_payload.get("action"),
+        t_llm_ms=t_llm_ms,
+        t_plugin_ms=exec_result.t_plugin_ms,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        user_profile_id=user_profile_id,
+        widget_count=len(exec_result.working_layout.get("widgets", [])),
+    )
 
     yield _sse("complete", {"result": result_payload})

@@ -19,6 +19,7 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
+    'gemini-3.5-flash': '3.5 Flash',
     'gemini-3.1-pro-preview': '3.1 Pro',
     'gemini-3.1-pro-preview-customtools': '3.1 Pro (Tools)',
     'gemini-3.1-flash-lite-preview': '3.1 Flash Lite',
@@ -568,9 +569,12 @@ async def stream_llm_response(
 
     accumulated_text = ""
     accumulated_fc: list[dict] = []
+    tokens_in = 0
+    tokens_out = 0
 
     _STREAM_TIMEOUT = 90.0  # segundos — timeout para o Gemini iniciar o stream
 
+    t0 = time.perf_counter()
     try:
         stream = await asyncio.wait_for(
             client.aio.models.generate_content_stream(
@@ -588,6 +592,12 @@ async def stream_llm_response(
             timeout=_STREAM_TIMEOUT,
         )
         async for chunk in stream:
+            # usage_metadata costuma vir no chunk final (às vezes sem candidates) —
+            # capturar antes do early-continue. Mantém o último valor não-zero.
+            usage = getattr(chunk, 'usage_metadata', None)
+            if usage:
+                tokens_in = getattr(usage, 'prompt_token_count', 0) or tokens_in
+                tokens_out = getattr(usage, 'candidates_token_count', 0) or tokens_out
             if not chunk.candidates:
                 continue
             content = chunk.candidates[0].content
@@ -622,6 +632,7 @@ async def stream_llm_response(
             yield {"type": "error", "content": err_str}
         return
 
+    t_llm_ms = int((time.perf_counter() - t0) * 1000)
     yield {
         "type": "complete",
         "result": {
@@ -629,5 +640,8 @@ async def stream_llm_response(
             "text_response": accumulated_text or None,
             "function_calls": accumulated_fc,
             "layout_context_sent": layout_context,
+            "t_llm_ms": t_llm_ms,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
         },
     }

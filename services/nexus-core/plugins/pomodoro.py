@@ -118,6 +118,14 @@ class PomodoroPlugin(BasePlugin):
     def get_widget_sizes(self) -> dict:
         return {"default": "large"}
 
+    def get_actions(self) -> list[dict]:
+        # scope='instance': operam sobre o {widget_state} do pomodoro-alvo.
+        return [
+            {'action': 'toggle', 'label': 'Iniciar / Pausar pomodoro', 'scope': 'instance'},
+            {'action': 'skip',   'label': 'Pular fase',                'scope': 'instance'},
+            {'action': 'reset',  'label': 'Resetar fase',              'scope': 'instance'},
+        ]
+
     async def execute(self, action: str, args: dict) -> dict:
         self.logger.info(f"PomodoroPlugin executing -> Action: {action} | Args: {args}")
 

@@ -11,6 +11,7 @@ interface SkinMeta {
   widget_type: string
   created_at: string
   html_length: number
+  description?: string  // prompt usado na criação (captura automática server-side)
 }
 
 type FilterKey = 'all' | 'media_player' | 'system_monitor'
@@ -66,14 +67,131 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: string })
   )
 }
 
+// Preview em tamanho real (sem scale) — usado no modal de detalhe.
+function SkinPreviewLarge({ html, widgetType }: { html: string; widgetType: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [ready, setReady] = useState(false)
+  const W = 760
+  const H = widgetType === 'system_monitor' ? 380 : 280
+
+  useEffect(() => {
+    if (!ready) return
+    const start = performance.now()
+    const send = () => iframeRef.current?.contentWindow?.postMessage(sampleMessage(widgetType, performance.now() - start), '*')
+    send()
+    const id = setInterval(send, 500)
+    return () => clearInterval(id)
+  }, [ready, widgetType])
+
+  return (
+    <div style={{ width: W, height: H, maxWidth: '100%', borderRadius: 12, overflow: 'hidden', background: '#0c0c0e', boxShadow: '0 8px 32px rgba(0,0,0,0.5)' }}>
+      <iframe
+        ref={iframeRef}
+        srcDoc={buildSkinSrcDoc(html, W, H)}
+        onLoad={() => setReady(true)}
+        sandbox="allow-scripts"
+        width={W}
+        height={H}
+        title="skin preview large"
+        style={{ border: 'none', display: 'block', width: '100%', height: '100%' }}
+      />
+    </div>
+  )
+}
+
+function SkinDetailModal({ skin, html, T, onClose }: {
+  skin: SkinMeta; html: string | undefined; T: Theme; onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const accent = T[TYPE_ACCENT[skin.widget_type] ?? 'violet'] as string
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)',
+        backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 100, padding: 24,
+        animation: 'msgIn 220ms cubic-bezier(0.16,1,0.3,1) both',
+      }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        className="nexus-scroll"
+        style={{
+          background: T.s1, border: `1px solid ${T.border}`, borderRadius: 16,
+          maxWidth: 840, width: '100%', maxHeight: '90vh', overflowY: 'auto',
+          padding: 22, display: 'flex', flexDirection: 'column', gap: 16,
+          boxShadow: '0 12px 64px rgba(0,0,0,0.6)',
+        }}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: accent, boxShadow: `0 0 7px ${accent}`, flexShrink: 0 }} />
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skin.name}</h2>
+              <span style={{ fontSize: 9, fontFamily: T.mono, padding: '2px 7px', borderRadius: 5, background: `${accent}18`, color: accent, border: `1px solid ${accent}30`, flexShrink: 0 }}>
+                {TYPE_LABEL[skin.widget_type] ?? skin.widget_type}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: T.t3, fontFamily: T.mono }}>
+              <span>{fmtDate(skin.created_at)}</span>
+              <span style={{ color: T.t4 }}>·</span>
+              <span>{(skin.html_length / 1024).toFixed(1)} KB</span>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            title="Fechar (ESC)"
+            style={{ width: 30, height: 30, borderRadius: 8, background: T.s2, border: `1px solid ${T.border}`, color: T.t3, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 14 }}
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Preview em tamanho real */}
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          {html
+            ? <SkinPreviewLarge html={html} widgetType={skin.widget_type} />
+            : <div style={{ padding: 40, color: T.t4, fontSize: 12 }}>carregando preview…</div>}
+        </div>
+
+        {/* Prompt da criação */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 10, color: T.t3, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Prompt da criação</span>
+          {skin.description
+            ? <p style={{
+                margin: 0, fontSize: 12, color: T.t2, lineHeight: 1.6, whiteSpace: 'pre-wrap',
+                background: T.s2, border: `1px solid ${T.border}`, borderLeft: `3px solid ${accent}`,
+                borderRadius: 10, padding: '12px 14px', fontFamily: T.mono,
+              }}>
+                "{skin.description}"
+              </p>
+            : <p style={{ margin: 0, fontSize: 11, color: T.t4, fontStyle: 'italic' }}>
+                Sem prompt registrado para esta skin (skins salvas antes desta versão não capturaram a origem).
+              </p>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function fmtDate(iso: string): string {
   try { return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }) }
   catch { return iso }
 }
 
-function SkinCard({ skin, html, target, onApply, onDelete, T, delay }: {
+function SkinCard({ skin, html, target, onApply, onDelete, onSelect, T, delay }: {
   skin: SkinMeta; html: string | undefined; target: Widget | undefined
-  onApply: (s: SkinMeta) => void; onDelete: (s: SkinMeta) => void; T: Theme; delay: number
+  onApply: (s: SkinMeta) => void; onDelete: (s: SkinMeta) => void; onSelect: (s: SkinMeta) => void
+  T: Theme; delay: number
 }) {
   const [confirmDel, setConfirmDel] = useState(false)
   const [applied, setApplied] = useState(false)
@@ -87,11 +205,16 @@ function SkinCard({ skin, html, target, onApply, onDelete, T, delay }: {
   }
 
   return (
-    <div className="widget-card" style={{
-      background: T.s1, border: `1px solid ${T.border}`, borderRadius: 12,
-      padding: 12, display: 'flex', flexDirection: 'column', gap: 10,
-      animation: 'msgIn 460ms cubic-bezier(0.16,1,0.3,1) both', animationDelay: `${delay}ms`,
-    }}>
+    <div
+      className="widget-card"
+      onClick={() => onSelect(skin)}
+      title="Ver em tamanho real"
+      style={{
+        background: T.s1, border: `1px solid ${T.border}`, borderRadius: 12,
+        padding: 12, display: 'flex', flexDirection: 'column', gap: 10,
+        animation: 'msgIn 460ms cubic-bezier(0.16,1,0.3,1) both', animationDelay: `${delay}ms`,
+        cursor: 'pointer',
+      }}>
       {html
         ? <SkinPreview html={html} widgetType={skin.widget_type} />
         : <div style={{ height: previewHeight(skin.widget_type), borderRadius: 10, background: T.s3, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.t4, fontSize: 11 }}>carregando preview…</div>}
@@ -112,7 +235,7 @@ function SkinCard({ skin, html, target, onApply, onDelete, T, delay }: {
         <span>{(skin.html_length / 1024).toFixed(1)} KB</span>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
+      <div style={{ display: 'flex', gap: 8, marginTop: 2 }} onClick={e => e.stopPropagation()}>
         <button
           onClick={handleApply}
           disabled={!target || applied}
@@ -152,6 +275,7 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
   const [htmls, setHtmls] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<FilterKey>('all')
+  const [detail, setDetail] = useState<SkinMeta | null>(null)
 
   const fetchSkins = useCallback(async () => {
     try {
@@ -322,11 +446,21 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
               target={deviceWidgets.find(w => w.type === skin.widget_type)}
               onApply={applySkin}
               onDelete={deleteSkin}
+              onSelect={setDetail}
               T={T}
               delay={Math.min(i, 8) * 45}
             />
           ))}
         </div>
+      )}
+
+      {detail && (
+        <SkinDetailModal
+          skin={detail}
+          html={htmls[detail.id]}
+          T={T}
+          onClose={() => setDetail(null)}
+        />
       )}
     </div>
   )

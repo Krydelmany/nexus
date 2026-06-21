@@ -246,6 +246,61 @@ def test_change_columns_value_1_returns_error():
 
 
 # ---------------------------------------------------------------------------
+# Gravidade do grid — compactação automática após resize/remove
+# ---------------------------------------------------------------------------
+
+def test_resize_compacts_widget_below():
+    # Encolher um widget faz o de baixo subir para preencher a lacuna.
+    layout = make_layout(
+        make_widget('media', 'media_player', size='large', col=0, row=0),
+        make_widget('dolar', 'stat', size='medium', col=0, row=4),
+    )
+    result = apply_layout_operation(
+        'reorder_widget', {'widget_id': 'media', 'size': 'medium'}, layout=layout,
+    )
+    assert result['status'] == 'success'
+    assert get_widget(result, 'media')['gridRow'] == 0
+    assert get_widget(result, 'dolar')['gridRow'] == 1
+
+def test_remove_compacts_remaining_widgets():
+    layout = make_layout(
+        make_widget('w1', size='small', col=0, row=0),
+        make_widget('w2', size='small', col=1, row=0),
+        make_widget('w3', size='small', col=0, row=1),
+    )
+    result = apply_layout_operation('remove_widget', {'widget_id': 'w1'}, layout=layout)
+    assert result['status'] == 'success'
+    pos = {w['id']: (w['gridColumn'], w['gridRow']) for w in result['resulting_layout']['layout']['widgets']}
+    assert pos == {'w2': (0, 0), 'w3': (1, 0)}
+
+def test_pure_move_does_not_compact():
+    # Movimentação explícita (sem resize) respeita a posição escolhida.
+    layout = make_layout(
+        make_widget('w1', size='small', col=0, row=0),
+        make_widget('w2', size='small', col=1, row=0),
+    )
+    result = apply_layout_operation(
+        'reorder_widget', {'widget_id': 'w1', 'gridColumn': 0, 'gridRow': 1}, layout=layout,
+    )
+    assert result['status'] == 'success'
+    assert get_widget(result, 'w1')['gridRow'] == 1  # não foi puxado de volta
+
+def test_resize_with_move_compacts():
+    # size + coordenadas: redimensiona e ainda assim compacta o resto.
+    layout = make_layout(
+        make_widget('a', size='small', col=0, row=0),
+        make_widget('b', size='small', col=0, row=5),
+    )
+    result = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'a', 'size': 'medium', 'gridColumn': 0, 'gridRow': 0},
+        layout=layout,
+    )
+    assert result['status'] == 'success'
+    assert get_widget(result, 'b')['gridRow'] == 1
+
+
+# ---------------------------------------------------------------------------
 # swap_widgets
 # ---------------------------------------------------------------------------
 

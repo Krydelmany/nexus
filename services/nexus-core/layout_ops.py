@@ -1,6 +1,7 @@
 import copy
 import jsonpatch
 from nexus_context import NexusContext
+from command_registry import find_invalid_html_commands
 from layout_grid import (
     DEFAULT_WIDGET_SIZES,
     SIZE_DIMENSIONS,
@@ -13,6 +14,7 @@ from layout_grid import (
     find_free_slot,
     auto_position_widget,
     check_collision,
+    compact_layout,
     normalize_widget_positions,
     _resolve_position,
 )
@@ -147,7 +149,12 @@ def _handle_update_html(args: dict, layout: dict) -> dict:
 
   widgets[idx] = widget
   layout['widgets'] = widgets
-  return {'status': 'success', 'summary': f"Atualizando HTML de '{widget.get('label') or widget_id}'"}
+
+  summary = f"Atualizando HTML de '{widget.get('label') or widget_id}'"
+  dead = find_invalid_html_commands(html)
+  if dead:
+    summary += f" ⚠️ comandos inexistentes (botões não funcionam): {', '.join(dead)}"
+  return {'status': 'success', 'summary': summary}
 
 
 def _handle_remove(args: dict, layout: dict) -> dict:
@@ -299,6 +306,7 @@ def _handle_apply_skin(args: dict, layout: dict) -> dict:
   """Aplica ou remove um skin HTML em um widget media_player ou system_monitor."""
   widget_id = args.get('widget_id')
   skin_html = args.get('skin_html', '')
+  source_prompt = args.get('source_prompt')
 
   widgets = layout.get('widgets', [])
   _, widget = _find_widget_by_id(widgets, widget_id)
@@ -311,9 +319,12 @@ def _handle_apply_skin(args: dict, layout: dict) -> dict:
 
   if skin_html:
     widget['_skin_html'] = skin_html
+    if source_prompt:
+      widget['_skin_source_prompt'] = source_prompt
     summary = f"Skin aplicado em '{widget.get('label') or widget_id}'"
   else:
     widget.pop('_skin_html', None)
+    widget.pop('_skin_source_prompt', None)
     summary = f"Skin removido de '{widget.get('label') or widget_id}'"
 
   return {'status': 'success', 'summary': summary}
@@ -355,6 +366,29 @@ _OPERATION_HANDLERS: dict[str, callable] = {
   'rollback':           _handle_rollback,
 }
 
+def _should_compact(action: str, args: dict) -> bool:
+  """
+  Decide se a operação pode ter deixado lacunas que justificam reempacotar o grid
+  (gravidade da tela de apps do Android: widgets sobem/encostam para preencher
+  espaço livre).
+
+  Compactamos quando o tamanho, a contagem ou as colunas mudam — remoção,
+  redimensionamento e mudança de colunas. NÃO compactamos em movimentações
+  explícitas (gridColumn/gridRow, named/numeric position) nem em swap: nelas o
+  usuário escolheu a posição e ela deve ser respeitada.
+  """
+  if action in ('remove_widget', 'change_columns'):
+    return True
+  if action == 'reorder_widget':
+    # Redimensionamento (com ou sem mover). Movimentação pura não compacta.
+    return args.get('size') in SIZE_DIMENSIONS
+  if action == 'update_html_widget':
+    return bool(args.get('size'))
+  if action == 'update_widget':
+    # Patch que altera o size do widget.
+    return any(op.get('path') == '/size' for op in args.get('patch', []))
+  return False
+
 
 def apply_layout_operation(action: str, args: dict, layout: dict | None = None) -> dict:
   """
@@ -379,6 +413,11 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
 
   if result['status'] == 'error':
     return result
+
+  # Gravidade do grid: após remover/redimensionar/mudar colunas, reempacota os
+  # widgets para cima/esquerda eliminando lacunas — igual à tela de apps do Android.
+  if _should_compact(action, args):
+    layout_copy = compact_layout(layout_copy)
 
   return {
     'status': 'success',

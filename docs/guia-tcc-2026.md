@@ -1,6 +1,6 @@
 # Nexus — Guia Estratégico TCC 2026
 
-> **Defesa:** Novembro 2026 · **Entrega do relatório:** Outubro 2026  
+> **Defesa:** 2026 (a definir) · **Entrega do relatório:** a definir  
 > **Formato:** Relatório Técnico  
 > **Este documento:** síntese estratégica da conversa de orientação de abril/2026.  
 > Complementa `tcc.md`, `roadmap.md` e `debate-orientadores.md` — não os substitui.
@@ -38,10 +38,11 @@ Esta capacidade é sólida e funciona. Academicamente, precisa de justificativa 
 
 **Capacidade 2 — Geração de código executável com sandbox**
 
-Quando nenhum plugin existente resolve o pedido, o LLM gera código Python (função `generate()`) ou HTML/CSS/JS completo. O código passa por duas camadas de validação antes de qualquer execução:
+Quando nenhum plugin existente resolve o pedido, o LLM gera código Python (função `generate()`) ou HTML/CSS/JS completo. O código passa por camadas de validação e isolamento antes de qualquer execução:
 
 - **Camada AST:** `ast.parse()` + NodeVisitor analisa estaticamente o código, bloqueia imports proibidos, I/O, `exec()`, `eval()`
-- **Camada RestrictedPython:** execução em ambiente restrito com lista branca de globals
+- **Camada RestrictedPython:** reescreve a AST e restringe capacidades em runtime (lista branca de globals)
+- **Camada subprocesso:** `generate()` executa em um processo do SO separado, morto se exceder 3 s — mata loops infinitos / código CPU-bound
 
 Depois da validação, o usuário aprova no Desktop antes de o widget aparecer no device.
 
@@ -170,7 +171,7 @@ Esta frase:
 | Pergunta da banca | Resposta objetiva |
 |---|---|
 | "Por que não usar um sistema de regras?" | Regras cobrem os top-20 comandos previsíveis. O LLM cobre o que o desenvolvedor não antecipou — especialmente geração de código novo. Demonstrar com exemplo ao vivo. |
-| "O sandbox é realmente seguro?" | Não é 100% — nenhum sandbox é. São 3 camadas de mitigação (AST + RestrictedPython + aprovação humana). O paper CIBER (arXiv 2602.19547) valida esse padrão. |
+| "O sandbox é realmente seguro?" | Não é 100% — nenhum sandbox é. São 4 camadas de mitigação: AST estático + RestrictedPython (restringe capacidades) + subprocesso com `kill` no timeout (mata loops infinitos / CPU-bound) + aprovação humana. Limite honesto: o subprocesso limita *tempo*, não privilégio (roda como o mesmo usuário) — isolamento de SO real (container/seccomp) está fora do escopo. O paper CIBER (arXiv 2602.19547) valida esse padrão. |
 | "Qual é a latência real?" | Mostrar dados do `metrics.jsonl` — P50 e P95 da chamada ao LLM. É a diferença entre "achamos que funciona" e "medimos que funciona". |
 | "Como garantem que o LLM não faz algo errado?" | Operações destrutivas e código gerado sempre passam por aprovação humana. O sistema é explicitamente "LLM propõe, humano dispõe" para operações de risco. |
 | "Por que Gemini e não Claude ou GPT?" | Ver Seção 4.1 — justificativa técnica. |
@@ -209,7 +210,7 @@ Esta frase:
 | Testabilidade | Testável com esquemas fixos | Frágil (parser pode quebrar) |
 | Composição | Múltiplos tool calls por turno | Difícil coordenar múltiplas ações |
 
-### 4.4 Por que sandbox em 2 camadas (AST + RestrictedPython)?
+### 4.4 Por que sandbox em camadas (AST + RestrictedPython + subprocesso)?
 
 Código gerado por LLM não é código confiável. Um modelo pode alucinar:
 - Imports de bibliotecas que não existem
@@ -218,9 +219,11 @@ Código gerado por LLM não é código confiável. Um modelo pode alucinar:
 
 **Camada 1 (AST):** análise estática antes de qualquer execução. Bloqueia `import os`, `import sys`, `open()`, `exec()`, `eval()`. Custo: zero (não executa nada).
 
-**Camada 2 (RestrictedPython):** executa em sandbox com globals restritos + timeout de 3 segundos. Mata loops infinitos.
+**Camada 2 (RestrictedPython):** reescreve a AST e executa com globals restritos — restringe *capacidades* em runtime (atributos, builtins, imports). Não impõe limite de tempo por si só.
 
-**Camada 3 (humano):** nenhum código gerado vai ao device sem aprovação. É a defesa mais importante e a única infalível.
+**Camada 3 (subprocesso + timeout):** `generate()` roda em um processo do SO separado, morto (`kill`) se passar de 3 s. É isso que mata loops infinitos / código CPU-bound de verdade — uma thread (`asyncio.to_thread`) não pode ser interrompida, um processo sim. Limite honesto: o processo roda como o mesmo usuário, então limita *tempo*, não privilégio.
+
+**Camada 4 (humano):** nenhum código gerado vai ao device sem aprovação. É a defesa mais importante e a única infalível.
 
 Referência: CIBER (arXiv 2602.19547, AAAI 2025) — valida o padrão "LLM propõe + análise estática + aprovação humana" para execução segura de código gerado por IA.
 
@@ -264,7 +267,7 @@ O device (Pi) precisa receber atualizações em tempo real sem polling ativo. So
 
 ## 6. Cronograma — Abril a Outubro 2026
 
-*Defesa em novembro. Relatório entregue em outubro. Hoje: abril de 2026.*
+*Defesa e entrega do relatório: datas a definir. Hoje: junho de 2026.*
 
 ### Fase 1 — Maio e Junho: Estabilização e Coleta de Dados
 

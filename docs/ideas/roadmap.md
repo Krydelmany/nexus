@@ -1,5 +1,10 @@
+> ⚠️ **DOCUMENTO DE IDEIAS / EXPLORAÇÃO** — gerado em sessão de brainstorm (2026-03-24).
+> NÃO reflete o estado atual do código nem decisões batidas pela dupla. Este roadmap
+> **não está sendo seguido** — é um plano explorado em uma sessão, mantido só como referência.
+> Fonte de verdade: `docs/TCC_OVERVIEW.md` e `CLAUDE.md` (ver `docs/README.md`).
+
 # Nexus — Roadmap Acadêmico e Sprint Plan
-> TCC Engenharia da Computação · Defesa: Dezembro 2026 · Tempo disponível: ~8 meses
+> TCC Engenharia da Computação · Defesa: 2026 (a definir) · Tempo disponível: ~8 meses
 
 ---
 
@@ -204,7 +209,7 @@ Vocês já têm o sistema de métricas coletando `t_llm_ms`, `tokens_in`, `token
 
 ## 3. Sprint Plan
 
-**Formato:** Sprints de 2 semanas. Início: Abril 2026. Defesa: Dezembro 2026.
+**Formato:** Sprints de 2 semanas. Início: Abril 2026. Defesa: 2026 (a definir).
 **Total disponível:** ~36 semanas → 18 sprints possíveis. Usando 10 sprints (~20 semanas), deixando 16 semanas de buffer para imprevistos, monografia e preparação da defesa.
 
 ---

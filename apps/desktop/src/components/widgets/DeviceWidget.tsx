@@ -1,4 +1,4 @@
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget } from 'shared-types'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget } from 'shared-types'
 
 export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void }) {
   switch (widget.type) {
@@ -14,6 +14,8 @@ export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditC
       return <SliderWidgetPreview widget={widget} />
     case 'media_player':
       return <MediaPlayerPreview widget={widget} />
+    case 'button_grid':
+      return <ButtonGridPreview widget={widget} />
     case 'html':
       return <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} />
     case 'system_monitor':
@@ -25,6 +27,39 @@ export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditC
         </div>
       )
   }
+}
+
+function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
+  const buttons = widget.buttons ?? []
+  const columns = widget.columns ?? (buttons.length <= 4 ? 2 : buttons.length <= 9 ? 3 : 4)
+  return (
+    <div className="widget-card rounded-xl p-2 border h-full"
+      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
+      <div style={{
+        display: 'grid', height: '100%', gap: 6,
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        gridAutoRows: 'minmax(0, 1fr)',
+      }}>
+        {buttons.map((b, i) => (
+          <div key={i} style={{
+            display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 6,
+            padding: 8, borderRadius: 10, minWidth: 0, overflow: 'hidden',
+            background: 'linear-gradient(160deg, var(--surface-2) 0%, var(--surface-1) 100%)',
+            border: '1px solid rgba(255,255,255,0.06)',
+            borderLeft: `3px solid ${b.accent || 'var(--accent)'}`,
+          }}>
+            {b.icon && <span style={{ fontSize: 18, lineHeight: 1 }}>{b.icon}</span>}
+            <span style={{
+              color: 'var(--text-primary)', fontSize: 10, fontWeight: 600,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+            }}>
+              {b.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {

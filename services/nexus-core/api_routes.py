@@ -1,4 +1,3 @@
-import time
 from typing import Literal
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
@@ -245,7 +244,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
     html = widget.get('_skin_html', '')
     if not html:
       return {'status': 'error', 'message': 'Widget não possui skin ativa.'}
-    entry = save_skin(req.name, widget['type'], html)
+    description = widget.get('_skin_source_prompt')
+    entry = save_skin(req.name, widget['type'], html, description=description)
     return {'status': 'ok', 'skin': entry}
 
   @app.delete('/api/skins/{skin_id}')
@@ -351,30 +351,12 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/chat')
   async def process_chat(req: ChatRequest):
     ctx.logger.info(f'Received LLM chat history with {len(req.history)} messages')
-    t_start = time.perf_counter()
     try:
       history_dicts = [msg.model_dump() for msg in req.history]
-      result = await process_chat_request(history_dicts, ctx)
-
-      t_total_ms = int((time.perf_counter() - t_start) * 1000)
-      m = result.pop('_metrics', {})
-      log_event('llm_call',
-                t_llm_ms=m.get('t_llm_ms', 0),
-                t_plugin_ms=m.get('t_plugin_ms', 0),
-                t_total_ms=t_total_ms,
-                plugin=result.get('plugin_namespace'),
-                action=result.get('action'),
-                tokens_in=m.get('tokens_in', 0),
-                tokens_out=m.get('tokens_out', 0),
-                auto_approve=result.get('auto_approve'),
-                risk_level=result.get('risk_level'),
-                operation=result.get('operation'),
-                user_profile_id=m.get('user_profile_id'),
-                widget_count=len((ctx.current_layout or {}).get('widgets', [])))
-      return result
+      # Telemetria (evento llm_call + trace) é emitida dentro de process_chat_request,
+      # ponto único compartilhado com o caminho /api/chat/stream.
+      return await process_chat_request(history_dicts, ctx)
     except Exception as e:
       ctx.logger.error(f'Failed to process chat: {str(e)}')
-      log_event('llm_call',
-                t_total_ms=int((time.perf_counter() - t_start) * 1000),
-                error=str(e))
+      log_event('llm_call', error=str(e))
       return {'error': str(e)}

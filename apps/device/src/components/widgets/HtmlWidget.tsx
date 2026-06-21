@@ -59,6 +59,78 @@ const CSS_VARS = `
   --font-mono: 'JetBrains Mono', monospace;
 `
 
+/**
+ * Auto-fit injetado pelo HARNESS (não pelo LLM): mede o conteúdo REAL e aplica
+ * transform:scale(<1) quando ele excede o iframe, garantindo que NADA seja cortado
+ * — no pior caso o widget encolhe um pouco em vez de perder conteúdo.
+ *
+ * Pontos-chave (cada um cobre um jeito de a medição dar errado):
+ *  - Solta a altura do body (height:auto, overflow:visible) antes de medir: o body
+ *    gerado pelo LLM é fixo + overflow:hidden, o que ESCONDERIA o excesso da medição.
+ *  - expandScrollers(): neutraliza qualquer container com overflow auto/scroll. O
+ *    device é um painel de toque SEM rolagem — conteúdo "rolável" fica escondido pra
+ *    sempre. Não toca em overflow:hidden (decorativo: cantos arredondados, badges).
+ *  - Mede com alinhamento flex-start temporário porque scrollHeight não enxerga
+ *    overflow ACIMA do topo quando o body está centralizado (align-items:center).
+ *  - Se couber (scale==1): devolve o body ao original — preserva designs que
+ *    preenchem a altura via flex:1 / justify-content (não regride o que já estava ok).
+ *  - MutationObserver re-mede em conteúdo dinâmico (relógio, contador, lista); não
+ *    observa atributos para não reentrar com o nosso próprio transform.
+ */
+function autofitScript(w: number, h: number): string {
+  return `<script>
+(function () {
+  var W = ${w}, H = ${h};
+  var de = document.documentElement, b = document.body, B = b.style, raf = 0;
+  var ORIG = { h: B.height, ov: B.overflow };
+
+  try {
+    var bg = getComputedStyle(b).backgroundColor;
+    if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') de.style.background = bg;
+  } catch (e) {}
+
+  function expandScrollers() {
+    var n = b.querySelectorAll('*');
+    for (var i = 0; i < n.length; i++) {
+      var cs = getComputedStyle(n[i]);
+      if (/(auto|scroll)/.test(cs.overflowY + ' ' + cs.overflowX)) {
+        n[i].style.overflow = 'visible';
+        n[i].style.maxHeight = 'none';
+        n[i].style.flexShrink = '0';
+      }
+    }
+  }
+
+  function fit() {
+    raf = 0;
+    try {
+      expandScrollers();
+      B.transform = 'none';
+      B.height = 'auto'; B.overflow = 'visible';
+      var ai = B.alignItems, jc = B.justifyContent, ac = B.alignContent;
+      B.alignItems = 'flex-start'; B.justifyContent = 'flex-start'; B.alignContent = 'flex-start';
+      var sw = b.scrollWidth, sh = b.scrollHeight;
+      B.alignItems = ai; B.justifyContent = jc; B.alignContent = ac;
+      var s = Math.min(W / sw, H / sh, 1);
+      if (s < 1 && isFinite(s) && s > 0) {
+        B.transformOrigin = 'top center';
+        B.transform = 'scale(' + s + ')';
+      } else {
+        B.height = ORIG.h; B.overflow = ORIG.ov; B.transform = 'none';
+      }
+    } catch (e) {}
+  }
+
+  function schedule() { if (!raf) raf = requestAnimationFrame(fit); }
+  schedule();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+  window.addEventListener('load', schedule);
+  setTimeout(schedule, 150); setTimeout(schedule, 500);
+  try { new MutationObserver(schedule).observe(b, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+})();
+</script>`
+}
+
 function buildSrcDoc(html: string, w: number, h: number): string {
   return `<!DOCTYPE html>
 <html>
@@ -79,7 +151,7 @@ function buildSrcDoc(html: string, w: number, h: number): string {
     }
   </style>
 </head>
-<body>${html}</body>
+<body>${html}${autofitScript(w, h)}</body>
 </html>`
 }
 

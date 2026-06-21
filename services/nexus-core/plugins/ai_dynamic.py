@@ -11,22 +11,28 @@ Fluxo:
   6. Usuário aprova → widget salvo no layout com _dynamic_code persistido
   7. on_tick() re-executa generate() a cada _refresh_interval segundos
 
-Segurança:
-  - Validação em 2 camadas antes de qualquer execução
-  - Execução em thread isolada com timeout de 3s (asyncio.wait_for)
+Segurança (3 camadas — ver ast_sandbox.py):
+  - Validação estática em 2 camadas (AST + RestrictedPython) antes da execução
+  - Execução em SUBPROCESSO isolado com timeout de 3s — morto pelo SO se
+    estourar (mata loops infinitos / código CPU-bound de verdade)
   - Humano aprova antes de o widget aparecer no device
   - Em caso de erro no on_tick: widget congela no último valor + _dynamic_error
 """
 
-import asyncio
 import copy
 import uuid
 
 from metrics import log_event
 
 from .base import BasePlugin
-from ast_sandbox import validate, execute_generate
+from ast_sandbox import (
+    validate,
+    execute_generate_isolated,
+    SandboxTimeout,
+    SandboxError,
+)
 from widget_intent import coerce_size_for_intent, VALID_INTENTS
+from command_registry import find_invalid_html_commands
 
 
 class AiDynamicPlugin(BasePlugin):
@@ -63,7 +69,9 @@ class AiDynamicPlugin(BasePlugin):
                 "Use quando o usuário pedir um widget bonito, visual ou que nenhum tipo existente cobre "
                 "(calendário, relógio analógico, contador animado, gráfico de barras, progresso circular, etc.). "
                 "O HTML roda em iframe isolado (sandbox) — sem acesso ao sistema de arquivos ou rede. "
-                "Para enviar comandos ao device: window.parent.postMessage({command:'ns.action', args:{}}, '*'). "
+                "Para BOTÕES DE CONTROLE prefira controls_deck_create (deck nativo). Se mesmo assim "
+                "enviar comandos daqui, use window.parent.postMessage({command:'<comando REAL de "
+                "AVAILABLE COMMANDS>', args:{}}, '*') — 'ns.action' é só placeholder e NÃO executa nada. "
                 "OBRIGATÓRIO: use SOMENTE as CSS variables do Nexus design system para visual consistente. "
                 "NÃO use para mostrar temperatura (use weather), preços (use http_monitor), stats (use system_stats) ou timers (use timer)."
             ),
@@ -247,25 +255,17 @@ class AiDynamicPlugin(BasePlugin):
                 'message': f"Código rejeitado pelo sandbox: {violations_str}",
             }
 
-        # --- Primeira execução: obtém valor inicial ---
-        self.logger.info("[AI_DYNAMIC] Sandbox OK — executando generate() para valor inicial")
+        # --- Primeira execução: subprocesso isolado (Camada 3) ---
+        self.logger.info("[AI_DYNAMIC] Sandbox OK — executando generate() em subprocesso isolado")
 
         try:
-            initial_data = await asyncio.wait_for(
-                asyncio.to_thread(
-                    execute_generate,
-                    sandbox_result['compiled_code'],
-                    # Cópia dos globals: cada execução usa namespace isolado
-                    dict(sandbox_result['restricted_globals']),
-                ),
-                timeout=3.0,
-            )
-        except asyncio.TimeoutError:
+            initial_data = await execute_generate_isolated(code)
+        except SandboxTimeout:
             return {
                 'status': 'error',
                 'message': "Timeout: generate() não retornou em 3 segundos",
             }
-        except Exception as exc:
+        except SandboxError as exc:
             return {
                 'status': 'error',
                 'message': f"Erro ao executar generate(): {exc}",
@@ -393,7 +393,22 @@ class AiDynamicPlugin(BasePlugin):
         )
 
         self.logger.info(f"[AI_DYNAMIC] HTML widget criado: {widget_id} | size={size}")
-        return {'status': 'success', 'widget': widget}
+
+        result: dict = {'status': 'success', 'widget': widget}
+
+        # Validação híbrida: se o HTML referencia comandos que não existem (botões mortos,
+        # ex: o placeholder 'ns.action'), sinaliza ao usuário em vez de deixar a falha muda.
+        dead = find_invalid_html_commands(html)
+        if dead:
+            log_event('html_dead_commands', label=label, commands=dead)
+            self.logger.warning(f"[AI_DYNAMIC] HTML com comandos inexistentes: {dead}")
+            result['warning'] = (
+                "Atenção: este widget tem botões ligados a comandos que NÃO existem e não "
+                f"vão funcionar ({', '.join(dead)}). Para controles que funcionam de verdade, "
+                "peça um deck (ex: 'cria um deck de controle de mídia')."
+            )
+
+        return result
 
     # -----------------------------------------------------------------------
     # on_tick() — re-executa generate() no intervalo configurado
@@ -424,24 +439,11 @@ class AiDynamicPlugin(BasePlugin):
         widget['_tick_counter'] = 0
         self.logger.debug(f"[AI_DYNAMIC] on_tick update: {widget['id']}")
 
-        # Recompila o código (necessário pois o compiled_code não é armazenado
-        # no layout.json — apenas o código-fonte é persistido)
-        sandbox_result = validate(code)
-        if not sandbox_result['safe']:
-            widget['_dynamic_error'] = (
-                f"Revalidação falhou: {'; '.join(sandbox_result['violations'])}"
-            )
-            return widget
-
+        # Execução isolada (Camada 3). O subprocesso revalida o código antes de
+        # rodar — não é preciso validar de novo aqui. Timeout 2.5s para caber no
+        # orçamento de 3s por widget do tick_loop (runtime.py) + overhead de spawn.
         try:
-            new_data = await asyncio.wait_for(
-                asyncio.to_thread(
-                    execute_generate,
-                    sandbox_result['compiled_code'],
-                    dict(sandbox_result['restricted_globals']),
-                ),
-                timeout=3.0,
-            )
+            new_data = await execute_generate_isolated(code, timeout=2.5)
 
             # Atualiza apenas os campos de valor — mantém campos internos
             widget_type = widget.get('type', 'stat')
@@ -454,11 +456,11 @@ class AiDynamicPlugin(BasePlugin):
 
             widget['_dynamic_error'] = None
 
-        except asyncio.TimeoutError:
-            widget['_dynamic_error'] = "Timeout no on_tick (>3s)"
+        except SandboxTimeout:
+            widget['_dynamic_error'] = "Timeout no on_tick (>2.5s)"
             self.logger.warning(f"[AI_DYNAMIC] Timeout on_tick: {widget['id']}")
 
-        except Exception as exc:
+        except SandboxError as exc:
             widget['_dynamic_error'] = str(exc)[:120]
             self.logger.warning(
                 f"[AI_DYNAMIC] Erro on_tick {widget['id']}: {exc}"

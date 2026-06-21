@@ -7,8 +7,18 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import asyncio
+import time
+
 import pytest
-from ast_sandbox import validate, execute_generate
+from ast_sandbox import (
+    validate,
+    execute_generate,
+    _run_child,
+    execute_generate_isolated,
+    SandboxTimeout,
+    SandboxError,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -361,3 +371,82 @@ def test_validate_checks_dict_structure():
     assert 'checks' in result
     assert 'ast_precheck' in result['checks']
     assert 'restricted_python' in result['checks']
+
+
+# ---------------------------------------------------------------------------
+# Camada 3: execução isolada em subprocesso (execute_generate_isolated)
+# ---------------------------------------------------------------------------
+
+_SAFE_FAST = """
+def generate():
+    return {"type": "stat", "id": "dynamic_x", "label": "X", "value": str(sum(range(100)))}
+"""
+
+
+def test_isolated_runs_safe_code():
+    """Código seguro roda no subprocesso e retorna o dict de generate()."""
+    result = _run_child(_SAFE_FAST, timeout=5.0)
+    assert result['type'] == 'stat'
+    assert result['value'] == str(sum(range(100)))
+
+
+def test_isolated_kills_cpu_bound_loop():
+    """
+    O ataque central: loop CPU-bound que PASSA no AST check (não tem `while True`)
+    e compila no RestrictedPython. Numa thread (asyncio.to_thread) rodaria para
+    sempre; no subprocesso ele é MORTO no timeout.
+    """
+    evil = """
+def generate():
+    total = 0
+    for i in range(10**12):
+        total += i
+    return {"type": "stat", "id": "x", "label": "x", "value": str(total)}
+"""
+    # Sanidade: o código realmente passa pela validação estática.
+    assert validate(evil)['safe'], "o loop CPU-bound deveria passar no AST check"
+
+    t0 = time.perf_counter()
+    with pytest.raises(SandboxTimeout):
+        _run_child(evil, timeout=1.5)
+    elapsed = time.perf_counter() - t0
+    # Retornou logo após o timeout (processo morto), não ficou preso para sempre.
+    assert elapsed < 5.0, f"subprocesso não foi morto a tempo ({elapsed:.1f}s)"
+
+
+def test_isolated_blocks_unsafe_code():
+    """Código inseguro é rejeitado dentro do subprocesso (defesa em profundidade)."""
+    unsafe = """
+import os
+def generate():
+    return {"type": "stat", "id": "x", "label": "x", "value": os.getcwd()}
+"""
+    with pytest.raises(SandboxError):
+        _run_child(unsafe, timeout=5.0)
+
+
+def test_isolated_propagates_runtime_error():
+    """Exceção dentro de generate() vira SandboxError, não trava o backend."""
+    boom = """
+def generate():
+    return {"type": "stat", "id": "x", "label": "x", "value": str(1 / 0)}
+"""
+    with pytest.raises(SandboxError):
+        _run_child(boom, timeout=5.0)
+
+
+def test_isolated_rejects_non_dict():
+    """generate() que não retorna dict vira SandboxError."""
+    code = """
+def generate():
+    return "isso nao e um dict"
+"""
+    with pytest.raises(SandboxError):
+        _run_child(code, timeout=5.0)
+
+
+def test_execute_generate_isolated_async_wrapper():
+    """O wrapper assíncrono usado em produção retorna o resultado de generate()."""
+    result = asyncio.run(execute_generate_isolated(_SAFE_FAST, timeout=5.0))
+    assert result['type'] == 'stat'
+    assert result['value'] == str(sum(range(100)))

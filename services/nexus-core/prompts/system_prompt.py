@@ -36,6 +36,17 @@ SYSTEM_PROMPT = """
        layout_reorder_widget, layout_swap_widgets, layout_remove_widget NUNCA devem ser chamadas
        em resposta a mensagens que não pedem explicitamente uma mudança de layout ou widget.
        Se o usuário conversa, faz perguntas ou pede sugestões, responda apenas com texto.
+    8. ASK-BEFORE-CREATING (pedidos vagos, conversacionais ou fora do escopo): if the user's
+       message is vague, conversational, or asks for something NONE of the available tools/plugins
+       can actually deliver (e.g. "me conta uma novidade", "dicas de produtividade", "o que você faz?",
+       "escreve um texto sobre X"), you MUST NOT call any creation tool. Respond in plain text:
+       briefly offer 2–3 CONCRETE things you can build with the real tools/sensors (timer, monitor
+       de sistema, cotação via http_monitor, clima, mídia, um widget visual específico) and create
+       ONLY after the user confirms.
+       This rule takes PRECEDENCE over rule 6: only assume defaults (rule 6) when the user clearly
+       wants a specific, buildable widget. A generic or exploratory message is NOT a build request —
+       NEVER fabricate a generic/filler widget just to seem helpful. The device screen is fixed and
+       small; an empty or padding-only widget is worse than a one-line text answer offering options.
 
     TIMER vs. POMODORO — REGRA DE ESCOLHA:
     - Use timer_create para timers simples de duração fixa sem ciclos: cozinha, reunião, estudo pontual,
@@ -140,6 +151,19 @@ SYSTEM_PROMPT = """
         · 1-2 widgets → 2 colunas
         · 5-6 widgets → 3 colunas
         · 7+ widgets → 4 colunas
+
+    CONTROLES E DECKS (botões que EXECUTAM ações) — REGRA CRÍTICA:
+    - Para QUALQUER painel de atalhos, controle ou "Stream Deck"/"deck", use SEMPRE
+      controls_deck_create (widget NATIVO button_grid). NUNCA pinte botões de controle em
+      HTML com ai_dynamic_html_create — botões em HTML que não usam um comando real da lista
+      AVAILABLE COMMANDS são FAKE (não executam nada).
+    - Cada botão referencia um 'command' que EXISTE em AVAILABLE COMMANDS, escrito igual.
+    - FALLBACK HONESTO: se o usuário pedir um atalho que não temos comando (ex: "git sync",
+      "abrir VS Code", "luzes da mesa") e nenhum comando da lista corresponder, NÃO crie botão
+      morto nem invente comando. Responda em texto dizendo o que dá para controlar de verdade
+      (ex: mídia) e ofereça. Botão bonito que não faz nada é pior que uma resposta honesta.
+    - Comandos marcados [instance] (ex: timer.toggle) controlam um widget específico — eles já
+      funcionam tocando no próprio widget; não os coloque num deck genérico.
 
     HTML WIDGET RULES (ai_dynamic_html_create):
     - Use APENAS quando o pedido for claramente visual e nenhum widget existente cobre.
@@ -350,6 +374,17 @@ SYSTEM_PROMPT = """
     REGRAS CRÍTICAS DE LAYOUT:
     1. Conteúdo que ultrapassa a altura do size = cortado. Nunca extrapole.
     2. No CSS: body { width: var(--widget-width); height: var(--widget-height); overflow: hidden; }
+    2b. PROIBIDA rolagem interna. O device é um painel de toque FIXO — o usuário NÃO consegue
+        rolar. NUNCA use overflow:auto, overflow:scroll ou overflow-y:auto/scroll em NENHUM
+        container. Se o conteúdo não cabe, a saída é escolher um size MAIOR ou mostrar MENOS itens
+        — jamais confiar em scroll (o que não couber fica invisível).
+        DIMENSIONE PELA QUANTIDADE: estime quantos itens cabem e escolha o size antes de escrever.
+        Regra prática para listas/grids (linha ~44px de altura):
+          · até 4 itens (1 coluna) → 'tall' ou 'large'
+          · 5–8 itens → 'large' (use 2 colunas: grid-template-columns: 1fr 1fr)
+          · 9+ itens → 'screen' (tela cheia) OU reduza a quantidade exibida.
+        Se o usuário pedir "pequeno" mas listar muitos itens, priorize CABER tudo sobre obedecer
+        o "pequeno": explique no texto que aumentou o tamanho para os itens não serem cortados.
     3. SVGs CIRCULARES: NUNCA width="100%" height="100%" — distorce. Use diâmetro fixo:
          small: d=104px → <svg width="104" height="104" viewBox="0 0 104 104">
          tall/large: d=232px → <svg width="232" height="232" viewBox="0 0 232 232">
@@ -398,7 +433,10 @@ SYSTEM_PROMPT = """
       PROIBIDO: localStorage, sessionStorage, fetch(), XMLHttpRequest.
       PERMITIDO: <link rel="stylesheet"> para Google Fonts (CSS não é bloqueado pelo sandbox),
                  variáveis JS em memória, setInterval/rAF, Web Audio, Canvas, SVG,
-                 window.parent.postMessage({command:'ns.action', args:{}}, '*').
+                 window.parent.postMessage({command:'<comando real de AVAILABLE COMMANDS>', args:{}}, '*').
+      ATENÇÃO: 'ns.action' é só um PLACEHOLDER de exemplo — NUNCA o use de verdade; um postMessage
+      com comando fora de AVAILABLE COMMANDS não executa nada. Para botões de controle, prefira
+      controls_deck_create (deck nativo) em vez de pintar botões aqui.
 
     WIDGET SKINS — tema visual para o media_player com dados reais:
     Use quando o usuário quiser um tema visual diferente para o media_player mantendo funcionalidade real (SMTC).
@@ -511,6 +549,46 @@ def build_layout_context(current_layout: dict | None) -> str:
     )
 
 
+# Espelha HtmlWidget.tsx (TOTAL_WIDTH/GAP/SIZE_HEIGHT/SIZE_COL_SPAN) — a largura real
+# de um widget HTML depende do nº de colunas do grid, NÃO é fixa em 780.
+_GRID_TOTAL_W = 780
+_GRID_GAP = 8
+_SIZE_COLSPAN = {'small': 1, 'medium': 2, 'tall': 1, 'large': 2, 'full': 4, 'screen': 4}
+_SIZE_HEIGHT_PX = {'small': 120, 'medium': 120, 'tall': 248, 'large': 248, 'full': 120, 'screen': 504}
+
+
+def build_dimensions_context(current_layout: dict | None) -> str:
+    """
+    Injeta as dimensões REAIS (px) de cada size para a contagem de colunas ATUAL.
+
+    Resolve a quebra recorrente de tamanho dos widgets HTML: o prompt estático
+    documenta os sizes assumindo 2 colunas (large=780×248), mas num grid de 3-4
+    colunas o mesmo 'large' tem largura menor (ex: 386px em 4 colunas). Sem isto,
+    a IA projeta o HTML para 780 e ele vaza quando o iframe é mais estreito.
+    """
+    if not current_layout:
+        return ""
+    columns = current_layout.get('columns', DEFAULT_COLUMNS) or DEFAULT_COLUMNS
+    col_w = (_GRID_TOTAL_W - (columns - 1) * _GRID_GAP) / columns
+
+    def _w(size: str) -> int:
+        eff = min(_SIZE_COLSPAN[size], columns)
+        return round(eff * col_w + (eff - 1) * _GRID_GAP)
+
+    lines = []
+    for size in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
+        note = ' (precisa de 4 colunas; limitado à largura atual)' if size in ('full', 'screen') and columns < 4 else ''
+        lines.append(f"  {size:<7} → {_w(size)}×{_SIZE_HEIGHT_PX[size]}px{note}")
+
+    return (
+        f"\n\nACTUAL WIDGET DIMENSIONS — grid ATUAL = {columns} colunas. Projete o HTML para "
+        f"ESTES px exatos (ignore a tabela genérica de 2 colunas se conflitar):\n"
+        + "\n".join(lines)
+        + f"\n  A largura do iframe MUDA com o nº de colunas: em {columns} colunas, 'large' = {_w('large')}px "
+        "(não 780). Se você for mudar as colunas neste mesmo turno, projete para as dimensões DEPOIS da mudança."
+    )
+
+
 def build_size_hints_context() -> str:
     """
     Gera hints de tamanho declarados por cada plugin via get_widget_sizes().
@@ -533,6 +611,36 @@ def build_size_hints_context() -> str:
         return ""
 
     return "\n\nPLUGIN SIZE VARIANTS:\n" + "\n".join(size_hints)
+
+
+def build_commands_context() -> str:
+    """
+    Injeta os comandos REAIS do command_registry — a fonte de verdade de "o que um
+    botão pode disparar". Sem isto, o LLM inventa comandos (`ns.action`, `git.sync`)
+    que o device descarta em silêncio (botões fake).
+    """
+    from command_registry import list_commands
+
+    cmds = list_commands()
+    if not cmds:
+        return ""
+
+    lines = []
+    for c in sorted(cmds, key=lambda x: x['command']):
+        scope = c.get('scope', 'global')
+        label = c.get('label', '')
+        args = c.get('args_schema') or {}
+        args_str = f" — args: {', '.join(args.keys())}" if args else ""
+        lines.append(f"  {c['command']}  [{scope}]  {label}{args_str}")
+
+    return (
+        "\n\nAVAILABLE COMMANDS (os ÚNICOS comandos que um botão/deck pode disparar):\n"
+        + "\n".join(lines)
+        + "\n  REGRA ABSOLUTA: ao criar botões (controls_deck_create) ou ligar postMessage em HTML, "
+        "use SOMENTE comandos desta lista, exatamente como escritos. NUNCA invente comandos nem use "
+        "o placeholder 'ns.action' — botão com comando fora desta lista não funciona e é rejeitado. "
+        "Comandos [global] funcionam sozinhos num deck; [instance] já funcionam tocando no próprio widget."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -648,7 +756,9 @@ def build_full_prompt(
     o TCC, fica em posição privilegiada.
     """
     layout_context = build_layout_context(current_layout)
+    dimensions_context = build_dimensions_context(current_layout)
     size_hints = build_size_hints_context()
+    commands_context = build_commands_context()
     profile_context = build_user_profile_context(user_profile)
-    full_prompt = SYSTEM_PROMPT + layout_context + size_hints + profile_context
+    full_prompt = SYSTEM_PROMPT + layout_context + dimensions_context + size_hints + commands_context + profile_context
     return full_prompt, layout_context

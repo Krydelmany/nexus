@@ -3,6 +3,8 @@ import { io, Socket } from 'socket.io-client'
 import type { DeviceLayout, ActionPayload, ConfigUpdatePayload } from 'shared-types'
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+// Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
+const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
 
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
@@ -15,6 +17,7 @@ export function useDeviceController() {
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 10000,
+      auth: { token: NEXUS_TOKEN },
     })
     socketRef.current = s
 
@@ -56,7 +59,10 @@ export function useDeviceController() {
     try {
       await fetch(`${BACKEND_URL}/api/update_config`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(NEXUS_TOKEN ? { 'X-Nexus-Token': NEXUS_TOKEN } : {}),
+        },
         body: JSON.stringify(payload),
       })
     } catch (e) {

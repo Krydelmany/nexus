@@ -17,6 +17,7 @@ from layout_grid import (
     find_free_slot,
     auto_position_widget,
     check_collision,
+    compact_layout,
     normalize_widget_positions,
     DEFAULT_COLUMNS,
     DEFAULT_ROWS,
@@ -209,8 +210,9 @@ def test_auto_position_widget_assigns_size_if_missing():
     auto_position_widget(widget, layout)
     assert widget['size'] == 'medium'
 
-def test_auto_position_widget_no_space_falls_back_to_0_0():
-    # Preenche todas as células de um grid 2x1
+def test_auto_position_widget_no_space_expands_rows_below():
+    # Preenche todas as células de um grid 2x1; sem espaço, expande para a
+    # próxima linha abaixo em vez de sobrepor em (0, 0).
     existing = [
         make_widget('w1', col=0, row=0),
         make_widget('w2', col=1, row=0),
@@ -219,7 +221,7 @@ def test_auto_position_widget_no_space_falls_back_to_0_0():
     widget = make_widget('w3')
     result = auto_position_widget(widget, layout)
     assert result['gridColumn'] == 0
-    assert result['gridRow'] == 0
+    assert result['gridRow'] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -303,3 +305,97 @@ def test_normalize_widget_positions_multiple_unpositioned():
     positions = [(w['gridColumn'], w['gridRow']) for w in result['widgets']]
     # Todas as posições devem ser únicas
     assert len(set(positions)) == len(positions)
+
+
+# ---------------------------------------------------------------------------
+# compact_layout — gravidade do grid (tela de apps do Android)
+# ---------------------------------------------------------------------------
+
+def _positions(result):
+    return {w['id']: (w['gridColumn'], w['gridRow']) for w in result['widgets']}
+
+def test_compact_layout_pulls_bottom_widget_up_after_shrink():
+    # Bug reportado: media_player encolheu de 'large' para 'medium' mas o stat
+    # continuou preso lá embaixo, deixando uma lacuna.
+    widgets = [
+        make_widget('media', 'media_player', size='medium', col=0, row=0),
+        make_widget('dolar', 'stat',         size='medium', col=0, row=4),
+    ]
+    result = compact_layout(make_layout(widgets, rows=6))
+    pos = _positions(result)
+    assert pos['media'] == (0, 0)
+    assert pos['dolar'] == (0, 1)  # subiu para logo abaixo do media
+
+def test_compact_layout_fills_gap_left_by_removed_widget():
+    # w1 foi removido; w2 e w3 devem subir/encostar.
+    widgets = [
+        make_widget('w2', size='small', col=1, row=0),
+        make_widget('w3', size='small', col=0, row=1),
+    ]
+    result = compact_layout(make_layout(widgets))
+    pos = _positions(result)
+    assert pos == {'w2': (0, 0), 'w3': (1, 0)}
+
+def test_compact_layout_preserves_reading_order():
+    widgets = [
+        make_widget('a', size='small', col=0, row=0),
+        make_widget('b', size='small', col=1, row=0),
+        make_widget('c', size='small', col=0, row=2),  # lacuna na linha 1
+    ]
+    result = compact_layout(make_layout(widgets))
+    pos = _positions(result)
+    assert pos['a'] == (0, 0)
+    assert pos['b'] == (1, 0)
+    assert pos['c'] == (0, 1)
+
+def test_compact_layout_already_compact_is_noop():
+    widgets = [
+        make_widget('a', size='small', col=0, row=0),
+        make_widget('b', size='small', col=1, row=0),
+        make_widget('c', size='medium', col=0, row=1),
+    ]
+    before = _positions(make_layout(widgets))
+    result = compact_layout(make_layout(widgets))
+    assert _positions(result) == before
+
+def test_compact_layout_large_widget_spans_and_others_flow_below():
+    widgets = [
+        make_widget('big', size='large', col=0, row=0),   # 2x2
+        make_widget('s1',  size='small', col=0, row=3),
+        make_widget('s2',  size='small', col=1, row=3),
+    ]
+    result = compact_layout(make_layout(widgets, rows=6))
+    pos = _positions(result)
+    assert pos['big'] == (0, 0)
+    assert pos['s1'] == (0, 2)  # logo abaixo do bloco 2x2
+    assert pos['s2'] == (1, 2)
+
+def test_compact_layout_clamps_wide_widget_to_columns():
+    widgets = [make_widget('full', size='full', col=0, row=0)]  # 4 cols num grid de 2
+    result = compact_layout(make_layout(widgets, columns=2))
+    pos = _positions(result)
+    assert pos['full'] == (0, 0)
+
+def test_compact_layout_does_not_mutate_original():
+    widgets = [make_widget('a', size='small', col=1, row=3)]
+    layout = make_layout(widgets)
+    compact_layout(layout)
+    assert layout['widgets'][0]['gridColumn'] == 1
+    assert layout['widgets'][0]['gridRow'] == 3
+
+def test_compact_layout_empty_widgets():
+    result = compact_layout(make_layout([]))
+    assert result['widgets'] == []
+
+def test_compact_layout_unpositioned_go_last_in_array_order():
+    widgets = [
+        make_widget('positioned', size='small', col=0, row=0),
+        {'id': 'free1', 'type': 'button'},
+        {'id': 'free2', 'type': 'button'},
+    ]
+    result = compact_layout(make_layout(widgets))
+    pos = _positions(result)
+    assert pos['positioned'] == (0, 0)
+    # não-posicionados preenchem na ordem do array
+    assert pos['free1'] == (1, 0)
+    assert pos['free2'] == (0, 1)
