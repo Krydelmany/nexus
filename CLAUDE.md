@@ -95,10 +95,14 @@ nexus/
 │   │       │   └── widgets/
 │   │       │       ├── WidgetRenderer.tsx         # switch → componente certo
 │   │       │       ├── ButtonWidget.tsx
+│   │       │       ├── ButtonCard.tsx             # botão individual dentro de um button_grid
+│   │       │       ├── ButtonGridWidget.tsx       # deck nativo estilo Stream Deck (grade de ButtonCard)
 │   │       │       ├── SliderWidget.tsx
 │   │       │       ├── TextWidget.tsx
 │   │       │       ├── TimerWidget.tsx
+│   │       │       ├── ReminderWidget.tsx         # lembrete recorrente nativo (estados done/due)
 │   │       │       ├── StatWidget.tsx
+│   │       │       ├── WeatherWidget.tsx          # hero card de clima (condição real, dia/noite, previsão)
 │   │       │       ├── MediaPlayerWidget.tsx      # media player + crossfade
 │   │       │       ├── PomodoroWidget.tsx         # timer pomodoro com fases
 │   │       │       ├── SystemMonitorWidget.tsx    # CPU/RAM/NET/DISK
@@ -118,7 +122,9 @@ nexus/
 │           │   ├── useChatService.ts         # chat + LLM + pending actions
 │           │   └── useUserProfile.ts         # CRUD de perfis adaptativos
 │           ├── components/
-│           │   ├── chat/ChatPanel.tsx
+│           │   ├── chat/                     # ChatPanel + EmptyStateGreeting (estado vazio vivo,
+│           │   │                             # saudação por horário) + GridPreviewVisual (diff do
+│           │   │                             # grid nas mensagens) + ConstellationLogo
 │           │   ├── layout/                   # DesktopNavbar, Sidebar, RightPanel (preview + aprovação)
 │           │   ├── widgets/
 │           │   │   ├── DeviceWidget.tsx
@@ -154,9 +160,18 @@ nexus/
         ├── sandbox_child.py       # subprocesso isolado de execução (Camada 3, morto no timeout)
         ├── risk.py                # Risk Engine: classifica risco das operações → auto_approve
         ├── widget_intent.py       # coerção de size por intent (widgets HTML do ai_dynamic)
+        ├── command_registry.py    # registro único de comandos chamáveis (get_actions dos plugins)
+        ├── nexus_auth.py          # token opt-in (NEXUS_API_TOKEN) + CORS configurável (NEXUS_ALLOWED_ORIGINS)
+        ├── app_discovery.py       # descoberta de apps instalados no Windows (App Paths + atalhos) p/ open_app
+        ├── html_lint.py           # linter estático do HTML do ai_dynamic (APIs bloqueadas, scroll, conteúdo vazio)
+        ├── example_widgets.py     # biblioteca de widgets curados (few-shot do ai_dynamic_html_create)
+        ├── profile_theme.py       # deriva tokens de CSS do perfil ativo (acessibilidade determinística)
+        ├── profile_events.py      # broadcast/persistência compartilhada da troca de perfil ativo
+        ├── system_actions_store.py # lê webhooks/macros de system_actions.json (whitelist curada)
         ├── prompts/
         │   ├── __init__.py
-        │   └── system_prompt.py   # SYSTEM_PROMPT, build_layout_context(), build_full_prompt()
+        │   └── system_prompt.py   # SYSTEM_PROMPT + build_full_prompt() agregando builders de contexto
+        │                          # (layout, dimensões, perfil, comandos, apps, ações de sistema, exemplos few-shot)
         ├── plugins/
         │   ├── base.py            # classe abstrata BasePlugin
         │   ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
@@ -166,6 +181,9 @@ nexus/
         │   ├── weather.py         # namespace: weather
         │   ├── http_monitor.py    # namespace: http_monitor
         │   ├── ai_dynamic.py      # namespace: ai_dynamic (widgets HTML/Python via LLM + sandbox AST + subprocesso)
+        │   ├── controls.py        # namespace: controls (deck nativo — button_grid, estilo Stream Deck)
+        │   ├── reminder.py        # namespace: reminder (lembrete recorrente nativo, estado persiste)
+        │   ├── system_actions.py  # namespaces: app + system (Tier 2 — open_app/webhook/set_profile/macro)
         │   └── media_control/     # namespace: media (Windows-only)
         │       ├── plugin.py      # MediaControlPlugin (SMTC polling)
         │       ├── state.py       # leitura assíncrona de metadados SMTC
@@ -241,7 +259,8 @@ class BasePlugin(abc.ABC):
     def namespace(self) -> str: ...          # obrigatório — identificador único, ex: 'timer'
 
     @abc.abstractmethod
-    def get_tool_schema(self) -> dict: ...   # obrigatório — schema JSON para Function Calling
+    def get_tool_schema(self) -> dict: ...   # obrigatório — schema JSON p/ Function Calling
+                                              # (retorne {} se o plugin não expõe tool de criação — ex: system_actions/app)
 
     @abc.abstractmethod
     async def execute(self, action: str, args: dict) -> PluginResult: ...
@@ -249,15 +268,19 @@ class BasePlugin(abc.ABC):
     #   {"widget": {...}} | {"widgets": [...]}
     #   {"status": "widget_update", "widget": {...}}  (usado no button_press)
     #   {"status": "error", "message": "..."}
+    #   {"status": "success", "message": "..."}       (ação global sem widget — vira action_feedback no device)
 
     @property
     def widget_type(self) -> str | None: ... # default None — tipo gerado como handler primário
     @property
     def is_singleton(self) -> bool: ...      # default False — True = só um no layout
     def get_widget_sizes(self) -> dict[str, str]: ...  # opcional — tamanhos suportados p/ o LLM
+    def get_actions(self) -> list[dict]: ...  # opcional — comandos chamáveis por botão/deck (ver Command Registry); default []
 
-    # on_tick NÃO está em BasePlugin — é uma convenção opcional. Implemente
-    # `async def on_tick(self, widget: dict) -> dict` e o tick_loop a detecta via hasattr().
+    # on_tick e attach_runtime NÃO estão em BasePlugin — são convenções opcionais detectadas via
+    # hasattr(). Implemente `async def on_tick(self, widget: dict) -> dict` p/ atualização em tempo
+    # real, e `def attach_runtime(self, ctx, sio) -> None` se o plugin precisar de perfis/plugins/
+    # broadcast (ex: SystemActionsPlugin) — main.py injeta ambos logo após o startup.
 ```
 
 ### Como criar um novo plugin
@@ -280,28 +303,42 @@ class BasePlugin(abc.ABC):
 | `pomodoro` | `pomodoro.py` | `type: pomodoro` | sim | sim — fases/ciclos |
 | `system_stats` | `system_stats.py` | `type: system_monitor` | sim | sim — CPU/RAM/NET/DISK |
 | `http_monitor` | `http_monitor.py` | `type: stat` | não | sim — HTTP polling |
-| `weather` | `weather.py` | `type: stat` (via `_source_plugin`) | não | sim — atualiza temp. no `interval` |
+| `weather` | `weather.py` | `type: weather` (tipo próprio — condição/previsão/dia-noite) | não | sim — atualiza no `interval` |
 | `ai_dynamic` | `ai_dynamic.py` | `type: html` | não | sim — re-executa código |
+| `controls` | `controls.py` | `type: button_grid` (deck nativo estilo Stream Deck) | não | não |
+| `reminder` | `reminder.py` | `type: reminder` (lembrete recorrente diário) | não | sim — recomputa due/reset diário |
+| `app` | `system_actions.py` (`AppControlPlugin`) | nenhum — só ação (`open`) | — | não (Windows-only) |
+| `system` | `system_actions.py` (`SystemActionsPlugin`) | nenhum — só ações (`webhook`/`set_profile`/`macro`) | — | não |
 | `media` | `media_control/plugin.py` | `type: media_player` | sim | sim — SMTC polling (Windows-only) |
+
+`app` e `system` têm `get_tool_schema()` vazio (`{}`) — não são chamáveis pelo LLM como tools de criação, só via botão/deck (`get_actions()` + Command Registry). Botões que os usam são montados pela tool `controls_deck_create`.
 
 ### WIDGET_TYPE_TO_PLUGIN e SINGLETON_NAMESPACES
 Ambos os dicts em `layout_ops.py` são populados automaticamente em startup por `register_plugins()` (chamado em `main.py`), derivando das propriedades `widget_type` e `is_singleton` de cada plugin. **Não editar manualmente.**
 
 Um widget pode sobrescrever o plugin responsável com `widget['_source_plugin'] = 'namespace'`.
 
+### Command Registry (`command_registry.py`)
+Fonte única de "o que um botão pode disparar" — resolve os botões fake que a IA inventava (`ns.action` ou comandos inexistentes que o `button_press` descartava em silêncio). Cada plugin declara seus comandos de CONTROLE via `get_actions()` (diferente das tools de CRIAÇÃO, tipo `timer_create`); `build_command_registry()` os agrega no startup (`main.py`). Consumido por: o prompt (`build_commands_context`), o plugin `controls` (deck nativo — rejeita comando inexistente na criação) e a validação de fronteira do `ai_dynamic` (sinaliza botões mortos no HTML gerado). `scope: 'global'` = chamável por qualquer deck; `scope: 'instance'` = precisa de um widget-alvo (ex: `timer.toggle`), não é deck-ável direto.
+
 ---
 
 ## Tipos de Widget (`packages/shared-types/src/index.ts`)
 
 ```typescript
-type WidgetType = 'button' | 'slider' | 'text' | 'timer' | 'stat'
-                | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
+type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat'
+                | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather'
 
 type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
-// Tamanhos padrão: button/stat/timer/text=small, slider/media_player/html/system_monitor=medium, pomodoro=large
+// Tamanhos padrão (DEFAULT_WIDGET_SIZE): button/stat/timer/text=small, slider/html=medium,
+// media_player/system_monitor/button_grid/pomodoro/reminder/weather=large
 
 interface ButtonWidget       { type: 'button';         icon?, action: ActionPayload }
+interface ButtonItem          { label, icon?, sublabel?, action: ActionPayload, accent? }
+interface ButtonGridWidget    { type: 'button_grid';    buttons: ButtonItem[], columns?: 2|3|4 }
+                              // deck nativo estilo Stream Deck (plugin `controls`) — cada botão
+                              // referencia um `command` que DEVE existir no Command Registry
 interface SliderWidget        { type: 'slider';         min, max, value, action }
 interface TextWidget          { type: 'text';           content: string }
 interface TimerWidget         { type: 'timer';          mode: 'countdown'|'alarm', duration, remaining, running }
@@ -318,6 +355,15 @@ interface SystemMonitorWidget { type: 'system_monitor'; cpu_percent, ram_used_mb
                                 net_sent_mb?, net_recv_mb?, disk_used_gb?, disk_total_gb?,
                                 display_fields?: ('cpu'|'ram'|'net'|'disk'|'sparkline')[],
                                 _skin_html?  // HTML de tema visual alternativo }
+interface ReminderWidget      { type: 'reminder';       title, time (HH:MM), done, due, _last_reset? }
+                              // lembrete recorrente nativo (plugin `reminder`) — estado persiste no
+                              // backend, computa `due` no on_tick, reseta sozinho à meia-noite
+interface WeatherWidget       { type: 'weather';        city, value, unit, condition: WeatherCondition,
+                                is_day, temp_trend: 'up'|'down'|'same', forecast?: {label,temp}[],
+                                last_updated?, interval }
+                              // tipo próprio (não mais 'stat' genérico) — condição real via WMO
+                              // weathercode dirige cor/ícone/animação no device
+type WeatherCondition = 'clear' | 'clouds' | 'fog' | 'rain' | 'snow' | 'storm'
 
 interface DeviceLayout    { widgets: Widget[], columns: 2|3|4, rows?: number, theme?: Record<string,string> }
 interface ActionPayload   { command: string, args?: Record<string, any> }
@@ -447,9 +493,12 @@ Response: { "status": "ok" }
 |---|---|---|---|
 | `register` | client→server | `{ type: 'device'\|'desktop' }` | Registra cliente; envia layout atual via `config_update` |
 | `hello` | server→client | `{ msg: '...' }` | Confirmação de registro |
-| `config_update` | server→clients | `{ layout: DeviceLayout }` | Atualiza grid no device/desktop |
+| `config_update` | server→clients | `{ layout: DeviceLayout }` | Atualiza grid no device/desktop (layout já vem com `theme` do perfil ativo mesclado — ver `profile_theme.with_profile_theme`) |
 | `button_press` | device→server | `{ command: 'ns.action', args: {}, source?: 'touch' }` | Executa `plugin.execute()` (timeout 10s); `source` (default `'touch'`) vai para a métrica `user_action` |
-| `user_profile_changed` | server→clients | `{ state, active_profile }` | Notifica troca de perfil ativo |
+| `action_feedback` | server→sid (quem tocou) | `{ command, status: 'success'\|'error', message }` | Toast de resultado p/ ações GLOBAIS sem widget (`app.open`, `system.webhook`/`set_profile`/`macro`) — sem isto quem aperta o botão não vê nada acontecer |
+| `widget_pending` | server→clients | `{ namespace }` | Skeleton no device enquanto um `/api/quick_action` com I/O externo (ex: `weather`) processa |
+| `widget_pending_clear` | server→clients | `{}` | Remove o skeleton — sucesso já limpa via o próprio `config_update`; erro limpa explicitamente com este evento |
+| `user_profile_changed` | server→clients | `{ state, active_profile }` | Notifica troca de perfil ativo (dispara também um re-`config_update` com o tema do novo perfil — ver `profile_events.broadcast_profile_state`) |
 
 ---
 
@@ -510,6 +559,14 @@ A classificação de risco vive em `risk.py` (`classify_risk()` → `RiskLevel` 
 - `remove_widget` isolado (sem `add_widget` nem `change_weather_city` junto) → **HIGH**
 - qualquer `add_widget` → **MEDIUM** (auto)
 - só operações visuais/posicionais (`reorder`/`update`/`swap`/`apply_skin`) → **LOW** (auto)
+
+CRITICAL é política declarada para ações de sistema (shell/fs/net) — hoje inalcançável pela superfície de tools do LLM (as ações reais do Tier 2 não têm `get_tool_schema()`, só são acionáveis via botão/deck) e bloqueada pelo sandbox.
+
+### Autenticação e CORS (`nexus_auth.py`)
+Token compartilhado **opt-in**: sem `NEXUS_API_TOKEN` definido no `.env` do backend, API e Socket.IO não exigem nada (dev local inalterado). Definindo `NEXUS_API_TOKEN`, toda rota REST passa a exigir o header `X-Nexus-Token` (dependency global no FastAPI, `main.py`) e o handshake do Socket.IO exige `auth: { token }` (`socket_handlers.py`) — o mesmo valor deve ser configurado como `VITE_NEXUS_TOKEN` nos apps (`apps/device/.env`, `apps/desktop/.env`). CORS é restrito a localhost por padrão; `NEXUS_ALLOWED_ORIGINS` (lista separada por vírgula, ou `*`) libera outras origens — necessário para incluir o IP do Pi quando o backend roda em outra máquina da rede.
+
+### Tier 2 — Ações de sistema reais (`system_actions.py` + `app_discovery.py`)
+Modelo de confiança em dois níveis (ver `docs/SECURITY_TIERS.md`): Tier 1 é código/HTML gerado pelo LLM (não confiável, isolado pelo sandbox); Tier 2 é um conjunto FIXO de ações reais, curado por humano, que o LLM só pode *referenciar* por nome — nunca injetar. `AppControlPlugin` (namespace `app`, Windows-only) abre programas de um catálogo descoberto via `app_discovery.py` (registro App Paths + atalhos do Menu Iniciar); `os.startfile()` roda só sobre caminhos do catálogo, nunca string vinda do LLM. `SystemActionsPlugin` (namespace `system`) dispara webhooks, troca de perfil e macros (sequência de comandos já registrados) — tudo lido de `system_actions.json` (gitignored; ver `system_actions.json.example`). Nenhum dos dois expõe `get_tool_schema()`: os botões são montados pela tool `controls_deck_create` (plugin `controls`), não por chamada direta do LLM.
 
 ---
 
@@ -634,7 +691,8 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 ## Roadmap / Próximos Passos
 
 ### Documentação (`docs/`)
-- Índice em `docs/README.md` — separa **fonte de verdade** (`TCC_OVERVIEW.md`, `guia-tcc-2026.md`, `GITHUB_ISSUES_OVERVIEW.md`, este `CLAUDE.md`, `DESIGN_AI_DYNAMIC.md`) de **ideias/exploração** (`docs/ideas/` — brainstorms NÃO seguidos: `tcc.md`, `roadmap.md`, `debate-orientadores.md`).
+- Índice em `docs/README.md` — separa **fonte de verdade** (`TCC_OVERVIEW.md`, `guia-tcc-2026.md`, `GITHUB_ISSUES_OVERVIEW.md`, `SECURITY_TIERS.md`, `TCC_NORTH_STAR.md`, `AVALIACAO_E_ROTAS.md`, este `CLAUDE.md`, `DESIGN_AI_DYNAMIC.md`) de **ideias/exploração** (`docs/ideas/` — brainstorms NÃO seguidos: `tcc.md`, `roadmap.md`, `debate-orientadores.md`).
+- **Reposicionamento (2026-07-06):** o domínio primário do TCC passou de Educação+Acessibilidade para **cockpit pessoal**, com acessibilidade como eixo de adaptação (persona `maria-75`), não domínio — ver `docs/TCC_NORTH_STAR.md` (reescrito) e `docs/AVALIACAO_E_ROTAS.md` (motivação).
 - Ao mudar o código, sincronizar o doc de fonte de verdade correspondente. Nunca tratar `docs/ideas/` como decisão batida.
 
 ### Issues abertas (GitHub: Krydelmany/nexus)
@@ -643,9 +701,8 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 ### Features planejadas
 - **Multi-LLM:** suporte a Claude, GPT e modelos locais (Ollama) além do Gemini
 - **Lógica local no Pi:** processamento de ações no próprio device sem depender do backend
-- **Novos plugins:** candidatos baseados no uso — notificações, Spotify direto, integração com home automation
+- **Novos plugins Tier 2:** lembretes (`reminder`) e ações de sistema (`system_actions`/`app_discovery`, webhook/set_profile/macro/open_app) já implementados; candidatos seguintes — Spotify via API direta (hoje o `media` é SMTC genérico), GPIO/sensores no Pi
 - **Layout columns dinâmico:** o LLM já suporta `columns: 2|3|4` mas o desktop ainda não expõe controle manual
-- **change_weather_city invisível:** TODO em `layout_ops.py` — operação não deve gerar card de aprovação
 
 ### Dívida técnica
 - `VITE_BACKEND_URL` configurado via `.env` em `apps/device/` e `apps/desktop/`. Default: `http://localhost:8000`. Para rodar com backend no Pi, editar o `.env` ou usar o `.env.pi` como template (`cp apps/device/.env.pi apps/device/.env`)

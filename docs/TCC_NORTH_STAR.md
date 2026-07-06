@@ -1,17 +1,24 @@
 # Nexus — North Star do TCC (escopo congelado)
 
 > **Filtro único.** Antes de construir, testar ou consertar QUALQUER coisa, pergunte:
-> *"Isso serve à frase da tese E a um dos 2 domínios?"* Se não → **corta**.
-> Este documento vence qualquer ideia nova que apareça no meio do caminho.
+> *"Isso serve à frase da tese E ao domínio primário (ou a um dos eixos de contraste)?"*
+> Se não → **corta**. Este documento vence qualquer ideia nova que apareça no meio do caminho.
+>
+> **Histórico:** reescrito em 2026-07-06, substituindo o par de domínios Educação+Acessibilidade
+> pelo enquadramento de plataforma + cockpit, com base na reavaliação honesta em
+> `AVALIACAO_E_ROTAS.md` (2026-07-04) — que apontou que 800×480 + fonte gigante entrega
+> pouco conteúdo (acessibilidade) e que sala de aula usa tablet/projetor, não um painel de
+> mesa (educação). A versão anterior deste documento fica preservada no histórico do git.
 
 ---
 
 ## 1. Frase da tese (a afirmação que vamos defender)
 
-> *Um painel IoT cujo motor de **UI generativa** — orquestrado por um LLM via **componentes
-> nativos validados** (não HTML cru) — **reconfigura e adapta** a interface em tempo real ao
-> **perfil do usuário**, demonstrado em **dois domínios contrastantes** (educação infantil e
-> acessibilidade para idosos), rodando em **hardware real** (Raspberry Pi).*
+> *Um motor de **UI generativa** — orquestrado por um LLM via **componentes nativos
+> validados** (não HTML cru) — que **monta e adapta em tempo real** um painel de controle
+> pessoal (cockpit) em **hardware físico** (Raspberry Pi), guiado por **linguagem natural**
+> e pelo **perfil do usuário**, com a adaptação por perfil demonstrada como generalizável
+> através de personas de contraste (incluindo acessibilidade).*
 
 Defensável, falsificável, escopada e nova.
 
@@ -22,58 +29,95 @@ Campo: **Generative UI / Generative Interfaces for LLMs** (área ativa 2025-2026
 gera markup/HTML cru OU roda em chat na nuvem. O Nexus combina 4 coisas que ninguém junta:
 1. componentes **nativos** validados (server-driven, não "LLM pinta pixels");
 2. em **hardware IoT físico** (Pi), não browser na nuvem;
-3. com **adaptação por perfil** de usuário;
-4. provado em **2 domínios contrastantes** com estudo de usuário.
+3. com **adaptação por perfil** de usuário (tema determinístico + conteúdo);
+4. provado em **múltiplas personas de contraste**, não um domínio isolado.
 
-## 3. Os 2 domínios — CONFIRMADO ✓ (validar com a coordenadora)
+## 3. O domínio primário — Cockpit pessoal (perfil `ana-pro` / dev)
 
-> **Educação (A) + Acessibilidade (B).** Escolhido por: força acadêmica (acessibilidade
-> adaptativa tem lacuna de pesquisa documentada), impacto social, e contraste máximo
-> lúdico↔acessível — o melhor palco pra provar a adaptação por perfil.
+> **Por que cockpit:** fit de hardware perfeito (painel de mesa ao lado do teclado — um
+> Stream Deck que se programa sozinho quando você fala), quase tudo já existe (mídia,
+> monitores, timers/pomodoro, saúde de serviços, abrir apps, deck de macros), e a avaliação
+> é vencível ("monte um painel falando" vs. "configure um Stream Deck/dashboard na mão").
 
-### Domínio A — Educação (criança / professor) · perfil `joao-8`
-- **Hero demo:** o professor pede em linguagem natural e o painel monta a tela da atividade —
-  com visual lúdico, cores e linguagem de criança.
-- **Hero widgets/ações (3-5, só estes):**
-  1. Timer/cronômetro lúdico de atividade *(já existe)*
-  2. Rotina/checklist visual da aula *(widget de lista nativo — a construir)*
-  3. Explicador visual de UM conceito *(ai_dynamic HTML — uso BOM: visual, não controle)*
-  4. Placar/contador de pontos (gamificação) *(stat nativo)*
-  5. Deck de atalhos do professor *(deck nativo — já existe)*
+- **Hero demo:** "monta meu painel de trabalho" → deck nativo com os apps reais do usuário
+  (via `app_discovery`/`open_app`) + ações-chave (mídia, webhook, macro) + monitor de sistema.
+- **Hero widgets/ações (já existem, salvo indicado):**
+  1. Deck de botões nativo estilo Stream Deck (`controls`) — comandos reais, nunca fake
+  2. Launcher de apps do cockpit (`app`/`app_discovery`) — **próximo build recomendado**
+  3. Monitor de sistema (CPU/RAM/rede/disco) e monitor de serviços (`http_monitor`)
+  4. Controle de mídia (`media`) — SMTC, thumbnail, volume
+  5. Timer/Pomodoro para foco
+  6. Ações de sistema reais via webhook/macro (`system`) — "modo foco", automações simples
 
-### Domínio B — Acessibilidade (idoso / baixa visão) · perfil `maria-75`
-- **Hero demo:** a MESMA frase ("preciso de um lembrete de remédio") gera uma interface
-  **completamente diferente** — fontes enormes, alto contraste, ≤3 elementos.
-- **Hero widgets/ações (3-5, só estes):**
-  1. Lembrete/relógio grande de remédio *(texto/nota nativo — a construir)*
-  2. Timer de cozinha grandão *(já existe)*
-  3. Controle de mídia simplificado, 1-2 botões enormes *(deck/media — já existe)*
-  4. Clima/temperatura simples *(já existe)*
-  5. Botão de ajuda/emergência *(deck → webhook via system_actions Tier 2)*
+## 4. Eixo de adaptação — perfil do usuário (não um domínio, uma dimensão transversal)
 
-> **Vinheta de "alcance" (NÃO é alvo de avaliação):** produtividade/dev (perfil `ana-pro`) — o
-> deck + system_actions aparecem na defesa só pra mostrar que o motor generaliza. Não gasta esforço.
+A MESMA frase gera interfaces diferentes dependendo do perfil ativo — isso é provado com
+**personas de contraste**, não com um "domínio de acessibilidade" isolado:
 
-## 4. Fora do escopo (explícito — é o que para o whack-a-mole)
+- **`ana-pro` (padrão do cockpit):** interface densa, monocromática, foco em números.
+- **`maria-75` (baixa visão/idosa) — eixo de acessibilidade:** fontes grandes, alto
+  contraste, ≤3 elementos. Mesma frase ("preciso de um lembrete de remédio") gera um
+  `reminder` gigante em vez de um deck denso. Prova o eixo — não é o palco principal.
+- **Persona casual (3º contraste, a construir):** home-office não-técnico — botões grandes,
+  linguagem simples, sem jargão. Fecha o gradiente entre denso (`ana-pro`) e gigante
+  (`maria-75`), evitando "só dois extremos".
+- **`joao-8` (criança):** mantido como vinheta de alcance (não é hero, não é medido a fundo).
+
+**Pré-requisito honesto (P1, alta prioridade):** hoje `--ui-scale` só se aplica a 3 dos ~11
+widgets (Reminder, Stat, Text). Timer, Pomodoro, deck (ButtonCard), MediaPlayer e
+SystemMonitor ainda ficam com px fixo — a demo do eixo de acessibilidade só entrega metade
+da promessa até isso fechar. Ver `AVALIACAO_E_ROTAS.md` §5/§8 para o plano.
+
+## 5. Vinhetas de alcance (mostram que o motor generaliza — NÃO são avaliadas a fundo)
+
+- **Ops / monitoramento** — `http_monitor` + `system_stats` + risk engine + deck já cobrem
+  um "single pane of glass" de infraestrutura. Demo secundária forte, custo baixo.
+- **Educação** (`joao-8`) — timer lúdico + `ai_dynamic` já cobrem casos simples. Vinheta,
+  não tema: a forma do hardware (tela 800×480) e a pedagogia rasa não favorecem aprofundar.
+- **Casa inteligente** — Tier 2 (`system.webhook`) já tem o mecanismo; falta integração real
+  para não virar mock. Rota futura, não desta fase.
+
+## 6. Fora do escopo (explícito — é o que para o whack-a-mole)
 - ❌ Widget por caso isolado (poema, etc.).
 - ❌ Perseguir cada quebra de HTML cru / "perfeição" do HTML.
-- ❌ Segurança exaustiva além dos 2 tiers básicos.
-- ❌ "Cobrir todo mundo" criando mais widgets.
+- ❌ Segurança exaustiva além dos 2 tiers já implementados.
+- ❌ "Cobrir todo mundo" criando mais widgets sem ligação com o cockpit ou o eixo de perfil.
+- ❌ Educação como domínio de avaliação a fundo (fica vinheta — ver §5).
+- ❌ Estudo formal com N pessoas + CEP nesta fase — ver §7 para as alternativas viáveis.
 
-## 5. O que vamos MEDIR (a avaliação = o que vira capítulo)
-- **Estudo de usuário pequeno (N=6-10) por domínio** (padrão da área).
-- Instrumentos: **SUS** (usabilidade) + **NASA-TLX** (carga mental).
-- **Métricas do sistema (já logadas em `metrics.jsonl`):** tempo de tarefa, taxa de
-  coerção/quebra de widget, acerto de tool-call, **correção da adaptação por perfil**, latência.
+## 7. O que vamos MEDIR (a avaliação = o que vira capítulo)
+
+CEP/Plataforma Brasil só é exigido para pesquisa formal com seres humanos — peso demais
+pro momento e **não necessário** para defender o TCC. Em vez disso:
+
+- **Métricas do próprio sistema** (já logadas em `metrics.jsonl`): tempo de tarefa, taxa de
+  coerção/quebra de widget, acerto de tool-call, latência (p50/p95), **correção da adaptação
+  por perfil**, tokens/custo.
+- **Avaliação heurística / walkthrough cognitivo** (Nielsen), feito pela dupla/orientador —
+  método aceito, sem sujeitos humanos.
+- **Demonstração das personas de contraste** (`ana-pro` / `maria-75` / casual): a MESMA
+  frase gera interfaces diferentes — registrar antes/depois é evidência qualitativa do eixo.
+- **Comparação de configuração** (opcional): "montar painel falando" vs. "configurar na mão",
+  cronometrado pela própria dupla — ainda sem CEP por ser auto-demonstração.
 - (Opcional, forte) **comparação multi-modelo** (Gemini vs Claude vs local) como capítulo.
+- Estudo formal com N pessoas + CEP: só como **rota futura**, se houver fôlego — nunca como
+  dependência de prazo.
 
-## 6. Motor já pronto (NÃO se reconstrói — só se usa)
+## 8. Motor já pronto (NÃO se reconstrói — só se usa)
 Orquestração LLM + function calling · command registry + deck nativo + validação (fim dos
-botões fake) · perfis adaptativos no prompt · auto-fit + dimensões cientes de coluna ·
-segurança (token + CORS + sandbox + memória + 2 tiers).
+botões fake) · perfis adaptativos no prompt + tema determinístico por perfil (`profile_theme`,
+já ligado ponta a ponta) · lembretes nativos (`reminder`) · ações de sistema reais Tier 2
+(`system_actions`/`app_discovery` — webhook/set_profile/macro/open_app) · auto-fit + dimensões
+cientes de coluna · segurança (token + CORS + sandbox + memória + 2 tiers) · métricas ricas.
 
-## 7. Decisões
-- [x] **Par de domínios: Educação + Acessibilidade** ✓
-- [ ] Adaptação nativa por perfil (tema global: fonte/contraste) além do HTML do LLM — **P1, próximo passo**.
-- [ ] Onde mora a whitelist do `system_actions` (arquivo vs `.env`).
-- [ ] Modelo para orquestração rápida (Fase 3).
+## 9. Decisões
+- [x] **Domínio primário: cockpit pessoal** (substituindo Educação+Acessibilidade) ✓ — 2026-07-06
+- [x] **Acessibilidade vira EIXO de adaptação** (persona `maria-75`), não domínio de tese ✓
+- [ ] Confirmar o reposicionamento com a coordenadora — vale o custo político de sair de
+  "acessibilidade/educação"?
+- [ ] Completar `--ui-scale` em todos os hero widgets + preview ao vivo no modal de perfil (P1)
+- [ ] Persona casual (3º contraste) — construir
+- [ ] Launcher de apps do cockpit — próximo build recomendado
+- [x] Onde mora a whitelist do `system_actions` — **resolvido:** `system_actions.json`
+  (ver `docs/SECURITY_TIERS.md` §5)
+- [ ] Modelo para orquestração rápida (Fase 3 / roteamento Flash-orquestra / Pro-gera-HTML)

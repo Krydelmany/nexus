@@ -84,7 +84,7 @@ A arquitetura é organizada em 5 camadas bem separadas:
 
 ## O que já está implementado
 
-### Plugins (7 no total)
+### Plugins (11 no total)
 
 | Plugin | O que faz | Funciona em tempo real? |
 |---|---|---|
@@ -92,13 +92,17 @@ A arquitetura é organizada em 5 camadas bem separadas:
 | `pomodoro` | Timer Pomodoro com fases (foco / pausa curta / pausa longa) e ciclos automáticos | Sim |
 | `system_stats` | Monitor do sistema: CPU, RAM, rede e disco | Sim — coleta a cada tick |
 | `http_monitor` | Monitora se uma URL está respondendo (status code, latência) | Sim — polling configurável |
-| `weather` | Temperatura atual de qualquer cidade (via API pública) | Sim — atualiza no intervalo configurado (on_tick) |
+| `weather` | Temperatura, condição real e previsão de 3 dias de qualquer cidade (via API pública) | Sim — atualiza no intervalo configurado (on_tick) |
 | `ai_dynamic` | Gera widgets HTML completos pelo LLM, com lógica JavaScript própria | Sim — re-executa código a cada tick |
+| `controls` | Deck de botões nativos estilo Stream Deck — cada botão dispara um comando real | Não (estático até o usuário reconfigurar) |
+| `reminder` | Lembrete recorrente diário (remédio, água, tarefa) com estado que persiste e dispara de verdade | Sim — recomputa "chegou a hora" e reseta à meia-noite |
+| `app` | Tier 2: abre apps de um catálogo de programas instalados descoberto automaticamente | Não (ação pontual via botão, Windows-only) |
+| `system` | Tier 2: dispara webhooks, troca de perfil e roda macros — tudo por nome, nunca comando cru | Não (ação pontual via botão) |
 | `media` | Controla o player de música do Windows (Spotify, etc.) com thumbnail | Sim — SMTC polling (Windows-only) |
 
-### Tipos de widget (9 no total)
+### Tipos de widget (12 no total)
 
-`button`, `slider`, `text`, `timer`, `stat`, `media_player`, `html`, `pomodoro`, `system_monitor`
+`button`, `button_grid`, `slider`, `text`, `timer`, `stat`, `media_player`, `html`, `pomodoro`, `system_monitor`, `reminder`, `weather`
 
 ### Sistemas adicionais implementados
 
@@ -155,6 +159,8 @@ O projeto tem capacidade de demonstrar valor em contextos muito diferentes. Para
 ## Segurança na Geração de Código pelo LLM
 
 Um dos pontos mais sensíveis do projeto é o plugin `ai_dynamic`: o Gemini gera código que vai ser **executado de verdade** no servidor. Isso exige um modelo de segurança em camadas — não basta confiar que o LLM vai gerar código seguro.
+
+**Isto é só o Tier 1** (código/HTML não confiável, gerado pelo LLM). Existe um **Tier 2** complementar: um conjunto FIXO de ações reais — abrir um app do catálogo, disparar um webhook, trocar perfil, rodar uma macro — que o LLM só pode *referenciar por nome* (nunca injetar). É seguro porque é uma allow-list curada por humano (`system_actions.json`), não uma superfície de execução genérica. A API e o Socket.IO também ganharam autenticação opt-in por token (`NEXUS_API_TOKEN`) e CORS configurável, fechando o acesso não autenticado na rede. Ver `docs/SECURITY_TIERS.md` para o threat model completo.
 
 O sistema tem dois fluxos distintos dependendo do tipo de widget gerado:
 
@@ -298,9 +304,13 @@ Acessos:
 
 | Aspecto | Status |
 |---|---|
-| Backend funcional com 7 plugins | ✅ Implementado |
+| Backend funcional com 11 plugins | ✅ Implementado |
 | Perfis de usuário adaptativos | ✅ Implementado |
+| Tema nativo derivado do perfil (acessibilidade determinística) | ✅ Implementado |
 | Widgets HTML gerados pelo LLM | ✅ Implementado |
+| Deck de botões nativos (estilo Stream Deck) | ✅ Implementado |
+| Ações de sistema reais — Tier 2 (open_app/webhook/set_profile/macro) | ✅ Implementado |
+| Autenticação por token + CORS configurável | ✅ Implementado |
 | Sistema de skins visuais | ✅ Implementado |
 | Métricas e dashboard | ✅ Implementado |
 | Media player (Windows) | ✅ Implementado |
@@ -311,4 +321,4 @@ Acessos:
 
 ---
 
-*Última atualização: junho 2026*
+*Última atualização: julho 2026*

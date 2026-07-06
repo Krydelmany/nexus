@@ -15,10 +15,13 @@ Atualizar **junto** com mudanças de código.
 
 | Documento | O que é | Última verificação |
 |---|---|---|
-| [`../CLAUDE.md`](../CLAUDE.md) | Instruções do codebase para devs e agentes — stack, fluxo de dados, plugins, convenções, pitfalls. | 2026-06-14 |
-| [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) | O que o sistema **é e faz** hoje — visão geral para a dupla (camadas, plugins, segurança, estado atual). | 2026-06-14 |
+| [`../CLAUDE.md`](../CLAUDE.md) | Instruções do codebase para devs e agentes — stack, fluxo de dados, plugins, convenções, pitfalls. | 2026-07-06 |
+| [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) | O que o sistema **é e faz** hoje — visão geral para a dupla (camadas, plugins, segurança, estado atual). | 2026-07-06 |
 | [`guia-tcc-2026.md`](guia-tcc-2026.md) | Guia estratégico de defesa — capacidades, FAQ da banca, referências. Mantido; partes prospectivas descrevem metas, não estado atual. | 2026-06-14 |
-| [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) | Estado real das issues (regenerado de `gh issue list`) + divergências tracker × código. | 2026-06-14 |
+| [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) | Estado real das issues (regenerado de `gh issue list`) + divergências tracker × código. | 2026-07-06 (conferido contra `gh issue list --state all` — sem mudanças desde 06-14) |
+| [`SECURITY_TIERS.md`](SECURITY_TIERS.md) | Threat model + modelo de dois tiers de confiança (sandbox vs. ações whitelisted). | 2026-07-06 |
+| [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) | Escopo congelado da tese — cockpit pessoal como domínio primário, acessibilidade como eixo de adaptação (reescrito 2026-07-06). | 2026-07-06 |
+| [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) | Reavaliação que motivou o reposicionamento acima — pontos fortes/fracos do projeto e roadmap priorizado (features §6, rotas §8). | 2026-07-06 |
 | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) | Design técnico do AiDynamicPlugin (sandbox em camadas, subprocesso, fluxo). | 2026-06-14 |
 
 ---

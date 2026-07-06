@@ -1,8 +1,9 @@
-# Nexus — Segurança e Modelo de Confiança em Camadas (RASCUNHO)
+# Nexus — Segurança e Modelo de Confiança em Camadas
 
 > Documento de trabalho. Captura o threat model, as correções aplicadas e o
-> desenho dos **dois tiers de confiança** que guiam a Fase 2 (ações reais).
-> Não é decisão final — é base pra iterar.
+> desenho dos **dois tiers de confiança**. A Fase 2 (ações reais / Tier 2, Seção 5)
+> **já está implementada** — o texto ali foi atualizado de plano para retrospecto.
+> As demais seções continuam válidas como referência de threat model.
 
 ## 1. Contexto e princípio
 
@@ -67,27 +68,38 @@ como antes. Para proteger em rede, define-se o token no backend e o MESMO valor 
 **Vantagem central:** o LLM ganha "poder real" sem nunca executar código que ele mesmo
 escreveu. O caminho perigoso (Tier 1) continua trancado; o caminho útil (Tier 2) é curado.
 
-## 5. Plano do `system_actions` (Fase 2 = implementação do Tier 2)
+## 5. Implementação do Tier 2 — CONCLUÍDA
 
-- Novo `plugins/system_actions.py`, namespace ex. `shortcut`.
-- Lê uma **whitelist declarativa** (config/env, NÃO hardcoded no código do LLM):
-  ```jsonc
-  // exemplo de whitelist (a definir com você)
-  {
-    "open_app":   { "vscode": "code", "spotify": "spotify" },   // só estes executáveis
-    "webhook":    { "casa_luzes": "http://192.168.0.50/toggle" },// só estas URLs
-    "profile":    true,                                          // trocar perfil ativo
-    "macro":      { "foco": ["profile.set:ana-pro", "media.play_pause"] }
-  }
-  ```
-- Cada entrada vira um `ActionSpec` (`scope: 'global'`) via `get_actions()` → registro.
-- **Segurança:** sem shell arbitrário; `open_app` só nomes da lista (sem args de shell);
-  `webhook` só URLs da lista; timeouts; log de auditoria de toda execução (telemetria).
-- **Resultado:** "monta um deck do meu setup dev" passa a criar botões que **de fato** abrem
-  o VS Code / disparam o webhook / trocam perfil — o diferencial "Pi com lógica local".
+O plano abaixo (histórico) foi implementado com algumas diferenças em relação ao rascunho
+original — registradas aqui para não perder o porquê das escolhas:
 
-**Decisões abertas (pra gente bater):** quais ações entram primeiro; onde mora a whitelist
-(arquivo `system_actions.json` vs `.env`); se `open_app` é permitido no alvo de deploy.
+- **`plugins/system_actions.py`** — dois plugins, não um: `AppControlPlugin` (namespace
+  `app`, Windows-only) e `SystemActionsPlugin` (namespace `system`, cross-platform). O
+  rascunho previa um namespace único `shortcut`; separar ficou mais claro porque `app` tem
+  um modelo de descoberta próprio (catálogo) enquanto `system` é puramente config-driven.
+- **`open_app` não usa um mapa nome→caminho manual** como o rascunho sugeria
+  (`{"vscode": "code"}`). Em vez disso, **`app_discovery.py`** descobre automaticamente os
+  apps instalados (App Paths do registro do Windows + atalhos do Menu Iniciar) e monta um
+  catálogo `{slug: {name, target}}` — o usuário só cura exceções (`add`/`hide`) se quiser.
+  Resolve melhor o objetivo original ("sem shell arbitrário, só nomes de uma lista") sem
+  exigir que alguém digite o caminho de cada programa à mão.
+- **Whitelist declarativa:** ficou em `system_actions.json` (gitignored — a opção que o
+  rascunho cogitava, e não `.env`), com `system_actions.json.example` como template versionado.
+  Cobre `webhooks` (nome → URL/método/payload) e `macros` (nome → sequência de comandos já
+  registrados no Command Registry). `profile` (troca de perfil) não precisa de whitelist —
+  resolve por id/nome contra os perfis já cadastrados.
+- **Cada entrada vira um `ActionSpec` (`scope: 'global'`)** via `get_actions()` → Command
+  Registry, exatamente como planejado. Nenhum dos dois plugins expõe `get_tool_schema()` —
+  não são tools do LLM, só ações acionáveis por botão (montado pela tool
+  `controls_deck_create`, plugin `controls`, também novo).
+- **Segurança:** sem shell arbitrário; `open_app` só executa caminhos do catálogo
+  (`os.startfile()`, sem linha de comando); `webhook` só URLs whitelisted com timeout de 8s;
+  `macro` bloqueia recursão (`system.macro` não pode chamar `system.macro`) e para no
+  primeiro passo que falhar sem derrubar os demais; toda execução vira evento de auditoria
+  (`app_open`, `webhook_call`, `macro_run` em `metrics.jsonl`).
+- **Resultado:** "monta um deck do meu setup dev" cria botões que **de fato** abrem o
+  VS Code / disparam o webhook / trocam perfil — o diferencial "Pi com lógica local" já
+  demonstrável.
 
 ## 6. Referência de configuração (env)
 
