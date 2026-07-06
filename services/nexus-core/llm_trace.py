@@ -45,6 +45,7 @@ def write_trace(
     tokens_out: int,
     user_profile_id: str | None = None,
     risk_level: str | None = None,
+    model: str | None = None,
 ) -> None:
     """
     Formata e enfileira um bloco de trace para escrita assíncrona. Nunca lança exceção.
@@ -68,6 +69,7 @@ def write_trace(
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             user_profile_id=user_profile_id,
+            model=model,
         )
         _queue.put_nowait("\n".join(lines) + "\n")
     except Exception:
@@ -118,6 +120,7 @@ def _format_trace(
     tokens_out: int,
     user_profile_id: str | None = None,
     risk_level: str | None = None,
+    model: str | None = None,
 ) -> list[str]:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     lines: list[str] = []
@@ -125,10 +128,11 @@ def _format_trace(
     # --- Cabeçalho ---
     lines.append(_SEP)
     profile_tag = f" | profile={user_profile_id}" if user_profile_id else ""
+    model_tag = f" | model={model}" if model else ""
     lines.append(
         f"[{now}] REQUEST #{req_num}"
         f"  (t_llm={t_llm_ms}ms t_total={t_total_ms}ms"
-        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag})"
+        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag}{model_tag})"
     )
     lines.append(_DIV)
 

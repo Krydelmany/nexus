@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { THEMES } from '../../themes'
+import type { Theme, ThemeKey } from '../../themes'
 import { NexusLogo } from '../shared/NexusLogo'
 import { ProfileBadge } from '../profile/ProfileBadge'
 
@@ -86,8 +87,8 @@ const NAV_ITEMS: NavItem[] = [
 
 function ThemeButton({ themeKey: currentKey, themeId, theme, collapsed, onClick }: {
   themeKey: string
-  themeId: string
-  theme: typeof THEMES.dark
+  themeId: ThemeKey
+  theme: Theme
   collapsed: boolean
   onClick: () => void
 }) {
@@ -96,6 +97,7 @@ function ThemeButton({ themeKey: currentKey, themeId, theme, collapsed, onClick 
   const on = currentKey === themeId
   return (
     <button
+      className="tactile-btn"
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -118,10 +120,10 @@ function ThemeButton({ themeKey: currentKey, themeId, theme, collapsed, onClick 
         width: 14,
         height: 14,
         borderRadius: '50%',
-        background: themeId === 'dark'
-          ? 'linear-gradient(135deg, #242423 40%, #A855F7)'
-          : 'linear-gradient(135deg, #FAF9F5 40%, #7C3AED)',
-        border: themeId === 'light' ? '1px solid #D8D6D2' : '1px solid #444442',
+        background: themeId.startsWith('dark')
+          ? `linear-gradient(135deg, #242423 40%, ${theme.violet2})`
+          : `linear-gradient(135deg, #FAF9F5 40%, ${theme.violet2})`,
+        border: themeId.startsWith('light') ? '1px solid #D8D6D2' : '1px solid #444442',
         boxShadow: on ? `0 0 8px ${theme.violet2}` : hovered ? `0 0 4px ${theme.violet2}44` : 'none',
         transition: 'box-shadow 0.2s',
       }} />
@@ -157,7 +159,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
       onClick={() => !item.disabled && item.page && onNavigate(item.page)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="nav-btn"
+      className="nav-btn tactile-btn"
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -167,7 +169,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
         justifyContent: collapsed ? 'center' : 'flex-start',
         background: isActive ? T.violetG : hovered && !item.disabled ? 'rgba(255,255,255,0.06)' : 'transparent',
         border: `1px solid ${isActive ? T.borderV : 'transparent'}`,
-        color: isActive ? T.violet2 : item.disabled ? T.t4 : hovered ? T.t1 : T.t3,
+        color: isActive ? T.t1 : item.disabled ? T.t4 : hovered ? T.t1 : T.t3,
         cursor: item.disabled ? 'not-allowed' : 'pointer',
         width: '100%',
         textAlign: 'left',
@@ -180,11 +182,15 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
         width="15" height="15"
         viewBox="0 0 24 24"
         fill="none"
-        stroke="currentColor"
+        stroke={isActive ? T.violet2 : "currentColor"}
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{ flexShrink: 0 }}
+        style={{ 
+          flexShrink: 0, 
+          filter: isActive ? `drop-shadow(0 0 8px ${T.violetG})` : 'none',
+          transition: 'all 0.2s'
+        }}
       >
         {item.icon}
       </svg>
@@ -242,25 +248,12 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         justifyContent: collapsed ? 'center' : 'flex-start',
         gap: 10,
       }}>
-        <div style={{
-          width: 30,
-          height: 30,
-          borderRadius: 9,
-          background: T.violetD,
-          border: `1px solid ${T.borderV}`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-          boxShadow: '0 0 16px rgba(108,71,220,0.12)',
-        }}>
-          <NexusLogo size={16} />
-        </div>
+
         {!collapsed && (
           <div>
             <div style={{
               fontFamily: T.sans,
-              fontSize: 15,
+              fontSize: 22,
               fontWeight: 600,
               color: T.t1,
               letterSpacing: '-0.02em',
@@ -271,7 +264,7 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
             </div>
             <div style={{
               fontFamily: T.mono,
-              fontSize: 9,
+              fontSize: 11,
               color: T.t4,
               letterSpacing: '0.08em',
               whiteSpace: 'nowrap',
@@ -316,7 +309,7 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         ].map(({ label, icon }) => (
           <button
             key={label}
-            className="nav-btn"
+            className="nav-btn tactile-btn"
             onMouseEnter={() => setFooterHovered(label)}
             onMouseLeave={() => setFooterHovered(null)}
             style={{
@@ -343,41 +336,13 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         {/* Perfil de usuário ativo */}
         <div style={{ marginTop: 4 }}>
           <ProfileBadge
+            className="tactile-btn"
             activeProfile={activeProfile}
             collapsed={collapsed}
             onClick={onOpenProfile}
           />
         </div>
 
-        {/* DEVICE ATIVO status */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'flex-start',
-          gap: 7,
-          padding: collapsed ? '10px 0 0' : '10px 10px 0',
-          marginTop: 4,
-        }}>
-          <span style={{
-            width: 5,
-            height: 5,
-            borderRadius: '50%',
-            background: connected ? T.green : T.rose,
-            boxShadow: `0 0 5px ${connected ? T.green : T.rose}`,
-            flexShrink: 0,
-          }} />
-          {!collapsed && (
-            <span style={{
-              fontFamily: T.mono,
-              fontSize: 8,
-              color: T.t3,
-              letterSpacing: '0.08em',
-              whiteSpace: 'nowrap',
-            }}>
-              {connected ? 'DEVICE ATIVO' : 'DESCONECTADO'}
-            </span>
-          )}
-        </div>
 
         {/* Theme switcher */}
         <div style={{ padding: collapsed ? '12px 0 4px' : '12px 8px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -395,15 +360,15 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
               Tema
             </div>
           )}
-          <div style={{ display: 'flex', flexDirection: collapsed ? 'column' : 'row', gap: 4, width: '100%' }}>
-            {(Object.entries(THEMES) as [string, typeof THEMES.dark][]).map(([key, theme]) => (
+          <div style={{ display: 'grid', gridTemplateColumns: collapsed ? '1fr' : '1fr 1fr', gap: 4, width: '100%' }}>
+            {(Object.entries(THEMES) as [ThemeKey, Theme][]).map(([key, theme]) => (
               <ThemeButton
                 key={key}
                 themeKey={themeKey}
                 themeId={key}
                 theme={theme}
                 collapsed={collapsed}
-                onClick={() => setThemeKey(key as 'dark' | 'light')}
+                onClick={() => setThemeKey(key)}
               />
             ))}
           </div>
@@ -416,6 +381,7 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
           padding: collapsed ? '12px 0 0' : '12px 8px 0',
         }}>
           <button
+            className="tactile-btn"
             onClick={() => setCollapsed(c => !c)}
             onMouseEnter={() => setCollapseHovered(true)}
             onMouseLeave={() => setCollapseHovered(false)}

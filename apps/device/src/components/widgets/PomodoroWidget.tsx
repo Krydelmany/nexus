@@ -78,19 +78,13 @@ export function PomodoroWidget({
   return (
     <div
       onClick={toggle}
-      className="widget-card h-full rounded-[16px] border flex flex-col cursor-pointer relative overflow-hidden"
+      className="widget-card touchable h-full border flex flex-col relative overflow-hidden"
       style={{
-        background: `linear-gradient(170deg,
-          color-mix(in srgb, ${color} ${isRunning ? 6 : 2}%, transparent) 0%,
-          var(--surface-1) 40%,
-          rgba(17,17,19,0.97) 100%
-        )`,
+        background: 'var(--surface-1)',
         borderColor: isRunning
           ? `color-mix(in srgb, ${color} 25%, transparent)`
-          : 'rgba(255,255,255,0.06)',
-        transition: 'border-color 400ms ease, background 400ms ease',
-        WebkitTapHighlightColor: 'transparent',
-        userSelect: 'none',
+          : 'rgba(255,255,255,0.07)',
+        transition: 'border-color 400ms ease',
       }}
     >
       {/* Top glow */}
@@ -111,19 +105,13 @@ export function PomodoroWidget({
         className="flex items-center justify-between"
         style={{ padding: '12px 14px 0' }}
       >
-        {/* Ícone + label */}
-        <div className="flex items-center gap-1.5">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill={color} style={{ flexShrink: 0, opacity: 0.9 }}>
-            <circle cx="12" cy="12" r="10" />
-            <path d="M8 12h8M12 8v8" fill="none" stroke="var(--surface-1)" strokeWidth="2" strokeLinecap="round"/>
-          </svg>
-          <span style={{
-            fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500,
-            color: 'var(--text-tertiary)',
-          }}>
-            {widget.label || 'Pomodoro'}
-          </span>
-        </div>
+        {/* Label */}
+        <span style={{
+          fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500,
+          color: 'var(--text-tertiary)',
+        }}>
+          {widget.label || 'Pomodoro'}
+        </span>
 
         {/* Dots de sessão */}
         <SessionDots
@@ -148,7 +136,8 @@ export function PomodoroWidget({
           >
             {/* Track */}
             <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="4" opacity="0.4" />
-            {/* Progresso */}
+            {/* Progresso — glow só quando rodando (motion = informação);
+                esmaecido quando parado (estado legível à distância) */}
             <circle
               className="timer-arc"
               cx="68" cy="68" r={R}
@@ -159,21 +148,26 @@ export function PomodoroWidget({
               strokeDasharray={circumference}
               strokeDashoffset={offset}
               transform="rotate(-90 68 68)"
-              style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+              opacity={isRunning ? 1 : 0.35}
+              style={{
+                filter: isRunning ? `drop-shadow(0 0 4px ${color})` : 'none',
+                transition: 'opacity 400ms ease',
+              }}
             />
           </svg>
 
-          {/* Tempo */}
+          {/* Tempo — 34px é o teto dentro do anel (R=52 → ~104px internos) */}
           <div className="relative flex flex-col items-center gap-0.5">
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 28,
+                fontSize: 34,
                 fontWeight: 600,
-                color: 'var(--text-primary)',
+                color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
                 letterSpacing: '-0.03em',
                 lineHeight: 1,
+                transition: 'color 400ms ease',
               }}
             >
               {fmt(displayed).slice(0, 2)}
@@ -212,6 +206,7 @@ export function PomodoroWidget({
         {/* Iniciar / Pausar */}
         <button
           onClick={toggle}
+          className="touchable"
           style={{
             width: 52, height: 52,
             borderRadius: '50%',
@@ -220,10 +215,7 @@ export function PomodoroWidget({
               : `color-mix(in srgb, ${color} 12%, transparent)`,
             border: `1.5px solid color-mix(in srgb, ${color} 35%, transparent)`,
             color: color,
-            cursor: 'pointer',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            transition: 'all 200ms ease',
-            WebkitTapHighlightColor: 'transparent',
           }}
         >
           {isRunning ? (
@@ -344,16 +336,14 @@ function ControlButton({
     <button
       onClick={onClick}
       title={title}
+      className="touchable"
       style={{
         width: 34, height: 34,
         borderRadius: 10,
         background: 'var(--surface-2)',
         border: '1px solid var(--border)',
         color: 'var(--text-tertiary)',
-        cursor: 'pointer',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        transition: 'all 150ms ease',
-        WebkitTapHighlightColor: 'transparent',
       }}
     >
       {children}

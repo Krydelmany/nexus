@@ -6,10 +6,24 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
 
+export type ActionFeedback = {
+  command: string
+  status: 'success' | 'error'
+  message: string
+  // Timestamp local — diferencia dois feedbacks iguais em sequência (key do toast)
+  ts: number
+}
+
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const socketRef = useRef<Socket | null>(null)
   const [connected, setConnected] = useState(false)
+  const [feedback, setFeedback] = useState<ActionFeedback | null>(null)
+  const feedbackTimerRef = useRef<number>(0)
+  // Skeleton de widget em criação — quick action com I/O lento (ex: weather leva
+  // segundos entre geocoding e API); sem isto o device fica "mudo" até o widget chegar.
+  const [pendingWidget, setPendingWidget] = useState<{ namespace: string } | null>(null)
+  const pendingTimerRef = useRef<number>(0)
 
   useEffect(() => {
     const s = io(BACKEND_URL, {
@@ -21,6 +35,11 @@ export function useDeviceController() {
     })
     socketRef.current = s
 
+    const clearPending = () => {
+      clearTimeout(pendingTimerRef.current)
+      setPendingWidget(null)
+    }
+
     s.on('connect', () => {
       setConnected(true)
       s.emit('register', { type: 'device' })
@@ -29,12 +48,38 @@ export function useDeviceController() {
     s.on('config_update', (payload: ConfigUpdatePayload) => {
       if (payload && payload.layout) {
         setLayout(payload.layout)
+        clearPending() // o widget real chegou (ou o layout mudou) — skeleton sai
       }
+    })
+
+    s.on('widget_pending', (data: { namespace: string }) => {
+      if (!data?.namespace) return
+      setPendingWidget({ namespace: data.namespace })
+      // Cinto de segurança: se nenhum config_update/clear chegar (ex: servidor
+      // caiu no meio), o skeleton não pode ficar pra sempre. 12s > timeout de 10s
+      // do plugin no servidor.
+      clearTimeout(pendingTimerRef.current)
+      pendingTimerRef.current = window.setTimeout(() => setPendingWidget(null), 12000)
+    })
+
+    s.on('widget_pending_clear', clearPending)
+
+    // Resultado de ações GLOBAIS (abrir app, webhook, macro, trocar perfil) —
+    // toast transitório: sem isto, apertar o botão não mostra nada na tela.
+    s.on('action_feedback', (data: { command: string; status: 'success' | 'error'; message: string }) => {
+      if (!data?.message) return
+      setFeedback({ ...data, ts: Date.now() })
+      clearTimeout(feedbackTimerRef.current)
+      feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 2600)
     })
 
     s.on('disconnect', () => setConnected(false))
 
-    return () => { s.disconnect() }
+    return () => {
+      clearTimeout(feedbackTimerRef.current)
+      clearTimeout(pendingTimerRef.current)
+      s.disconnect()
+    }
   }, [])
 
   const handleAction = (action: ActionPayload) => {
@@ -73,6 +118,8 @@ export function useDeviceController() {
   return {
     layout,
     connected,
+    feedback,
+    pendingWidget,
     handleAction,
     updateWidgetConfig,
   }

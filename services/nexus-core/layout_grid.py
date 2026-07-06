@@ -23,10 +23,12 @@ DEFAULT_WIDGET_SIZES: dict[str, str] = {
     'timer':          'small',
     'text':           'small',
     'slider':         'medium',
-    'media_player':   'medium',
+    'media_player':   'large',
     'html':           'medium',
-    'system_monitor': 'medium',
+    'system_monitor': 'large',
     'pomodoro':       'large',
+    'reminder':       'large',
+    'weather':        'large',
 }
 
 # Dimensões de cada tamanho (cols, rows)

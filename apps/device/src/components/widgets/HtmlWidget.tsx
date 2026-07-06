@@ -131,7 +131,20 @@ function autofitScript(w: number, h: number): string {
 </script>`
 }
 
-function buildSrcDoc(html: string, w: number, h: number): string {
+/**
+ * Converte o `theme` do layout (overrides de CSS vars derivados do perfil ativo) em
+ * linhas CSS. Injetado DEPOIS de CSS_VARS no :root do iframe para sobrescrever — o
+ * iframe é um documento separado, então var() não cruza a fronteira: a injeção é manual.
+ */
+function themeToCss(theme?: Record<string, string>): string {
+  if (!theme) return ''
+  return Object.entries(theme)
+    .filter(([k]) => k.startsWith('--'))
+    .map(([k, v]) => `${k}: ${v};`)
+    .join('\n      ')
+}
+
+function buildSrcDoc(html: string, w: number, h: number, themeCss: string): string {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -139,6 +152,7 @@ function buildSrcDoc(html: string, w: number, h: number): string {
   <style>
     :root {
       ${CSS_VARS}
+      ${themeCss}
       --widget-width: ${w}px;
       --widget-height: ${h}px;
     }
@@ -160,11 +174,13 @@ export function HtmlWidget({
   effectiveCols,
   layoutColumns = 2,
   onConfigEdit,
+  theme,
 }: {
   widget: HtmlWidgetData
   effectiveCols?: number
   layoutColumns?: number
   onConfigEdit?: (w: HtmlWidgetData) => void
+  theme?: Record<string, string>
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
   const h = SIZE_HEIGHT[size] ?? 120
@@ -220,7 +236,7 @@ export function HtmlWidget({
       <div style={{ width: '100%', height: h, borderRadius: 12, overflow: 'hidden', background: 'var(--surface-1)' }}>
         <iframe
           ref={iframeRef}
-          srcDoc={buildSrcDoc(widget.html, w, h)}
+          srcDoc={buildSrcDoc(widget.html, w, h, themeToCss(theme))}
           onLoad={handleLoad}
           sandbox="allow-scripts"
           width={w}

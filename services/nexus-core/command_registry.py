@@ -108,28 +108,40 @@ def get_registry() -> dict[str, RegisteredCommand]:
 
 def find_invalid_commands(widget: dict) -> list[str]:
     """
-    Retorna os comandos referenciados por um widget que NÃO existem no registro.
-    Validação de fronteira (defesa em profundidade) usada no chat_service antes de
-    adicionar o widget ao layout.
+    Retorna os comandos referenciados por um widget que NÃO existem no registro —
+    OU que não têm `action.command` nenhum. Validação de fronteira (defesa em
+    profundidade) usada no chat_service antes de adicionar/atualizar o widget no layout.
 
     Cobre:
       - button/slider → campo `action.command`
       - button_grid   → cada `buttons[].action.command`
     Ignora media_player (`actions` internas, sempre corretas) e widgets sem ação.
+
+    Um botão SEM `action` (ou com `action` não-dict) conta como inválido — não só
+    comando inventado. Bug real que motivou isto: `layout_update_widget` (JSON Patch)
+    conseguia inserir botões com `command`/`args` soltos (sem o wrapper `action` que
+    `ControlsPlugin.execute()` monta na criação), e como a checagem antiga só olhava
+    PARA DENTRO de um `action` já existente, esses botões passavam como "válidos" por
+    omissão — o device então tentava apertar um botão sem `action`, `onAction(undefined)`
+    mandava um payload vazio pro servidor, e o `button_press` crashava.
     """
     bad: list[str] = []
 
     def _check(cmd) -> None:
-        if isinstance(cmd, str) and cmd and not is_registered(cmd):
-            bad.append(cmd)
+        if isinstance(cmd, str) and cmd and is_registered(cmd):
+            return
+        bad.append(cmd if isinstance(cmd, str) and cmd else '(sem action.command)')
 
-    action = widget.get('action')
-    if isinstance(action, dict):
-        _check(action.get('command'))
+    if 'action' in widget:
+        action = widget.get('action')
+        _check(action.get('command') if isinstance(action, dict) else None)
 
     for b in widget.get('buttons') or []:
-        if isinstance(b, dict) and isinstance(b.get('action'), dict):
-            _check(b['action'].get('command'))
+        if not isinstance(b, dict):
+            bad.append('(botão malformado)')
+            continue
+        action = b.get('action')
+        _check(action.get('command') if isinstance(action, dict) else None)
 
     return bad
 

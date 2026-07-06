@@ -2,9 +2,10 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 from layout_store import load_layout
-from user_profile_store import load_profile_state
+from user_profile_store import load_profile_state, get_active_profile
 from metrics import log_event, start_writer as start_metrics_writer
 from llm_trace import start_writer as start_trace_writer
+from profile_theme import with_profile_theme
 
 
 async def _tick_widget(plugin, widget):
@@ -79,7 +80,8 @@ async def tick_loop(ctx, sio):
     if changed:
       async with ctx.layout_lock:
         layout_to_emit = ctx.current_layout
-      await sio.emit('config_update', {'layout': layout_to_emit})
+      themed = with_profile_theme(layout_to_emit, get_active_profile(ctx.user_profile_state))
+      await sio.emit('config_update', {'layout': themed})
 
 
 def create_lifespan(sio, ctx):

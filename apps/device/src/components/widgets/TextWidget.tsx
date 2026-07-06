@@ -41,6 +41,9 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
 
   const content = dynamicContent ?? widget.content
 
+  // Helper de escala
+  const S = (px: number | string) => typeof px === 'number' ? `calc(${px}px * var(--ui-scale, 1))` : px
+
   // ── Clock: Premium bedside clock ──────────────────────────
   if (isTimeWidget) {
     const [hh, mm] = (content ?? '').split(':')
@@ -52,63 +55,34 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
 
     return (
       <div
-        className="widget-card rounded-[16px] border flex flex-col h-full relative"
+        className="widget-card border flex flex-col h-full relative"
         style={{
-          background: `
-            linear-gradient(170deg,
-              color-mix(in srgb, ${blue} 4%, transparent) 0%,
-              var(--surface-1) 30%,
-              rgba(17, 17, 19, 0.98) 100%
-            )
-          `,
-          borderColor: `color-mix(in srgb, ${blue} 10%, transparent)`,
+          background: 'var(--surface-1)',
+          borderColor: 'rgba(255,255,255,0.07)',
           padding: '14px 16px',
         }}
       >
-        {/* Blue glow line */}
-        <div
-          className="ambient-glow"
-          style={{
-            position: 'absolute',
-            top: 0, left: '20%', right: '20%',
-            height: 1,
-            background: `linear-gradient(90deg, transparent, ${blue}, transparent)`,
-            borderRadius: 1,
-          }}
-        />
-
         {/* Label */}
-        <div className="flex items-center gap-2">
-          <svg
-            width="12" height="12" viewBox="0 0 24 24"
-            fill="none" stroke={blue} strokeWidth="2.2"
-            strokeLinecap="round" strokeLinejoin="round"
-            style={{ flexShrink: 0 }}
-          >
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-          <span
-            style={{
-              color: 'var(--text-tertiary)',
-              fontFamily: 'var(--font-sans)',
-              fontSize: 10,
-              fontWeight: 500,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-            }}
-          >
-            {widgetLabel || 'Horário'}
-          </span>
-        </div>
+        <span
+          style={{
+            color: 'var(--text-tertiary)',
+            fontFamily: 'var(--font-sans)',
+            fontSize: S(10),
+            fontWeight: 500,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+          }}
+        >
+          {widgetLabel || 'Horário'}
+        </span>
 
-        {/* Giant time */}
+        {/* Giant time — o widget mais "glance" de todos */}
         <div className="flex-1 flex items-center justify-center">
           <div className="flex items-baseline">
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 48,
+                fontSize: S(56),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -122,7 +96,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
               className="colon-blink"
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 44,
+                fontSize: S(50),
                 fontWeight: 300,
                 color: blue,
                 lineHeight: 1,
@@ -134,7 +108,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 48,
+                fontSize: S(56),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -152,7 +126,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
           className="text-center"
           style={{
             fontFamily: 'var(--font-sans)',
-            fontSize: 11,
+            fontSize: S(11),
             color: 'var(--text-disabled)',
             letterSpacing: '0.02em',
             textTransform: 'capitalize',
@@ -165,43 +139,22 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
   }
 
   // ── Info: Terminal readout ─────────────────────────────────
-  const blue = 'var(--text-accent, var(--cpu-blue))'
-
   return (
     <div
-      className="widget-card rounded-[16px] border flex flex-col h-full relative"
+      className="widget-card border flex flex-col h-full relative"
       style={{
-        background: `
-          linear-gradient(170deg,
-            color-mix(in srgb, ${blue} 3%, transparent) 0%,
-            var(--surface-1) 30%,
-            rgba(17, 17, 19, 0.98) 100%
-          )
-        `,
-        borderColor: `color-mix(in srgb, ${blue} 8%, transparent)`,
+        background: 'var(--surface-1)',
+        borderColor: 'rgba(255,255,255,0.07)',
         padding: '14px 16px',
       }}
     >
       {/* Header */}
       <div className="flex items-center gap-2 mb-2.5">
-        <svg
-          width="12" height="12" viewBox="0 0 24 24"
-          fill="none" stroke={blue} strokeWidth="2.2"
-          strokeLinecap="round" strokeLinejoin="round"
-          style={{ flexShrink: 0 }}
-        >
-          <rect x="4" y="4" width="16" height="16" rx="2" />
-          <rect x="9" y="9" width="6" height="6" />
-          <line x1="9" y1="2" x2="9" y2="4" />
-          <line x1="15" y1="2" x2="15" y2="4" />
-          <line x1="9" y1="20" x2="9" y2="22" />
-          <line x1="15" y1="20" x2="15" y2="22" />
-        </svg>
         <span
           style={{
             color: 'var(--text-tertiary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: 11,
+            fontSize: S(11),
             fontWeight: 500,
           }}
         >
@@ -210,9 +163,10 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
       </div>
 
       <pre
-        className="flex-1 text-[12px] leading-relaxed whitespace-pre-wrap nexus-scroll"
+        className="flex-1 leading-relaxed whitespace-pre-wrap nexus-scroll"
         style={{
           fontFamily: 'var(--font-mono)',
+          fontSize: S(12),
           color: 'var(--text-secondary)',
           margin: 0,
           overflow: 'auto',

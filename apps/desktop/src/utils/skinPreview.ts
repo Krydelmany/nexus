@@ -6,6 +6,7 @@
  * Aqui geramos dados de EXEMPLO animados para mostrar a skin "em uso", sem
  * depender de um device conectado.
  */
+import { DEVICE_CSS_VARS_CSS } from './deviceTokens'
 
 // Tamanho natural do preview (escalado por CSS transform no card).
 export const PREVIEW_W = 380
@@ -14,24 +15,10 @@ export function previewHeight(widgetType: string): number {
   return widgetType === 'system_monitor' ? 150 : 130
 }
 
+// Fonte única dos tokens em deviceTokens.ts — só o alias específico de skin fica aqui.
 const SKIN_CSS_VARS = `
-  --bg: #0c0c0e;
-  --surface-1: #1a1a1d;
-  --surface-2: #232326;
-  --surface-3: #2d2d31;
-  --border: #2d2d31;
-  --text-primary: #ececef;
-  --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73;
-  --text-disabled: #4a4a52;
-  --accent: #7c6ef0;
-  --stat-cyan: #22D3EE;
+  ${DEVICE_CSS_VARS_CSS}
   --sysmon-accent: var(--stat-cyan);
-  --success: #22C55E;
-  --error: #EF4444;
-  --timer-orange: #F59E0B;
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
 `
 
 export function buildSkinSrcDoc(html: string, w: number, h: number): string {

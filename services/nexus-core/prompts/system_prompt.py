@@ -10,6 +10,7 @@ Separação de responsabilidades:
 """
 
 import json
+import re
 from layout_ops import get_widget_size, DEFAULT_COLUMNS, DEFAULT_ROWS
 from user_profile_store import is_neutral_profile
 
@@ -47,12 +48,33 @@ SYSTEM_PROMPT = """
        wants a specific, buildable widget. A generic or exploratory message is NOT a build request —
        NEVER fabricate a generic/filler widget just to seem helpful. The device screen is fixed and
        small; an empty or padding-only widget is worse than a one-line text answer offering options.
+    9. DIVERGÊNCIA = SEMPRE EXPLICADA (regra geral, além da 6): sempre que o resultado final não
+       corresponder ao que uma leitura literal do pedido sugeriria — você substituiu o tipo/tamanho/
+       parâmetro pedido por outro, atendeu só parte do pedido, escolheu uma alternativa por falta de
+       correspondência exata (ex: app não encontrado no catálogo), ignorou algo por não ser possível,
+       ou tomou qualquer decisão que a pessoa não pediu explicitamente — você DEVE dizer em texto o
+       que fez de diferente e por quê. Nunca deixe a pessoa descobrir sozinha, olhando o resultado,
+       que não foi bem aquilo que ela pediu. Exemplos:
+       - Pediram para abrir um app que não está no catálogo (AVAILABLE APPS) → NÃO crie um botão
+         morto silenciosamente. Responda: "Não encontrei '<app>' na lista de apps disponíveis, então
+         não criei o botão — quer abrir algo que já está instalado, ou adicionar o caminho manualmente
+         em system_actions.json?"
+       - Pediram um deck com 3 botões específicos mas um comando não existe → crie só os que existem
+         E diga quais ficaram de fora e por quê (comando inexistente/instance-only), nunca omita.
+       - Pediram para atualizar X mas você decidiu mudar também Y (ex: tamanho, posição, cor) → cite
+         a mudança extra explicitamente, não deixe implícita.
+       Teste prático: se a pessoa visse só o resultado (sem ver seu raciocínio), ela entenderia por
+       que ficou exatamente assim? Se não, a resposta em texto está incompleta.
 
     TIMER vs. POMODORO — REGRA DE ESCOLHA:
     - Use timer_create para timers simples de duração fixa sem ciclos: cozinha, reunião, estudo pontual,
       descanso de X minutos, alarme, etc. O timer é 1x1 (small), simples, e para quando bate zero.
     - Use pomodoro_create para a técnica Pomodoro: ciclos de foco + pausa, contagem de sessões,
       pausa longa após N pomodoros. O Pomodoro é 2x2 (large), tem abas de fase e dots de sessão.
+    - Use reminder_create para LEMBRETES recorrentes diários atrelados a um HORÁRIO
+      (tomar remédio às 8h, beber água, tarefa da aula). É nativo: persiste, destaca na hora
+      e reseta a cada dia. NUNCA use ai_dynamic_html_create para lembretes — o HTML não persiste
+      nem dispara. timer = contagem regressiva; pomodoro = ciclos foco/pausa; reminder = horário do dia.
     - NUNCA crie um timer simples e o chame de "Pomodoro" — são widgets diferentes.
     - Se o usuário pedir "um pomodoro" sem especificar parâmetros, use os defaults (25/5/15min, 4 sessões)
       e explique o que foi criado. Se pedir "um timer" sem duração, PERGUNTE a duração desejada.
@@ -113,7 +135,7 @@ SYSTEM_PROMPT = """
        IMPORTANTE (apenas para widgets do tipo 'html'): ao mudar para 'screen', use layout_update_html_widget
        para regenerar o HTML nas dimensões corretas (780×504px). Para widgets nativos (media_player, timer, etc.)
        basta layout_reorder_widget com size='screen' — não há HTML para regenerar.
-    - Padrão por tipo: button/stat/timer/text → small; slider/media_player → medium.
+    - Padrão por tipo: button/stat/timer/text → small; slider → medium; media_player → large.
     - Para mudar tamanho de um widget existente, use layout_reorder_widget com 'size' (sozinho ou combinado com gridColumn/gridRow).
     - Use 'medium' para widgets que precisam de largura total (ex: barra de progresso, slider de volume).
     - Use 'tall' para widgets com muito conteúdo vertical (ex: stats detalhados, listas).
@@ -168,7 +190,7 @@ SYSTEM_PROMPT = """
     HTML WIDGET RULES (ai_dynamic_html_create):
     - Use APENAS quando o pedido for claramente visual e nenhum widget existente cobre.
       Exemplos válidos: calendário mensal, relógio analógico, contador com animação, gráfico de barras, progresso circular.
-      Exemplos inválidos: temperatura (use weather), preço/API (use http_monitor), CPU/RAM (use system_stats), timer (use timer).
+      Exemplos inválidos: temperatura (use weather), preço/API (use http_monitor), CPU/RAM (use system_stats), timer (use timer), lembrete/remédio/alarme diário (use reminder_create).
 
     INTENT — declare ANTES de escolher size (parâmetro OBRIGATÓRIO):
     O intent define o size MÍNIMO. O backend NUNCA reduz; pode aumentar se o size pedido for
@@ -222,6 +244,10 @@ SYSTEM_PROMPT = """
       com CSS :checked + label { text-decoration: line-through; color: var(--text-disabled); }
     - Botão com estado: ao clicar muda cor/texto via JS (ex: "Beber água" → clique → "✓ Bebido!" em verde).
     - NUNCA gere widget passivo quando o contexto implica ação do usuário.
+    - LISTAS EDITÁVEIS (tarefas, afazeres, itens, notas): se o usuário pode ADICIONAR um item,
+      ele DEVE poder REMOVER/EXCLUIR cada item — um botão "×" ou lixeira por linha que apaga aquele
+      item via JS (ex: array.splice + re-render). NUNCA gere uma lista onde dá para adicionar/marcar
+      mas não excluir. Veja o exemplo "Lista de Tarefas" na WIDGET EXAMPLE LIBRARY e adapte-o.
 
     GAME WIDGETS — requisitos obrigatórios para qualquer jogo ou desafio interativo:
     1. Implemente sempre: estado inicial, estado em jogo, estado de fim de jogo.
@@ -330,12 +356,13 @@ SYSTEM_PROMPT = """
       <link href="https://fonts.googleapis.com/css2?family=NOME:wght@300;400;700&display=swap" rel="stylesheet">
 
     Escolha conforme o tema do widget — NUNCA use apenas Inter:
-      Dados/Técnico:   'Space Mono', 'IBM Plex Mono', 'Roboto Mono'
-      Bold/Display:    'Bebas Neue', 'Anton', 'Archivo Black', 'Oswald'
-      Moderno/Clean:   'DM Sans', 'Outfit', 'Manrope', 'Plus Jakarta Sans'
-      Elegante/Serifa: 'Playfair Display', 'DM Serif Display', 'Cormorant Garamond'
-      Pessoal/Escrito: 'Kalam', 'Caveat', 'Patrick Hand'
-      Retro/Sci-fi:    'Orbitron', 'Rajdhani', 'Exo 2'
+      Dados/Técnico:   'Space Mono', 'IBM Plex Mono', 'Roboto Mono', 'JetBrains Mono', 'Fira Code', 'Source Code Pro'
+      Bold/Display:    'Bebas Neue', 'Anton', 'Archivo Black', 'Oswald', 'Teko', 'Fjalla One', 'Bricolage Grotesque'
+      Moderno/Clean:   'DM Sans', 'Outfit', 'Manrope', 'Plus Jakarta Sans', 'Inter Tight', 'Sora', 'Onest', 'Schibsted Grotesk'
+      Elegante/Serifa: 'Playfair Display', 'DM Serif Display', 'Cormorant Garamond', 'Fraunces', 'Lora', 'Libre Baskerville', 'Spectral'
+      Pessoal/Escrito: 'Kalam', 'Caveat', 'Patrick Hand', 'Gloria Hallelujah', 'Shadows Into Light', 'Indie Flower'
+      Retro/Sci-fi:    'Orbitron', 'Rajdhani', 'Exo 2', 'Audiowide', 'Michroma', 'Chakra Petch'
+      Geométrico/Funky: 'Righteous', 'Syne', 'Unbounded', 'Climate Crisis'
 
     Técnicas: font-weight 100–900; letter-spacing -0.05em→0.3em;
     font-variant-numeric: tabular-nums para números; line-height 1.0–1.8.
@@ -473,7 +500,7 @@ SYSTEM_PROMPT = """
       window.parent.postMessage({ command: 'media.seek', args: { position_s: 30 } }, '*')
 
     Skins seguem as mesmas regras de HTML WIDGET RULES: direção estética, Google Fonts, sandbox, dimensões.
-    Tamanho padrão do media_player = medium → 780×120px. Se size='large' → 780×248px. Se size='screen' → 780×504px.
+    Tamanho padrão do media_player = large → 780×248px. Se size='medium' → 780×120px. Se size='screen' → 780×504px.
 
     CAMPO description: descreva O QUE o widget faz tecnicamente (para regeneração futura).
       Correto: "Jogo da velha 3×3, layout row: board esquerda | placar+restart direita. Estética terminal, Space Mono, âmbar."
@@ -613,6 +640,125 @@ def build_size_hints_context() -> str:
     return "\n\nPLUGIN SIZE VARIANTS:\n" + "\n".join(size_hints)
 
 
+def build_examples_context(user_prompt: str = "") -> str:
+    """
+    Injeta a biblioteca de widgets de exemplo (few-shot) para ai_dynamic_html_create.
+
+    Sempre inclui um ÍNDICE compacto de todos (barato em tokens); inclui o HTML
+    COMPLETO apenas dos exemplos mais relevantes ao pedido atual (até 2), para não
+    inflar o prompt a cada chamada. Sem biblioteca → string vazia.
+    """
+    from example_widgets import list_examples, select_relevant
+
+    examples = list_examples()
+    if not examples:
+        return ""
+
+    index = "\n".join(
+        f"  - {e['name']} ({e['size']}): {e['when_to_use']}" for e in examples
+    )
+    out = (
+        "\n\nWIDGET EXAMPLE LIBRARY (referência de qualidade para ai_dynamic_html_create):\n"
+        "Se o pedido se parecer com um destes, ADAPTE o exemplo (mantenha o padrão visual, as "
+        "fontes e a estrutura) em vez de criar do zero — ajuste textos, dados e cores ao pedido. "
+        "Se nenhum servir, siga as HTML WIDGET RULES normalmente.\n"
+        + index
+    )
+
+    relevant = select_relevant(user_prompt, k=2)
+    if relevant:
+        out += "\n\nEXEMPLOS COMPLETOS mais próximos do pedido atual (use como base):\n"
+        for e in relevant:
+            out += (
+                f"\n### {e['name']} — {e['when_to_use']} "
+                f"(intent={e['intent']}, size={e['size']})\n"
+                f"```html\n{e['html']}\n```\n"
+            )
+    return out
+
+
+_APP_LAUNCH_KEYWORDS = {
+    'abrir', 'abra', 'abre', 'app', 'apps', 'aplicativo', 'aplicativos', 'programa',
+    'programas', 'deck', 'atalho', 'atalhos', 'launcher', 'setup', 'foco', 'dev',
+    'trabalho', 'executar', 'rodar', 'iniciar', 'launch',
+}
+
+
+def build_apps_context(user_prompt: str = "") -> str:
+    """
+    Injeta AVAILABLE APPS — o catálogo de apps instalados que o comando app.open pode
+    abrir (open_app, Tier 2). Gated por palavras-chave de "abrir/app/deck" no pedido:
+    economiza tokens nos turnos que não têm a ver com lançar apps. Catálogo vem do
+    app_discovery (Windows); vazio fora do win32 → string vazia.
+    """
+    tokens = set(re.findall(r'\w+', (user_prompt or '').lower()))
+    if not tokens & _APP_LAUNCH_KEYWORDS:
+        return ""
+    try:
+        from app_discovery import list_apps
+        apps = list_apps()
+    except Exception:
+        return ""
+    if not apps:
+        return ""
+
+    # 120 dá margem real acima do catálogo típico (~70-90 após o filtro de ruído em
+    # app_discovery.py) — 60 cortava apps de verdade fora da lista (bug: Spotify/Steam/
+    # Word ficavam depois do corte alfabético só por ruído não filtrado antes deles).
+    names = [a['name'] for a in apps][:120]
+    return (
+        "\n\nAVAILABLE APPS (apps instalados que o comando app.open abre — use o NOME exato da lista):\n  "
+        + ", ".join(names)
+        + "\n  Para um botão que abre um app, use controls_deck_create com command='app.open' e "
+        "args={\"app\":\"<nome da lista>\"}. NUNCA invente apps fora desta lista — se o usuário pedir um "
+        "app que não está aqui, responda em texto que não encontrou, em vez de criar um botão morto."
+    )
+
+
+_SYSTEM_ACTION_KEYWORDS = {
+    'webhook', 'macro', 'macros', 'perfil', 'perfis', 'profile', 'luz', 'luzes',
+    'casa', 'automacao', 'automação', 'notificar', 'notificação', 'notificacao',
+    'aviso', 'foco', 'modo', 'rotina', 'rotinas', 'deck', 'botão', 'botao', 'botões',
+    'botoes', 'acionar', 'disparar', 'trocar',
+}
+
+
+def build_system_actions_context(user_prompt: str = "") -> str:
+    """
+    Injeta SYSTEM ACTIONS — os webhooks e macros whitelisted em system_actions.json
+    que system.webhook/system.macro podem disparar (Tier 2). Mesmo modelo do
+    AVAILABLE APPS: o LLM referencia por NOME, nunca URLs/comandos crus; gated por
+    palavras-chave para não inflar turnos sem relação.
+    """
+    tokens = set(re.findall(r'\w+', (user_prompt or '').lower()))
+    if not tokens & _SYSTEM_ACTION_KEYWORDS:
+        return ""
+    try:
+        from system_actions_store import get_webhooks, get_macros
+        webhooks = get_webhooks()
+        macros = get_macros()
+    except Exception:
+        return ""
+    if not webhooks and not macros:
+        return ""
+
+    parts = ["\n\nSYSTEM ACTIONS (whitelist local — use o NOME exato; nunca invente nomes fora destas listas):"]
+    if webhooks:
+        parts.append("  Webhooks (command='system.webhook', args={\"name\":\"<nome>\"}):")
+        for name, hook in sorted(webhooks.items()):
+            parts.append(f"    {name} — {hook['label']}")
+    if macros:
+        parts.append("  Macros (command='system.macro', args={\"name\":\"<nome>\"}):")
+        for name, macro in sorted(macros.items()):
+            parts.append(f"    {name} — {macro['label']} ({len(macro['steps'])} passos)")
+    parts.append(
+        "  Também existe system.set_profile (args={\"profile\":\"<id ou nome do perfil>\"}) para "
+        "botão de troca de perfil. Se o usuário pedir um webhook/macro que não está aqui, responda "
+        "em texto explicando que precisa ser configurado em system_actions.json — não crie botão morto."
+    )
+    return "\n".join(parts)
+
+
 def build_commands_context() -> str:
     """
     Injeta os comandos REAIS do command_registry — a fonte de verdade de "o que um
@@ -742,6 +888,7 @@ As observações abaixo, escritas pelo cuidador ou pelo próprio usuário, têm 
 def build_full_prompt(
     current_layout: dict | None,
     user_profile: dict | None = None,
+    user_prompt: str = "",
 ) -> tuple[str, str]:
     """
     Monta o system prompt completo para envio ao Gemini.
@@ -750,7 +897,10 @@ def build_full_prompt(
     - full_prompt: string final para system_instruction do Gemini
     - layout_context: apenas a seção do layout (usada para logging em llm_trace)
 
-    Ordem do prompt: REGRAS estáticas → LAYOUT atual → SIZE HINTS → PERFIL DO USUÁRIO.
+    `user_prompt` é a última mensagem do usuário — usada só para escolher quais
+    exemplos da biblioteca incluir por inteiro (seleção de relevância).
+
+    Ordem do prompt: REGRAS estáticas → LAYOUT → SIZE HINTS → COMMANDS → EXEMPLOS → PERFIL.
     Perfil vai no FIM porque LLMs prestam mais atenção ao início e ao fim do contexto
     ("Lost in the Middle"); como o perfil determina decisões estéticas críticas para
     o TCC, fica em posição privilegiada.
@@ -759,6 +909,13 @@ def build_full_prompt(
     dimensions_context = build_dimensions_context(current_layout)
     size_hints = build_size_hints_context()
     commands_context = build_commands_context()
+    apps_context = build_apps_context(user_prompt)
+    system_actions_context = build_system_actions_context(user_prompt)
+    examples_context = build_examples_context(user_prompt)
     profile_context = build_user_profile_context(user_profile)
-    full_prompt = SYSTEM_PROMPT + layout_context + dimensions_context + size_hints + commands_context + profile_context
+    full_prompt = (
+        SYSTEM_PROMPT + layout_context + dimensions_context + size_hints
+        + commands_context + apps_context + system_actions_context
+        + examples_context + profile_context
+    )
     return full_prompt, layout_context

@@ -2,6 +2,7 @@ import copy
 import jsonpatch
 from nexus_context import NexusContext
 from command_registry import find_invalid_html_commands
+from html_lint import lint_html
 from layout_grid import (
     DEFAULT_WIDGET_SIZES,
     SIZE_DIMENSIONS,
@@ -151,6 +152,9 @@ def _handle_update_html(args: dict, layout: dict) -> dict:
   layout['widgets'] = widgets
 
   summary = f"Atualizando HTML de '{widget.get('label') or widget_id}'"
+  lint_warnings = lint_html(html)
+  if lint_warnings:
+    summary += " ⚠️ " + " ".join(lint_warnings)
   dead = find_invalid_html_commands(html)
   if dead:
     summary += f" ⚠️ comandos inexistentes (botões não funcionam): {', '.join(dead)}"
@@ -366,6 +370,25 @@ _OPERATION_HANDLERS: dict[str, callable] = {
   'rollback':           _handle_rollback,
 }
 
+# Chaves de `args` que identificam o(s) widget(s) alvo de cada operação — usadas
+# para o frontend destacar visualmente qual(is) widget(s) foram afetados no grid
+# preview do chat. remove_widget não entra aqui: o frontend já identifica o widget
+# removido comparando o layout antigo com o novo (o id simplesmente some).
+_ID_ARG_KEYS: dict[str, tuple[str, ...]] = {
+  'update_widget':      ('widget_id',),
+  'update_html_widget': ('widget_id',),
+  'reorder_widget':     ('widget_id',),
+  'apply_skin':         ('widget_id',),
+  'swap_widgets':       ('widget_id_a', 'widget_id_b'),
+}
+
+
+def _changed_widget_ids(action: str, args: dict) -> list[str]:
+  """Extrai o(s) widget_id(s) alvo da operação, a partir de `args`."""
+  keys = _ID_ARG_KEYS.get(action, ())
+  return [args[k] for k in keys if args.get(k)]
+
+
 def _should_compact(action: str, args: dict) -> bool:
   """
   Decide se a operação pode ter deixado lacunas que justificam reempacotar o grid
@@ -399,6 +422,7 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
     operation: nome da operação
     resulting_layout: layout completo após a operação (apenas em success)
     summary: descrição legível para o card de aprovação
+    changed_widget_ids: id(s) do(s) widget(s) alvo (apenas em success)
     message: mensagem de erro (apenas em error)
   """
   if not layout:
@@ -424,6 +448,7 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
     'operation': action,
     'resulting_layout': {'version': '1.0', 'layout': layout_copy},
     'summary': result['summary'],
+    'changed_widget_ids': _changed_widget_ids(action, args),
   }
 
 
@@ -469,6 +494,15 @@ async def change_weather_city(args: dict, layout: dict | None, plugins: dict) ->
   new_widget = plugin_result.get('widget')
   if not new_widget:
     return {'status': 'error', 'message': 'Plugin weather não retornou widget.'}
+
+  # WeatherPlugin.execute() nunca define size/gridColumn/gridRow/_style (isso é
+  # responsabilidade de quem posiciona o widget na criação) — sem copiar do
+  # antigo aqui, o novo widget perde a posição/tamanho reais e cai no fallback
+  # de DEFAULT_WIDGET_SIZE do frontend, que pode ser diferente (ex: widget
+  # antigo em 'medium' salta pra 'large' se o padrão mudou nesse meio tempo).
+  for field in ('size', 'gridColumn', 'gridRow', '_style'):
+    if field in old_widget:
+      new_widget[field] = old_widget[field]
 
   # Insere novo widget na mesma posição do antigo
   widgets.insert(idx, new_widget)

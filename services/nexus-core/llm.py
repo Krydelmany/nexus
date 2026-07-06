@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import asyncio
 from google import genai
@@ -27,7 +28,15 @@ GEMINI_MODELS: dict[str, str] = {
     'gemini-2.5-pro': '2.5 Pro',
     'gemini-2.5-flash': '2.5 Flash',
 }
-_current_model: str = 'gemini-3.1-pro-preview'
+# Default de orquestração: modelo GA RÁPIDO (não um preview). O antigo default
+# 'gemini-3.1-pro-preview' é preview não-GA e era a causa real do p95 ~67s e dos erros.
+# gemini-3.5-flash é GA desde 19/mai/2026 (sem sufixo -preview) e é o substituto
+# oficial de gemini-2.5-flash, que segue disponível mas desliga em 16/out/2026 —
+# usar 2.5 como default/fallback quebraria perto da defesa do TCC.
+_DEFAULT_MODEL: str = 'gemini-3.5-flash'
+# Fallback automático usado quando o modelo ativo falha/timeout (ver get_action_from_history / stream).
+_FALLBACK_MODEL: str = 'gemini-3.5-flash'
+_current_model: str = _DEFAULT_MODEL
 
 
 def get_current_model() -> str:
@@ -40,6 +49,82 @@ def set_current_model(model_id: str) -> bool:
         return False
     _current_model = model_id
     return True
+
+
+# ---------------------------------------------------------------------------
+# Defesa contra "tool call vazada como texto" — quirk conhecido do Gemini onde,
+# em vez de retornar uma function_call estruturada, o modelo emite a chamada
+# como pseudo-código: `tool_code\nprint(default_api.nome_da_tool(...))`. Sem
+# esta checagem, o SDK vê function_calls=[] e text preenchido, e o código trata
+# isso como "o usuário só quis conversar" — o lixo vaza pro chat do usuário.
+# Observado tanto em modelos preview quanto em GA (gemini-2.5-flash).
+# ---------------------------------------------------------------------------
+_TOOL_CODE_LEAK_RE = re.compile(r'^\s*(```)?\s*tool_code\b', re.IGNORECASE)
+
+
+def _looks_like_leaked_tool_call(text: str) -> bool:
+    """True se `text` parece ser uma tool call vazada como pseudo-código
+    (`tool_code` no início + referência a `default_api.` logo em seguida)."""
+    if not text:
+        return False
+    return bool(_TOOL_CODE_LEAK_RE.match(text[:300])) and 'default_api.' in text[:600]
+
+
+# ---------------------------------------------------------------------------
+# Auto-crítica condicional de widgets HTML (chamada por ai_dynamic quando o linter acusa)
+# ---------------------------------------------------------------------------
+
+_HTML_REFINE_RULES = (
+    "Você é revisor de front-end do Nexus. Recebe o HTML de um widget que um linter "
+    "apontou problemas. Corrija APENAS os problemas listados, preservando o design, as "
+    "fontes (Google Fonts), as cores e a estrutura. Restrições do device: iframe sandbox "
+    "SEM rede (proibido fetch/XMLHttpRequest/localStorage/sessionStorage e <img> com URL "
+    "externa); painel de toque FIXO sem rolagem (proibido overflow:auto/scroll — se não "
+    "couber, mostre MENOS itens, nunca role); use as CSS vars do design system. "
+    "Responda SOMENTE com o HTML corrigido — sem markdown, sem cercas ```, sem comentários."
+)
+
+
+def _strip_code_fence(text: str) -> str:
+    """Remove cercas de markdown (```html ... ```) caso o modelo desobedeça."""
+    s = text.strip()
+    if not s.startswith("```"):
+        return s
+    lines = s.splitlines()
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip().startswith("```"):
+        lines = lines[:-1]
+    return "\n".join(lines).strip()
+
+
+async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60.0) -> str | None:
+    """
+    Pede ao Gemini para corrigir um HTML cujo linter (html_lint) acusou problemas.
+    Uma única passada, sem tools. Retorna o HTML corrigido ou None em qualquer
+    falha/timeout (o chamador mantém o original). Não levanta exceção.
+    """
+    if not GEMINI_API_KEY or not html or not warnings:
+        return None
+    issues = "\n".join(f"- {w}" for w in warnings)
+    prompt = f"PROBLEMAS APONTADOS PELO LINTER:\n{issues}\n\nHTML A CORRIGIR:\n{html}"
+    try:
+        resp = await asyncio.wait_for(
+            client.aio.models.generate_content(
+                model=_current_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=_HTML_REFINE_RULES,
+                    temperature=0.2,
+                ),
+            ),
+            timeout=timeout,
+        )
+    except Exception as exc:
+        logger.warning(f"[refine_html_widget] falhou: {exc}")
+        return None
+    out = _strip_code_fence(getattr(resp, "text", None) or "")
+    return out or None
 
 
 # --- Lazy singleton: schemas + tool_name map loaded once on first call ---
@@ -427,7 +512,8 @@ async def get_action_from_history(
 
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
 
-    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile)
+    last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
+    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
 
     contents = []
     for msg in history:
@@ -441,8 +527,9 @@ async def get_action_from_history(
     tokens_out = 0
     text_response = None
 
-    _LLM_TIMEOUT = 150.0  # segundos — HTML screen widgets podem levar 90s+ para gerar
+    _LLM_TIMEOUT = 90.0  # segundos — com o flash GA, 90s é folga (o pro-preview é que levava 90s+)
 
+    model = _current_model  # pode cair para _FALLBACK_MODEL em falha/timeout (fallback automático)
     for attempt in range(_MAX_RETRIES + 1):
         t0 = time.perf_counter()
         try:
@@ -450,14 +537,15 @@ async def get_action_from_history(
             # Sem isso, o backend trava enquanto o Gemini processa e os clientes desconectam.
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
-                    model=_current_model,
+                    model=model,
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=full_system_prompt,
                         temperature=0.3,
                         tools=gemini_tools,
-                        # força o modelo a sempre chamar uma tool quando há tools disponíveis,
-                        # evitando respostas vazias com finish_reason=STOP
+                        # mode=AUTO: o modelo escolhe entre responder TEXTO e chamar uma TOOL
+                        # (correto — conversa/pergunta volta texto; pedido de widget chama tool).
+                        # (ANY forçaria SEMPRE uma tool e quebraria as respostas conversacionais.)
                         tool_config=types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(mode="AUTO")
                         ) if gemini_tools else None,
@@ -465,17 +553,25 @@ async def get_action_from_history(
                 ),
                 timeout=_LLM_TIMEOUT,
             )
-        except asyncio.TimeoutError:
+        except Exception as exc:
+            is_timeout = isinstance(exc, asyncio.TimeoutError)
+            reason = 'TIMEOUT' if is_timeout else type(exc).__name__
             logger.warning(
-                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Timeout na chamada ao Gemini "
-                f"({_LLM_TIMEOUT}s excedido)"
+                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Falha no modelo '{model}': "
+                f"{reason} — {str(exc)[:150]}"
             )
             if attempt < _MAX_RETRIES:
-                logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
-                log_event('llm_retry', attempt=attempt + 1, reason='TIMEOUT', delay_s=1)
+                # Fallback automático: se o modelo ativo falhou/travou, cai para o GA rápido.
+                if model != _FALLBACK_MODEL:
+                    logger.info(f"Fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
+                    model = _FALLBACK_MODEL
+                log_event('llm_retry', attempt=attempt + 1, reason=reason, model=model, delay_s=1)
                 await asyncio.sleep(1)
                 continue
-            text_response = "A geração demorou mais que o esperado e foi cancelada. Tente novamente."
+            text_response = (
+                "A geração demorou demais e foi cancelada. Tente novamente." if is_timeout
+                else "O modelo de IA falhou. Verifique o modelo configurado nas Configurações e tente de novo."
+            )
             response = None
             break
 
@@ -486,6 +582,24 @@ async def get_action_from_history(
         tokens_out = getattr(usage, 'candidates_token_count', 0) or 0
 
         text_response = response.text if response.text else None
+
+        # Tool call vazada como pseudo-código em vez de function_call estruturada
+        # (ver _looks_like_leaked_tool_call) — trata como falha, NUNCA como resposta válida.
+        if not response.function_calls and text_response and _looks_like_leaked_tool_call(text_response):
+            logger.warning(
+                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Tool call vazada como texto pelo "
+                f"modelo '{model}' (padrão tool_code/default_api) — descartando e tentando de novo."
+            )
+            if attempt < _MAX_RETRIES:
+                if model != _FALLBACK_MODEL:
+                    model = _FALLBACK_MODEL
+                log_event('llm_retry', attempt=attempt + 1, reason='TOOL_CODE_LEAK', model=model, delay_s=1)
+                text_response = None
+                await asyncio.sleep(1)
+                continue
+            text_response = "Não consegui formatar a ação corretamente. Tente reformular o pedido."
+            response = None
+            break
 
         # resposta válida — sair do loop
         if response.function_calls or text_response:
@@ -508,8 +622,10 @@ async def get_action_from_history(
             break
 
         if attempt < _MAX_RETRIES:
-            logger.info(f"Repetindo chamada ao Gemini em 1s... (tentativa {attempt + 2}/{_MAX_RETRIES + 1})")
-            log_event('llm_retry', attempt=attempt + 1, reason=finish_reason, delay_s=1)
+            # Output vazio (ex: finish_reason=STOP): tenta de novo, caindo pro GA rápido.
+            if model != _FALLBACK_MODEL:
+                model = _FALLBACK_MODEL
+            log_event('llm_retry', attempt=attempt + 1, reason=finish_reason, model=model, delay_s=1)
             await asyncio.sleep(1)
         else:
             text_response = f"Não consegui processar essa solicitação. (finish_reason={finish_reason})"
@@ -541,6 +657,7 @@ async def get_action_from_history(
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
         "layout_context_sent": layout_context,
+        "model": model,
     }
 
 
@@ -560,7 +677,8 @@ async def stream_llm_response(
 
     schemas, tool_name_map = _load_tool_schemas()
     gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
-    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile)
+    last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
+    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
 
     contents = [
         types.Content(role=msg.get('role', 'user'), parts=[types.Part.from_text(text=msg.get('content', ''))])
@@ -572,65 +690,152 @@ async def stream_llm_response(
     tokens_in = 0
     tokens_out = 0
 
-    _STREAM_TIMEOUT = 90.0  # segundos — timeout para o Gemini iniciar o stream
+    _STREAM_TIMEOUT = 90.0    # segundos — timeout para o Gemini iniciar o stream
+    _MAX_STREAM_ATTEMPTS = 2  # modelo ativo + 1 fallback (cobre falha ao conectar E tool-call vazada)
+    _LEAK_BUFFER_MIN = 40     # chars retidos antes de emitir, aguardando decidir se é leak
 
     t0 = time.perf_counter()
-    try:
-        stream = await asyncio.wait_for(
-            client.aio.models.generate_content_stream(
-                model=_current_model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=full_system_prompt,
-                    temperature=0.3,
-                    tools=gemini_tools,
-                    tool_config=types.ToolConfig(
-                        function_calling_config=types.FunctionCallingConfig(mode="AUTO")
-                    ) if gemini_tools else None,
-                ),
-            ),
-            timeout=_STREAM_TIMEOUT,
-        )
-        async for chunk in stream:
-            # usage_metadata costuma vir no chunk final (às vezes sem candidates) —
-            # capturar antes do early-continue. Mantém o último valor não-zero.
-            usage = getattr(chunk, 'usage_metadata', None)
-            if usage:
-                tokens_in = getattr(usage, 'prompt_token_count', 0) or tokens_in
-                tokens_out = getattr(usage, 'candidates_token_count', 0) or tokens_out
-            if not chunk.candidates:
-                continue
-            content = chunk.candidates[0].content
-            if not content or not getattr(content, 'parts', None):
-                continue
-            for part in content.parts:
-                text = getattr(part, 'text', None)
-                fc = getattr(part, 'function_call', None)
-                if text:
-                    accumulated_text += text
-                    yield {"type": "text", "content": text}
-                elif fc and getattr(fc, 'name', None):
-                    mapping = tool_name_map.get(fc.name)
-                    if mapping:
-                        ns, action = mapping
-                        entry = {"plugin": ns, "action": action, "args": dict(fc.args) if fc.args else {}}
-                        if entry not in accumulated_fc:
-                            accumulated_fc.append(entry)
-                            logger.info(f"[stream] tool call: {fc.name} → {ns}.{action}")
+    model = _current_model  # pode cair para _FALLBACK_MODEL em falha/leak
 
-    except asyncio.TimeoutError:
-        logger.warning(f"[stream] Timeout na chamada ao Gemini ({_STREAM_TIMEOUT}s excedido)")
-        yield {"type": "error", "content": "O modelo demorou demais para responder. Tente novamente."}
-        return
-    except Exception as e:
-        err_str = str(e)
-        logger.error(f"[stream] Erro na chamada ao Gemini: {err_str}")
-        # 503 de alta demanda — mensagem amigável em vez de JSON cru
-        if "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
-            yield {"type": "error", "content": "O modelo Gemini está com alta demanda no momento. Aguarde alguns segundos e tente novamente."}
-        else:
-            yield {"type": "error", "content": err_str}
-        return
+    for attempt in range(_MAX_STREAM_ATTEMPTS):
+        accumulated_text = ""
+        accumulated_fc = []
+        # Buffer de texto retido enquanto decidimos se é uma resposta normal ou uma
+        # tool call vazada como pseudo-código (ver _looks_like_leaked_tool_call). Só
+        # emitimos ao cliente ('type': 'text') depois de resolver — nunca chunk a chunk
+        # cegamente, senão o lixo do leak já teria vazado pro chat antes de detectarmos.
+        pending_text = ""
+        leak_check_resolved = False
+        leak_detected = False
+
+        try:
+            stream = await asyncio.wait_for(
+                client.aio.models.generate_content_stream(
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=full_system_prompt,
+                        temperature=0.3,
+                        tools=gemini_tools,
+                        # mode=AUTO: o modelo escolhe texto ou tool (ANY forçaria sempre tool).
+                        tool_config=types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                        ) if gemini_tools else None,
+                    ),
+                ),
+                timeout=_STREAM_TIMEOUT,
+            )
+        except Exception as e:
+            is_timeout = isinstance(e, asyncio.TimeoutError)
+            logger.warning(f"[stream] falha ao iniciar no modelo '{model}': {type(e).__name__} — {str(e)[:150]}")
+            if attempt < _MAX_STREAM_ATTEMPTS - 1:
+                if model != _FALLBACK_MODEL:
+                    logger.info(f"[stream] fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
+                    model = _FALLBACK_MODEL
+                continue
+            err_str = str(e)
+            if is_timeout:
+                yield {"type": "error", "content": "O modelo demorou demais para responder. Tente novamente."}
+            elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
+                yield {"type": "error", "content": "O modelo Gemini está com alta demanda no momento. Aguarde alguns segundos e tente novamente."}
+            else:
+                yield {"type": "error", "content": err_str}
+            return
+
+        stream_error: Exception | None = None
+        try:
+            async for chunk in stream:
+                # usage_metadata costuma vir no chunk final (às vezes sem candidates) —
+                # capturar antes do early-continue. Mantém o último valor não-zero.
+                usage = getattr(chunk, 'usage_metadata', None)
+                if usage:
+                    tokens_in = getattr(usage, 'prompt_token_count', 0) or tokens_in
+                    tokens_out = getattr(usage, 'candidates_token_count', 0) or tokens_out
+                if not chunk.candidates:
+                    continue
+                content = chunk.candidates[0].content
+                if not content or not getattr(content, 'parts', None):
+                    continue
+                for part in content.parts:
+                    text = getattr(part, 'text', None)
+                    fc = getattr(part, 'function_call', None)
+
+                    if fc and getattr(fc, 'name', None):
+                        # Tool call estruturada de verdade chegou — não é cenário de leak.
+                        # Libera qualquer texto retido (ex: texto + tool call no mesmo turno,
+                        # ver PROACTIVE ASSUMPTION RULE do prompt).
+                        if pending_text and not leak_check_resolved:
+                            accumulated_text += pending_text
+                            yield {"type": "text", "content": pending_text}
+                            pending_text = ""
+                        leak_check_resolved = True
+                        mapping = tool_name_map.get(fc.name)
+                        if mapping:
+                            ns, action = mapping
+                            entry = {"plugin": ns, "action": action, "args": dict(fc.args) if fc.args else {}}
+                            if entry not in accumulated_fc:
+                                accumulated_fc.append(entry)
+                                logger.info(f"[stream] tool call: {fc.name} → {ns}.{action}")
+                        continue
+
+                    if not text:
+                        continue
+
+                    if leak_check_resolved:
+                        accumulated_text += text
+                        yield {"type": "text", "content": text}
+                        continue
+
+                    # Ainda decidindo: acumula sem emitir ao cliente.
+                    pending_text += text
+                    if len(pending_text) < _LEAK_BUFFER_MIN and 'default_api.' not in pending_text:
+                        continue  # espera mais texto antes de decidir
+
+                    if _looks_like_leaked_tool_call(pending_text):
+                        leak_detected = True
+                        break
+                    leak_check_resolved = True
+                    accumulated_text += pending_text
+                    yield {"type": "text", "content": pending_text}
+                    pending_text = ""
+
+                if leak_detected:
+                    break
+
+            # Fim natural do stream: texto retido no buffer que nunca cresceu o
+            # suficiente para decidir (ex: resposta curta tipo "Ok!") — resolve agora.
+            if pending_text and not leak_check_resolved and not leak_detected:
+                if _looks_like_leaked_tool_call(pending_text):
+                    leak_detected = True
+                else:
+                    accumulated_text += pending_text
+                    yield {"type": "text", "content": pending_text}
+                    pending_text = ""
+
+        except Exception as e:
+            stream_error = e
+            logger.error(f"[stream] erro durante o streaming: {e}")
+
+        if stream_error is not None and not (accumulated_text or accumulated_fc) and not leak_detected:
+            yield {"type": "error", "content": str(stream_error)}
+            return
+
+        if leak_detected:
+            logger.warning(
+                f"[stream] tool call vazada como texto pelo modelo '{model}' "
+                f"(padrão tool_code/default_api) — descartando tentativa."
+            )
+            if attempt < _MAX_STREAM_ATTEMPTS - 1:
+                if model != _FALLBACK_MODEL:
+                    logger.info(f"[stream] fallback de modelo (tool_code leak): '{model}' → '{_FALLBACK_MODEL}'")
+                    model = _FALLBACK_MODEL
+                log_event('llm_retry', reason='TOOL_CODE_LEAK', model=model, delay_s=1)
+                await asyncio.sleep(1)
+                continue
+            yield {"type": "error", "content": "Não consegui formatar a ação corretamente. Tente reformular o pedido."}
+            return
+
+        break  # tentativa concluída sem leak — segue pro 'complete'
 
     t_llm_ms = int((time.perf_counter() - t0) * 1000)
     yield {
@@ -643,5 +848,6 @@ async def stream_llm_response(
             "t_llm_ms": t_llm_ms,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
+            "model": model,
         },
     }

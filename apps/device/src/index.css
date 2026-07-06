@@ -6,7 +6,7 @@
    Touch-first · neutral · modular · alive
    ============================================================ */
 :root {
-  --bg: #111113;
+  --bg: #1c1c1e;
   --surface-1: #1a1a1d;
   --surface-2: #232326;
   --surface-3: #2d2d31;
@@ -29,6 +29,10 @@
   --success: #22C55E;
   --error: #EF4444;
 
+  /* Família iOS Blue — identidade compartilhada com o desktop (themes.ts) */
+  --ios-blue: #0A84FF;
+  --ios-blue-light: #5AC8FA;
+
   --font-sans: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 }
@@ -41,7 +45,7 @@ html {
 
 body {
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-scale, 1));
   line-height: 1.5;
   color: var(--text-primary);
   background: var(--bg);
@@ -62,6 +66,12 @@ body {
 @keyframes fadeSlideUp {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Toast de action_feedback — sobe do rodapé; o translateX preserva o centering */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.95); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
 @keyframes breathe {
@@ -99,41 +109,82 @@ body {
   to   { opacity: 0; transform: scale(0.96); filter: blur(2px); }
 }
 
+/* Weather — animação idle por condição real (ver WeatherWidget.tsx) */
+@keyframes weatherSunRotate {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes weatherCloudDrift {
+  0%, 100% { transform: translateX(-2px); }
+  50%      { transform: translateX(2px); }
+}
+
+@keyframes weatherFogBreathe {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 0.75; }
+}
+
+@keyframes weatherRainDrop {
+  0%   { transform: translateY(-2px); opacity: 0; }
+  40%  { opacity: 1; }
+  100% { transform: translateY(7px); opacity: 0; }
+}
+
+@keyframes weatherBoltFlash {
+  0%, 40%, 100% { opacity: 0.5; }
+  20%           { opacity: 1; }
+}
+
+@keyframes weatherSnowFall {
+  0%   { transform: translateY(-2px) rotate(0deg); opacity: 0; }
+  30%  { opacity: 1; }
+  100% { transform: translateY(8px) rotate(180deg); opacity: 0; }
+}
+
 /* ============================================================
    WIDGET BASE
+   Gramática (ver memória feedback-device-visual-grammar):
+   bordas arredondadas SIM · cor no fundo NÃO · sombra leve de
+   profundidade · feedback de toque SÓ em quem é tocável (.touchable)
    ============================================================ */
 .widget-card {
   position: relative;
-  will-change: transform;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-              box-shadow 300ms ease;
-  border-radius: 16px;
+  border-radius: 22px;
   overflow: hidden;
+  /* Sombra base leve — junto com a borda, dá o "referencia que é um widget" */
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
 }
 
-.widget-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  transition: opacity 200ms ease;
-  pointer-events: none;
-  z-index: -1;
+/* Física de toque unificada — aplicar SOMENTE em elementos interativos.
+   O que não é tocável não reage (widget read-only encolhendo engana o usuário). */
+.touchable {
+  will-change: transform;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
 }
 
-.widget-card:active {
-  transform: scale(0.98);
-}
-
-.widget-card:active::after {
-  opacity: 0.6;
+.touchable:active {
+  transform: scale(0.97);
 }
 
 /* Widget entrance */
 .widget-enter {
   animation: fadeSlideUp 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Widget exit — usado no "limpar tudo": os cards encolhem/afundam em stagger
+   antes do empty state aparecer (DeviceScreen mantém os widgets antigos
+   montados durante a animação e só troca pro empty state no fim) */
+@keyframes widgetExit {
+  to { opacity: 0; transform: scale(0.9) translateY(12px); }
+}
+.widget-exit {
+  animation: widgetExit 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
 }
 
 /* Breathing dot */
@@ -182,7 +233,7 @@ body {
     0 4px 32px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(4px) saturate(160%);
   -webkit-backdrop-filter: blur(4px) saturate(160%);
-  border-radius: 16px;
+  border-radius: 22px;
 }
 
 .media-play {

@@ -17,6 +17,8 @@ from user_profile_store import (
     get_profile,
     DEFAULT_PROFILE_ID,
 )
+from profile_theme import with_profile_theme
+from profile_events import broadcast_profile_state
 
 
 async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: str = '', _skip_history: bool = False):
@@ -24,7 +26,9 @@ async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: st
   async with ctx.layout_lock:
     ctx.current_layout = layout
   save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
-  await sio.emit('config_update', {'layout': layout})
+  # Tema do perfil ativo é injetado só no payload emitido (nunca persistido).
+  themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
+  await sio.emit('config_update', {'layout': themed})
 
 
 class QuickActionRequest(BaseModel):
@@ -107,12 +111,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
   # ── User profile (perfis adaptativos) ───────────────────────────────────────
 
   async def _broadcast_profile_state():
-    """Persiste o estado e avisa todos os clientes Socket.IO conectados."""
-    save_profile_state(ctx.user_profile_state)
-    await sio.emit('user_profile_changed', {
-      'state': ctx.user_profile_state,
-      'active_profile': get_active_profile(ctx.user_profile_state),
-    })
+    """Persiste + notifica todos os clientes (lógica compartilhada em profile_events)."""
+    await broadcast_profile_state(sio, ctx)
 
   @app.get('/api/user_profile')
   async def get_user_profile():
@@ -308,17 +308,25 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if check_duplicate_in(req.namespace, layout_ref, ctx):
       return {'status': 'duplicate', 'message': f"Já existe um widget de '{req.namespace}' no layout."}
 
+    # Skeleton no device: plugins com I/O externo (ex: weather = geocoding + API)
+    # levam segundos — sem isto o device fica "mudo" até o config_update chegar.
+    # Sucesso limpa via o próprio config_update; erro limpa via _clear explícito.
+    await sio.emit('widget_pending', {'namespace': req.namespace})
+
     try:
       result = await ctx.plugins[req.namespace].execute(req.action, req.args)
     except Exception as e:
       ctx.logger.error(f'quick_action plugin error: {e}')
+      await sio.emit('widget_pending_clear', {})
       return {'status': 'error', 'message': str(e)}
 
     if result.get('status') == 'error':
+      await sio.emit('widget_pending_clear', {})
       return result
 
     new_widgets = result.get('widgets') or ([result['widget']] if result.get('widget') else [])
     if not new_widgets:
+      await sio.emit('widget_pending_clear', {})
       return {'status': 'error', 'message': 'Plugin não retornou widgets.'}
 
     async with ctx.layout_lock:

@@ -13,6 +13,9 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
   // Padrão: --stat-cyan (#22D3EE). Override por widget: _style: {"--stat-accent": "#..."}
   const accent = 'var(--stat-accent, var(--stat-cyan))'
 
+  // Helper de escala para fontes/alvos guiados pelo perfil ativo (acessibilidade nativa)
+  const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
   // ── History tracking (in-memory) ──
   const historyRef = useRef<number[]>([])
 
@@ -47,56 +50,28 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
 
   return (
     <div
-      className="widget-card h-full rounded-[16px] border flex flex-col relative"
+      className="widget-card h-full border flex flex-col relative"
       style={{
-        background: `
-          linear-gradient(170deg,
-            color-mix(in srgb, ${accent} 4%, transparent) 0%,
-            var(--surface-1) 40%,
-            rgba(17, 17, 19, 0.97) 100%
-          )
-        `,
-        borderColor: `color-mix(in srgb, ${accent} 10%, transparent)`,
+        background: 'var(--surface-1)',
+        borderColor: 'rgba(255,255,255,0.07)',
         padding: '14px 16px',
       }}
     >
-      {/* Ambient top-edge glow line */}
-      <div
-        className="ambient-glow"
-        style={{
-          position: 'absolute',
-          top: 0, left: '15%', right: '15%',
-          height: 1,
-          background: `linear-gradient(90deg, transparent, ${accent}, transparent)`,
-          borderRadius: 1,
-        }}
-      />
-
       {/* Header row */}
       <div className="flex items-center justify-between mb-auto">
-        <div className="flex items-center gap-2">
-          <svg
-            width="13" height="13" viewBox="0 0 24 24"
-            fill="none" stroke={accent} strokeWidth="2.2"
-            strokeLinecap="round" strokeLinejoin="round"
-            style={{ flexShrink: 0 }}
-          >
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-          </svg>
-          <span
-            style={{
-              color: 'var(--text-tertiary)',
-              fontFamily: 'var(--font-sans)',
-              fontSize: 11,
-              fontWeight: 500,
-              letterSpacing: '0.02em',
-            }}
-          >
-            {widget.label}
-          </span>
-        </div>
+        <span
+          style={{
+            color: 'var(--text-tertiary)',
+            fontFamily: 'var(--font-sans)',
+            fontSize: S(11),
+            fontWeight: 500,
+            letterSpacing: '0.02em',
+          }}
+        >
+          {widget.label}
+        </span>
 
-        {/* Live dot */}
+        {/* Live dot — informa "dado vivo" (motion = informação) */}
         <span
           className="indicator-breathe"
           style={{
@@ -117,7 +92,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
           title={widget.value}
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: 32,
+            fontSize: S(40),
             fontWeight: 600,
             color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',
@@ -135,7 +110,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
           <span
             style={{
               fontFamily: 'var(--font-mono)',
-              fontSize: 13,
+              fontSize: S(13),
               fontWeight: 500,
               color: accent,
               opacity: 0.7,
@@ -148,8 +123,9 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
         )}
       </div>
 
-      {/* Mini sparkline at bottom */}
-      {history.length > 1 && (
+      {/* Uma linha de contexto só: sparkline quando há histórico;
+          timestamp apenas enquanto não há (não empilhar os dois) */}
+      {history.length > 1 ? (
         <div style={{ marginTop: 6, opacity: 0.6 }}>
           <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
             <path
@@ -167,14 +143,11 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
             />
           </svg>
         </div>
-      )}
-
-      {/* Timestamp */}
-      {widget.last_updated && (
+      ) : widget.last_updated ? (
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: 9,
+            fontSize: S(9),
             color: 'var(--text-disabled)',
             marginTop: 2,
             letterSpacing: '0.03em',
@@ -182,7 +155,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
         >
           {widget.last_updated}
         </span>
-      )}
+      ) : null}
     </div>
   )
 }

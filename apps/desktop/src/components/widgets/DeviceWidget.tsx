@@ -1,6 +1,8 @@
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget } from 'shared-types'
+import { useEffect, useRef, useState } from 'react'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition } from 'shared-types'
+import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 
-export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void }) {
+export function DeviceWidget({ widget, onEditConfig, currentColumns = 2 }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void, currentColumns?: number }) {
   switch (widget.type) {
     case 'timer':
       return <TimerWidgetPreview widget={widget} />
@@ -8,6 +10,8 @@ export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditC
       return <PomodoroWidgetPreview widget={widget} />
     case 'stat':
       return <StatWidgetPreview widget={widget} />
+    case 'weather':
+      return <WeatherPreview widget={widget} />
     case 'text':
       return <SystemStatsPreview widget={widget} />
     case 'slider':
@@ -16,8 +20,10 @@ export function DeviceWidget({ widget, onEditConfig }: { widget: Widget, onEditC
       return <MediaPlayerPreview widget={widget} />
     case 'button_grid':
       return <ButtonGridPreview widget={widget} />
+    case 'reminder':
+      return <ReminderPreview widget={widget} />
     case 'html':
-      return <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} />
+      return <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} currentColumns={currentColumns} />
     case 'system_monitor':
       return <SystemMonitorPreview widget={widget} />
     default:
@@ -33,30 +39,62 @@ function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
   const buttons = widget.buttons ?? []
   const columns = widget.columns ?? (buttons.length <= 4 ? 2 : buttons.length <= 9 ? 3 : 4)
   return (
-    <div className="widget-card rounded-xl p-2 border h-full"
+    <div className="widget-card rounded-xl p-2 border h-full overflow-hidden"
       style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div style={{
-        display: 'grid', height: '100%', gap: 6,
+        display: 'grid', height: '100%', gap: 8,
         gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         gridAutoRows: 'minmax(0, 1fr)',
       }}>
-        {buttons.map((b, i) => (
-          <div key={i} style={{
-            display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 6,
-            padding: 8, borderRadius: 10, minWidth: 0, overflow: 'hidden',
-            background: 'linear-gradient(160deg, var(--surface-2) 0%, var(--surface-1) 100%)',
-            border: '1px solid rgba(255,255,255,0.06)',
-            borderLeft: `3px solid ${b.accent || 'var(--accent)'}`,
-          }}>
-            {b.icon && <span style={{ fontSize: 18, lineHeight: 1 }}>{b.icon}</span>}
-            <span style={{
-              color: 'var(--text-primary)', fontSize: 10, fontWeight: 600,
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+        {buttons.map((b, i) => {
+          const accentColor = b.accent || 'var(--accent)'
+          return (
+            <div key={i} style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+              padding: 8, borderRadius: 14, minWidth: 0, overflow: 'hidden', textAlign: 'center',
+              background: 'var(--surface-1)',
+              border: `2px solid ${accentColor}`,
             }}>
-              {b.label}
-            </span>
-          </div>
-        ))}
+              {b.icon && <span style={{ fontSize: 15, lineHeight: 1 }}>{b.icon}</span>}
+              <span style={{
+                color: 'var(--text-primary)', fontSize: 10, fontWeight: 700,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+              }}>
+                {b.label}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ReminderPreview({ widget }: { widget: ReminderWidget }) {
+  const accent = widget.done ? 'var(--success)' : widget.due ? 'var(--timer-orange)' : 'var(--stat-cyan)'
+  const state = widget.done ? '✓ Feito hoje' : widget.due ? 'HORA DE FAZER' : `Agendado · ${widget.time}`
+  return (
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full justify-between overflow-hidden"
+      style={{ background: 'var(--surface-1)', borderColor: `color-mix(in srgb, ${accent} 20%, transparent)` }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 18, lineHeight: 1 }}>⏰</span>
+          <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 15, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {widget.title}
+          </span>
+        </div>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: accent, fontWeight: 600 }}>
+          {state}
+        </span>
+      </div>
+      <div style={{
+        marginTop: 10, padding: '8px 0', borderRadius: 8, textAlign: 'center',
+        fontFamily: 'var(--font-sans)', fontSize: 12, fontWeight: 700,
+        background: widget.done ? 'transparent' : accent,
+        color: widget.done ? 'var(--text-tertiary)' : '#0c0c0e',
+        border: widget.done ? '1px solid var(--border)' : 'none',
+      }}>
+        {widget.done ? 'Desmarcar' : 'Marcar como feito'}
       </div>
     </div>
   )
@@ -70,7 +108,7 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
   const secs = (widget.remaining || 0) % 60
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(245, 158, 11, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--timer-orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -118,7 +156,7 @@ function PomodoroWidgetPreview({ widget }: { widget: PomodoroWidget }) {
   const cap = Math.min(widget.total_sessions, 6)
 
   return (
-    <div className="widget-card rounded-xl p-3 border flex flex-col h-full"
+    <div className="widget-card rounded-xl p-3 border flex flex-col h-full overflow-hidden"
       style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
       {/* Header */}
       <div className="flex items-center justify-between mb-1.5">
@@ -190,9 +228,151 @@ function StatWidgetPreview({ widget }: { widget: StatWidget }) {
   )
 }
 
+// Céus estilo iPhone — espelha a tabela SKY do device real (WeatherWidget.tsx):
+// gradientes verticais de cores de céu, nunca acento misturado com preto.
+const WEATHER_SKY: Record<string, [string, string]> = {
+  'clear-day':    ['#47A4E8', '#2E66C2'],
+  'clear-night':  ['#2E3D6B', '#151B33'],
+  'clouds-day':   ['#7286A0', '#4A5A70'],
+  'clouds-night': ['#3A4560', '#1C2338'],
+  fog:            ['#6B7480', '#3D434D'],
+  rain:           ['#54718F', '#2C3D50'],
+  storm:          ['#4C4668', '#262138'],
+  snow:           ['#7E96AC', '#4E5F6F'],
+}
+
+function weatherGradient(condition: WeatherCondition, isDay: boolean): string {
+  const key = (condition === 'clear' || condition === 'clouds')
+    ? `${condition}-${isDay ? 'day' : 'night'}`
+    : condition
+  const [top, bottom] = WEATHER_SKY[key] ?? WEATHER_SKY['clouds-day']
+  return `linear-gradient(180deg, ${top} 0%, ${bottom} 100%)`
+}
+
+function weatherCloud(fill: string) {
+  return <path d="M9 30a7 7 0 0 1-.7-14 9.5 9.5 0 0 1 18.3-3A7.2 7.2 0 0 1 26 30H9z" fill={fill} />
+}
+
+// Preview estático (sem animação idle — essa só existe no device real via
+// keyframes de apps/device/index.css), mesma linguagem visual (ícone com
+// volume/preenchido, não stroke fino).
+function WeatherConditionIcon({ condition, isDay }: { condition: WeatherCondition, isDay: boolean }) {
+  if (condition === 'clear') {
+    return isDay ? (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        <defs><radialGradient id="pv-sun" cx="40%" cy="35%" r="65%"><stop offset="0%" stopColor="#FFF3CE" /><stop offset="100%" stopColor="#FFD34D" /></radialGradient></defs>
+        {Array.from({ length: 8 }).map((_, i) => (
+          <rect key={i} x="19.5" y="1" width="3" height="6" rx="1.5" fill="#FFD34D" opacity="0.9" transform={`rotate(${i * 45} 21 21)`} />
+        ))}
+        <circle cx="21" cy="21" r="11" fill="url(#pv-sun)" />
+      </svg>
+    ) : (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        <defs><radialGradient id="pv-moon" cx="35%" cy="30%" r="75%"><stop offset="0%" stopColor="#FFFFFF" /><stop offset="100%" stopColor="#D6D2F2" /></radialGradient></defs>
+        {/* Crescente Lucide (proporção testada, espelha WeatherWidget.tsx do device) */}
+        <g transform="translate(9,9) scale(1.25)">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="url(#pv-moon)" />
+        </g>
+      </svg>
+    )
+  }
+  if (condition === 'fog') {
+    return (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        <rect x="6" y="14" width="30" height="4" rx="2" fill="#B8BEC9" opacity="0.7" />
+        <rect x="3" y="21" width="36" height="4" rx="2" fill="#B8BEC9" />
+        <rect x="9" y="28" width="24" height="4" rx="2" fill="#B8BEC9" opacity="0.7" />
+      </svg>
+    )
+  }
+  if (condition === 'clouds') {
+    return (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        {!isDay && <circle cx="27" cy="12" r="7" fill="#EDEAFF" opacity="0.95" />}
+        {weatherCloud(isDay ? '#F2F5FA' : '#C3CBDD')}
+      </svg>
+    )
+  }
+  if (condition === 'rain') {
+    return (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        {weatherCloud('#DCE5F0')}
+        {[13, 21, 29].map(x => <ellipse key={x} cx={x} cy="32" rx="1.6" ry="3" fill="#9CC7F5" />)}
+      </svg>
+    )
+  }
+  if (condition === 'storm') {
+    return (
+      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+        {weatherCloud('#C9C3E4')}
+        <polygon points="24,26 18,35 22,35 19,42 30,30 25,30 27,26" fill="#FFD34D" />
+      </svg>
+    )
+  }
+  // snow
+  return (
+    <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      {weatherCloud('#EAF6FA')}
+      {[13, 21, 29].map(x => <circle key={x} cx={x} cy="32" r="1.8" fill="#BDE9F5" />)}
+    </svg>
+  )
+}
+
+const WEATHER_TREND_TEXT: Record<WeatherWidget['temp_trend'], string> = {
+  up: 'Hoje a temperatura será mais alta que a de ontem',
+  down: 'Hoje a temperatura será mais baixa que a de ontem',
+  same: 'Hoje a temperatura fica parecida com a de ontem',
+}
+
+function WeatherPreview({ widget }: { widget: WeatherWidget }) {
+  const isLoading = widget.value === '--'
+  const isDay = widget.is_day ?? true
+  const gradient = weatherGradient(widget.condition, isDay)
+  const displayTemp = isLoading ? '--' : Math.round(parseFloat(widget.value))
+
+  return (
+    <div className="rounded-[22px] p-3.5 flex flex-col h-full relative overflow-hidden"
+      style={{
+        background: gradient,
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04)',
+      }}>
+      <div className="flex items-start justify-between">
+        <div className="min-w-0 flex flex-col">
+          <span className={`font-bold ${isLoading ? 'animate-pulse' : ''}`}
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 30, color: '#fff', lineHeight: 1, letterSpacing: '-0.02em', fontFeatureSettings: '"tnum"' }}>
+            {displayTemp}°
+          </span>
+          <div className="flex items-center gap-1 mt-1.5">
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
+            </svg>
+            <span className="text-[11px] font-medium truncate" style={{ color: 'rgba(255,255,255,0.75)' }}>{widget.city || widget.label}</span>
+          </div>
+        </div>
+        {!isLoading && <div className="shrink-0"><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
+      </div>
+      {!isLoading && (
+        <span className="mt-auto pt-2 text-[10px]" style={{ color: 'rgba(255,255,255,0.65)', lineHeight: 1.35, maxWidth: '80%' }}>
+          {WEATHER_TREND_TEXT[widget.temp_trend ?? 'same']}
+        </span>
+      )}
+      {widget.forecast && widget.forecast.length > 0 && (
+        <div className="flex gap-1 mt-2">
+          {widget.forecast.map(day => (
+            <div key={day.label} className="flex-1 flex flex-col items-center gap-0.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.1)', padding: '3px 2px' }}>
+              <span className="text-[8px]" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.55)' }}>{day.label}</span>
+              <span className="text-[10px] font-medium" style={{ fontFamily: 'var(--font-mono)', color: '#fff' }}>{day.temp}°</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function SystemStatsPreview({ widget }: { widget: TextWidget }) {
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -221,7 +401,7 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
   const cpuColor = cpuPct > 85 ? 'var(--error)' : cpuPct > 60 ? 'var(--timer-orange)' : cyan
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex items-center gap-3.5 h-full"
+    <div className="widget-card rounded-xl p-3.5 border flex items-center gap-3.5 h-full overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       {/* CPU Gauge */}
       <div className="relative flex items-center justify-center" style={{ width: 64, height: 64, flexShrink: 0 }}>
@@ -269,7 +449,7 @@ function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full"
+    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
       style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
       <div className="flex items-center gap-1.5 mb-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
@@ -287,18 +467,44 @@ function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
   )
 }
 
-function HtmlWidgetPreview({ widget, onEdit }: { widget: HtmlWidget, onEdit?: (w: HtmlWidget) => void }) {
+function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: HtmlWidget, onEdit?: (w: HtmlWidget) => void, currentColumns?: number }) {
   const hasConfig = !!widget._config_schema?.length
+  const size = (widget.size ?? 'medium') as WidgetSize
+  const colSpan = Math.min(SIZE_COL_SPAN[size] ?? 2, currentColumns)
+  const w = calcWidth(colSpan, currentColumns)
+  const h = SIZE_HEIGHT[size] ?? 120
+
+  const containerRef = useRef<HTMLDivElement>(null)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [scale, setScale] = useState(1)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      const cw = el.clientWidth, ch = el.clientHeight
+      if (cw > 0 && ch > 0) setScale(Math.min(cw / w, ch / h))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [w, h])
+
+  useEffect(() => {
+    if (ready && widget._config) {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'nexus_config', config: widget._config }, '*')
+    }
+  }, [ready, widget._config])
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full items-center justify-center gap-2 relative"
-      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)', minHeight: 80 }}>
+    <div className="widget-card rounded-xl border relative h-full overflow-hidden"
+      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
       {hasConfig && onEdit && (
         <button
           onClick={() => onEdit(widget)}
-          className="absolute top-2 right-2 p-1 rounded-md transition-colors hover:bg-white/5"
+          className="absolute top-2 right-2 z-10 p-1 rounded-md transition-colors hover:bg-white/5"
           title="Configurar widget"
-          style={{ color: 'var(--text-tertiary)' }}
+          style={{ color: 'var(--text-tertiary)', background: 'rgba(0,0,0,0.4)' }}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="3"/>
@@ -306,13 +512,18 @@ function HtmlWidgetPreview({ widget, onEdit }: { widget: HtmlWidget, onEdit?: (w
           </svg>
         </button>
       )}
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5">
-        <polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" />
-      </svg>
-      <span className="text-xs text-center" style={{ color: 'var(--text-secondary)' }}>
-        {widget.label ?? 'HTML Widget'}
-      </span>
-      <span className="text-[10px]" style={{ color: 'var(--text-disabled)' }}>iframe sandboxado</span>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <iframe
+          ref={iframeRef}
+          srcDoc={buildHtmlPreviewSrcDoc(widget.html, w, h)}
+          onLoad={() => setReady(true)}
+          sandbox="allow-scripts"
+          width={w}
+          height={h}
+          title={widget.label ?? 'HTML Widget'}
+          style={{ border: 'none', display: 'block', flexShrink: 0, transform: `scale(${scale})`, transformOrigin: 'center', pointerEvents: 'none' }}
+        />
+      </div>
     </div>
   )
 }
@@ -334,9 +545,9 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
   const volumePct = widget.volume ?? 50
 
   return (
-    <div className="widget-card rounded-xl border overflow-hidden group h-full"
+    <div className="widget-card rounded-xl border overflow-hidden group h-full flex flex-col justify-center gap-3"
       style={{ background: 'linear-gradient(135deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.04) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="flex items-center gap-3.5 p-3">
+      <div className="flex items-center gap-3.5 px-3">
         <div className="w-[72px] h-[72px] rounded-xl shrink-0 overflow-hidden flex items-center justify-center relative"
           style={{ background: 'linear-gradient(135deg, #2d1f3d 0%, #1a2a1a 50%, #1f2d1f 100%)' }}>
           {widget.thumbnail_b64 ? (
@@ -404,7 +615,7 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-3 pb-2.5">
+      <div className="flex items-center gap-2 px-3">
         <span className="text-[10px] w-12 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
           {fmtTime(widget.position_s)}
         </span>

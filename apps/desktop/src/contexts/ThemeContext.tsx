@@ -13,7 +13,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [themeKey, setThemeKey] = useState<ThemeKey>('dark')
+  const [themeKey, setThemeKey] = useState<ThemeKey>('dark-mono')
   const T = THEMES[themeKey]
   return (
     <ThemeContext.Provider value={{ T, themeKey, setThemeKey }}>

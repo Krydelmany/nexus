@@ -46,22 +46,14 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
   return (
     <div
       onClick={() => onAction({ command: 'timer.toggle', args: { widget_state: widget } })}
-      className="widget-card h-full rounded-[16px] border flex flex-col cursor-pointer relative"
+      className="widget-card touchable h-full border flex flex-col relative"
       style={{
-        background: `
-          linear-gradient(170deg,
-            color-mix(in srgb, ${orange} ${isRunning ? 5 : 2}%, transparent) 0%,
-            var(--surface-1) 35%,
-            rgba(17, 17, 19, 0.97) 100%
-          )
-        `,
+        background: 'var(--surface-1)',
         borderColor: isRunning
           ? `color-mix(in srgb, ${orange} 20%, transparent)`
-          : 'rgba(255,255,255,0.06)',
+          : 'rgba(255,255,255,0.07)',
         padding: '14px 16px',
-        transition: 'border-color 400ms ease, background 400ms ease',
-        WebkitTapHighlightColor: 'transparent',
-        userSelect: 'none',
+        transition: 'border-color 400ms ease',
       }}
     >
       {/* Ambient glow line when running */}
@@ -80,16 +72,6 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
 
       {/* Header */}
       <div className="flex items-center gap-2">
-        <svg
-          width="13" height="13" viewBox="0 0 24 24"
-          fill="none" stroke={orange} strokeWidth="2.2"
-          strokeLinecap="round" strokeLinejoin="round"
-          style={{ flexShrink: 0 }}
-        >
-          <circle cx="12" cy="13" r="8" />
-          <polyline points="12 9 12 13 14.5 15" />
-          <line x1="10" y1="2" x2="14" y2="2" />
-        </svg>
         <span
           style={{
             color: 'var(--text-tertiary)',
@@ -146,7 +128,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
               opacity="0.5"
             />
 
-            {/* Progress */}
+            {/* Progress — esmaecido quando parado (estado legível à distância) */}
             <circle
               className="timer-arc"
               cx="52" cy="52" r={R}
@@ -157,20 +139,24 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
               strokeDasharray={circumference}
               strokeDashoffset={offset}
               transform="rotate(-90 52 52)"
+              opacity={isRunning ? 1 : 0.35}
+              style={{ transition: 'opacity 400ms ease' }}
             />
           </svg>
 
-          {/* Time display */}
+          {/* Time display — 26px é o máximo que cabe dentro do anel (R=40 →
+              ~80px internos); parado = esmaecido, rodando = branco total */}
           <div className="relative flex flex-col items-center">
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 22,
+                fontSize: 26,
                 fontWeight: 600,
-                color: 'var(--text-primary)',
+                color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
-                letterSpacing: '-0.02em',
+                letterSpacing: '-0.03em',
                 lineHeight: 1,
+                transition: 'color 400ms ease',
               }}
             >
               {String(mins).padStart(2, '0')}

@@ -2,8 +2,9 @@
  * ButtonCard — card de botão físico/tátil reutilizável.
  *
  * Visual compartilhado entre o `ButtonWidget` (botão único) e o `ButtonGridWidget`
- * (deck estilo Stream Deck). Estética: superfície fosca, borda esquerda de acento,
- * ícone no topo + label/sublabel embaixo, com feedback de pressão (scale).
+ * (deck estilo Stream Deck). Estética: contorno completo e espesso na cor de acento
+ * (nosso design system, não uma cor fixa), cantos bem arredondados, preenchimento
+ * escuro chapado — conteúdo centralizado, com feedback de pressão (scale).
  *
  * Sempre dispara `onPress` — quem monta o card decide qual ação real chamar.
  */
@@ -22,48 +23,49 @@ export function ButtonCard({
 }) {
   const accentColor = accent || 'var(--accent)'
 
-  const resetScale = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.transform = 'scale(1)'
+  // Flash de fundo na cor do acento durante o toque — junto com o scale da
+  // .touchable, dá o feedback físico do "apertar" (fundo volta a ser limpo).
+  const flashOn = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`
+  }
+  const flashOff = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'var(--surface-1)'
   }
 
   return (
     <button
       onClick={onPress}
-      onPointerDown={e => { e.currentTarget.style.transform = 'scale(0.96)' }}
-      onPointerUp={resetScale}
-      onPointerLeave={resetScale}
-      onPointerCancel={resetScale}
-      className="widget-card"
+      onPointerDown={flashOn}
+      onPointerUp={flashOff}
+      onPointerLeave={flashOff}
+      onPointerCancel={flashOff}
+      className="widget-card touchable"
       style={{
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'flex-start',
+        alignItems: 'center',
         justifyContent: 'center',
         width: '100%',
         height: '100%',
         minHeight: 0,
         minWidth: 0,
-        gap: 10,
+        gap: 8,
         padding: 14,
-        borderRadius: 16,
-        background: 'linear-gradient(160deg, var(--surface-2) 0%, var(--surface-1) 100%)',
-        border: '1px solid rgba(255,255,255,0.06)',
-        borderLeft: `3px solid ${accentColor}`,
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05), 0 2px 12px rgba(0,0,0,0.25)',
-        cursor: 'pointer',
-        textAlign: 'left',
+        background: 'var(--surface-1)',
+        border: `2px solid ${accentColor}`,
+        textAlign: 'center',
         overflow: 'hidden',
-        WebkitTapHighlightColor: 'transparent',
-        userSelect: 'none',
-        transition: 'transform 110ms ease, background 140ms ease',
+        // Inclui o transform da .touchable — transition inline sobrescreve a
+        // da classe, então os dois precisam estar declarados juntos aqui.
+        transition: 'transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease',
       }}
     >
       {icon && (
         <span style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }}>{icon}</span>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
         <span
           style={{
             color: 'var(--text-primary)',

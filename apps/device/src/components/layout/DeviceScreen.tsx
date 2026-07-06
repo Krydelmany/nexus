@@ -1,11 +1,39 @@
-import type { DeviceLayout, ActionPayload, HtmlWidget } from 'shared-types'
+import { useEffect, useRef, useState } from 'react'
+import type { DeviceLayout, ActionPayload, HtmlWidget, Widget } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
+import type { ActionFeedback } from '../../hooks/useDeviceController'
 
 type DeviceScreenProps = {
   layout: DeviceLayout | null
   connected: boolean
+  feedback?: ActionFeedback | null
+  pendingWidget?: { namespace: string } | null
   onAction: (action: ActionPayload) => void
   onConfigEdit: (widget: HtmlWidget) => void
+}
+
+// Card skeleton mostrado enquanto uma quick action com I/O lento (ex: weather)
+// ainda não devolveu o widget real — some no próximo config_update.
+function SkeletonCard({ columns }: { columns: number }) {
+  return (
+    <div
+      className="widget-enter"
+      style={{ gridColumn: `span ${Math.min(2, columns)}`, minHeight: 128 }}
+    >
+      <div
+        className="art-shimmer h-full rounded-[16px]"
+        style={{ position: 'relative', background: 'var(--surface-1)', padding: '16px 18px' }}
+      >
+        <div style={{ width: '38%', height: 10, borderRadius: 5, background: 'var(--surface-3)' }} />
+        <div style={{ width: '55%', height: 26, borderRadius: 8, background: 'var(--surface-3)', marginTop: 14 }} />
+        <div style={{ display: 'flex', gap: 6, marginTop: 18 }}>
+          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
+          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
+          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function NexusLogo() {
@@ -87,16 +115,47 @@ function NexusLogo() {
   )
 }
 
-export function DeviceScreen({ layout, connected, onAction, onConfigEdit }: DeviceScreenProps) {
+export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAction, onConfigEdit }: DeviceScreenProps) {
   const columns = layout?.columns || 2
   const rows = layout?.rows || 4
 
+  // Animação de saída no "limpar tudo": quando o layout esvazia, os widgets
+  // antigos ficam montados por um instante saindo em stagger (classe widget-exit)
+  // antes do empty state aparecer — sem isto o grid some num corte seco.
+  const [exiting, setExiting] = useState<{ widgets: Widget[], columns: number } | null>(null)
+  const prevWidgetsRef = useRef<Widget[]>([])
+  const prevColumnsRef = useRef(2)
+
+  useEffect(() => {
+    const current = layout?.widgets ?? []
+    if (current.length === 0 && prevWidgetsRef.current.length > 0) {
+      setExiting({ widgets: prevWidgetsRef.current, columns: prevColumnsRef.current })
+      const total = 380 + prevWidgetsRef.current.length * 40
+      const t = setTimeout(() => setExiting(null), total)
+      prevWidgetsRef.current = []
+      return () => clearTimeout(t)
+    }
+    if (current.length > 0) {
+      setExiting(null) // widgets novos chegaram no meio da saída — cancela
+      prevWidgetsRef.current = current
+      if (layout?.columns) prevColumnsRef.current = layout.columns
+    }
+  }, [layout])
+
+  const isEmpty = !layout || layout.widgets.length === 0
+  const showEmptyState = isEmpty && !exiting && !pendingWidget
+
   return (
-    <div className="flex flex-col h-screen" style={{ background: 'var(--bg)' }}>
+    // theme: overrides de CSS vars do perfil ativo aplicados ao root — cascateiam para
+    // todos os widgets NATIVOS via var(). (Widgets HTML em iframe recebem por injeção própria.)
+    <div
+      className="flex flex-col h-screen"
+      style={{ background: 'var(--bg)', ...((layout?.theme ?? {}) as React.CSSProperties) }}
+    >
 
       {/* Widget grid */}
       <div className="flex-1 overflow-y-auto nexus-scroll p-3">
-        {!layout || layout.widgets.length === 0 ? (
+        {showEmptyState ? (
           <div className="flex items-center justify-center h-full text-center">
             <div className="flex flex-col items-center gap-5">
               <NexusLogo />
@@ -177,6 +236,28 @@ export function DeviceScreen({ layout, connected, onAction, onConfigEdit }: Devi
               </div>
             </div>
           </div>
+        ) : isEmpty && exiting ? (
+          // "Limpar tudo": widgets antigos saindo em stagger antes do empty state
+          <div
+            className="grid gap-2.5 h-full"
+            style={{
+              gridTemplateColumns: `repeat(${exiting.columns}, minmax(0, 1fr))`,
+              gridAutoRows: 'minmax(128px, auto)',
+              alignContent: 'start',
+              pointerEvents: 'none',
+            }}
+          >
+            {exiting.widgets.map((w, idx) => (
+              <WidgetRenderer
+                key={w.id || idx}
+                widget={w}
+                onAction={onAction}
+                layoutColumns={exiting.columns}
+                onConfigEdit={onConfigEdit}
+                exitIndex={idx}
+              />
+            ))}
+          </div>
         ) : (
           <div
             className="grid gap-2.5 h-full"
@@ -186,7 +267,7 @@ export function DeviceScreen({ layout, connected, onAction, onConfigEdit }: Devi
               alignContent: 'start',
             }}
           >
-            {layout.widgets.map((w, idx) => (
+            {(layout?.widgets ?? []).map((w, idx) => (
               <WidgetRenderer
                 key={w.id || idx}
                 widget={w}
@@ -194,11 +275,62 @@ export function DeviceScreen({ layout, connected, onAction, onConfigEdit }: Devi
                 layoutColumns={columns}
                 onConfigEdit={onConfigEdit}
                 enterIndex={idx}
+                theme={layout?.theme}
               />
             ))}
+            {pendingWidget && <SkeletonCard columns={columns} />}
           </div>
         )}
       </div>
+
+      {/* Toast de resultado de ação global (abrir app, webhook, macro, perfil) —
+          key por timestamp reanima mesmo quando duas mensagens iguais se seguem */}
+      {feedback && (
+        <div
+          key={feedback.ts}
+          style={{
+            position: 'fixed',
+            bottom: 48,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 150,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '9px 16px',
+            borderRadius: 999,
+            background: 'rgba(17,17,19,0.92)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            border: `1px solid ${feedback.status === 'error' ? 'rgba(239,68,68,0.35)' : 'rgba(34,197,94,0.35)'}`,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+            animation: 'toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both',
+            maxWidth: '80vw',
+            pointerEvents: 'none',
+          }}
+        >
+          <span
+            style={{
+              width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+              background: feedback.status === 'error' ? 'var(--error)' : 'var(--success)',
+              boxShadow: `0 0 8px ${feedback.status === 'error' ? 'var(--error)' : 'var(--success)'}`,
+            }}
+          />
+          <span
+            style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: 13,
+              fontWeight: 500,
+              color: 'var(--text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {feedback.message}
+          </span>
+        </div>
+      )}
 
       {/* Status bar */}
       <div

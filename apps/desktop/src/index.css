@@ -2,41 +2,11 @@
 @import "tailwindcss";
 
 /* ============================================================
-   NEXUS DESIGN - Dark Theme
+   NEXUS DESIGN - Clean AI Style (Glassmorphism)
    ============================================================ */
 :root {
-  /* Base Palette */
-  --bg: #111113;
-  --surface-1: #1a1a1d;
-  --surface-2: #232326;
-  --surface-3: #2d2d31;
-  --border: #2d2d31;
-  --border-hover: #3d3d42;
-
-  /* Text */
-  --text-primary: #ececef;
-  --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73;
-  --text-disabled: #4a4a52;
-
-  /* Accent */
-  --accent: #7c6ef0;
-  --accent-hover: #6b5dd8;
-  --accent-subtle: rgba(124, 110, 240, 0.08);
-  --accent-glow: rgba(124, 110, 240, 0.15);
-
-  /* Semantic */
-  --spotify-green: #1DB954;
-  --timer-orange: #F59E0B;
-  --cpu-blue: #3B82F6;
-  --weather-purple: #A78BFA;
-  --notif-rose: #F472B6;
-  --success: #22C55E;
-  --error: #EF4444;
-  --stat-cyan: #22D3EE;
-
   /* Typography */
-  --font-sans: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
   /* Layout */
@@ -45,23 +15,40 @@
 
 html {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  height: 100vh;
 }
 
 body {
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  background: var(--bg);
+  line-height: 1.6;
   overflow: hidden;
   height: 100vh;
   margin: 0;
+  /* Background transitions for theme switching */
+  transition: background-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), color 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 #root {
   height: 100vh;
   display: flex;
   flex-direction: row;
+}
+
+/* Glassmorphism Utilities (iOS Acrylic Style) */
+.acrylic-panel {
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  will-change: backdrop-filter;
+}
+
+.acrylic-panel-light {
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  will-change: backdrop-filter;
 }
 
 /* ============================================================
@@ -76,8 +63,13 @@ body {
 }
 
 .nexus-scroll::-webkit-scrollbar-thumb {
-  background: var(--surface-3);
+  background: transparent;
   border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+.nexus-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--surface-3, rgba(100, 100, 100, 0.4));
 }
 
 /* ============================================================
@@ -206,9 +198,14 @@ body {
 /* ============================================================
    CHAT INPUT
    ============================================================ */
+.chat-input-ring {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .chat-input-ring:focus-within {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px var(--accent-subtle);
+  border-color: rgba(255, 255, 255, 0.25) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1), 0 0 0 3px rgba(255, 255, 255, 0.08) !important;
+  transform: translateY(-2px);
 }
 
 .chat-input::placeholder {
@@ -253,8 +250,8 @@ body {
 
 /* Violet glow pulse (badge dot) */
 @keyframes pulseV {
-  0%, 100% { box-shadow: 0 0 6px #A855F7; }
-  50%       { box-shadow: 0 0 14px #A855F7; }
+  0%, 100% { box-shadow: 0 0 6px rgba(255, 255, 255, 0.4); }
+  50%       { box-shadow: 0 0 14px rgba(255, 255, 255, 0.8); }
 }
 
 /* Amber dot pulse (pending action indicator) */
@@ -269,10 +266,23 @@ body {
   50%       { box-shadow: 0 0 18px rgba(251,113,133,0.55); }
 }
 
-/* Message slide-in */
-@keyframes msgIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
+/* Message slide-in (Spring) */
+@keyframes msgInSpring {
+  0%   { opacity: 0; transform: translateY(12px) scale(0.98); }
+  60%  { opacity: 1; transform: translateY(-2px) scale(1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Grid preview (chat) — pop-in da célula em destaque (widget novo/movido/redimensionado) */
+@keyframes gridHighlightIn {
+  0%   { opacity: 0; transform: scale(0.55); }
+  60%  { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.grid-preview-highlight {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gridHighlightIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Theme change flash */
@@ -355,16 +365,58 @@ body {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Input focus with violet glow */
+/* Input focus with monochrome glow */
+.input-focus {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
 .input-focus:focus-within {
-  border-color: rgba(168, 85, 247, 0.35) !important;
-  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.25) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1), 0 0 0 3px rgba(255, 255, 255, 0.05) !important;
+  transform: translateY(-1px);
+}
+
+/* Tactile Buttons */
+.tactile-btn {
+  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.tactile-btn:active {
+  transform: scale(0.96) !important;
 }
 
 /* Custom scrollbar for nscroll class */
 .nscroll::-webkit-scrollbar { width: 3px; }
 .nscroll::-webkit-scrollbar-track { background: transparent; }
 .nscroll::-webkit-scrollbar-thumb { background: #444442; border-radius: 2px; }
+
+/* Streaming Text Cursor */
+.streaming-content > *:last-child::after {
+  content: '▍';
+  display: inline-block;
+  margin-left: 4px;
+  color: var(--accent);
+  vertical-align: baseline;
+  animation: cursorBlink 1s step-start infinite;
+}
+@keyframes cursorBlink {
+  50% { opacity: 0; }
+}
+
+/* FlowToken Streaming Animation */
+.flow-token {
+  display: inline-block;
+  animation: flowTokenIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0;
+  transform: translateY(2px) scale(0.98);
+  filter: blur(4px);
+  will-change: transform, opacity, filter;
+}
+@keyframes flowTokenIn {
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
 
 /* ============================================================
    REDUCED MOTION

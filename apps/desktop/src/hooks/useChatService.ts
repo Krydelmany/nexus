@@ -3,6 +3,7 @@ import type { ChatMessage, OperationLogEntry, PendingWidget, WidgetData } from '
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
 import { SERVER_URL } from '../config'
+import { widgetRect } from '../utils/gridPreview'
 const CHAT_HISTORY_LIMIT = 20
 
 // --- Persistência de sessão ---
@@ -78,12 +79,6 @@ function buildRestoredHistory(session: StoredSession): ChatMessage[] {
 }
 
 // --- Helpers de mensagem ---
-const OP_ICONS: Record<string, string> = {
-  add_widget: '+',
-  update_widget: '✏',
-  remove_widget: '✕',
-  reorder_widget: '↕',
-}
 
 interface ChatResponseData {
   error?: string
@@ -96,6 +91,7 @@ interface ChatResponseData {
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
   operation_summary?: string
   auto_approve?: boolean
+  changed_widget_ids?: string[]
 }
 
 function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): string {
@@ -118,8 +114,7 @@ function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): strin
 
 function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null): string {
   if (data.operation && data.operation_summary) {
-    const icon = OP_ICONS[data.operation] || '•'
-    return `${icon} ${data.operation_summary}`
+    return data.operation_summary
   }
   if (data.generated_widgets) {
     return `Painel de Mídia Completo (${allWidgets!.length} widgets)`
@@ -140,7 +135,7 @@ function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null)
   return `Ação: ${data.plugin_namespace}.${data.action}`
 }
 
-export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void) {
+export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void, deviceWidgets: WidgetData[]) {
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => {
     const session = loadSession()
     return session ? buildRestoredHistory(session) : []
@@ -155,6 +150,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const [streamingContent, setStreamingContent] = useState<string | null>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
+  const deviceWidgetsRef = useRef(deviceWidgets)
   const operationLogRef = useRef(operationLog)
   const abortControllerRef = useRef<AbortController | null>(null)
 
@@ -163,12 +159,33 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   }, [onWidgetsUpdated])
 
   useEffect(() => {
+    deviceWidgetsRef.current = deviceWidgets
+  }, [deviceWidgets])
+
+  useEffect(() => {
     operationLogRef.current = operationLog
   }, [operationLog])
 
+  const scrollToBottom = (behavior: 'smooth' | 'auto') => {
+    if (chatEndRef.current) {
+      const container = chatEndRef.current.closest('.nscroll') as HTMLElement | null;
+      if (container) {
+        container.scrollTo({ top: container.scrollHeight, behavior });
+      } else if (chatEndRef.current.parentElement) {
+        chatEndRef.current.parentElement.scrollTo({ top: chatEndRef.current.parentElement.scrollHeight, behavior });
+      }
+    }
+  }
+
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    scrollToBottom('smooth')
   }, [chatHistory.length])
+
+  useEffect(() => {
+    if (streamingContent || thinkingStep) {
+      scrollToBottom('auto')
+    }
+  }, [streamingContent, thinkingStep])
 
   // Persiste a sessão sempre que histórico ou log mudam
   useEffect(() => {
@@ -179,11 +196,35 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     setOperationLog(prev => [...prev.slice(-(MAX_STORED_OPERATIONS - 1)), entry])
   }
 
+  const pushUniqueModelMsg = (content: string, extra?: Partial<ChatMessage>) => {
+    setChatHistory(prev => {
+      const last = prev[prev.length - 1]
+      if (last && last.role === 'model' && last.content.trim() === content.trim()) {
+        if (extra && extra.type === 'widget' && last.type !== 'widget') {
+          const newPrev = [...prev]
+          newPrev[newPrev.length - 1] = { ...last, ...extra }
+          return newPrev
+        }
+        return prev
+      }
+      return [...prev, { role: 'model', content, ...extra }]
+    })
+  }
+
   // Processa o payload completo do evento 'complete'
   // textAlreadyShown=true quando o texto foi exibido via streaming — evita mensagem duplicada
   const processCompletePayload = async (data: ChatResponseData, textAlreadyShown = false) => {
     if (data.error) {
-      setChatHistory(prev => [...prev, { role: 'model', content: data.error!, isError: true, variant: 'error' as const }])
+      const match = data.error.match(/Posi[çc][ãa]o\s*\((\d+),\s*(\d+)\)\s*j[áa]\s*est[áa]\s*ocupada/i)
+      let gridPreview = undefined
+      if (match) {
+        gridPreview = {
+          columns: 2,
+          widgets: deviceWidgetsRef.current,
+          highlightRed: [{ x: parseInt(match[1], 10), y: parseInt(match[2], 10), w: 1, h: 1 }]
+        }
+      }
+      pushUniqueModelMsg(data.error, { isError: true, variant: 'error' as const, gridPreview })
       return
     }
 
@@ -195,18 +236,50 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
     if (!computedLayout) {
       if (data.text_response && !textAlreadyShown) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response! }])
+        pushUniqueModelMsg(data.text_response)
       }
       return
     }
 
     const summary = buildActionSummary(data, allWidgets)
+    
+    const oldWidgets = deviceWidgetsRef.current
+    const newWidgets = computedLayout.layout.widgets
+
+    // Destaque verde: widgets recém-criados (allWidgets) + widgets existentes movidos/
+    // redimensionados/trocados/com skin aplicado (changed_widget_ids, vindo do backend) —
+    // deduplicado por id, já que ambas as fontes podem coincidir num turno composto.
+    const highlightSeen = new Set<string>()
+    const highlightGreen: ReturnType<typeof widgetRect>[] = []
+    for (const w of allWidgets ?? []) {
+      if (w.id) {
+        if (highlightSeen.has(w.id)) continue
+        highlightSeen.add(w.id)
+      }
+      highlightGreen.push(widgetRect(w))
+    }
+    for (const id of data.changed_widget_ids ?? []) {
+      if (highlightSeen.has(id)) continue
+      const w = newWidgets.find(nw => nw.id === id)
+      if (!w) continue
+      highlightSeen.add(id)
+      highlightGreen.push(widgetRect(w))
+    }
+
+    const removedWidgets = oldWidgets.filter(old => !newWidgets.find(nw => nw.id === old.id))
+    const highlightRed = removedWidgets.map(widgetRect)
+    const gridPreview = {
+      columns: computedLayout.layout.columns,
+      widgets: newWidgets,
+      highlightGreen,
+      highlightRed
+    }
 
     if (data.auto_approve) {
-      if (data.text_response) {
-        setChatHistory(prev => [...prev, { role: 'model', content: data.text_response! }])
-      } else if (allWidgets && allWidgets.length > 0) {
-        setChatHistory(prev => [...prev, { role: 'model', content: buildWidgetAutoMsg(data, allWidgets) }])
+      if (data.text_response && !textAlreadyShown) {
+        pushUniqueModelMsg(data.text_response, { type: 'widget', widgetName: summary, gridPreview })
+      } else if (allWidgets && allWidgets.length > 0 && !textAlreadyShown) {
+        pushUniqueModelMsg(buildWidgetAutoMsg(data, allWidgets), { type: 'widget', widgetName: summary, gridPreview })
       }
       try {
         const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
@@ -216,8 +289,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         })
         if (updateRes.ok) {
           onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
-          if (!data.text_response && data.operation_summary && data.operation !== 'add_widget') {
-            setChatHistory(prev => [...prev, { role: 'model', content: data.operation_summary!, variant: 'success' as const }])
+          if (!data.text_response && data.operation_summary && data.operation !== 'add_widget' && !textAlreadyShown) {
+            pushUniqueModelMsg(data.operation_summary, { variant: 'success' as const, type: 'widget', widgetName: summary, gridPreview })
           }
           addOperation({
             operation: data.operation ?? 'add_widget',
@@ -241,13 +314,17 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
       const actionId = String(Date.now())
 
-      setChatHistory(prev => [...prev, {
-        role: 'model',
-        content: data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
-        type: 'widget' as const,
-        widgetName: summary,
-        pendingId: actionId,
-      }])
+      pushUniqueModelMsg(
+        data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
+        {
+          type: 'widget' as const,
+          widgetName: summary,
+          pendingId: actionId,
+          layoutUpdate: computedLayout,
+          operation: data.operation,
+          gridPreview,
+        }
+      )
 
       setPendingActions(prev => [{
         id: actionId,
@@ -266,9 +343,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     }
   }
 
-  const handleSend = async () => {
-    if (!promptInput.trim() || isGenerating || pendingActions.length > 0) return
-    const userMsg = promptInput.trim()
+  // textOverride: envia um prompt direto (ex: dropdown da tela vazia), sem passar pelo input
+  const handleSend = async (textOverride?: string) => {
+    const userMsg = (textOverride ?? promptInput).trim()
+    if (!userMsg || isGenerating || pendingActions.length > 0) return
     setPromptInput('')
 
     const updatedHistory = [...chatHistory, { role: 'user' as const, content: userMsg }]

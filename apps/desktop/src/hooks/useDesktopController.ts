@@ -35,10 +35,14 @@ export function useDesktopController() {
     addOperation,
     thinkingStep,
     streamingContent,
-  } = useChatService(setDeviceWidgets)
+  } = useChatService(setDeviceWidgets, deviceWidgets)
 
-  const handleQuickAction = async (qa: QuickAction) => {
+  const handleQuickAction = async (qa: QuickAction, label?: string) => {
     if (isGenerating) return
+    // Sem isto, um clique no chip só mexia no device — o chat ficava mudo e o
+    // histórico de operações (RightPanel) era o único lugar que registrava o que
+    // aconteceu. Espelha o mesmo variant/estilo das respostas normais do chat.
+    const friendly = label || qa.namespace
     try {
       const res = await fetch(`${SERVER_URL}/api/quick_action`, {
         method: 'POST',
@@ -52,9 +56,10 @@ export function useDesktopController() {
         addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
       } else {
         setDeviceWidgets(data.layout.widgets)
+        addMessage({ role: 'model', content: `${friendly} adicionado ✓`, variant: 'success' })
         addOperation({
           operation: 'add_widget',
-          summary: `${qa.namespace} adicionado via ação rápida`,
+          summary: `${friendly} adicionado via ação rápida`,
           timestamp: new Date().toISOString(),
         })
       }
@@ -130,7 +135,6 @@ export function useDesktopController() {
         })
         if (res.ok) {
           setDeviceWidgets(action.layoutUpdate.layout.widgets)
-          addMessage({ role: 'model', content: action.actionName, variant: 'success' })
           addOperation({
             operation: action.operation ?? 'add_widget',
             summary: action.actionName,

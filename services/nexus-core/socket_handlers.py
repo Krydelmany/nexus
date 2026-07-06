@@ -2,6 +2,7 @@ import asyncio
 import time
 from metrics import log_event
 from user_profile_store import get_active_profile
+from profile_theme import with_profile_theme
 from nexus_auth import token_ok, ENFORCED
 
 
@@ -28,7 +29,8 @@ def register_socket_handlers(sio, ctx):
       # Envia o layout atual para o cliente recém-conectado
       if ctx.current_layout:
         ctx.logger.info(f'Enviando layout atual para {client_type} (SID: {sid})')
-        await sio.emit('config_update', {'layout': ctx.current_layout}, to=sid)
+        themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
+        await sio.emit('config_update', {'layout': themed}, to=sid)
 
       # Envia o estado de perfis ativos (badge na sidebar precisa ao conectar)
       if ctx.user_profile_state:
@@ -48,12 +50,34 @@ def register_socket_handlers(sio, ctx):
         return
 
     ctx.logger.info(f'ActionButton Pressed -> {data}')
+
+    # Blindagem: um botão malformado no layout (ex: sem o wrapper `action`, bug já
+    # corrigido na validação de fronteira — mas widgets antigos podem ter ficado
+    # assim) faz o device chamar onAction(undefined) → chega aqui como None. Sem
+    # isto o handler crashava (data.get em None), sem log claro nem feedback algum.
+    if not isinstance(data, dict):
+      ctx.logger.warning(f'button_press com payload inválido (esperava dict): {data!r}')
+      await sio.emit('action_feedback', {
+        'command': '',
+        'status': 'error',
+        'message': 'Botão sem ação configurada — recrie o widget.',
+      }, to=sid)
+      return
+
     command = data.get('command')
-    args = data.get('args', {})
+    args = data.get('args') or {}
+    if not isinstance(args, dict):
+      ctx.logger.warning(f'button_press com args inválido (esperava dict): {args!r}')
+      args = {}
     source = data.get('source', 'touch')
 
     if not command or '.' not in command:
       ctx.logger.warning(f'Invalid command format: {command}')
+      await sio.emit('action_feedback', {
+        'command': str(command or ''),
+        'status': 'error',
+        'message': 'Comando do botão inválido — recrie o widget.',
+      }, to=sid)
       return
 
     namespace, action = command.split('.', 1)
@@ -73,8 +97,18 @@ def register_socket_handlers(sio, ctx):
             for i, w in enumerate(ctx.current_layout['widgets']):
               if w['id'] == updated_widget['id']:
                 ctx.current_layout['widgets'][i] = updated_widget
-                await sio.emit('config_update', {'layout': ctx.current_layout})
+                themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
+                await sio.emit('config_update', {'layout': themed})
                 break
+        elif result and result.get('message'):
+          # Ações GLOBAIS (app.open, system.webhook/macro/set_profile...) não mudam
+          # widget nenhum — sem isto, quem apertou não vê nada acontecer. Toast no
+          # device que originou o toque, com o resultado real da execução.
+          await sio.emit('action_feedback', {
+            'command': command,
+            'status': 'error' if result.get('status') == 'error' else 'success',
+            'message': result['message'],
+          }, to=sid)
 
         log_event('user_action',
                   command=command,
@@ -82,6 +116,11 @@ def register_socket_handlers(sio, ctx):
                   t_response_ms=int((time.perf_counter() - t_start) * 1000))
       except Exception as e:
         ctx.logger.error(f'Plugin Execution Failed: {str(e)}')
+        await sio.emit('action_feedback', {
+          'command': command,
+          'status': 'error',
+          'message': 'Falha ao executar a ação.',
+        }, to=sid)
         log_event('user_action',
                   command=command,
                   source=source,

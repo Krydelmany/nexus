@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import type {
-  WidgetType, HtmlWidget,
-  TimerWidget as TimerWidgetData,
-  StatWidget as StatWidgetData,
-  MediaPlayerWidget as MediaPlayerWidgetData,
-  SliderWidget as SliderWidgetData,
-  TextWidget as TextWidgetData,
-} from 'shared-types'
+import type { WidgetType, HtmlWidget } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import { DeviceWidget } from '../widgets/DeviceWidget'
 import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
@@ -16,6 +9,8 @@ import { NexusLogo } from '../shared/NexusLogo'
 import type { PendingWidget, WidgetData } from '../../types/desktop'
 import type { Theme } from '../../themes'
 import { SERVER_URL } from '../../config'
+import { widgetRect } from '../../utils/gridPreview'
+import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
 
 
 const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
@@ -29,18 +24,22 @@ const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
   html: 'violet2',
 }
 
+/*
 interface PluginDef {
   name: string
   label: string
   colorKey: keyof Theme
 }
+*/
 
+/*
 const PLUGIN_LIST: PluginDef[] = [
   { name: 'timer', label: 'Timer Plugin', colorKey: 'amber' },
   { name: 'http_monitor', label: 'HTTP Monitor', colorKey: 'cyan' },
   { name: 'media_control', label: 'Media Control', colorKey: 'green' },
   { name: 'system_stats', label: 'System Stats', colorKey: 'violet2' },
 ]
+*/
 
 function pad(n: number) {
   return String(Math.floor(n)).padStart(2, '0')
@@ -115,6 +114,20 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
         <circle cx="6" cy="1.2" r="1" fill={color}/>
       </svg>
     ),
+    button_grid: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <rect x="1" y="1" width="4" height="4" rx="1" stroke={color} strokeWidth="1"/>
+        <rect x="7" y="1" width="4" height="4" rx="1" stroke={color} strokeWidth="1"/>
+        <rect x="1" y="7" width="4" height="4" rx="1" stroke={color} strokeWidth="1"/>
+        <rect x="7" y="7" width="4" height="4" rx="1" stroke={color} strokeWidth="1"/>
+      </svg>
+    ),
+    reminder: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <path d="M6 10.5C6 10.5 9 8.5 9 5.5C9 3.84315 7.65685 2.5 6 2.5C4.34315 2.5 3 3.84315 3 5.5C3 8.5 6 10.5 6 10.5Z" stroke={color} strokeWidth="1.1"/>
+        <circle cx="6" cy="1.5" r="1" fill={color}/>
+      </svg>
+    ),
   }
   return <>{p[type]}</>
 }
@@ -130,6 +143,7 @@ function useNow() {
 }
 
 // ── PluginItem ────────────────────────────────────────────────
+/*
 function PluginItem({ plugin }: { plugin: PluginDef }) {
   const { T } = useTheme()
   const [hovered, setHovered] = useState(false)
@@ -224,110 +238,13 @@ function PluginItem({ plugin }: { plugin: PluginDef }) {
     </div>
   )
 }
+*/
 
 // ── LogEntry ──────────────────────────────────────────────────
 interface LogEntry {
   text: string
   time: string
   accent: string
-}
-
-// ── MiniWidget ────────────────────────────────────────────────
-function MiniWidget({ w, T, accent }: { w: WidgetData; T: Theme; accent: string }) {
-  const truncate: React.CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-
-  if (w.type === 'media_player') {
-    const mp = w as MediaPlayerWidgetData
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 5, overflow: 'hidden' }}>
-        {mp.thumbnail_b64 ? (
-          <img
-            src={`data:image/jpeg;base64,${mp.thumbnail_b64}`}
-            style={{ width: 26, height: 26, borderRadius: 3, flexShrink: 0, objectFit: 'cover' }}
-          />
-        ) : (
-          <span style={{ width: 26, height: 26, borderRadius: 3, background: `${accent}22`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <WidgetTypeIcon type={w.type} color={accent} />
-          </span>
-        )}
-        <div style={{ flex: 1, overflow: 'hidden' }}>
-          <div style={{ ...truncate, fontSize: 9, color: T.t1 }}>{mp.title || '—'}</div>
-          <div style={{ ...truncate, fontSize: 8, color: T.t4 }}>{mp.artist || '—'}</div>
-        </div>
-        <span style={{ width: 5, height: 5, borderRadius: '50%', background: mp.playing ? T.green : T.t4, flexShrink: 0 }} />
-      </div>
-    )
-  }
-
-  if (w.type === 'timer') {
-    const tm = w as TimerWidgetData
-    const r = tm.remaining ?? 0
-    const mmss = `${pad(r / 60)}:${pad(r % 60)}`
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <WidgetTypeIcon type={w.type} color={accent} />
-          <span style={{ fontSize: 8, color: T.t4, flex: 1, ...truncate }}>{w.label || 'timer'}</span>
-          <span style={{ width: 4, height: 4, borderRadius: '50%', background: tm.running ? accent : T.t4, flexShrink: 0 }} />
-        </div>
-        <span style={{ fontFamily: T.mono, fontSize: 14, color: accent, lineHeight: 1 }}>{mmss}</span>
-      </div>
-    )
-  }
-
-  if (w.type === 'stat') {
-    const st = w as StatWidgetData
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <WidgetTypeIcon type={w.type} color={accent} />
-          <span style={{ fontSize: 8, color: T.t4, flex: 1, ...truncate }}>{w.label || 'stat'}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 2 }}>
-          <span style={{ fontFamily: T.mono, fontSize: 13, color: T.t1, ...truncate }}>{st.value}</span>
-          {st.unit && <span style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, flexShrink: 0 }}>{st.unit}</span>}
-        </div>
-      </div>
-    )
-  }
-
-  if (w.type === 'text') {
-    const tx = w as TextWidgetData
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <WidgetTypeIcon type={w.type} color={accent} />
-          <span style={{ fontSize: 8, color: T.t4, flex: 1, ...truncate }}>{w.label || 'text'}</span>
-        </div>
-        <span style={{ fontSize: 9, color: T.t2, ...truncate }}>{tx.content?.split('\n')[0] || '—'}</span>
-      </div>
-    )
-  }
-
-  if (w.type === 'slider') {
-    const sl = w as SliderWidgetData
-    const pct = sl.max > sl.min ? (sl.value - sl.min) / (sl.max - sl.min) : 0
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <WidgetTypeIcon type={w.type} color={accent} />
-          <span style={{ fontSize: 8, color: T.t4, flex: 1, ...truncate }}>{w.label || 'slider'}</span>
-          <span style={{ fontFamily: T.mono, fontSize: 8, color: T.t1, flexShrink: 0 }}>{sl.value}</span>
-        </div>
-        <div style={{ height: 3, background: `${accent}22`, borderRadius: 2 }}>
-          <div style={{ height: '100%', width: `${Math.round(pct * 100)}%`, background: accent, borderRadius: 2 }} />
-        </div>
-      </div>
-    )
-  }
-
-  // button / html / fallback
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-      <WidgetTypeIcon type={w.type} color={accent} />
-      <span style={{ fontSize: 9, color: T.t3, ...truncate }}>{w.label || w.type}</span>
-    </div>
-  )
 }
 
 // ── RightPanel ────────────────────────────────────────────────
@@ -358,7 +275,7 @@ export function RightPanel({
   onRegenerate,
   updateWidgetConfig,
 }: RightPanelProps) {
-  const { T } = useTheme()
+  const { T, themeKey } = useTheme()
   const now = useNow()
   const [panelWidth, setPanelWidth] = useState(MIN_WIDTH)
   const [dragging, setDragging] = useState(false)
@@ -422,7 +339,7 @@ export function RightPanel({
 
   useEffect(() => { refreshHistoryCount() }, [refreshHistoryCount])
 
-  const hasSkin = (w: WidgetData) => !!(w as Record<string, unknown>)._skin_html
+  const hasSkin = (w: WidgetData) => !!(w as unknown as Record<string, unknown>)._skin_html
 
   const handleSaveSkin = async () => {
     if (!savingWidgetId || !skinNameInput.trim()) return
@@ -640,6 +557,7 @@ export function RightPanel({
                     <div
                       className="nscroll"
                       style={{
+                        ...DEVICE_CSS_VARS_STYLE,
                         borderRadius: 8,
                         background: '#050507',
                         border: '1px solid rgba(255,255,255,0.04)',
@@ -676,7 +594,7 @@ export function RightPanel({
                             }
                             return (
                               <div key={widget.id} style={spanStyle}>
-                                <DeviceWidget widget={widget} onEditConfig={setConfigWidget} />
+                                <DeviceWidget widget={widget} onEditConfig={setConfigWidget} currentColumns={gridCols} />
                               </div>
                             )
                           })}
@@ -721,29 +639,43 @@ export function RightPanel({
                   <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>vazio</span>
                   </div>
-                ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                    {deviceWidgets.map((w, i) => {
-                      const accentKey = WIDGET_ACCENT[w.type] ?? 'violet2'
-                      const accent = T[accentKey] as string
-                      return (
-                        <div key={w.id ?? i} style={{
-                          background: 'rgba(255,255,255,0.025)',
-                          borderRadius: 6,
-                          padding: '6px 7px',
-                          border: `1px solid ${accent}1a`,
-                          minHeight: 48,
-                          overflow: 'hidden',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'center',
-                        }}>
-                          <MiniWidget w={w} T={T} accent={accent} />
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
+                ) : (() => {
+                  // Minimapa abstrato: mesma lógica espacial do GridPreviewVisual do chat
+                  // (widgetRect + colunas reais do device) — cada bloco na posição/tamanho
+                  // REAIS do widget, não um dump em 2 colunas fixas.
+                  const cols = Math.max(2, currentColumns)
+                  const rects = deviceWidgets.map(widgetRect)
+                  const CELL = 32
+                  return (
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                      gridAutoRows: `${CELL}px`,
+                      gap: 4,
+                    }}>
+                      {deviceWidgets.map((w, i) => {
+                        const accentKey = WIDGET_ACCENT[w.type] ?? 'violet2'
+                        const accent = T[accentKey] as string
+                        const r = rects[i]
+                        return (
+                          <div key={w.id ?? i} style={{
+                            gridColumn: `${r.x + 1} / span ${Math.min(r.w, cols)}`,
+                            gridRow: `${r.y + 1} / span ${r.h}`,
+                            background: `${accent}18`,
+                            border: `1px solid ${accent}30`,
+                            borderRadius: 6,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            overflow: 'hidden',
+                          }}>
+                            <WidgetTypeIcon type={w.type} color={accent} />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
               </div>
               <div style={{ textAlign: 'center', marginTop: 5 }}>
                 <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
@@ -989,8 +921,11 @@ export function RightPanel({
               {modelPickerOpen && (
                 <div style={{
                   position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4,
-                  background: T.s1, border: `1px solid ${T.border}`, borderRadius: 8,
-                  zIndex: 100, overflow: 'hidden', boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+                  background: themeKey.startsWith('dark') ? 'rgba(20, 20, 22, 0.85)' : 'rgba(255, 255, 255, 0.9)',
+                  backdropFilter: 'blur(24px)',
+                  WebkitBackdropFilter: 'blur(24px)',
+                  border: `1px solid ${T.border}`, borderRadius: 8,
+                  zIndex: 100, overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05)',
                 }}>
                   {availableModels.map(m => (
                     <button
@@ -1025,15 +960,7 @@ export function RightPanel({
           </div>
         </div>
 
-        <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
 
-        {/* PLUGINS ATIVOS */}
-        <div style={{ padding: '12px 16px', flexShrink: 0 }}>
-          <div style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, color: T.t3, letterSpacing: '0.14em', marginBottom: 8 }}>PLUGINS ATIVOS</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {PLUGIN_LIST.map(p => <PluginItem key={p.name} plugin={p} />)}
-          </div>
-        </div>
 
         <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
 

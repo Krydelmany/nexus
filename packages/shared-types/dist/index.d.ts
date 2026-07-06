@@ -6,7 +6,7 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro';
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather';
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
@@ -122,7 +122,33 @@ export interface SystemMonitorWidget extends BaseWidget {
     display_fields?: SystemMonitorField[];
     _skin_html?: string;
 }
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget;
+export interface ReminderWidget extends BaseWidget {
+    type: 'reminder';
+    title: string;
+    time: string;
+    done: boolean;
+    due: boolean;
+    _last_reset?: string;
+}
+export type WeatherCondition = 'clear' | 'clouds' | 'fog' | 'rain' | 'snow' | 'storm';
+export type WeatherTrend = 'up' | 'down' | 'same';
+export interface WeatherForecastDay {
+    label: string;
+    temp: number;
+}
+export interface WeatherWidget extends BaseWidget {
+    type: 'weather';
+    city: string;
+    value: string;
+    unit: string;
+    condition: WeatherCondition;
+    is_day: boolean;
+    temp_trend: WeatherTrend;
+    forecast?: WeatherForecastDay[];
+    last_updated?: string | null;
+    interval: number;
+}
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;

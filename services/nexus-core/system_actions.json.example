@@ -1,0 +1,35 @@
+{
+  "//": "Copie para system_actions.json (gitignored) e edite. Whitelist local das ações de sistema (Tier 2): o LLM/botões só referenciam entradas daqui, por NOME — nunca URLs ou comandos crus.",
+
+  "apps": {
+    "add": {
+      "Spotify": "C:\\Users\\voce\\AppData\\Roaming\\Spotify\\Spotify.exe"
+    },
+    "hide": ["GetHelp"]
+  },
+
+  "webhooks": {
+    "luz-sala": {
+      "label": "Alternar luz da sala",
+      "url": "http://192.168.0.50/api/toggle",
+      "method": "POST",
+      "payload": { "device": "sala" }
+    },
+    "aviso-celular": {
+      "label": "Notificar celular",
+      "url": "https://ntfy.sh/meu-topico-nexus",
+      "method": "POST",
+      "payload": { "message": "Chamado pelo painel Nexus" }
+    }
+  },
+
+  "macros": {
+    "modo-foco": {
+      "label": "Modo foco",
+      "steps": [
+        { "command": "media.play_pause" },
+        { "command": "system.set_profile", "args": { "profile": "ana-pro" } }
+      ]
+    }
+  }
+}

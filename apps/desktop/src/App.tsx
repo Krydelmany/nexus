@@ -41,36 +41,56 @@ function ThemedApp() {
 
   return (
     <div style={{
-      width: '100vw',
-      height: '100vh',
+      flex: 1,
+      width: '100%',
+      height: '100%',
       background: T.bg,
+      position: 'relative',
       display: 'flex',
       overflow: 'hidden',
       transition: 'background 0.4s ease',
     }}>
-      <Sidebar
-        active={activePage}
-        setActive={setActivePage}
-        connected={connected}
-        activeProfile={userProfile.activeProfile}
-        onOpenProfile={() => setProfileModalOpen(true)}
-      />
+      {/* iOS/macOS Vibrant Mesh Background */}
+      <div style={{
+        position: 'absolute', top: '-10%', left: '-10%', width: '50vw', height: '50vw',
+        background: T.violetG, filter: 'blur(100px)', borderRadius: '50%', zIndex: 0,
+        opacity: 0.8,
+        pointerEvents: 'none',
+      }} />
+      <div style={{
+        position: 'absolute', bottom: '-20%', right: '-10%', width: '60vw', height: '60vw',
+        background: T.cyanG, filter: 'blur(120px)', borderRadius: '50%', zIndex: 0,
+        opacity: 0.6,
+        pointerEvents: 'none',
+      }} />
 
-      <div
-        key={themeKey}
-        style={{
-          flex: 1,
-          display: 'flex',
-          overflow: 'hidden',
-          animation: 'themeIn 0.3s ease',
-        }}
-      >
+      {/* Main UI Layer */}
+      <div className="acrylic-panel" style={{
+        flex: 1, zIndex: 1, display: 'flex', width: '100%', height: '100%'
+      }}>
+        <Sidebar
+          active={activePage}
+          setActive={setActivePage}
+          connected={connected}
+          activeProfile={userProfile.activeProfile}
+          onOpenProfile={() => setProfileModalOpen(true)}
+        />
+
+        <div
+          key={themeKey}
+          style={{
+            flex: 1,
+            display: 'flex',
+            overflow: 'hidden',
+            animation: 'themeIn 0.3s ease',
+          }}
+        >
         {activePage === 'metrics' ? (
-          <div style={{ flex: 1, background: T.bg, overflow: 'hidden' }}>
+          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
             <MetricsPanel />
           </div>
         ) : activePage === 'skins' ? (
-          <div style={{ flex: 1, background: T.bg, overflow: 'hidden', display: 'flex' }}>
+          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
             <SkinsGallery deviceWidgets={deviceWidgets} />
           </div>
         ) : (
@@ -91,6 +111,7 @@ function ThemedApp() {
               deviceWidgets={deviceWidgets}
               thinkingStep={thinkingStep}
               streamingContent={streamingContent}
+              activeProfile={userProfile.activeProfile}
             />
 
             <RightPanel
@@ -106,6 +127,7 @@ function ThemedApp() {
             />
           </>
         )}
+      </div>
       </div>
 
       <UserProfileModal

@@ -28,6 +28,12 @@ ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
 # Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
 register_plugins(ctx)
 
+# Convenção opcional (como on_tick): plugins que precisam de acesso ao runtime
+# (perfis, outros plugins, broadcast) recebem ctx+sio depois que ambos existem.
+for plugin_instance in plugins.values():
+    if hasattr(plugin_instance, 'attach_runtime'):
+        plugin_instance.attach_runtime(ctx, sio)
+
 # Agrega os comandos chamáveis (get_actions) num registro único — fonte de verdade
 # para a IA e a validação, evitando botões ligados a comandos inexistentes.
 _command_registry = build_command_registry(plugins)

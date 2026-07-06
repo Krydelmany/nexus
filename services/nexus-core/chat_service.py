@@ -75,6 +75,7 @@ def _record_llm_call(
     tokens_out: int,
     user_profile_id: str | None,
     widget_count: int,
+    model: str | None = None,
 ) -> None:
     """
     Ponto ÚNICO de telemetria do pipeline LLM: trace legível (`llm_trace`) +
@@ -83,6 +84,8 @@ def _record_llm_call(
     nada e a defesa do TCC ficava sem números no fluxo realmente usado.
 
     `t_total_ms = t_llm_ms + t_plugin_ms` (custo do pipeline, sem overhead de HTTP).
+    `model`: qual modelo Gemini atendeu a chamada (pode diferir do configurado, se
+    houve fallback automático) — grava no trace para depurar quirks específicos de modelo.
     """
     t_total_ms = t_llm_ms + t_plugin_ms
     write_trace(
@@ -98,6 +101,7 @@ def _record_llm_call(
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         user_profile_id=user_profile_id,
+        model=model,
     )
     log_event(
         'llm_call',
@@ -113,6 +117,7 @@ def _record_llm_call(
         operation=operation,
         user_profile_id=user_profile_id,
         widget_count=widget_count,
+        model=model,
     )
 
 
@@ -126,6 +131,7 @@ class _FunctionCallResult:
     t_plugin_ms: int = 0
     text_additions: list[str] = field(default_factory=list)  # warnings/erros do loop
     extra_payload: dict = field(default_factory=dict)        # plugin_namespace, generated_widget, etc.
+    changed_widget_ids: list[str] = field(default_factory=list)  # widgets afetados por ops de layout (dedup, ordem preservada)
 
 
 async def _execute_function_calls(
@@ -208,11 +214,34 @@ async def _execute_function_calls(
                 result.text_additions.append(f"⚠️ {op_result['message']}")
                 result.ops_log.append(_ops_log_entry(action, args, 'error', error=op_result.get('message')))
             else:
-                result.working_layout = op_result['resulting_layout']['layout']
-                result.ops_performed.append(action)
-                result.last_summary = op_result['summary']
-                _log_layout_state(op_result['summary'], action, result.working_layout, user_profile_id)
-                result.ops_log.append(_ops_log_entry(action, args, 'ok', summary=op_result.get('summary')))
+                new_layout = op_result['resulting_layout']['layout']
+
+                # Validação de fronteira também nas EDIÇÕES, não só na criação.
+                # update_widget é JSON Patch genérico — sem isto, um patch podia inserir
+                # botões com command/args soltos (sem o wrapper `action`) num button_grid
+                # já existente, sem passar por ControlsPlugin.execute() nenhuma vez. O
+                # device então tentava apertar um botão sem action → payload vazio →
+                # button_press crashava no servidor.
+                bad_cmds: list[str] = []
+                if action == 'update_widget':
+                    target_id = args.get('widget_id')
+                    target = next((w for w in new_layout.get('widgets', []) if w.get('id') == target_id), None)
+                    if target:
+                        bad_cmds = find_invalid_commands(target)
+
+                if bad_cmds:
+                    msg = f"Patch rejeitado — botão(ões) com comando inválido/ausente: {', '.join(bad_cmds)}."
+                    result.text_additions.append(f"⚠️ {msg}")
+                    result.ops_log.append(_ops_log_entry(action, args, 'error', error=msg))
+                else:
+                    result.working_layout = new_layout
+                    result.ops_performed.append(action)
+                    result.last_summary = op_result['summary']
+                    _log_layout_state(op_result['summary'], action, result.working_layout, user_profile_id)
+                    result.ops_log.append(_ops_log_entry(action, args, 'ok', summary=op_result.get('summary')))
+                    for wid in op_result.get('changed_widget_ids') or []:
+                        if wid not in result.changed_widget_ids:
+                            result.changed_widget_ids.append(wid)
             continue
 
         # --- Branch B: verificação de duplicata para ADD ---
@@ -305,6 +334,9 @@ async def _execute_function_calls(
                 'generated_widget': plugin_result.get('widget'),
             })
 
+    if result.changed_widget_ids:
+        result.extra_payload['changed_widget_ids'] = result.changed_widget_ids
+
     return result
 
 
@@ -360,6 +392,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             tokens_out=action_data.get('tokens_out', 0),
             user_profile_id=user_profile_id,
             widget_count=len((ctx.current_layout or {}).get('widgets', [])),
+            model=action_data.get('model'),
         )
         return {'status': 'success', 'text_response': text_response}
 
@@ -416,6 +449,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         tokens_out=action_data.get('tokens_out', 0),
         user_profile_id=user_profile_id,
         widget_count=len(exec_result.working_layout.get('widgets', [])),
+        model=action_data.get('model'),
     )
 
     return result_payload
@@ -498,6 +532,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
             tokens_out=tokens_out,
             user_profile_id=user_profile_id,
             widget_count=len((ctx.current_layout or {}).get("widgets", [])),
+            model=action_data.get("model"),
         )
         yield _sse("complete", {"result": {"status": "success", "text_response": text_response}})
         return
@@ -557,6 +592,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
         tokens_out=tokens_out,
         user_profile_id=user_profile_id,
         widget_count=len(exec_result.working_layout.get("widgets", [])),
+        model=action_data.get("model"),
     )
 
     yield _sse("complete", {"result": result_payload})

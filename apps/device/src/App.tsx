@@ -23,7 +23,7 @@ function buildFsSrcDoc(html: string): string {
 }
 
 export default function App() {
-  const { layout, connected, handleAction, updateWidgetConfig } = useDeviceController()
+  const { layout, connected, feedback, pendingWidget, handleAction, updateWidgetConfig } = useDeviceController()
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
   const [fsHtml, setFsHtml] = useState<string | null>(null)
 
@@ -67,6 +67,8 @@ export default function App() {
       <DeviceScreen
         layout={layout}
         connected={connected}
+        feedback={feedback}
+        pendingWidget={pendingWidget}
         onAction={handleAction}
         onConfigEdit={setConfigWidget}
       />

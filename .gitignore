@@ -8,6 +8,7 @@ services/nexus-core/layout_history.json
 services/nexus-core/skins.json
 services/nexus-core/user_profile.json
 services/nexus-core/user_profile.json.bak*
+services/nexus-core/system_actions.json
 
 # Node
 node_modules/

@@ -6,25 +6,57 @@ interface ProfileBadgeProps {
   activeProfile: UserProfile | null
   collapsed: boolean
   onClick: () => void
+  className?: string
 }
 
-const AGE_ICON: Record<UserProfile['age_range'], string> = {
-  child: '🧒',
-  teen: '🧑',
-  adult: '👤',
-  elderly: '🧓',
+const AGE_ICON: Record<UserProfile['age_range'], React.ReactNode> = {
+  child: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M12 14v4" />
+      <path d="M10 16h4" />
+    </svg>
+  ),
+  teen: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M14.5 4.5l1-1" />
+      <path d="M17 7l1-1" />
+    </svg>
+  ),
+  adult: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  ),
+  elderly: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M8 11h8" />
+    </svg>
+  ),
 }
 
-export function ProfileBadge({ activeProfile, collapsed, onClick }: ProfileBadgeProps) {
+export function ProfileBadge({ activeProfile, collapsed, onClick, className }: ProfileBadgeProps) {
   const { T } = useTheme()
   const [hovered, setHovered] = useState(false)
 
-  const icon = activeProfile ? AGE_ICON[activeProfile.age_range] : '👤'
+  const icon = activeProfile ? AGE_ICON[activeProfile.age_range] : (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  )
   const name = activeProfile?.name ?? 'Sem perfil'
   const isAdaptive = activeProfile && activeProfile.id !== 'default'
 
   return (
     <button
+      className={className}
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -46,10 +78,10 @@ export function ProfileBadge({ activeProfile, collapsed, onClick }: ProfileBadge
       title={activeProfile ? `Perfil ativo: ${activeProfile.name}` : 'Configurar perfil de usuário'}
     >
       <span style={{
-        fontSize: 16,
-        lineHeight: 1,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        width: 24, height: 24,
         flexShrink: 0,
-        filter: isAdaptive ? 'none' : 'grayscale(0.5)',
+        color: isAdaptive ? T.violet2 : T.t3,
       }}>
         {icon}
       </span>
@@ -78,16 +110,7 @@ export function ProfileBadge({ activeProfile, collapsed, onClick }: ProfileBadge
           </span>
         </div>
       )}
-      {!collapsed && isAdaptive && (
-        <span style={{
-          width: 6,
-          height: 6,
-          borderRadius: '50%',
-          background: T.violet2,
-          boxShadow: `0 0 6px ${T.violet2}`,
-          flexShrink: 0,
-        }} />
-      )}
+
     </button>
   )
 }

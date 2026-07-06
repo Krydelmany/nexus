@@ -16,7 +16,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro'
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather'
 
 export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
@@ -165,8 +165,42 @@ export interface SystemMonitorWidget extends BaseWidget {
     _skin_html?: string
 }
 
+// Lembrete recorrente diário NATIVO (remédio, água, tarefa). Estado vive no backend
+// (persiste, dispara via on_tick, reseta a cada dia) — diferente do HTML inerte.
+export interface ReminderWidget extends BaseWidget {
+    type: 'reminder'
+    title: string          // o que lembrar (ex: 'Remédio')
+    time: string           // horário HH:MM (24h)
+    done: boolean          // marcado como feito hoje
+    due: boolean           // chegou a hora e ainda não foi feito (computado no on_tick)
+    _last_reset?: string   // YYYY-MM-DD do último reset diário
+}
+
+export type WeatherCondition = 'clear' | 'clouds' | 'fog' | 'rain' | 'snow' | 'storm'
+export type WeatherTrend = 'up' | 'down' | 'same'
+
+export interface WeatherForecastDay {
+    label: string   // dia da semana abreviado em PT-BR (SEG/TER/QUA/...)
+    temp: number    // temperatura máxima do dia
+}
+
+// Clima com tipo próprio (não mais 'stat' genérico) — a condição real (WMO
+// weathercode mapeado no backend) dirige cor/ícone/animação no device.
+export interface WeatherWidget extends BaseWidget {
+    type: 'weather'
+    city: string
+    value: string                    // temperatura atual (string, mesmo padrão do stat)
+    unit: string                     // '°C'
+    condition: WeatherCondition
+    is_day: boolean                  // dia/noite real do local (current_weather.is_day)
+    temp_trend: WeatherTrend         // comparado ao máximo de ontem
+    forecast?: WeatherForecastDay[]  // próximos 3 dias
+    last_updated?: string | null
+    interval: number
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -190,10 +224,12 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     timer: 'small',
     text: 'small',
     slider: 'medium',
-    media_player: 'medium',
+    media_player: 'large',
     html: 'medium',
-    system_monitor: 'medium',
+    system_monitor: 'large',
     pomodoro: 'large',
+    reminder: 'large',
+    weather: 'large',
 }
 
 export interface DeviceLayout {

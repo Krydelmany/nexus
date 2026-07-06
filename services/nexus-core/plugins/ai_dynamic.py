@@ -20,6 +20,7 @@ Segurança (3 camadas — ver ast_sandbox.py):
 """
 
 import copy
+import os
 import uuid
 
 from metrics import log_event
@@ -33,6 +34,7 @@ from ast_sandbox import (
 )
 from widget_intent import coerce_size_for_intent, VALID_INTENTS
 from command_registry import find_invalid_html_commands
+from html_lint import lint_html
 
 
 class AiDynamicPlugin(BasePlugin):
@@ -396,19 +398,73 @@ class AiDynamicPlugin(BasePlugin):
 
         result: dict = {'status': 'success', 'widget': widget}
 
-        # Validação híbrida: se o HTML referencia comandos que não existem (botões mortos,
-        # ex: o placeholder 'ns.action'), sinaliza ao usuário em vez de deixar a falha muda.
+        # Linter de design-time (html_lint): pega o que QUEBRA/some no iframe sandbox.
+        lint_warnings = lint_html(html)
+        if lint_warnings:
+            log_event('html_lint', label=label, warnings=lint_warnings)
+            self.logger.warning(f"[AI_DYNAMIC] Linter apontou: {lint_warnings}")
+            # Auto-crítica CONDICIONAL: só quando o linter acusa (poupa cota do Gemini).
+            html, lint_warnings = await self._maybe_autocritique(html, lint_warnings, label, widget)
+
+        # Avisos não-fatais (linter + comandos mortos) → texto do chat (não bloqueiam).
+        issues: list[str] = list(lint_warnings)
+
+        # Validação híbrida: comandos que não existem (botões mortos, ex: 'ns.action').
         dead = find_invalid_html_commands(html)
         if dead:
             log_event('html_dead_commands', label=label, commands=dead)
             self.logger.warning(f"[AI_DYNAMIC] HTML com comandos inexistentes: {dead}")
-            result['warning'] = (
-                "Atenção: este widget tem botões ligados a comandos que NÃO existem e não "
-                f"vão funcionar ({', '.join(dead)}). Para controles que funcionam de verdade, "
-                "peça um deck (ex: 'cria um deck de controle de mídia')."
+            issues.append(
+                "este widget tem botões ligados a comandos que NÃO existem e não vão funcionar "
+                f"({', '.join(dead)}). Para controles que funcionam de verdade, peça um deck "
+                "(ex: 'cria um deck de controle de mídia')."
             )
 
+        if issues:
+            result['warning'] = "Atenção: " + " ".join(issues)
+
         return result
+
+    async def _maybe_autocritique(
+        self, html: str, lint_warnings: list[str], label: str, widget: dict
+    ) -> tuple[str, list[str]]:
+        """
+        Auto-crítica CONDICIONAL: chamada só quando o linter já acusou problemas.
+        Pede ao LLM para corrigir o HTML e SÓ aceita o resultado se ele REDUZIR o
+        número de avisos. Atualiza o widget in-place. Devolve (html, lint_warnings)
+        — possivelmente os corrigidos, ou os originais se nada melhorou.
+
+        Controlada por NEXUS_HTML_AUTOCRITIQUE: 'auto' (default, corrige quando o
+        linter acusa) | 'off' (nunca). Mantida barata: 1 passada, gated pelo linter.
+        """
+        if os.getenv('NEXUS_HTML_AUTOCRITIQUE', 'auto').lower() == 'off':
+            return html, lint_warnings
+
+        try:
+            from llm import refine_html_widget  # lazy: evita ciclo de import com plugins
+            refined = await refine_html_widget(html, lint_warnings)
+        except Exception as exc:
+            self.logger.warning(f"[AI_DYNAMIC] auto-crítica indisponível: {exc}")
+            return html, lint_warnings
+
+        if not refined or refined == html:
+            return html, lint_warnings
+
+        re_warnings = lint_html(refined)
+        if len(re_warnings) >= len(lint_warnings):
+            self.logger.info("[AI_DYNAMIC] auto-crítica não reduziu avisos — mantendo original")
+            return html, lint_warnings
+
+        self.logger.info(
+            f"[AI_DYNAMIC] auto-crítica: {len(lint_warnings)}→{len(re_warnings)} avisos"
+        )
+        log_event(
+            'html_autocritique', label=label,
+            warnings_before=len(lint_warnings), warnings_after=len(re_warnings),
+        )
+        widget['html'] = refined
+        widget['_dynamic_html'] = refined
+        return refined, re_warnings
 
     # -----------------------------------------------------------------------
     # on_tick() — re-executa generate() no intervalo configurado

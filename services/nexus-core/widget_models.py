@@ -18,7 +18,7 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro']
+WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro', 'reminder', 'weather']
 WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
 Columns = Literal[2, 3, 4]
 
@@ -152,8 +152,33 @@ class SystemMonitorWidget(BaseWidget, total=False):
     _skin_html: str
 
 
+class ReminderWidget(BaseWidget, total=False):
+    title: str          # obrigatório — o que lembrar
+    time: str           # obrigatório — HH:MM (24h)
+    done: bool          # obrigatório — feito hoje
+    due: bool           # obrigatório — chegou a hora e não foi feito
+    _last_reset: str    # YYYY-MM-DD do último reset diário
+
+
+class WeatherForecastDay(TypedDict, total=False):
+    label: str   # obrigatório — dia da semana abreviado em PT-BR (SEG/TER/QUA/...)
+    temp: int    # obrigatório — temperatura máxima do dia
+
+
+class WeatherWidget(BaseWidget, total=False):
+    city: str                          # obrigatório
+    value: str                         # obrigatório — temperatura atual (string, mesmo padrão do StatWidget)
+    unit: str                          # obrigatório — '°C'
+    condition: str                     # obrigatório — 'clear'|'clouds'|'fog'|'rain'|'snow'|'storm'
+    is_day: bool                       # obrigatório — dia/noite real do local (current_weather.is_day)
+    temp_trend: Literal['up', 'down', 'same']  # obrigatório — comparado ao máximo de ontem
+    forecast: list[WeatherForecastDay] # próximos 3 dias
+    last_updated: str | None
+    interval: int                      # obrigatório — segundos entre atualizações
+
+
 # Union — qualquer widget válido
-Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget
+Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget
 
 
 # ---------------------------------------------------------------------------

@@ -29,7 +29,7 @@ export function ButtonGridWidget({
         display: 'grid',
         gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         gridAutoRows: 'minmax(0, 1fr)',
-        gap: 10,
+        gap: 16,
       }}
     >
       {buttons.map((b, i) => (

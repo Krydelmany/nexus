@@ -2,6 +2,7 @@ import type { Widget, ActionPayload, HtmlWidget as HtmlWidgetType } from 'shared
 import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import { ButtonWidget } from './ButtonWidget'
 import { ButtonGridWidget } from './ButtonGridWidget'
+import { ReminderWidget } from './ReminderWidget'
 import { SliderWidget } from './SliderWidget'
 import { TextWidget } from './TextWidget'
 import { TimerWidget } from './TimerWidget'
@@ -10,6 +11,7 @@ import { MediaPlayerWidget } from './MediaPlayerWidget'
 import { HtmlWidget } from './HtmlWidget'
 import { SystemMonitorWidget } from './SystemMonitorWidget'
 import { PomodoroWidget } from './PomodoroWidget'
+import { WeatherWidget } from './WeatherWidget'
 
 function getEffectiveCols(widget: Widget, layoutColumns: number): number {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
@@ -42,12 +44,17 @@ export function WidgetRenderer({
   layoutColumns = 2,
   onConfigEdit,
   enterIndex,
+  exitIndex,
+  theme,
 }: {
   widget: Widget
   onAction: (action: ActionPayload) => void
   layoutColumns?: number
   onConfigEdit?: (widget: HtmlWidgetType) => void
   enterIndex?: number
+  // Animação de saída ("limpar tudo") — mutuamente exclusivo com enterIndex
+  exitIndex?: number
+  theme?: Record<string, string>
 }) {
   const gridStyle = getWidgetGridStyle(widget, layoutColumns)
 
@@ -57,6 +64,8 @@ export function WidgetRenderer({
         return <ButtonWidget widget={widget} onAction={onAction} />
       case 'button_grid':
         return <ButtonGridWidget widget={widget} onAction={onAction} />
+      case 'reminder':
+        return <ReminderWidget widget={widget} onAction={onAction} />
       case 'slider':
         return <SliderWidget widget={widget} onAction={onAction} />
       case 'text':
@@ -65,6 +74,8 @@ export function WidgetRenderer({
         return <TimerWidget widget={widget} onAction={onAction} />
       case 'stat':
         return <StatWidget widget={widget} />
+      case 'weather':
+        return <WeatherWidget widget={widget} />
       case 'system_monitor':
         return (
           <SystemMonitorWidget
@@ -91,6 +102,7 @@ export function WidgetRenderer({
             effectiveCols={getEffectiveCols(widget, layoutColumns)}
             layoutColumns={layoutColumns}
             onConfigEdit={onConfigEdit}
+            theme={theme}
           />
         )
       default:
@@ -113,14 +125,18 @@ export function WidgetRenderer({
     }
   }
 
+  const animClass = exitIndex !== undefined ? 'widget-exit' : enterIndex !== undefined ? 'widget-enter' : undefined
+  const animDelay = exitIndex !== undefined ? `${exitIndex * 40}ms`
+    : enterIndex !== undefined ? `${enterIndex * 35}ms` : undefined
+
   return (
     <div
-      className={enterIndex !== undefined ? 'widget-enter' : undefined}
+      className={animClass}
       style={{
         ...gridStyle,
         ...(widget._style ?? {}),
         height: '100%',
-        animationDelay: enterIndex !== undefined ? `${enterIndex * 35}ms` : undefined,
+        animationDelay: animDelay,
       }}
     >
       {renderWidget()}

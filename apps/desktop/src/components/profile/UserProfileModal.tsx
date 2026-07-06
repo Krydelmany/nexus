@@ -45,11 +45,36 @@ const STYLE_OPTIONS: RadioOption<InteractionStyle>[] = [
   { value: 'minimal', label: 'Minimalista' },
 ]
 
-const AGE_ICON: Record<AgeRange, string> = {
-  child: '🧒',
-  teen: '🧑',
-  adult: '👤',
-  elderly: '🧓',
+const AGE_ICON: Record<AgeRange, React.ReactNode> = {
+  child: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M12 14v4" />
+      <path d="M10 16h4" />
+    </svg>
+  ),
+  teen: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M14.5 4.5l1-1" />
+      <path d="M17 7l1-1" />
+    </svg>
+  ),
+  adult: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  ),
+  elderly: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+      <path d="M8 11h8" />
+    </svg>
+  ),
 }
 
 function emptyProfile(): UserProfile {
@@ -84,7 +109,7 @@ export function UserProfileModal({
   onUpsert,
   onRemove,
 }: UserProfileModalProps) {
-  const { T } = useTheme()
+  const { T, themeKey } = useTheme()
   const [selectedId, setSelectedId] = useState<string | null>(activeProfileId)
   const [draft, setDraft] = useState<UserProfile>(emptyProfile)
   const [isNew, setIsNew] = useState(false)
@@ -186,7 +211,8 @@ export function UserProfileModal({
     <div
       style={{
         position: 'fixed', inset: 0, zIndex: 50,
-        background: 'rgba(0,0,0,0.7)',
+        background: 'rgba(0,0,0,0.5)',
+        backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 24,
       }}
@@ -196,10 +222,12 @@ export function UserProfileModal({
         onClick={e => e.stopPropagation()}
         style={{
           width: '100%', maxWidth: 880,
-          background: T.s1,
-          border: `1px solid ${T.border}`,
+          background: themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)',
+          backdropFilter: 'blur(32px)',
+          WebkitBackdropFilter: 'blur(32px)',
+          border: `1px solid ${T.spec}`,
           borderRadius: 16,
-          boxShadow: '0 24px 64px rgba(0,0,0,0.6)',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05)',
           display: 'flex', flexDirection: 'column',
           maxHeight: '90vh', overflow: 'hidden',
         }}
@@ -274,7 +302,7 @@ export function UserProfileModal({
                       transition: 'all 0.15s',
                     }}
                   >
-                    <span style={{ fontSize: 18, lineHeight: 1, flexShrink: 0 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, flexShrink: 0, color: selected ? T.violet2 : T.t3 }}>
                       {AGE_ICON[p.age_range]}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>

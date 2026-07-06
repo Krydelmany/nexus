@@ -17,50 +17,29 @@ class SystemStatsPlugin(BasePlugin):
     def get_tool_schema(self) -> dict:
         return {
             "name": "system_stats_get",
-            "description": "Retrieves the current CPU and Memory usage of the host machine. Use this when the user asks for system monitoring, performance stats, resource usage, or anything related to checking the computer's status.",
+            "description": "Retrieves the current CPU, memory, network and disk usage of the host machine. Use this when the user asks for system monitoring, performance stats, resource usage, or anything related to checking the computer's status.",
             "parameters": {
                 "type": "OBJECT",
-                "properties": {
-                    "detailed": {
-                        "type": "BOOLEAN",
-                        "description": "If true, includes network and disk information."
-                    }
-                }
+                "properties": {}
             }
         }
-        
+
     async def execute(self, action: str, args: dict) -> dict:
         self.logger.info(f"SystemStatsPlugin executing -> Action: {action} | Args: {args}")
-        
+
         if action == 'get':
-            detailed = args.get('detailed', False)
-            
-            cpu_usage = psutil.cpu_percent(interval=0.5)
-            mem = psutil.virtual_memory()
-            mem_usage_mb = int(mem.used / (1024 * 1024))
-            mem_total_mb = int(mem.total / (1024 * 1024))
-            
             widget = {
                 "type": "system_monitor",
                 "id": "sys_monitor",
                 "label": "System Monitor",
-                "cpu_percent": cpu_usage,
-                "ram_used_mb": mem_usage_mb,
-                "ram_total_mb": mem_total_mb,
-                "detailed": detailed,
+                **self._read_stats(cpu_interval=0.5),
             }
-
-            if detailed:
-                net = psutil.net_io_counters()
-                disk = psutil.disk_usage('/')
-                widget["net_sent_mb"] = int(net.bytes_sent / (1024 * 1024))
-                widget["net_recv_mb"] = int(net.bytes_recv / (1024 * 1024))
-                widget["disk_used_gb"] = round(disk.used / (1024 ** 3), 1)
-                widget["disk_total_gb"] = round(disk.total / (1024 ** 3), 1)
-
-            self.logger.info(f"[SYSTEM MONITOR]: CPU {cpu_usage}% | RAM {mem_usage_mb}/{mem_total_mb}MB")
+            self.logger.info(
+                f"[SYSTEM MONITOR]: CPU {widget['cpu_percent']}% | "
+                f"RAM {widget['ram_used_mb']}/{widget['ram_total_mb']}MB"
+            )
             return {"status": "success", "widget": widget}
-            
+
         else:
             self.logger.warning(f"SystemStatsPlugin: Unknown action '{action}'")
             return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
@@ -69,27 +48,23 @@ class SystemStatsPlugin(BasePlugin):
         """Called each second by tick_loop to refresh system stats."""
         if widget.get('type') != 'system_monitor':
             return widget
+        return {**widget, **self._read_stats(cpu_interval=0)}
 
-        detailed = widget.get('detailed', False)
-
-        cpu_usage = psutil.cpu_percent(interval=0)
+    def _read_stats(self, cpu_interval: float) -> dict:
+        """CPU/RAM/NET/DISK num único snapshot — sempre completo (o card 'large'
+        tem espaço de sobra pra mostrar tudo; deixar de fora só desperdiçava a
+        tela). NET/DSK vinham atrás de um parâmetro 'detailed' que a maioria dos
+        pedidos nunca ligava."""
+        cpu_usage = psutil.cpu_percent(interval=cpu_interval)
         mem = psutil.virtual_memory()
-        mem_usage_mb = int(mem.used / (1024 * 1024))
-        mem_total_mb = int(mem.total / (1024 * 1024))
-
-        new_widget = {
-            **widget,
+        net = psutil.net_io_counters()
+        disk = psutil.disk_usage('/')
+        return {
             "cpu_percent": cpu_usage,
-            "ram_used_mb": mem_usage_mb,
-            "ram_total_mb": mem_total_mb,
+            "ram_used_mb": int(mem.used / (1024 * 1024)),
+            "ram_total_mb": int(mem.total / (1024 * 1024)),
+            "net_sent_mb": int(net.bytes_sent / (1024 * 1024)),
+            "net_recv_mb": int(net.bytes_recv / (1024 * 1024)),
+            "disk_used_gb": round(disk.used / (1024 ** 3), 1),
+            "disk_total_gb": round(disk.total / (1024 ** 3), 1),
         }
-
-        if detailed:
-            net = psutil.net_io_counters()
-            disk = psutil.disk_usage('/')
-            new_widget["net_sent_mb"] = int(net.bytes_sent / (1024 * 1024))
-            new_widget["net_recv_mb"] = int(net.bytes_recv / (1024 * 1024))
-            new_widget["disk_used_gb"] = round(disk.used / (1024 ** 3), 1)
-            new_widget["disk_total_gb"] = round(disk.total / (1024 ** 3), 1)
-
-        return new_widget

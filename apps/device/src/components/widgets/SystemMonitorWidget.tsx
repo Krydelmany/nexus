@@ -30,150 +30,227 @@ function getDisplayFields(widget: SystemMonitorData): Set<string> {
 }
 
 // ── Native widget ──────────────────────────────────────────────────────────
+//
+// Estilo iOS técnico (referências: card de CPU do "Nexus Device Canvas" +
+// identidade iOS Blue do desktop). Card flat escuro — a cor vive no conteúdo:
+// número gigante, barra de RAM e gráfico com glow. Sob carga, o ACENTO muda
+// (azul → âmbar → vermelho) mas o fundo nunca. Status em texto só quando há
+// algo a dizer (normal = apenas o dot respirando).
+
+const CAPS_STYLE: React.CSSProperties = {
+  fontFamily: 'var(--font-sans)',
+  fontSize: 10,
+  fontWeight: 600,
+  letterSpacing: '0.12em',
+  textTransform: 'uppercase',
+  color: 'var(--text-tertiary)',
+}
 
 function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
-  // Usar variável CSS para permitir override via _style
-  // Padrão: --stat-cyan (#22D3EE). Override: _style: {"--sysmon-accent": "#a855f7"}
-  const accent = 'var(--sysmon-accent, var(--stat-cyan))'
-
   const fields = getDisplayFields(widget)
-  const showCpu      = fields.has('cpu')
-  const showRam      = fields.has('ram')
+  const showCpu       = fields.has('cpu')
+  const showRam       = fields.has('ram')
   const showSparkline = fields.has('sparkline')
-  const showNet      = fields.has('net')
-  const showDisk     = fields.has('disk')
+  const showNet       = fields.has('net')
+  const showDisk      = fields.has('disk')
 
   // ── CPU history ──
-  const historyRef = useRef<number[]>([])
-  useEffect(() => {
-    const h = historyRef.current
-    h.push(widget.cpu_percent)
-    if (h.length > HISTORY_LENGTH) h.shift()
-  }, [widget.cpu_percent])
-  const history = historyRef.current
+  // Acumulado via setState no corpo do render (padrão React pra "derivar de prop
+  // que mudou") — a guarda de igualdade evita loop e replica a semântica antiga
+  // do useEffect com dep [cpu_percent]: amostras consecutivas idênticas não empilham.
+  const [history, setHistory] = useState<number[]>([])
+  const lastSample = history[history.length - 1]
+  if (widget.cpu_percent !== undefined && widget.cpu_percent !== lastSample) {
+    setHistory([...history, widget.cpu_percent].slice(-HISTORY_LENGTH))
+  }
 
   const cpuPct = widget.cpu_percent ?? 0
   const ramPct = widget.ram_total_mb > 0 ? (widget.ram_used_mb / widget.ram_total_mb) * 100 : 0
   const ramUsedGb = (widget.ram_used_mb / 1024).toFixed(1)
-
+  const ramTotalGb = Math.round(widget.ram_total_mb / 1024)
   const hasDetailed = widget.net_sent_mb !== undefined
 
-  // Sparkline
-  const sparkW = 200
-  const sparkH = 32
-  let sparkPath = ''
-  let sparkFillPath = ''
+  // Protagonista: CPU (RAM assume se display_fields excluir cpu)
+  const mainPct = showCpu ? cpuPct : ramPct
+  const mainLabel = showCpu ? 'CPU' : 'RAM'
+
+  // Status por carga — muda o ACENTO inteiro, nunca o fundo.
+  // Texto só aparece quando há algo a dizer (normal = só o dot).
+  const status = mainPct > 85 ? 'critical' : mainPct > 60 ? 'high' : 'normal'
+  const accent =
+    status === 'critical' ? 'var(--error)' :
+    status === 'high' ? 'var(--timer-orange)' :
+    'var(--sysmon-accent, var(--ios-blue))'
+  const statusText = status === 'critical' ? 'Crítico' : status === 'high' ? 'Carga alta' : null
+  const dotColor = status === 'normal' ? 'var(--success)' : accent
+
+  // Layout completo (RAM bar + NET/DSK) só quando o card tem 2+ linhas de altura
+  const isTall = widget.size === 'large' || widget.size === 'screen' || widget.size === 'tall'
+
+  // ── Gráfico (área com glow + gridlines técnicas) ──
+  const chartW = 200
+  const chartH = isTall ? 60 : 34
+  let linePath = ''
+  let fillPath = ''
+  let endY = chartH / 2
   if (history.length > 1) {
-    const step = sparkW / (HISTORY_LENGTH - 1)
-    sparkPath = history
-      .map((v, i) => {
-        const x = i * step
-        const y = sparkH - (v / 100) * sparkH * 0.88 - sparkH * 0.06
-        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
-      })
-      .join(' ')
-    sparkFillPath = `${sparkPath} L${((history.length - 1) * step).toFixed(1)},${sparkH} L0,${sparkH} Z`
+    const step = chartW / (HISTORY_LENGTH - 1)
+    const y = (v: number) => chartH - (v / 100) * chartH * 0.86 - chartH * 0.07
+    linePath = history.map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+    const lastX = ((history.length - 1) * step).toFixed(1)
+    fillPath = `${linePath} L${lastX},${chartH} L0,${chartH} Z`
+    endY = y(history[history.length - 1])
   }
+  const gradId = `sysgrad-${widget.id}`
 
-  return (
-    <div
-      className="widget-card h-full rounded-[16px] border flex flex-col relative overflow-hidden"
-      style={{
-        background: 'var(--surface-1)',
-        borderColor: 'color-mix(in srgb, var(--sysmon-accent, var(--stat-cyan)) 6%, transparent)',
-      }}
+  const chart = showSparkline && history.length > 1 && (
+    <svg
+      width="100%" height={chartH}
+      viewBox={`0 0 ${chartW} ${chartH}`}
+      preserveAspectRatio="none"
+      style={{ display: 'block' }}
     >
-      {/* Top glow */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 0, left: '20%', right: '20%',
-          height: 1,
-          background: `linear-gradient(90deg, transparent, color-mix(in srgb, var(--sysmon-accent, var(--stat-cyan)) 50%, transparent), transparent)`,
-          opacity: 0.5,
-        }}
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" style={{ stopColor: accent as string, stopOpacity: 0.26 }} />
+          <stop offset="100%" style={{ stopColor: accent as string, stopOpacity: 0 }} />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map(f => (
+        <line key={f} x1="0" y1={chartH * f} x2={chartW} y2={chartH * f}
+          stroke="rgba(255,255,255,0.04)" strokeWidth="1" />
+      ))}
+      <path d={fillPath} fill={`url(#${gradId})`} />
+      <path
+        d={linePath} fill="none" stroke={accent}
+        strokeWidth="1.8" strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+        style={{ filter: `drop-shadow(0 0 5px ${accent})`, transition: 'stroke 400ms ease' }}
       />
+      <circle cx={chartW} cy={endY} r="2.6" fill={accent}
+        style={{ filter: `drop-shadow(0 0 4px ${accent})`, transition: 'fill 400ms ease' }} />
+    </svg>
+  )
 
-      {/* Header */}
-      <div className="flex items-center justify-between" style={{ padding: '10px 14px 0' }}>
-        <div className="flex items-center gap-1.5">
-          <svg
-            width="10" height="10" viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--sysmon-accent, var(--stat-cyan))"
-            strokeWidth="2"
-            strokeLinecap="round" strokeLinejoin="round"
-            style={{ flexShrink: 0, opacity: 0.6 }}
-          >
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <rect x="9" y="9" width="6" height="6" />
-            <line x1="9" y1="2" x2="9" y2="4" />
-            <line x1="15" y1="2" x2="15" y2="4" />
-          </svg>
-          <span style={{ color: 'var(--text-disabled)', fontFamily: 'var(--font-sans)', fontSize: 10, fontWeight: 500 }}>
-            {widget.label || 'System'}
-          </span>
-        </div>
+  const bigNumber = (
+    <div style={{ flexShrink: 0 }}>
+      <div className="flex items-baseline" style={{ gap: 2 }}>
+        <span
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: isTall ? 50 : 34,
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+            fontFeatureSettings: '"tnum"',
+            letterSpacing: '-0.03em',
+            lineHeight: 0.95,
+          }}
+        >
+          {mainPct.toFixed(1)}
+        </span>
+        <span
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: isTall ? 20 : 14,
+            fontWeight: 500,
+            color: accent,
+            transition: 'color 400ms ease',
+          }}
+        >
+          %
+        </span>
+      </div>
+      <span style={{ ...CAPS_STYLE, color: accent, transition: 'color 400ms ease', display: 'inline-block', marginTop: 4 }}>
+        {mainLabel}
+      </span>
+    </div>
+  )
+
+  const header = (
+    <div className="flex items-center justify-between">
+      <span style={CAPS_STYLE}>{widget.label || 'Sistema'}</span>
+      <div className="flex items-center" style={{ gap: 6 }}>
         <span
           className="indicator-breathe"
           style={{
-            width: 4, height: 4, borderRadius: '50%',
-            background: accent,
-            boxShadow: `0 0 5px ${accent}`,
-            opacity: 0.5,
+            width: 6, height: 6, borderRadius: '50%',
+            background: dotColor,
+            boxShadow: `0 0 6px ${dotColor}`,
+            transition: 'background 400ms ease',
           }}
         />
+        {statusText && (
+          <span style={{ ...CAPS_STYLE, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>
+        )}
+      </div>
+    </div>
+  )
+
+  // ── Compacto (medium 2×1): número à esquerda, gráfico à direita ──
+  if (!isTall) {
+    return (
+      <div
+        className="widget-card h-full rounded-[26px] border flex flex-col"
+        style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.08)', padding: '12px 16px 0' }}
+      >
+        {header}
+        <div className="flex-1 flex items-center justify-between" style={{ gap: 16 }}>
+          {bigNumber}
+          <div style={{ flex: 1, alignSelf: 'flex-end', marginRight: -16 }}>{chart}</div>
+        </div>
+      </div>
+    )
+  }
+
+  // ── Completo (large/tall): número + NET/DSK, barra de RAM, gráfico full-bleed ──
+  return (
+    <div
+      className="widget-card h-full rounded-[26px] border flex flex-col"
+      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.08)', padding: '16px 18px 0' }}
+    >
+      {header}
+
+      <div className="flex items-end justify-between" style={{ marginTop: 8 }}>
+        {bigNumber}
+        {hasDetailed && (showNet || showDisk) && (
+          <div style={{ textAlign: 'right', paddingBottom: 4 }}>
+            {showNet && (
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
+                NET <span style={{ color: 'var(--text-secondary)' }}>↑{widget.net_sent_mb} ↓{widget.net_recv_mb}</span> MB
+              </div>
+            )}
+            {showDisk && widget.disk_used_gb !== undefined && (
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
+                DSK <span style={{ color: 'var(--text-secondary)' }}>{widget.disk_used_gb}/{widget.disk_total_gb}G</span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* ── Twin Gauges ── */}
-      {(showCpu || showRam) && (
-        <div
-          className="flex-1 flex items-center justify-center gap-6"
-          style={{ padding: '4px 14px' }}
-        >
-          {showCpu && <Gauge value={cpuPct} label="CPU" unit="%" accent={accent} />}
-          {showRam && <Gauge value={ramPct} label="RAM" unit={`${ramUsedGb}G`} accent={accent} />}
-        </div>
-      )}
-
-      {/* ── Sparkline ── */}
-      {showSparkline && history.length > 1 && (
-        <div style={{ padding: '0 14px 4px' }}>
-          <svg
-            width="100%" height={sparkH}
-            viewBox={`0 0 ${sparkW} ${sparkH}`}
-            preserveAspectRatio="none"
-            style={{ display: 'block' }}
-          >
-            <path d={sparkFillPath} fill={accent} opacity="0.04" />
-            <path
-              d={sparkPath} fill="none" stroke={accent}
-              strokeWidth="1.2" opacity="0.3"
-              strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+      {showRam && showCpu && (
+        <div className="flex items-center" style={{ gap: 10, marginTop: 12 }}>
+          <span style={{ ...CAPS_STYLE, width: 30, flexShrink: 0 }}>RAM</span>
+          <div style={{ flex: 1, height: 5, borderRadius: 3, background: 'var(--surface-3)', position: 'relative', overflow: 'hidden' }}>
+            <div
+              style={{
+                position: 'absolute', left: 0, top: 0, bottom: 0,
+                width: `${Math.min(ramPct, 100)}%`,
+                borderRadius: 3,
+                background: 'linear-gradient(90deg, var(--ios-blue), var(--ios-blue-light))',
+                transition: 'width 1s linear',
+              }}
             />
-          </svg>
+          </div>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
+            {ramUsedGb}<span style={{ color: 'var(--text-disabled)' }}>/{ramTotalGb}G</span>
+          </span>
         </div>
       )}
 
-      {/* ── Footer: NET/DSK as plain text ── */}
-      {hasDetailed && (showNet || showDisk) && (
-        <div
-          className="flex items-center justify-center gap-4"
-          style={{
-            padding: '0 14px 10px',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 9,
-            color: 'var(--text-disabled)',
-            fontFeatureSettings: '"tnum"',
-            letterSpacing: '0.02em',
-          }}
-        >
-          {showNet && <span>NET ↑{widget.net_sent_mb} ↓{widget.net_recv_mb}MB</span>}
-          {showDisk && widget.disk_used_gb !== undefined && (
-            <span>DSK {widget.disk_used_gb}/{widget.disk_total_gb}GB</span>
-          )}
-        </div>
-      )}
+      <div className="flex-1 flex items-end" style={{ margin: '10px -18px 0' }}>
+        <div style={{ width: '100%' }}>{chart}</div>
+      </div>
     </div>
   )
 }
@@ -251,83 +328,4 @@ export function SystemMonitorWidget({
     return <SystemMonitorSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} />
   }
   return <SystemMonitorNative widget={widget} />
-}
-
-/* ─────────────────────────────────────────────────────────
-   Gauge — reusable arc gauge for CPU and RAM
-   ───────────────────────────────────────────────────────── */
-function Gauge({ value, label, unit, accent }: { value: number; label: string; unit: string; accent: string }) {
-  const R = 32
-  const circ = 2 * Math.PI * R
-  const offset = circ * (1 - Math.min(value, 100) / 100)
-
-  const color =
-    value > 85 ? 'var(--error)' :
-    value > 60 ? 'var(--timer-orange)' :
-    accent
-
-  return (
-    <div className="flex flex-col items-center gap-0.5">
-      <div className="relative flex items-center justify-center" style={{ width: 80, height: 80 }}>
-        <svg width="80" height="80" viewBox="0 0 80 80" style={{ position: 'absolute' }}>
-          {/* Track */}
-          <circle cx="40" cy="40" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="3" opacity="0.25" />
-          {/* Arc */}
-          <circle
-            cx="40" cy="40" r={R}
-            fill="none" stroke={color}
-            strokeWidth="3" strokeLinecap="round"
-            strokeDasharray={circ} strokeDashoffset={offset}
-            transform="rotate(-90 40 40)"
-            style={{
-              transition: 'stroke-dashoffset 1s linear, stroke 300ms ease',
-              filter: `drop-shadow(0 0 2px ${color})`,
-            }}
-          />
-        </svg>
-
-        {/* Center */}
-        <div className="relative flex flex-col items-center">
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 20,
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              fontFeatureSettings: '"tnum"',
-              letterSpacing: '-0.03em',
-              lineHeight: 1,
-            }}
-          >
-            {Math.round(value)}
-          </span>
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 8,
-              color: color,
-              letterSpacing: '0.06em',
-              marginTop: 2,
-              opacity: 0.7,
-            }}
-          >
-            {unit}
-          </span>
-        </div>
-      </div>
-
-      {/* Label below gauge */}
-      <span
-        style={{
-          fontFamily: 'var(--font-sans)',
-          fontSize: 9,
-          fontWeight: 500,
-          color: 'var(--text-disabled)',
-          letterSpacing: '0.06em',
-        }}
-      >
-        {label}
-      </span>
-    </div>
-  )
 }
