@@ -168,10 +168,15 @@ nexus/
         ├── profile_theme.py       # deriva tokens de CSS do perfil ativo (acessibilidade determinística)
         ├── profile_events.py      # broadcast/persistência compartilhada da troca de perfil ativo
         ├── system_actions_store.py # lê webhooks/macros de system_actions.json (whitelist curada)
-        ├── prompts/
+        ├── prompts/               # prompts em DOIS ESTÁGIOS (PROMPT_VERSION logada nas métricas)
         │   ├── __init__.py
-        │   └── system_prompt.py   # SYSTEM_PROMPT + build_full_prompt() agregando builders de contexto
-        │                          # (layout, dimensões, perfil, comandos, apps, ações de sistema, exemplos few-shot)
+        │   ├── identity.py        # identidade e tom do assistente (estágio 1)
+        │   ├── core_rules.py      # escada de decisão + roteamento de tools + tamanhos/grid (estágio 1)
+        │   ├── html_guide.py      # estágio 2: HTML_GENERATOR_ROLE + restrições + guia de design completo
+        │   │                      # + CSS_VARS_LIST (fonte única das CSS vars — espelha HtmlWidget.tsx)
+        │   └── system_prompt.py   # build_full_prompt() (orquestrador, sem guia HTML) +
+        │                          # build_html_generation_prompt() (gerador) + builders dinâmicos
+        │                          # (layout com spans, dimensões por coluna, comandos, apps, ações, perfil)
         ├── plugins/
         │   ├── base.py            # classe abstrata BasePlugin
         │   ├── __init__.py        # AVAILABLE_PLUGINS lista todos os plugins
@@ -192,6 +197,8 @@ nexus/
         │       └── volume.py      # controle de volume via pycaw
         ├── scripts/               # CLIs auxiliares (não são testes)
         │   ├── analyze_metrics.py # análise de métricas via CLI
+        │   ├── eval_prompt.py     # avaliação de regressão do prompt contra o golden set (LLM real)
+        │   ├── golden_set.json    # ~29 casos canônicos: frase → tool(s) esperada(s)
         │   └── smtc_scanner.py    # debug/monitoramento do SMTC (Windows-only)
         └── tests/                 # testes unitários (não commitados — ficam locais)
 ```
@@ -204,7 +211,10 @@ nexus/
 ```
 Desktop: POST /api/chat { history: [...] }
   → chat_service.py: injeta perfil ativo no prompt + chama llm.py (Gemini Function Calling)
-  → Gemini retorna: tool_call { name, args }
+  → Gemini retorna: tool_call { name, args }   ← ESTÁGIO 1 (orquestrador, briefings)
+  → se a tool carrega briefing de HTML (ai_dynamic_html_create / layout_update_html_widget /
+    layout_apply_skin): _expand_html_briefs chama llm.generate_widget_html (ESTÁGIO 2,
+    gerador dedicado) e injeta o HTML nos args antes de executar
   → plugin.execute(action, args) → { widget: {...} }
   → layout_ops.apply_layout_operation() se for operação de layout
   → Resposta: { text_response?, generated_widget?, resulting_layout, auto_approve }
@@ -553,6 +563,29 @@ e preenchem o espaço — como a tela de apps do Android. `apply_layout_operatio
 `compact_layout` mantém a ordem de leitura visual (linha → coluna), reescreve gridColumn/gridRow
 de cada widget para a primeira posição livre e não muta o layout original.
 
+### Prompts em dois estágios (`prompts/`)
+**Estágio 1 — orquestrador** (`build_full_prompt`, temp 0.3): IDENTIDADE (tom/voz) →
+CORE_RULES (escada de decisão + roteamento) → contextos dinâmicos (layout com spans
+pintados, dimensões por coluna, comandos, apps, ações, perfil no FIM). O orquestrador
+NUNCA escreve HTML: as tools `ai_dynamic_html_create`/`layout_update_html_widget`/
+`layout_apply_skin` recebem um **briefing** em português (`brief`/`change_brief`/
+`skin_brief`).
+**Estágio 2 — gerador de HTML** (`build_html_generation_prompt` +
+`llm.generate_widget_html`, temp 0.75, sem tools): papel + restrições + guia de design
+completo + exemplos few-shot + perfil. `chat_service._expand_html_briefs` converte os
+briefings em HTML **antes** da execução — `layout_ops`/plugins seguem recebendo
+`html`/`skin_html` e toda a validação existente (linter, autocrítica, comandos mortos)
+fica intacta. Falha de geração = tool descartada + aviso honesto (nunca widget vazio).
+- `NEXUS_HTML_MODEL` (env, opcional): modelo dedicado ao estágio 2 (rota
+  "Flash orquestra / Pro gera HTML"); ausente/inválido → usa o modelo ativo.
+- Idioma: 100% português. Dimensões em px têm UMA fonte: `build_dimensions_context` —
+  **não** documentar px no texto estático.
+- `PROMPT_VERSION`: bump a cada mudança de conteúdo (MAJOR reestruturação / MINOR regra
+  / PATCH ajuste) — é logada em `llm_call` e no trace para correlacionar com métricas.
+- Regressão: `python scripts/eval_prompt.py --runs 2` roda o golden set
+  (`scripts/golden_set.json`) contra o LLM real e compara acerto/tokens com as execuções
+  anteriores em `logs/eval_results/`. Rodar antes e depois de qualquer mudança de prompt.
+
 ### Auto-approve / Risk Engine (`risk.py` + `chat_service.py`)
 A classificação de risco vive em `risk.py` (`classify_risk()` → `RiskLevel` LOW/MEDIUM/HIGH/CRITICAL; `is_auto_approved()` = nível ∈ {LOW, MEDIUM}). `chat_service.py` chama essas funções e popula `auto_approve` + `risk_level` na resposta. Regras:
 - `ai_dynamic` (código/HTML gerado) → **HIGH** (sempre revisão humana)
@@ -642,7 +675,8 @@ Arquivo de eventos em JSON Lines: `services/nexus-core/logs/metrics.jsonl`
 
 | Tipo | Quem grava | Dados principais |
 |---|---|---|
-| `llm_call` | `chat_service.py` (`_record_llm_call` — vale para `/api/chat` e `/api/chat/stream`) | `t_llm_ms`, `t_plugin_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `action`, `operation`, `auto_approve`, `risk_level`, `widget_count`, `user_profile_id` |
+| `llm_call` | `chat_service.py` (`_record_llm_call` — vale para `/api/chat` e `/api/chat/stream`) | `t_llm_ms`, `t_plugin_ms`, `t_total_ms`, `tokens_in/out`, `plugin`, `action`, `operation`, `auto_approve`, `risk_level`, `widget_count`, `user_profile_id`, `prompt_version` |
+| `html_generation` | `chat_service.py` (`_expand_html_briefs` — estágio 2) | `kind` (create/update/skin), `success`, `t_ms`, `tokens_in/out`, `model`, `label` |
 | `user_action` | `socket_handlers.py` (`button_press`) | `command`, `source`, `t_response_ms` |
 | `tick_cycle` | `runtime.py` (tick loop 1s) | `t_tick_ms`, `widget_count`, `slowest_plugin` |
 | `api_health` | `plugins/http_monitor.py`, `weather.py` | `url`, `status_code`, `t_response_ms`, `success` |

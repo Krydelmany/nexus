@@ -55,6 +55,14 @@ como antes. Para proteger em rede, define-se o token no backend e o MESMO valor 
 - **Governança:** Risk Engine marca `ai_dynamic` como HIGH → **aprovação humana obrigatória**.
 - **Capacidades:** computação pura, visual. SEM rede, SEM filesystem, SEM shell.
 
+**Superfície correlata — `notes` do perfil no prompt:** as observações de perfil
+(`user_profile.notes`) são injetadas no system prompt e constituem uma superfície de
+prompt injection *interna* (texto livre escrito por humano). Mitigação: são entrada
+curada por quem opera o sistema (não vêm de fonte externa) e, desde o prompt v2.0.0,
+sua precedência é **limitada às diretrizes de adaptação** — o texto do prompt declara
+explicitamente que elas nunca anulam regras de segurança, sandbox, lista de comandos
+válidos nem a escada de decisão.
+
 ### Tier 2 — Ações reais whitelisted (CONFIÁVEL, explícito)
 - **O que é:** um conjunto FIXO de ações que *você* declara e implementa — não código
   arbitrário. Ex.: abrir um app de uma lista, disparar um webhook conhecido, trocar perfil,

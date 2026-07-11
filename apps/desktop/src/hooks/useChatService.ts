@@ -401,12 +401,14 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
               liveText += event.content
               setStreamingContent(liveText)
             } else if (event.type === 'tool_call') {
+              // O backend envia um label humano ("Montando o deck...") — o fallback
+              // técnico plugin·action fica só para eventos antigos sem label.
               const labels: Record<string, string> = {
                 timer: 'Timer', system_stats: 'Sistema', media: 'Mídia',
                 http_monitor: 'HTTP Monitor', weather: 'Clima', ai_dynamic: 'Widget IA',
                 layout: 'Layout',
               }
-              setThinkingStep(`${labels[event.plugin] ?? event.plugin} · ${event.action}`)
+              setThinkingStep(event.label ?? `${labels[event.plugin] ?? event.plugin} · ${event.action}`)
               setStreamingContent(null)
               liveText = ''
             } else if (event.type === 'complete') {

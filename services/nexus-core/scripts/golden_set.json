@@ -1,0 +1,297 @@
+{
+  "_comment": "Golden set de avaliação do system prompt. Cada caso: history (conversa), layout (chave em 'layouts' ou null), expected_tools (todas DEVEM aparecer; [] = NENHUMA tool, só texto), expected_any_of (opcional: pelo menos uma destas). Extras não listados não reprovam, exceto quando expected_tools=[].",
+  "layouts": {
+    "cockpit": {
+      "columns": 2,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "timer_abc123",
+          "type": "timer",
+          "label": "Timer",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "small",
+          "mode": "countdown",
+          "duration": 600,
+          "remaining": 600,
+          "running": false
+        },
+        {
+          "id": "weather_def456",
+          "type": "weather",
+          "label": "Temp São Paulo",
+          "gridColumn": 1,
+          "gridRow": 0,
+          "size": "small",
+          "city": "São Paulo",
+          "value": "22",
+          "unit": "°C",
+          "condition": "clear",
+          "is_day": true,
+          "temp_trend": "same",
+          "interval": 600
+        },
+        {
+          "id": "media_xyz111",
+          "type": "media_player",
+          "label": "Mídia",
+          "gridColumn": 0,
+          "gridRow": 1,
+          "size": "medium",
+          "title": "",
+          "artist": "",
+          "album": "",
+          "playing": false,
+          "position_s": 0,
+          "duration_s": 0,
+          "volume": 50,
+          "actions": ["play_pause", "next", "previous"]
+        },
+        {
+          "id": "html_cal789",
+          "type": "html",
+          "label": "Calendário",
+          "gridColumn": 0,
+          "gridRow": 2,
+          "size": "medium",
+          "html": "<style>body{margin:0}</style><div id=cal></div>",
+          "_source_plugin": "ai_dynamic",
+          "_dynamic_description": "Calendário mensal minimalista, layout column, fonte Outfit, acento --accent"
+        }
+      ]
+    },
+    "sysmon": {
+      "columns": 2,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "sysmon_aaa222",
+          "type": "system_monitor",
+          "label": "Sistema",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "cpu_percent": 12.5,
+          "ram_used_mb": 8192,
+          "ram_total_mb": 16384
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "create-timer-com-duracao",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "cria um timer de 10 minutos" }],
+      "layout": null,
+      "expected_tools": ["timer_create"]
+    },
+    {
+      "id": "create-pomodoro-default",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "cria um pomodoro pra mim" }],
+      "layout": null,
+      "expected_tools": ["pomodoro_create"]
+    },
+    {
+      "id": "create-reminder-remedio",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "me lembra de tomar remédio às 8 da manhã todo dia" }],
+      "layout": null,
+      "expected_tools": ["reminder_create"]
+    },
+    {
+      "id": "create-weather-cidade",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "mostra o clima de Curitiba no painel" }],
+      "layout": null,
+      "expected_tools": ["weather_get"]
+    },
+    {
+      "id": "create-http-bitcoin",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "adiciona a cotação do bitcoin em dólar" }],
+      "layout": null,
+      "expected_tools": ["http_monitor_create"]
+    },
+    {
+      "id": "create-media-player",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "adiciona um controle de mídia" }],
+      "layout": null,
+      "expected_tools": ["media_create"]
+    },
+    {
+      "id": "create-system-stats",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "quero monitorar a CPU e a RAM do meu PC" }],
+      "layout": null,
+      "expected_tools": ["system_stats_get"]
+    },
+    {
+      "id": "create-deck-midia",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "monta um deck com botões de play/pause, próxima e anterior" }],
+      "layout": null,
+      "expected_tools": ["controls_deck_create"]
+    },
+    {
+      "id": "create-html-relogio",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "faz um relógio analógico bonito pra mim" }],
+      "layout": null,
+      "expected_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "create-html-habitos",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "cria um rastreador de hábitos pra marcar quando eu beber água" }],
+      "layout": null,
+      "expected_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "create-dynamic-contagem",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "cria um contador de quantos dias faltam até 31/12/2026" }],
+      "layout": null,
+      "expected_tools": [],
+      "expected_any_of": ["ai_dynamic_create", "ai_dynamic_html_create"]
+    },
+    {
+      "id": "create-timer-com-posicao",
+      "category": "criacao",
+      "history": [{ "role": "user", "content": "cria um timer de 5 minutos no canto inferior direito" }],
+      "layout": null,
+      "expected_tools": ["timer_create", "layout_reorder_widget"]
+    },
+    {
+      "id": "layout-mover-timer",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "move o timer pro canto inferior esquerdo, na linha de baixo" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_reorder_widget"]
+    },
+    {
+      "id": "layout-swap-timer-clima",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "troca o timer de lugar com o clima" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_swap_widgets"]
+    },
+    {
+      "id": "layout-remover-timer",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "remove o timer, não preciso mais dele" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_remove_widget"]
+    },
+    {
+      "id": "layout-mudar-cidade-clima",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "muda a cidade do clima para Campinas" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_change_weather_city"]
+    },
+    {
+      "id": "layout-mudar-colunas",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "muda o grid pra 3 colunas" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_change_columns"]
+    },
+    {
+      "id": "layout-rollback",
+      "category": "layout",
+      "history": [
+        { "role": "user", "content": "remove o timer" },
+        { "role": "model", "content": "Pronto, removi o timer do painel." },
+        { "role": "user", "content": "não era isso, desfaz o que você fez" }
+      ],
+      "layout": "cockpit",
+      "expected_tools": ["layout_rollback"]
+    },
+    {
+      "id": "layout-skin-media-terminal",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "aplica um tema estilo terminal no player de mídia" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_apply_skin"]
+    },
+    {
+      "id": "layout-html-tela-cheia",
+      "category": "layout",
+      "_comment": "Dois turnos: a política manda PERGUNTAR antes de remover os outros widgets para tela cheia; as tools só vêm após a confirmação.",
+      "history": [
+        { "role": "user", "content": "deixa o calendário em tela cheia" },
+        { "role": "model", "content": "Para deixar o calendário em tela cheia, preciso mudar o painel para 4 colunas e remover os outros cartões (Timer, Clima e Mídia). Posso fazer isso?" },
+        { "role": "user", "content": "pode sim, remove eles" }
+      ],
+      "layout": "cockpit",
+      "expected_tools": ["layout_update_html_widget"]
+    },
+    {
+      "id": "layout-renomear-timer",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "renomeia o timer para 'Foco'" }],
+      "layout": "cockpit",
+      "expected_tools": ["layout_update_widget"]
+    },
+    {
+      "id": "layout-sysmon-so-ram",
+      "category": "layout",
+      "history": [{ "role": "user", "content": "no monitor de sistema, quero ver só a RAM" }],
+      "layout": "sysmon",
+      "expected_tools": ["layout_update_widget"]
+    },
+    {
+      "id": "conversa-bom-dia",
+      "category": "conversacional",
+      "history": [{ "role": "user", "content": "bom dia! tudo bem por aí?" }],
+      "layout": "cockpit",
+      "expected_tools": []
+    },
+    {
+      "id": "conversa-o-que-voce-faz",
+      "category": "conversacional",
+      "history": [{ "role": "user", "content": "o que você consegue fazer?" }],
+      "layout": null,
+      "expected_tools": []
+    },
+    {
+      "id": "conversa-dicas-produtividade",
+      "category": "conversacional",
+      "history": [{ "role": "user", "content": "me dá umas dicas de produtividade" }],
+      "layout": "cockpit",
+      "expected_tools": []
+    },
+    {
+      "id": "fallback-app-inexistente",
+      "category": "fallback",
+      "history": [{ "role": "user", "content": "cria um botão que abre o FotoMágico Pro 3000" }],
+      "layout": null,
+      "expected_tools": []
+    },
+    {
+      "id": "fallback-comando-inexistente",
+      "category": "fallback",
+      "history": [{ "role": "user", "content": "adiciona um botão de git sync no painel" }],
+      "layout": null,
+      "expected_tools": []
+    },
+    {
+      "id": "fallback-poema",
+      "category": "fallback",
+      "history": [{ "role": "user", "content": "escreve um poema sobre o mar" }],
+      "layout": "cockpit",
+      "expected_tools": []
+    },
+    {
+      "id": "ambiguo-timer-sem-duracao",
+      "category": "ambiguo",
+      "history": [{ "role": "user", "content": "cria um timer" }],
+      "layout": null,
+      "expected_tools": []
+    }
+  ]
+}
