@@ -126,134 +126,87 @@ def _record_llm_call(
 
 
 # Tool calls cujos args carregam um BRIEFING que o estágio 2 converte em HTML.
+# Usado pelo streaming para avisar a UI ("Desenhando o widget...") antes de executar.
 _HTML_BRIEF_KEYS = {
     ('ai_dynamic', 'html_create'),
     ('layout', 'update_html_widget'),
     ('layout', 'apply_skin'),
 }
 
+# Briefings de skin que significam "voltar ao tema nativo" (sem gerar nada).
+_SKIN_REMOVE_WORDS = {'remover', 'remove', 'nativo', 'padrão', 'padrao'}
 
-async def _expand_html_briefs(
-    fc_list: list[dict],
-    ctx: NexusContext,
-    user_prompt: str | None,
-) -> tuple[list[dict], list[str]]:
+
+def _compute_columns_override(fc_list: list[dict]) -> int | None:
     """
-    ESTÁGIO 2 do pipeline de dois estágios: o orquestrador escreve briefings
-    (brief/change_brief/skin_brief) e esta função os converte em HTML real via
-    llm.generate_widget_html ANTES da execução — layout_ops e plugins continuam
-    recebendo 'html'/'skin_html' como sempre (validação existente intacta).
-
-    Falha de geração = tool call descartada + aviso honesto ao usuário (nunca um
-    widget vazio). Retorna (fc_list expandida, avisos).
+    Se o MESMO turno muda as colunas, o HTML deve ser projetado para o grid FINAL —
+    único 'olhar pra frente' que a geração precisa (o resto vem do widget já resolvido).
     """
-    if not any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in fc_list):
-        return fc_list, []
-
-    from llm import generate_widget_html  # lazy: evita custo/ciclo no import do módulo
-
-    profile = get_active_profile(ctx.user_profile_state)
-    user_msg = (user_prompt or '').strip()
-    # Se o mesmo turno muda as colunas, o HTML deve ser projetado para o grid FINAL.
-    columns_override = next(
+    return next(
         (fc['args'].get('columns') for fc in fc_list
          if fc['plugin'] == 'layout' and fc['action'] == 'change_columns' and fc['args'].get('columns')),
         None,
     )
 
-    def _find_widget(widget_id: str | None) -> dict:
-        for w in (ctx.current_layout or {}).get('widgets', []):
-            if w.get('id') == widget_id:
-                return w
-        return {}
 
-    expanded: list[dict] = []
-    warnings: list[str] = []
+async def _generate_html_from_brief(
+    *, request: str, brief_for_examples: str, kind: str, label: str | None,
+    profile: dict | None, working_layout: dict, columns_override: int | None,
+) -> str | None:
+    """
+    ESTÁGIO 2: chama o gerador de HTML dedicado e loga a telemetria. Retorna o HTML
+    gerado ou None em falha.
 
-    for fc in fc_list:
-        key = (fc['plugin'], fc['action'])
-        args = fc['args']
+    Roda de DENTRO do loop de execução (não numa pré-passa): por isso recebe o
+    `working_layout` já mutado pelo turno — o widget-alvo de um skin/update JÁ foi
+    criado e teve o `__last_added__` resolvido, então seu tipo/size/dados reais
+    estão disponíveis. Isso corrige o bug em que um skin de `__last_added__` era
+    gerado achando que o alvo era sempre media_player.
+    """
+    from llm import generate_widget_html  # lazy: evita custo/ciclo no import do módulo
+    html, tele = await generate_widget_html(
+        request, current_layout=working_layout, user_profile=profile,
+        columns_override=columns_override, brief_for_examples=brief_for_examples,
+    )
+    log_event('html_generation', kind=kind, success=bool(html), label=label, **tele)
+    return html or None
 
-        if key == ('ai_dynamic', 'html_create') and not args.get('html'):
-            brief = (args.get('brief') or '').strip()
-            if not brief:
-                warnings.append('Não recebi a descrição do widget — pode pedir de novo?')
-                continue
-            request = (
-                f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
-                f"BRIEFING DO WIDGET:\n{brief}\n\n"
-                f"size: {args.get('size', 'large')} | intent: {args.get('intent', 'standard')}\n"
-                "Responda SOMENTE com o HTML completo do widget."
-            )
-            html, tele = await generate_widget_html(
-                request, current_layout=ctx.current_layout, user_profile=profile,
-                columns_override=columns_override, brief_for_examples=f"{user_msg} {brief}",
-            )
-            log_event('html_generation', kind='create', success=bool(html), label=args.get('label'), **tele)
-            if not html:
-                warnings.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
-                continue
-            fc = {**fc, 'args': {**args, 'html': html}}
 
-        elif key == ('layout', 'update_html_widget') and not args.get('html'):
-            brief = (args.get('change_brief') or '').strip()
-            widget = _find_widget(args.get('widget_id'))
-            current_html = widget.get('_dynamic_html') or widget.get('html') or ''
-            description = widget.get('_dynamic_description') or ''
-            size = args.get('size') or widget.get('size') or 'large'
-            request = (
-                f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
-                f"MUDANÇAS PEDIDAS:\n{brief or 'Regenere o widget aplicando o pedido do usuário.'}\n\n"
-                f"DESCRIÇÃO ORIGINAL DO WIDGET:\n{description}\n\n"
-                f"size: {size}\n\n"
-                f"HTML ATUAL DO WIDGET:\n{current_html}\n\n"
-                "Regenere o HTML COMPLETO aplicando as mudanças e preservando o que não foi "
-                "pedido para mudar. Responda SOMENTE com o HTML."
-            )
-            html, tele = await generate_widget_html(
-                request, current_layout=ctx.current_layout, user_profile=profile,
-                columns_override=columns_override,
-                brief_for_examples=f"{user_msg} {brief} {description}",
-            )
-            log_event('html_generation', kind='update', success=bool(html), label=widget.get('label'), **tele)
-            if not html:
-                warnings.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
-                continue
-            new_args = {k: v for k, v in args.items() if k != 'change_brief'}
-            fc = {**fc, 'args': {**new_args, 'html': html}}
+def _build_create_request(user_msg: str, args: dict) -> str:
+    return (
+        f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+        f"BRIEFING DO WIDGET:\n{(args.get('brief') or '').strip()}\n\n"
+        f"size: {args.get('size', 'large')} | intent: {args.get('intent', 'standard')}\n"
+        "Responda SOMENTE com o HTML completo do widget."
+    )
 
-        elif key == ('layout', 'apply_skin') and 'skin_html' not in args:
-            brief = (args.get('skin_brief') or '').strip()
-            new_args = {k: v for k, v in args.items() if k != 'skin_brief'}
-            if not brief or brief.lower() in ('remover', 'remove', 'nativo', 'padrão', 'padrao'):
-                # Remoção de skin: não precisa de geração — string vazia volta ao nativo.
-                fc = {**fc, 'args': {**new_args, 'skin_html': ''}}
-            else:
-                widget = _find_widget(args.get('widget_id'))
-                wtype = widget.get('type') or 'media_player'
-                channel = 'nexus_media' if wtype == 'media_player' else 'nexus_sysmon'
-                request = (
-                    f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
-                    f"Crie um SKIN (tema visual) para um widget {wtype} — siga a seção SKINS do "
-                    f"guia: receba os dados reais via postMessage '{channel}' e monte o visual "
-                    "sobre eles.\n\n"
-                    f"BRIEFING DO TEMA:\n{brief}\n\n"
-                    f"size do widget: {widget.get('size') or 'large'}\n"
-                    "Responda SOMENTE com o HTML completo do skin."
-                )
-                html, tele = await generate_widget_html(
-                    request, current_layout=ctx.current_layout, user_profile=profile,
-                    columns_override=columns_override, brief_for_examples=f"{user_msg} {brief}",
-                )
-                log_event('html_generation', kind='skin', success=bool(html), label=widget.get('label'), **tele)
-                if not html:
-                    warnings.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
-                    continue
-                fc = {**fc, 'args': {**new_args, 'skin_html': html}}
 
-        expanded.append(fc)
+def _build_update_request(user_msg: str, brief: str, target: dict, size: str) -> str:
+    current_html = target.get('_dynamic_html') or target.get('html') or ''
+    description = target.get('_dynamic_description') or ''
+    return (
+        f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+        f"MUDANÇAS PEDIDAS:\n{brief or 'Regenere o widget aplicando o pedido do usuário.'}\n\n"
+        f"DESCRIÇÃO ORIGINAL DO WIDGET:\n{description}\n\n"
+        f"size: {size}\n\n"
+        f"HTML ATUAL DO WIDGET:\n{current_html}\n\n"
+        "Regenere o HTML COMPLETO aplicando as mudanças e preservando o que não foi "
+        "pedido para mudar. Responda SOMENTE com o HTML."
+    )
 
-    return expanded, warnings
+
+def _build_skin_request(user_msg: str, brief: str, target: dict) -> str:
+    wtype = target.get('type') or 'media_player'
+    channel = 'nexus_media' if wtype == 'media_player' else 'nexus_sysmon'
+    return (
+        f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+        f"Crie um SKIN (tema visual) para um widget {wtype} — siga a seção SKINS do "
+        f"guia: receba os dados reais via postMessage '{channel}' e monte o visual "
+        "sobre eles.\n\n"
+        f"BRIEFING DO TEMA:\n{brief}\n\n"
+        f"size do widget: {target.get('size') or 'large'}\n"
+        "Responda SOMENTE com o HTML completo do skin."
+    )
 
 
 @dataclass
@@ -281,13 +234,29 @@ async def _execute_function_calls(
 
     Suporta três branches:
       A) Meta-tools de layout (layout_*) — incluindo resolução do token __last_added__
+         e a geração de HTML/skin do estágio 2 (update_html_widget / apply_skin)
       B) Verificação de duplicata para namespaces singleton
-      C) Execução de plugin (ADD novo widget)
+      C) Execução de plugin (ADD novo widget) — incl. geração do HTML (ai_dynamic)
+
+    A geração de HTML (estágio 2) roda AQUI, não numa pré-passa: assim o
+    __last_added__ já está resolvido e o widget-alvo existe em working_layout,
+    então tipo/size/dados corretos vão para o gerador.
 
     Retorna _FunctionCallResult com o estado acumulado de todas as operações.
     """
     result = _FunctionCallResult(working_layout=working_layout)
     last_new_widgets: list = []
+
+    profile = get_active_profile(ctx.user_profile_state)
+    user_msg = (user_prompt or '').strip()
+    columns_override = _compute_columns_override(fc_list)
+
+    def _find_in_working(widget_id: str | None) -> dict:
+        """Widget pelo id no layout que reflete o estado do turno (inclui recém-criados)."""
+        for w in result.working_layout.get('widgets', []):
+            if w.get('id') == widget_id:
+                return w
+        return {}
 
     def _ops_log_entry(action, args, status, summary=None, error=None):
         return {
@@ -333,6 +302,46 @@ async def _execute_function_calls(
                             summary='__last_added__ sem widget anterior',
                         ))
                         continue
+
+            # --- Estágio 2 (layout): gera HTML/skin do briefing com o widget-alvo
+            # JÁ resolvido em working_layout — tipo/size/dados corretos vão ao gerador. ---
+            if action == 'update_html_widget' and not args.get('html'):
+                brief = (args.get('change_brief') or '').strip()
+                target = _find_in_working(args.get('widget_id'))
+                size = args.get('size') or target.get('size') or 'large'
+                html = await _generate_html_from_brief(
+                    request=_build_update_request(user_msg, brief, target, size),
+                    brief_for_examples=f"{user_msg} {brief} {target.get('_dynamic_description') or ''}",
+                    kind='update', label=target.get('label'),
+                    profile=profile, working_layout=result.working_layout,
+                    columns_override=columns_override,
+                )
+                if not html:
+                    result.text_additions.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
+                    result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de HTML falhou'))
+                    continue
+                args = {k: v for k, v in args.items() if k != 'change_brief'}
+                args = {**args, 'html': html}
+
+            elif action == 'apply_skin' and 'skin_html' not in args:
+                brief = (args.get('skin_brief') or '').strip()
+                args = {k: v for k, v in args.items() if k != 'skin_brief'}
+                if not brief or brief.lower() in _SKIN_REMOVE_WORDS:
+                    args = {**args, 'skin_html': ''}  # string vazia = volta ao tema nativo
+                else:
+                    target = _find_in_working(args.get('widget_id'))
+                    html = await _generate_html_from_brief(
+                        request=_build_skin_request(user_msg, brief, target),
+                        brief_for_examples=f"{user_msg} {brief}",
+                        kind='skin', label=target.get('label'),
+                        profile=profile, working_layout=result.working_layout,
+                        columns_override=columns_override,
+                    )
+                    if not html:
+                        result.text_additions.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
+                        result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de skin falhou'))
+                        continue
+                    args = {**args, 'skin_html': html}
 
             # Carimba a última prompt do usuário em apply_skin (vira description
             # se a skin for salva depois). Server-side: independe do LLM.
@@ -405,6 +414,27 @@ async def _execute_function_calls(
                 summary=f'plugin {namespace!r} não encontrado',
             ))
             continue
+
+        # Estágio 2 (ai_dynamic): gera o HTML do briefing antes de executar o plugin,
+        # que espera args['html']. Falha de geração = tool descartada + aviso honesto.
+        if namespace == 'ai_dynamic' and action == 'html_create' and not args.get('html'):
+            brief = (args.get('brief') or '').strip()
+            if not brief:
+                result.text_additions.append('Não recebi a descrição do widget — pode pedir de novo?')
+                result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'skipped', summary='brief vazio'))
+                continue
+            html = await _generate_html_from_brief(
+                request=_build_create_request(user_msg, args),
+                brief_for_examples=f"{user_msg} {brief}",
+                kind='create', label=args.get('label'),
+                profile=profile, working_layout=result.working_layout,
+                columns_override=columns_override,
+            )
+            if not html:
+                result.text_additions.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
+                result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error='geração de HTML falhou'))
+                continue
+            args = {**args, 'html': html}
 
         _t0 = time.perf_counter()
         plugin_result = await ctx.plugins[namespace].execute(action, args)
@@ -531,17 +561,15 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         )
         return {'status': 'success', 'text_response': text_response}
 
-    # 1b. ESTÁGIO 2 — converte briefings de HTML em HTML real antes da execução
-    fc_list, expand_warnings = await _expand_html_briefs(fc_list, ctx, _latest_user_prompt(history))
-
-    # 2. Executa todos os function calls
+    # 2. Executa todos os function calls (o estágio 2 — geração de HTML/skin dos
+    # briefings — roda DENTRO do loop, com __last_added__ já resolvido)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
     exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
     # 3. Voz do assistente e avisos de sistema seguem SEPARADOS: text_response é só
     # o texto do LLM; warnings vão em campo próprio — o desktop renderiza como nota
     # discreta fora da bolha do assistente (não misturar as duas vozes).
-    warnings = expand_warnings + exec_result.text_additions
+    warnings = exec_result.text_additions
 
     # 4. Monta o payload de resposta
     result_payload: dict = {
@@ -729,11 +757,10 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
             "label": _PLUGIN_LABELS.get(fc["plugin"], 'Trabalhando nisso'),
         })
 
-    # 2b. ESTÁGIO 2 — converte briefings de HTML em HTML real (pode levar segundos;
-    # avisa a UI antes para o usuário não achar que travou)
+    # 2b. Se o turno gera HTML/skin, avisa a UI antes (a geração pode levar segundos
+    # e roda dentro do loop de execução — o usuário não deve achar que travou).
     if any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in fc_list):
         yield _sse("thinking", {"content": "Desenhando o widget..."})
-    fc_list, expand_warnings = await _expand_html_briefs(fc_list, ctx, _latest_user_prompt(history))
 
     # 3. Executa os function calls (mesma lógica do process_chat_request)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
@@ -741,7 +768,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     # 4. Monta o payload final — voz do LLM e avisos de sistema em campos separados
     # (o desktop renderiza warnings como nota discreta, fora da bolha do assistente)
-    warnings = expand_warnings + exec_result.text_additions
+    warnings = exec_result.text_additions
 
     result_payload: dict = {
         "status": "success",

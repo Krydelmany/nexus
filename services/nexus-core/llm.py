@@ -131,7 +131,8 @@ async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60
 # Estágio 2 — gerador de HTML dedicado (dois estágios)
 # O orquestrador (estágio 1) escreve um BRIEFING nas tools de HTML; esta chamada
 # sem tools transforma o briefing em HTML com o guia de design completo e
-# temperatura criativa. Expansão feita em chat_service._expand_html_briefs.
+# temperatura criativa. Chamada de dentro do loop de execução
+# (chat_service._execute_function_calls), com o widget-alvo já resolvido.
 # ---------------------------------------------------------------------------
 
 _HTML_GEN_TEMPERATURE = 0.75  # criativo — o orquestrador segue em 0.3 (determinístico)
