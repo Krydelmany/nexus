@@ -1,0 +1,6 @@
+# Artefatos de build só existem em dist/ (main/types do package.json apontam lá).
+# Um `tsc` rodado sem outDir já emitiu .js/.d.ts dentro de src/ e os dois
+# divergiram do dist — nunca mais versionar compilados fora de dist/.
+src/*.js
+src/*.d.ts
+src/*.map

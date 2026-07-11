@@ -283,7 +283,9 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         flexDirection: 'column',
         gap: 3,
       }}>
-        {NAV_ITEMS.map(item => (
+        {/* Itens desabilitados (Dispositivo/Plugins/Console) ficam ocultos até serem
+            implementados — nav acinzentada passa sensação de "em obras" na demo. */}
+        {NAV_ITEMS.filter(item => !item.disabled).map(item => (
           <NavButton
             key={item.id}
             item={item}

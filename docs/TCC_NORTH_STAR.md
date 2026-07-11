@@ -63,10 +63,11 @@ A MESMA frase gera interfaces diferentes dependendo do perfil ativo — isso é 
   (`maria-75`), evitando "só dois extremos".
 - **`joao-8` (criança):** mantido como vinheta de alcance (não é hero, não é medido a fundo).
 
-**Pré-requisito honesto (P1, alta prioridade):** hoje `--ui-scale` só se aplica a 3 dos ~11
-widgets (Reminder, Stat, Text). Timer, Pomodoro, deck (ButtonCard), MediaPlayer e
-SystemMonitor ainda ficam com px fixo — a demo do eixo de acessibilidade só entrega metade
-da promessa até isso fechar. Ver `AVALIACAO_E_ROTAS.md` §5/§8 para o plano.
+**Pré-requisito honesto (P1) — FECHADO em 2026-07-11:** `--ui-scale` agora se aplica aos
+9 widgets nativos com texto/toque (Reminder, Stat, Text, Weather + Timer, Pomodoro,
+ButtonCard/deck, MediaPlayer, SystemMonitor — os anéis SVG escalam via CSS mantendo o
+viewBox). Trocar para `maria-75` cresce fontes E alvos de toque na tela inteira, e o
+modal de perfis mostra a prévia ao vivo antes de salvar.
 
 ## 5. Vinhetas de alcance (mostram que o motor generaliza — NÃO são avaliadas a fundo)
 
@@ -115,8 +116,10 @@ cientes de coluna · segurança (token + CORS + sandbox + memória + 2 tiers) ·
 - [x] **Acessibilidade vira EIXO de adaptação** (persona `maria-75`), não domínio de tese ✓
 - [ ] Confirmar o reposicionamento com a coordenadora — vale o custo político de sair de
   "acessibilidade/educação"?
-- [ ] Completar `--ui-scale` em todos os hero widgets + preview ao vivo no modal de perfil (P1)
-- [ ] Persona casual (3º contraste) — construir
+- [x] Completar `--ui-scale` em todos os hero widgets + preview ao vivo no modal de perfil (P1)
+  ✓ — 2026-07-11 (Timer/Pomodoro/ButtonCard/MediaPlayer/SystemMonitor escalam; modal tem
+  prévia ao vivo via `/api/user_profile/preview_theme`)
+- [x] Persona casual (3º contraste) — `carlos-casual` seed ✓ — 2026-07-11
 - [ ] Launcher de apps do cockpit — próximo build recomendado
 - [x] Onde mora a whitelist do `system_actions` — **resolvido:** `system_actions.json`
   (ver `docs/SECURITY_TIERS.md` §5)

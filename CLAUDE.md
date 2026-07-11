@@ -465,6 +465,14 @@ Response: { "status": "ok", ... }
 // Troca perfil ativo — não regenera widgets existentes
 ```
 
+### `POST /api/user_profile/preview_theme`
+```json
+Request:  { "age_range": "elderly", "visual_needs": "low_vision", "tech_familiarity": "low", "interaction_style": "minimal" }
+Response: { "status": "ok", "tokens": { "--bg": "#000000", "--accent": "#9d8cff", "--ui-scale": "1.3", ... } }
+// Tokens que ESTE perfil aplicaria no device (fonte única: profile_theme.derive_theme_tokens).
+// Usado pelo preview ao vivo do modal de perfis; não persiste nada. Perfil neutro → tokens {}.
+```
+
 ### `DELETE /api/user_profile/{profile_id}`
 ```json
 Response: { "status": "ok" } | { "status": "error", "message": "..." }
@@ -620,12 +628,15 @@ O plugin `media` usa APIs exclusivas do Windows:
 
 ## Sistema de Perfis de Usuário
 
-Persistência em `user_profile.json`. Quatro perfis seed pré-populados para o TCC:
+Persistência em `user_profile.json`. Cinco perfis seed pré-populados para o TCC
+(`SEED_VERSION` em `user_profile_store.py` migra seeds NOVOS para instalações
+existentes sem ressuscitar perfis apagados):
 
 | ID | Perfil | Contexto |
 |---|---|---|
 | `default` | Padrão adulto | uso geral |
 | `maria-75` | Idosa, baixa visão | cozinha doméstica — fontes grandes, alto contraste |
+| `carlos-casual` | Home office não-técnico | 3º contraste do eixo — linguagem simples, botões grandes |
 | `joao-8` | Criança, baixa familiaridade | sala de aula — cores vibrantes, linguagem lúdica |
 | `ana-pro` | Profissional, alta familiaridade | monitoramento de serviços — interface densa, mono |
 
@@ -742,8 +753,7 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 
 ### Dívida técnica
 - `VITE_BACKEND_URL` configurado via `.env` em `apps/device/` e `apps/desktop/`. Default: `http://localhost:8000`. Para rodar com backend no Pi, editar o `.env` ou usar o `.env.pi` como template (`cp apps/device/.env.pi apps/device/.env`)
-- Testes unitários existem para `mediaProgressLogic.ts`, `layout_grid.py`, `layout_ops.py`, `ast_sandbox` (inclui kill do subprocesso), `llm_trace`, `risk` e `widget_intent` — expandir cobertura para `chat_service.py` e `user_profile_store.py`
-- `desktop.ts`: `layoutUpdate: any` no tipo `PendingWidget` — fortalecer para `ConfigUpdatePayload`
+- Testes unitários (locais, não commitados) cobrem: `mediaProgressLogic.ts`, `layout_grid`, `layout_ops`, `ast_sandbox` (inclui kill do subprocesso), `llm_trace`, `risk`, `widget_intent`, `chat_service`, montagem de prompts, pipeline de dois estágios e os stores (`user_profile_store`, `layout_store`, `skins_store`) — lacunas restantes: `socket_handlers`, `api_routes`, `runtime`
 
 ---
 

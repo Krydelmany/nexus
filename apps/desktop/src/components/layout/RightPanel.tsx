@@ -24,23 +24,6 @@ const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
   html: 'violet2',
 }
 
-/*
-interface PluginDef {
-  name: string
-  label: string
-  colorKey: keyof Theme
-}
-*/
-
-/*
-const PLUGIN_LIST: PluginDef[] = [
-  { name: 'timer', label: 'Timer Plugin', colorKey: 'amber' },
-  { name: 'http_monitor', label: 'HTTP Monitor', colorKey: 'cyan' },
-  { name: 'media_control', label: 'Media Control', colorKey: 'green' },
-  { name: 'system_stats', label: 'System Stats', colorKey: 'violet2' },
-]
-*/
-
 function pad(n: number) {
   return String(Math.floor(n)).padStart(2, '0')
 }
