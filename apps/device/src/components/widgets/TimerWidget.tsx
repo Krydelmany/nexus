@@ -6,6 +6,10 @@ import type { TimerWidget as TimerWidgetData, ActionPayload } from 'shared-types
  * The ring glows and pulses when active. Tick marks around the ring
  * give it clock-face texture. The whole widget feels alive when running.
  */
+
+// Escala de fontes/anel guiada pelo perfil ativo (acessibilidade nativa).
+// O SVG escala via CSS mantendo o viewBox fixo — ticks/raio não mudam de geometria.
+const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
   const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
 
@@ -37,7 +41,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
     const innerR = R + 3
     return {
       x1: 52 + Math.cos(angle) * innerR,
-      y1: 52 + Math.sin(angle) * outerR,
+      y1: 52 + Math.sin(angle) * innerR,
       x2: 52 + Math.cos(angle) * outerR,
       y2: 52 + Math.sin(angle) * outerR,
     }
@@ -76,7 +80,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
           style={{
             color: 'var(--text-tertiary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: 11,
+            fontSize: S(11),
             fontWeight: 500,
             flex: 1,
           }}
@@ -99,12 +103,11 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
 
       {/* Ring + time */}
       <div className="flex-1 flex flex-col items-center justify-center gap-1.5">
-        <div className="relative flex items-center justify-center" style={{ width: 104, height: 104 }}>
+        <div className="relative flex items-center justify-center" style={{ width: S(104), height: S(104) }}>
           <svg
             className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
-            width="104" height="104"
             viewBox="0 0 104 104"
-            style={{ position: 'absolute', inset: 0 }}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
           >
             {/* Tick marks */}
             {ticks.map((t, i) => (
@@ -150,7 +153,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 26,
+                fontSize: S(26),
                 fontWeight: 600,
                 color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
@@ -181,7 +184,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
           <span
             style={{
               fontFamily: 'var(--font-sans)',
-              fontSize: 10,
+              fontSize: S(10),
               fontWeight: 600,
               letterSpacing: '0.1em',
               textTransform: 'uppercase',

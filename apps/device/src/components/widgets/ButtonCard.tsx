@@ -23,6 +23,9 @@ export function ButtonCard({
 }) {
   const accentColor = accent || 'var(--accent)'
 
+  // Escala de fontes/alvos guiada pelo perfil ativo (acessibilidade nativa)
+  const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
   // Flash de fundo na cor do acento durante o toque — junto com o scale da
   // .touchable, dá o feedback físico do "apertar" (fundo volta a ser limpo).
   const flashOn = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -62,7 +65,7 @@ export function ButtonCard({
       }}
     >
       {icon && (
-        <span style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }}>{icon}</span>
+        <span style={{ fontSize: S(28), lineHeight: 1, flexShrink: 0 }}>{icon}</span>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
@@ -70,7 +73,7 @@ export function ButtonCard({
           style={{
             color: 'var(--text-primary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: 14,
+            fontSize: S(14),
             fontWeight: 700,
             letterSpacing: '0.01em',
             whiteSpace: 'nowrap',
@@ -86,7 +89,7 @@ export function ButtonCard({
             style={{
               color: 'var(--text-tertiary)',
               fontFamily: 'var(--font-mono)',
-              fontSize: 9,
+              fontSize: S(9),
               fontWeight: 500,
               textTransform: 'uppercase',
               letterSpacing: '0.06em',

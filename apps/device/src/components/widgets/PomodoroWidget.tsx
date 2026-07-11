@@ -31,6 +31,11 @@ function fmt(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+// Escala de fontes/alvos guiada pelo perfil ativo (acessibilidade nativa).
+// O anel SVG escala via CSS (width/height em calc) mantendo o viewBox fixo —
+// a geometria interna (R, cx, cy) não muda.
+const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
 function phaseDuration(widget: PomodoroData): number {
   if (widget.phase === 'focus') return widget.work_duration
   if (widget.phase === 'short_break') return widget.short_break_duration
@@ -107,7 +112,7 @@ export function PomodoroWidget({
       >
         {/* Label */}
         <span style={{
-          fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500,
+          fontFamily: 'var(--font-sans)', fontSize: S(11), fontWeight: 500,
           color: 'var(--text-tertiary)',
         }}>
           {widget.label || 'Pomodoro'}
@@ -127,12 +132,11 @@ export function PomodoroWidget({
 
       {/* ── Ring + tempo ── */}
       <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: '0 16px' }}>
-        <div className="relative flex items-center justify-center" style={{ width: 136, height: 136 }}>
+        <div className="relative flex items-center justify-center" style={{ width: S(136), height: S(136) }}>
           <svg
             className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
-            width="136" height="136"
             viewBox="0 0 136 136"
-            style={{ position: 'absolute', inset: 0 }}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
           >
             {/* Track */}
             <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="4" opacity="0.4" />
@@ -161,7 +165,7 @@ export function PomodoroWidget({
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 34,
+                fontSize: S(34),
                 fontWeight: 600,
                 color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
@@ -176,7 +180,7 @@ export function PomodoroWidget({
             </span>
             <span style={{
               fontFamily: 'var(--font-sans)',
-              fontSize: 9,
+              fontSize: S(9),
               fontWeight: 600,
               letterSpacing: '0.12em',
               color: isRunning ? color : 'var(--text-disabled)',
@@ -208,7 +212,7 @@ export function PomodoroWidget({
           onClick={toggle}
           className="touchable"
           style={{
-            width: 52, height: 52,
+            width: S(52), height: S(52),
             borderRadius: '50%',
             background: isRunning
               ? `color-mix(in srgb, ${color} 18%, transparent)`
@@ -271,7 +275,7 @@ function PhaseTabs({ phase }: { phase: PomodoroPhase }) {
           >
             <span style={{
               fontFamily: 'var(--font-sans)',
-              fontSize: 9,
+              fontSize: S(9),
               fontWeight: 600,
               letterSpacing: '0.07em',
               textTransform: 'uppercase',
@@ -338,7 +342,7 @@ function ControlButton({
       title={title}
       className="touchable"
       style={{
-        width: 34, height: 34,
+        width: S(34), height: S(34),
         borderRadius: 10,
         background: 'var(--surface-2)',
         border: '1px solid var(--border)',

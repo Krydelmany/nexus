@@ -5,6 +5,9 @@ import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
 import { SKIN_TOTAL_WIDTH, SKIN_GAP, SKIN_SIZE_HEIGHT, buildSkinSrcDoc } from '../../utils/skinUtils'
 
+// Escala de fontes/alvos de toque guiada pelo perfil ativo (acessibilidade nativa)
+const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
 // ---------------------------------------------------------------------------
 // MediaSkin — renderiza iframe de tema visual com dados reais de mídia
 // ---------------------------------------------------------------------------
@@ -144,16 +147,16 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
           <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
             <div className="flex flex-col gap-0.5">
               <span
-                className="text-[15px] font-semibold truncate"
-                style={{ color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)' }}
+                className="font-semibold truncate"
+                style={{ fontSize: S(15), color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)' }}
               >
                 {widget.title || 'Nenhuma mídia'}
               </span>
               {widget.artist && (
-                <span className="text-[12px] truncate" style={{ color: 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
+                <span className="truncate" style={{ fontSize: S(12), color: 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
               )}
               {widget.album && (
-                <span className="text-[11px] truncate" style={{ color: 'rgba(255,255,255,0.28)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
+                <span className="truncate" style={{ fontSize: S(11), color: 'rgba(255,255,255,0.28)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
               )}
             </div>
 
@@ -162,14 +165,14 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
               <button
                 onClick={() => onAction(widget.actions?.previous)}
                 className="media-skip media-skip-prev flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: 44, height: 44 }}>
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(44), height: S(44) }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
               </button>
               <button
                 onClick={() => onAction(widget.actions?.play_pause)}
                 className="media-play rounded-full flex items-center justify-center"
                 style={{
-                  width: 52, height: 52,
+                  width: S(52), height: S(52),
                   background: 'rgba(255,255,255,0.15)',
                   backdropFilter: 'blur(12px)',
                   border: '1px solid rgba(255,255,255,0.1)',
@@ -184,7 +187,7 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
               <button
                 onClick={() => onAction(widget.actions?.next)}
                 className="media-skip media-skip-next flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: 44, height: 44 }}>
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(44), height: S(44) }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
               </button>
             </div>

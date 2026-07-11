@@ -37,9 +37,12 @@ function getDisplayFields(widget: SystemMonitorData): Set<string> {
 // (azul → âmbar → vermelho) mas o fundo nunca. Status em texto só quando há
 // algo a dizer (normal = apenas o dot respirando).
 
+// Escala de fontes guiada pelo perfil ativo (acessibilidade nativa)
+const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
 const CAPS_STYLE: React.CSSProperties = {
   fontFamily: 'var(--font-sans)',
-  fontSize: 10,
+  fontSize: S(10),
   fontWeight: 600,
   letterSpacing: '0.12em',
   textTransform: 'uppercase',
@@ -138,7 +141,7 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: isTall ? 50 : 34,
+            fontSize: S(isTall ? 50 : 34),
             fontWeight: 600,
             color: 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',
@@ -151,7 +154,7 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: isTall ? 20 : 14,
+            fontSize: S(isTall ? 20 : 14),
             fontWeight: 500,
             color: accent,
             transition: 'color 400ms ease',
@@ -215,12 +218,12 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
         {hasDetailed && (showNet || showDisk) && (
           <div style={{ textAlign: 'right', paddingBottom: 4 }}>
             {showNet && (
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: S(11), color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
                 NET <span style={{ color: 'var(--text-secondary)' }}>↑{widget.net_sent_mb} ↓{widget.net_recv_mb}</span> MB
               </div>
             )}
             {showDisk && widget.disk_used_gb !== undefined && (
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: S(11), color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
                 DSK <span style={{ color: 'var(--text-secondary)' }}>{widget.disk_used_gb}/{widget.disk_total_gb}G</span>
               </div>
             )}
@@ -242,7 +245,7 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
               }}
             />
           </div>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(11), color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
             {ramUsedGb}<span style={{ color: 'var(--text-disabled)' }}>/{ramTotalGb}G</span>
           </span>
         </div>
