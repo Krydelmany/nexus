@@ -81,7 +81,29 @@ _SEED_PROFILES: list[dict[str, Any]] = [
             "interfaces densas, monocromáticas, com tipografia mono em números."
         ),
     },
+    # 3º contraste do eixo de adaptação (north-star §4): fecha o gradiente entre
+    # denso (ana-pro) e gigante (maria-75) — casual não-técnico, meio do caminho.
+    {
+        "id": "carlos-casual",
+        "name": "Carlos, home office",
+        "age_range": "adult",
+        "visual_needs": "standard",
+        "tech_familiarity": "low",
+        "interaction_style": "balanced",
+        "context": "home office, trabalho administrativo não-técnico",
+        "notes": (
+            "Trabalha em home office com tarefas administrativas. Não conhece "
+            "jargão técnico — prefere linguagem simples e direta, botões grandes "
+            "e fáceis de acertar, poucos widgets por vez e nada de siglas (CPU, "
+            "RAM) sem explicação."
+        ),
+    },
 ]
+
+# Bump quando NOVOS seeds forem adicionados à lista acima: instalações existentes
+# recebem só os seeds inéditos (nunca ressuscita perfil que o usuário apagou depois
+# da versão registrada no state).
+SEED_VERSION = 2
 
 
 # ---------------------------------------------------------------------------
@@ -140,9 +162,29 @@ def is_neutral_profile(profile: Optional[dict]) -> bool:
 def _default_state() -> dict:
     return {
         "version": SCHEMA_VERSION,
+        "seed_version": SEED_VERSION,
         "active_profile_id": DEFAULT_PROFILE_ID,
         "profiles": [copy.deepcopy(p) for p in _SEED_PROFILES],
     }
+
+
+def _migrate_new_seeds(state: dict) -> tuple[dict, bool]:
+    """
+    Injeta seeds ADICIONADOS depois que este state foi criado (seed_version antiga).
+    Só adiciona ids que não existem — deleções feitas pelo usuário após o bump são
+    respeitadas porque o seed_version registrado impede reprocessar os mesmos seeds.
+    Retorna (state, changed).
+    """
+    current = state.get("seed_version", 1)
+    if current >= SEED_VERSION:
+        return state, False
+    existing_ids = {p.get("id") for p in state.get("profiles", [])}
+    new_seeds = [copy.deepcopy(p) for p in _SEED_PROFILES if p["id"] not in existing_ids]
+    if new_seeds:
+        logger.info(f"Migrando seeds de perfis: +{[p['id'] for p in new_seeds]}")
+    state = {**state, "seed_version": SEED_VERSION,
+             "profiles": state.get("profiles", []) + new_seeds}
+    return state, True
 
 
 def _load_from_file(filepath: str) -> Optional[dict]:
@@ -194,7 +236,12 @@ def load_profile_state() -> dict:
         logger.info("Inicializando user_profile.json com seeds de demo")
         state = _default_state()
         save_profile_state(state)
+        return state
 
+    # Instalação existente: injeta apenas seeds novos (ver _migrate_new_seeds)
+    state, changed = _migrate_new_seeds(state)
+    if changed:
+        save_profile_state(state)
     return state
 
 

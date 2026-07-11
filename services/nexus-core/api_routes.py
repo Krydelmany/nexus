@@ -17,7 +17,7 @@ from user_profile_store import (
     get_profile,
     DEFAULT_PROFILE_ID,
 )
-from profile_theme import with_profile_theme
+from profile_theme import with_profile_theme, derive_theme_tokens
 from profile_events import broadcast_profile_state
 
 
@@ -91,6 +91,14 @@ class SetActiveProfileRequest(BaseModel):
   id: str
 
 
+class ProfileThemePreviewRequest(BaseModel):
+  """Campos que influenciam o tema determinístico — id/nome não importam no preview."""
+  age_range: Literal['child', 'teen', 'adult', 'elderly'] = 'adult'
+  visual_needs: Literal['standard', 'low_vision', 'high_contrast'] = 'standard'
+  tech_familiarity: Literal['low', 'medium', 'high'] = 'medium'
+  interaction_style: Literal['playful', 'balanced', 'minimal'] = 'balanced'
+
+
 def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/model')
   async def get_model():
@@ -120,6 +128,16 @@ def register_api_routes(app: FastAPI, sio, ctx):
       'state': ctx.user_profile_state,
       'active_profile': get_active_profile(ctx.user_profile_state),
     }
+
+  @app.post('/api/user_profile/preview_theme')
+  async def post_user_profile_preview_theme(req: ProfileThemePreviewRequest):
+    """
+    Tokens de tema que ESTE perfil aplicaria no device — fonte única é o
+    profile_theme.derive_theme_tokens (mesma função do config_update real).
+    Usado pelo preview ao vivo do modal de perfis; não persiste nada.
+    Perfil neutro → tokens {} (device fica no tema padrão).
+    """
+    return {'status': 'ok', 'tokens': derive_theme_tokens(req.model_dump())}
 
   @app.post('/api/user_profile')
   async def post_user_profile(req: UserProfilePayload):

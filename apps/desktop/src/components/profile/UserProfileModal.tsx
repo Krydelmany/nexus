@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
+import { SERVER_URL } from '../../config'
 import type {
   AgeRange,
   InteractionStyle,
@@ -115,6 +116,28 @@ export function UserProfileModal({
   const [isNew, setIsNew] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Tokens de tema derivados do rascunho — mesma fonte do config_update real
+  // (profile_theme.derive_theme_tokens via /api/user_profile/preview_theme).
+  const [previewTokens, setPreviewTokens] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetch(`${SERVER_URL}/api/user_profile/preview_theme`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        age_range: draft.age_range,
+        visual_needs: draft.visual_needs,
+        tech_familiarity: draft.tech_familiarity,
+        interaction_style: draft.interaction_style,
+      }),
+    })
+      .then(r => r.json())
+      .then(d => { if (!cancelled) setPreviewTokens(d.tokens ?? {}) })
+      .catch(() => { if (!cancelled) setPreviewTokens({}) })
+    return () => { cancelled = true }
+  }, [open, draft.age_range, draft.visual_needs, draft.tech_familiarity, draft.interaction_style])
 
   const selectedProfile = useMemo(
     () => profiles.find(p => p.id === selectedId) ?? null,
@@ -256,7 +279,7 @@ export function UserProfileModal({
               Perfis de usuário
             </div>
             <div style={{ fontFamily: T.mono, fontSize: 10, color: T.t4, letterSpacing: '0.04em' }}>
-              O perfil ativo influencia widgets gerados pelo LLM
+              Adapta o tema do device na hora e guia os widgets gerados pela IA
             </div>
           </div>
           <button
@@ -356,6 +379,8 @@ export function UserProfileModal({
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <DeviceThemePreview tokens={previewTokens} T={T} />
+
                 <Field label="Nome" T={T}>
                   <input
                     value={draft.name}
@@ -546,6 +571,115 @@ function Field({ label, children, T }: { label: string; children: React.ReactNod
       </label>
       {children}
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// DeviceThemePreview — mini-device com os tokens REAIS que este perfil aplica.
+// Mostra o "antes de salvar": muda visual_needs/idade/estilo e o preview reage.
+// Defaults espelham o tema base do device (apps/device/src/index.css).
+// ---------------------------------------------------------------------------
+
+const DEVICE_DEFAULTS: Record<string, string> = {
+  '--bg': '#0c0c0e',
+  '--surface-1': '#1a1a1d',
+  '--surface-3': '#2d2d31',
+  '--text-primary': '#ececef',
+  '--text-tertiary': '#6b6b73',
+  '--accent': '#7c6ef0',
+  '--timer-orange': '#F59E0B',
+}
+
+function DeviceThemePreview({ tokens, T }: { tokens: Record<string, string>; T: ThemeT }) {
+  const tk = (name: string) => tokens[name] ?? DEVICE_DEFAULTS[name] ?? '#888'
+  const scale = parseFloat(tokens['--ui-scale'] ?? '1')
+  const s = (px: number) => px * scale
+  const isAdapted = Object.keys(tokens).length > 0
+
+  return (
+    <Field label="Prévia no device (ao vivo)" T={T}>
+      <div style={{
+        borderRadius: 12,
+        border: `1px solid ${T.border}`,
+        background: tk('--bg'),
+        padding: 12,
+        display: 'flex', gap: 10, alignItems: 'stretch',
+        transition: 'background 300ms ease',
+      }}>
+        {/* Mini timer — anel + tempo, como no device */}
+        <div style={{
+          flex: 1, borderRadius: 10, background: tk('--surface-1'),
+          border: '1px solid rgba(255,255,255,0.07)',
+          padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6,
+          transition: 'background 300ms ease',
+        }}>
+          <span style={{ fontFamily: T.sans, fontSize: s(9), color: tk('--text-tertiary'), fontWeight: 500 }}>
+            Timer
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{
+              width: s(34), height: s(34), borderRadius: '50%', flexShrink: 0,
+              border: `2.5px solid ${tk('--timer-orange')}`,
+              borderRightColor: tk('--surface-3'),
+              transition: 'all 300ms ease',
+            }} />
+            <span style={{
+              fontFamily: T.mono, fontSize: s(18), fontWeight: 600,
+              color: tk('--text-primary'), letterSpacing: '-0.03em',
+            }}>
+              12:34
+            </span>
+          </div>
+        </div>
+
+        {/* Mini lembrete — texto + botão de acento */}
+        <div style={{
+          flex: 1, borderRadius: 10, background: tk('--surface-1'),
+          border: '1px solid rgba(255,255,255,0.07)',
+          padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6,
+          transition: 'background 300ms ease',
+        }}>
+          <span style={{ fontFamily: T.sans, fontSize: s(9), color: tk('--text-tertiary'), fontWeight: 500 }}>
+            Lembrete
+          </span>
+          <span style={{ fontFamily: T.sans, fontSize: s(13), fontWeight: 600, color: tk('--text-primary') }}>
+            Beber água
+          </span>
+          <div style={{
+            alignSelf: 'flex-start',
+            padding: `${s(3)}px ${s(10)}px`, borderRadius: 6,
+            background: tk('--accent'), color: '#0c0c0e',
+            fontFamily: T.sans, fontSize: s(9), fontWeight: 700,
+            transition: 'background 300ms ease',
+          }}>
+            Feito
+          </div>
+        </div>
+      </div>
+
+      {/* Linha de tokens — o que o perfil muda de fato */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+        {isAdapted ? (
+          <>
+            {['--accent', '--bg', '--text-primary'].filter(n => tokens[n]).map(n => (
+              <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 3, background: tokens[n], border: `1px solid ${T.border}` }} />
+                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>{n.slice(2)}</span>
+              </span>
+            ))}
+            {tokens['--ui-scale'] && (
+              <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t3, fontWeight: 600 }}>
+                escala ×{tokens['--ui-scale']}
+              </span>
+            )}
+          </>
+        ) : (
+          <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
+            perfil neutro — device fica no tema padrão
+          </span>
+        )}
+      </div>
+    </Field>
   )
 }
 
