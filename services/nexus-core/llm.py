@@ -127,6 +127,84 @@ async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60
     return out or None
 
 
+# ---------------------------------------------------------------------------
+# Estágio 2 — gerador de HTML dedicado (dois estágios)
+# O orquestrador (estágio 1) escreve um BRIEFING nas tools de HTML; esta chamada
+# sem tools transforma o briefing em HTML com o guia de design completo e
+# temperatura criativa. Expansão feita em chat_service._expand_html_briefs.
+# ---------------------------------------------------------------------------
+
+_HTML_GEN_TEMPERATURE = 0.75  # criativo — o orquestrador segue em 0.3 (determinístico)
+_HTML_GEN_TIMEOUT = 90.0
+
+
+def _html_generation_model() -> str:
+    """
+    Modelo do estágio 2 — NEXUS_HTML_MODEL permite rotear a geração para um modelo
+    mais forte que o orquestrador (roadmap "Flash orquestra / Pro gera HTML") sem
+    mudar código. Inválido/ausente → usa o modelo ativo.
+    """
+    override = os.getenv('NEXUS_HTML_MODEL', '').strip()
+    if override and override in GEMINI_MODELS:
+        return override
+    if override:
+        logger.warning(f"NEXUS_HTML_MODEL={override!r} não está em GEMINI_MODELS — usando o modelo ativo.")
+    return _current_model
+
+
+async def generate_widget_html(
+    request: str,
+    *,
+    current_layout: dict | None = None,
+    user_profile: dict | None = None,
+    columns_override: int | None = None,
+    brief_for_examples: str = "",
+) -> tuple[str | None, dict]:
+    """
+    Gera o HTML de um widget/skin a partir de um pedido em linguagem natural
+    (briefing montado pelo chamador). Retorna (html | None, telemetria) — None em
+    qualquer falha/timeout; nunca levanta exceção.
+    """
+    from prompts.system_prompt import build_html_generation_prompt
+
+    telemetry: dict = {'t_ms': 0, 'tokens_in': 0, 'tokens_out': 0, 'model': _html_generation_model()}
+    if not GEMINI_API_KEY or not request.strip():
+        return None, telemetry
+
+    system = build_html_generation_prompt(
+        current_layout, user_profile,
+        brief=brief_for_examples or request,
+        columns_override=columns_override,
+    )
+
+    t0 = time.perf_counter()
+    try:
+        resp = await asyncio.wait_for(
+            client.aio.models.generate_content(
+                model=telemetry['model'],
+                contents=request,
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    temperature=_HTML_GEN_TEMPERATURE,
+                ),
+            ),
+            timeout=_HTML_GEN_TIMEOUT,
+        )
+    except Exception as exc:
+        telemetry['t_ms'] = int((time.perf_counter() - t0) * 1000)
+        logger.warning(f"[generate_widget_html] falhou ({telemetry['model']}): {type(exc).__name__} — {str(exc)[:150]}")
+        return None, telemetry
+
+    telemetry['t_ms'] = int((time.perf_counter() - t0) * 1000)
+    usage = getattr(resp, 'usage_metadata', None)
+    if usage:
+        telemetry['tokens_in'] = getattr(usage, 'prompt_token_count', 0) or 0
+        telemetry['tokens_out'] = getattr(usage, 'candidates_token_count', 0) or 0
+
+    html = _strip_code_fence(getattr(resp, 'text', None) or "")
+    return (html or None), telemetry
+
+
 # --- Lazy singleton: schemas + tool_name map loaded once on first call ---
 _tool_schemas: list | None = None
 _tool_name_map: dict[str, tuple[str, str]] | None = None
@@ -277,10 +355,10 @@ def _load_tool_schemas():
             {
                 "name": "layout_update_html_widget",
                 "description": (
-                    "Atualiza o HTML de um widget do tipo 'html' já existente no layout. "
+                    "Atualiza um widget do tipo 'html' já existente no layout. "
                     "Use quando o usuário pedir para modificar, melhorar, corrigir, atualizar ou regenerar um widget HTML. "
-                    "Regenere o HTML COMPLETO com base no feedback do usuário e na descrição original do widget. "
-                    "Aplique as mesmas regras de qualidade e design do HTML WIDGET RULES."
+                    "Você NÃO escreve o HTML: descreva as mudanças em 'change_brief' — um gerador dedicado "
+                    "regenera o HTML completo a partir do HTML atual + descrição original do widget + seu briefing."
                 ),
                 "parameters": {
                     "type": "OBJECT",
@@ -289,9 +367,13 @@ def _load_tool_schemas():
                             "type": "STRING",
                             "description": "O campo 'id' do widget HTML a atualizar (ex: 'html_abc123')"
                         },
-                        "html": {
+                        "change_brief": {
                             "type": "STRING",
-                            "description": "HTML completo novo do widget (substitui o anterior inteiro)"
+                            "description": (
+                                "Briefing das mudanças, em português: o que mudar (dados, textos, cores, layout, "
+                                "interações) E o que preservar. Seja específico — o gerador não vê a conversa; "
+                                "inclua tudo que o usuário pediu neste briefing."
+                            )
                         },
                         "label": {
                             "type": "STRING",
@@ -302,7 +384,7 @@ def _load_tool_schemas():
                             "description": "Novo tamanho (opcional): 'small', 'medium', 'tall', 'large', 'screen'. Omita para manter o atual."
                         }
                     },
-                    "required": ["widget_id", "html"]
+                    "required": ["widget_id", "change_brief"]
                 }
             },
             "layout", "update_html_widget"
@@ -382,7 +464,8 @@ def _load_tool_schemas():
                     "Aplica um tema visual HTML (skin) em um widget media_player ou system_monitor existente. "
                     "O skin renderiza dados reais recebidos via postMessage. "
                     "Use quando o usuário pedir um tema visual diferente (ex: terminal, minimal, dark, roxo, neon). "
-                    "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_html vazio."
+                    "Você NÃO escreve o HTML: descreva o tema em 'skin_brief' — um gerador dedicado cria o skin. "
+                    "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_brief vazio ('')."
                 ),
                 "parameters": {
                     "type": "OBJECT",
@@ -391,18 +474,16 @@ def _load_tool_schemas():
                             "type": "STRING",
                             "description": "ID do widget media_player ou system_monitor. Use '__last_added__' para o widget recém-criado no mesmo turno."
                         },
-                        "skin_html": {
+                        "skin_brief": {
                             "type": "STRING",
                             "description": (
-                                "HTML completo do skin (sem <html>/<head>/<body> — apenas conteúdo com <style> e <script>). "
-                                "Para media_player: window.addEventListener('message', e => { if(e.data?.type==='nexus_media') { const d=e.data.data; /* title,artist,album,playing,position_s,duration_s,volume,thumbnail_b64,ts */ } }). "
-                                "Comandos media: window.parent.postMessage({command:'media.play_pause',args:{}}, '*'). "
-                                "Para system_monitor: window.addEventListener('message', e => { if(e.data?.type==='nexus_sysmon') { const d=e.data.data; /* cpu_percent,ram_used_mb,ram_total_mb,ram_pct,net_sent_mb,net_recv_mb,disk_used_gb,disk_total_gb,display_fields,ts */ } }). "
-                                "Para REMOVER o skin, passe string vazia ''."
+                                "Briefing do tema, em português: direção estética (terminal, minimal, retrô...), "
+                                "cores, tipografia, o que destacar (capa, título, barras) e quais controles mostrar. "
+                                "Seja específico — o gerador não vê a conversa. String vazia '' = remover o skin."
                             )
                         },
                     },
-                    "required": ["widget_id", "skin_html"]
+                    "required": ["widget_id", "skin_brief"]
                 }
             },
             "layout", "apply_skin"
@@ -568,9 +649,11 @@ async def get_action_from_history(
                 log_event('llm_retry', attempt=attempt + 1, reason=reason, model=model, delay_s=1)
                 await asyncio.sleep(1)
                 continue
+            # Mensagem ao usuário SEM internals (modelo/config/exceção) — detalhes já
+            # estão no log/telemetria acima.
             text_response = (
-                "A geração demorou demais e foi cancelada. Tente novamente." if is_timeout
-                else "O modelo de IA falhou. Verifique o modelo configurado nas Configurações e tente de novo."
+                "Isso demorou mais que o normal e eu cancelei. Pode tentar de novo?" if is_timeout
+                else "Não consegui concluir agora — tive um problema ao gerar a resposta. Tente de novo em instantes."
             )
             response = None
             break
@@ -597,7 +680,7 @@ async def get_action_from_history(
                 text_response = None
                 await asyncio.sleep(1)
                 continue
-            text_response = "Não consegui formatar a ação corretamente. Tente reformular o pedido."
+            text_response = "Não consegui montar essa ação direito. Pode reformular o pedido?"
             response = None
             break
 
@@ -628,7 +711,8 @@ async def get_action_from_history(
             log_event('llm_retry', attempt=attempt + 1, reason=finish_reason, model=model, delay_s=1)
             await asyncio.sleep(1)
         else:
-            text_response = f"Não consegui processar essa solicitação. (finish_reason={finish_reason})"
+            # finish_reason fica no log (warning acima) — nunca no chat do usuário.
+            text_response = "Não consegui processar essa solicitação agora. Tente reformular o pedido."
 
     fc_list = []
 
@@ -733,13 +817,14 @@ async def stream_llm_response(
                     logger.info(f"[stream] fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
                     model = _FALLBACK_MODEL
                 continue
+            # Mensagens ao usuário SEM internals — o erro cru já foi logado acima.
             err_str = str(e)
             if is_timeout:
-                yield {"type": "error", "content": "O modelo demorou demais para responder. Tente novamente."}
+                yield {"type": "error", "content": "Isso demorou mais que o normal. Pode tentar de novo?"}
             elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
-                yield {"type": "error", "content": "O modelo Gemini está com alta demanda no momento. Aguarde alguns segundos e tente novamente."}
+                yield {"type": "error", "content": "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente."}
             else:
-                yield {"type": "error", "content": err_str}
+                yield {"type": "error", "content": "Tive um problema inesperado ao gerar a resposta. Tente novamente."}
             return
 
         stream_error: Exception | None = None
@@ -817,7 +902,8 @@ async def stream_llm_response(
             logger.error(f"[stream] erro durante o streaming: {e}")
 
         if stream_error is not None and not (accumulated_text or accumulated_fc) and not leak_detected:
-            yield {"type": "error", "content": str(stream_error)}
+            # Erro cru só no log (logger.error acima) — nunca no chat.
+            yield {"type": "error", "content": "Tive um problema no meio da resposta. Pode tentar de novo?"}
             return
 
         if leak_detected:
@@ -832,7 +918,7 @@ async def stream_llm_response(
                 log_event('llm_retry', reason='TOOL_CODE_LEAK', model=model, delay_s=1)
                 await asyncio.sleep(1)
                 continue
-            yield {"type": "error", "content": "Não consegui formatar a ação corretamente. Tente reformular o pedido."}
+            yield {"type": "error", "content": "Não consegui montar essa ação direito. Pode reformular o pedido?"}
             return
 
         break  # tentativa concluída sem leak — segue pro 'complete'

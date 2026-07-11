@@ -1,4 +1,5 @@
 import copy
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -12,6 +13,7 @@ from widget_models import validate_widget
 from user_profile_store import get_active_profile
 from risk import classify_risk, is_auto_approved
 from command_registry import find_invalid_commands
+from prompts.system_prompt import PROMPT_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +104,7 @@ def _record_llm_call(
         tokens_out=tokens_out,
         user_profile_id=user_profile_id,
         model=model,
+        prompt_version=PROMPT_VERSION,
     )
     log_event(
         'llm_call',
@@ -118,7 +121,139 @@ def _record_llm_call(
         user_profile_id=user_profile_id,
         widget_count=widget_count,
         model=model,
+        prompt_version=PROMPT_VERSION,
     )
+
+
+# Tool calls cujos args carregam um BRIEFING que o estágio 2 converte em HTML.
+_HTML_BRIEF_KEYS = {
+    ('ai_dynamic', 'html_create'),
+    ('layout', 'update_html_widget'),
+    ('layout', 'apply_skin'),
+}
+
+
+async def _expand_html_briefs(
+    fc_list: list[dict],
+    ctx: NexusContext,
+    user_prompt: str | None,
+) -> tuple[list[dict], list[str]]:
+    """
+    ESTÁGIO 2 do pipeline de dois estágios: o orquestrador escreve briefings
+    (brief/change_brief/skin_brief) e esta função os converte em HTML real via
+    llm.generate_widget_html ANTES da execução — layout_ops e plugins continuam
+    recebendo 'html'/'skin_html' como sempre (validação existente intacta).
+
+    Falha de geração = tool call descartada + aviso honesto ao usuário (nunca um
+    widget vazio). Retorna (fc_list expandida, avisos).
+    """
+    if not any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in fc_list):
+        return fc_list, []
+
+    from llm import generate_widget_html  # lazy: evita custo/ciclo no import do módulo
+
+    profile = get_active_profile(ctx.user_profile_state)
+    user_msg = (user_prompt or '').strip()
+    # Se o mesmo turno muda as colunas, o HTML deve ser projetado para o grid FINAL.
+    columns_override = next(
+        (fc['args'].get('columns') for fc in fc_list
+         if fc['plugin'] == 'layout' and fc['action'] == 'change_columns' and fc['args'].get('columns')),
+        None,
+    )
+
+    def _find_widget(widget_id: str | None) -> dict:
+        for w in (ctx.current_layout or {}).get('widgets', []):
+            if w.get('id') == widget_id:
+                return w
+        return {}
+
+    expanded: list[dict] = []
+    warnings: list[str] = []
+
+    for fc in fc_list:
+        key = (fc['plugin'], fc['action'])
+        args = fc['args']
+
+        if key == ('ai_dynamic', 'html_create') and not args.get('html'):
+            brief = (args.get('brief') or '').strip()
+            if not brief:
+                warnings.append('⚠️ Não recebi a descrição do widget — pode pedir de novo?')
+                continue
+            request = (
+                f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+                f"BRIEFING DO WIDGET:\n{brief}\n\n"
+                f"size: {args.get('size', 'large')} | intent: {args.get('intent', 'standard')}\n"
+                "Responda SOMENTE com o HTML completo do widget."
+            )
+            html, tele = await generate_widget_html(
+                request, current_layout=ctx.current_layout, user_profile=profile,
+                columns_override=columns_override, brief_for_examples=f"{user_msg} {brief}",
+            )
+            log_event('html_generation', kind='create', success=bool(html), label=args.get('label'), **tele)
+            if not html:
+                warnings.append('⚠️ Não consegui desenhar o widget agora. Tente de novo em instantes.')
+                continue
+            fc = {**fc, 'args': {**args, 'html': html}}
+
+        elif key == ('layout', 'update_html_widget') and not args.get('html'):
+            brief = (args.get('change_brief') or '').strip()
+            widget = _find_widget(args.get('widget_id'))
+            current_html = widget.get('_dynamic_html') or widget.get('html') or ''
+            description = widget.get('_dynamic_description') or ''
+            size = args.get('size') or widget.get('size') or 'large'
+            request = (
+                f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+                f"MUDANÇAS PEDIDAS:\n{brief or 'Regenere o widget aplicando o pedido do usuário.'}\n\n"
+                f"DESCRIÇÃO ORIGINAL DO WIDGET:\n{description}\n\n"
+                f"size: {size}\n\n"
+                f"HTML ATUAL DO WIDGET:\n{current_html}\n\n"
+                "Regenere o HTML COMPLETO aplicando as mudanças e preservando o que não foi "
+                "pedido para mudar. Responda SOMENTE com o HTML."
+            )
+            html, tele = await generate_widget_html(
+                request, current_layout=ctx.current_layout, user_profile=profile,
+                columns_override=columns_override,
+                brief_for_examples=f"{user_msg} {brief} {description}",
+            )
+            log_event('html_generation', kind='update', success=bool(html), label=widget.get('label'), **tele)
+            if not html:
+                warnings.append('⚠️ Não consegui regenerar o widget agora. Tente de novo em instantes.')
+                continue
+            new_args = {k: v for k, v in args.items() if k != 'change_brief'}
+            fc = {**fc, 'args': {**new_args, 'html': html}}
+
+        elif key == ('layout', 'apply_skin') and 'skin_html' not in args:
+            brief = (args.get('skin_brief') or '').strip()
+            new_args = {k: v for k, v in args.items() if k != 'skin_brief'}
+            if not brief or brief.lower() in ('remover', 'remove', 'nativo', 'padrão', 'padrao'):
+                # Remoção de skin: não precisa de geração — string vazia volta ao nativo.
+                fc = {**fc, 'args': {**new_args, 'skin_html': ''}}
+            else:
+                widget = _find_widget(args.get('widget_id'))
+                wtype = widget.get('type') or 'media_player'
+                channel = 'nexus_media' if wtype == 'media_player' else 'nexus_sysmon'
+                request = (
+                    f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
+                    f"Crie um SKIN (tema visual) para um widget {wtype} — siga a seção SKINS do "
+                    f"guia: receba os dados reais via postMessage '{channel}' e monte o visual "
+                    "sobre eles.\n\n"
+                    f"BRIEFING DO TEMA:\n{brief}\n\n"
+                    f"size do widget: {widget.get('size') or 'large'}\n"
+                    "Responda SOMENTE com o HTML completo do skin."
+                )
+                html, tele = await generate_widget_html(
+                    request, current_layout=ctx.current_layout, user_profile=profile,
+                    columns_override=columns_override, brief_for_examples=f"{user_msg} {brief}",
+                )
+                log_event('html_generation', kind='skin', success=bool(html), label=widget.get('label'), **tele)
+                if not html:
+                    warnings.append('⚠️ Não consegui desenhar o tema agora. Tente de novo em instantes.')
+                    continue
+                fc = {**fc, 'args': {**new_args, 'skin_html': html}}
+
+        expanded.append(fc)
+
+    return expanded, warnings
 
 
 @dataclass
@@ -396,12 +531,15 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         )
         return {'status': 'success', 'text_response': text_response}
 
+    # 1b. ESTÁGIO 2 — converte briefings de HTML em HTML real antes da execução
+    fc_list, expand_warnings = await _expand_html_briefs(fc_list, ctx, _latest_user_prompt(history))
+
     # 2. Executa todos os function calls
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
     exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
-    # 3. Monta o texto final (resposta do LLM + warnings/erros acumulados no loop)
-    all_text_parts = [text_response] + exec_result.text_additions
+    # 3. Monta o texto final (resposta do LLM + warnings/erros acumulados no pipeline)
+    all_text_parts = [text_response] + expand_warnings + exec_result.text_additions
     full_text = '\n'.join(p for p in all_text_parts if p).strip() or None
 
     # 4. Monta o payload de resposta
@@ -459,6 +597,49 @@ def _sse(event_type: str, data: dict) -> str:
     return f"data: {json.dumps({'type': event_type, **data})}\n\n"
 
 
+# ---------------------------------------------------------------------------
+# Voz do sistema no streaming — em vez do fixo "Analisando solicitação...", o
+# estado de espera reflete o que o usuário pediu (sem custo de LLM).
+# ---------------------------------------------------------------------------
+
+_THINKING_HINTS: list[tuple[set[str], str]] = [
+    ({'clima', 'tempo', 'temperatura', 'previsao', 'previsão'}, 'Consultando o clima...'),
+    ({'timer', 'cronometro', 'cronômetro', 'pomodoro'}, 'Preparando seu timer...'),
+    ({'lembrete', 'lembra', 'lembrar', 'remedio', 'remédio'}, 'Configurando o lembrete...'),
+    ({'deck', 'botao', 'botão', 'botoes', 'botões', 'atalho', 'atalhos'}, 'Montando seu deck...'),
+    ({'musica', 'música', 'midia', 'mídia', 'spotify', 'player', 'volume', 'som'}, 'Cuidando da sua mídia...'),
+    ({'cpu', 'ram', 'memoria', 'memória', 'sistema', 'monitor'}, 'Lendo o sistema...'),
+    ({'bitcoin', 'cotacao', 'cotação', 'dolar', 'dólar', 'euro', 'preco', 'preço', 'moeda'}, 'Buscando a cotação...'),
+    ({'move', 'mover', 'troca', 'trocar', 'remove', 'remover', 'organiza', 'reorganiza',
+      'colunas', 'desfaz', 'desfazer', 'tamanho'}, 'Reorganizando o painel...'),
+    ({'widget', 'html', 'relogio', 'relógio', 'calendario', 'calendário', 'jogo',
+      'desenha', 'bonito', 'bonita', 'tema', 'skin'}, 'Desenhando o widget...'),
+]
+
+_PLUGIN_LABELS = {
+    'timer': 'Criando o timer',
+    'pomodoro': 'Montando o pomodoro',
+    'reminder': 'Configurando o lembrete',
+    'weather': 'Consultando o clima',
+    'http_monitor': 'Ligando o monitoramento',
+    'media': 'Conectando sua mídia',
+    'system_stats': 'Lendo o sistema',
+    'controls': 'Montando o deck',
+    'ai_dynamic': 'Desenhando o widget',
+    'layout': 'Reorganizando o painel',
+    'app': 'Preparando o atalho',
+    'system': 'Preparando a ação',
+}
+
+
+def _thinking_message(user_msg: str | None) -> str:
+    tokens = set(re.findall(r'\w+', (user_msg or '').lower()))
+    for keywords, msg in _THINKING_HINTS:
+        if tokens & keywords:
+            return msg
+    return 'Pensando no seu painel...'
+
+
 async def stream_chat_request(history: list[dict], ctx: NexusContext):
     """
     Async generator que produz eventos SSE para o endpoint /api/chat/stream.
@@ -470,7 +651,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
       complete  — payload final (mesmo formato do /api/chat)
       error     — mensagem de erro
     """
-    yield _sse("thinking", {"content": "Analisando solicitação..."})
+    yield _sse("thinking", {"content": _thinking_message(_latest_user_prompt(history))})
 
     accumulated_text = ""
     action_data: dict | None = None
@@ -537,16 +718,26 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
         yield _sse("complete", {"result": {"status": "success", "text_response": text_response}})
         return
 
-    # 2. Sinaliza quais plugins estão sendo executados
+    # 2. Sinaliza quais plugins estão sendo executados (label = frase humana p/ a UI)
     for fc in fc_list:
-        yield _sse("tool_call", {"plugin": fc["plugin"], "action": fc["action"]})
+        yield _sse("tool_call", {
+            "plugin": fc["plugin"],
+            "action": fc["action"],
+            "label": _PLUGIN_LABELS.get(fc["plugin"], 'Trabalhando nisso'),
+        })
+
+    # 2b. ESTÁGIO 2 — converte briefings de HTML em HTML real (pode levar segundos;
+    # avisa a UI antes para o usuário não achar que travou)
+    if any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in fc_list):
+        yield _sse("thinking", {"content": "Desenhando o widget..."})
+    fc_list, expand_warnings = await _expand_html_briefs(fc_list, ctx, _latest_user_prompt(history))
 
     # 3. Executa os function calls (mesma lógica do process_chat_request)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
     exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
     # 4. Monta o payload final
-    all_text_parts = ([accumulated_text] if accumulated_text else []) + exec_result.text_additions
+    all_text_parts = ([accumulated_text] if accumulated_text else []) + expand_warnings + exec_result.text_additions
     full_text = "\n".join(p for p in all_text_parts if p).strip() or None
 
     result_payload: dict = {

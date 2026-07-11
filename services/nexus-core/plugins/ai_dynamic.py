@@ -70,30 +70,23 @@ class AiDynamicPlugin(BasePlugin):
                 "Cria um widget HTML/CSS/JS completamente customizado e visualmente rico. "
                 "Use quando o usuário pedir um widget bonito, visual ou que nenhum tipo existente cobre "
                 "(calendário, relógio analógico, contador animado, gráfico de barras, progresso circular, etc.). "
-                "O HTML roda em iframe isolado (sandbox) — sem acesso ao sistema de arquivos ou rede. "
-                "Para BOTÕES DE CONTROLE prefira controls_deck_create (deck nativo). Se mesmo assim "
-                "enviar comandos daqui, use window.parent.postMessage({command:'<comando REAL de "
-                "AVAILABLE COMMANDS>', args:{}}, '*') — 'ns.action' é só placeholder e NÃO executa nada. "
-                "OBRIGATÓRIO: use SOMENTE as CSS variables do Nexus design system para visual consistente. "
+                "Você NÃO escreve o HTML: descreva o widget no campo 'brief' — um gerador dedicado "
+                "transforma o briefing em HTML (iframe sandbox, sem rede/filesystem). "
+                "Para BOTÕES DE CONTROLE prefira controls_deck_create (deck nativo). "
                 "NÃO use para mostrar temperatura (use weather), preços (use http_monitor), stats (use system_stats) ou timers (use timer)."
             ),
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
-                    "html": {
+                    "brief": {
                         "type": "STRING",
                         "description": (
-                            "HTML completo do widget (sem <html>, <head> ou <body> — apenas o conteúdo). "
-                            "REGRAS DE DESIGN OBRIGATÓRIAS: "
-                            "Usar SOMENTE estas CSS variables: --bg, --surface-1, --surface-2, --surface-3, "
-                            "--border, --text-primary, --text-secondary, --text-tertiary, --text-disabled, "
-                            "--accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green. "
-                            "font-family: var(--font-sans) para texto, var(--font-mono) para números. "
-                            "border-radius: 12px para containers, 8px para elementos menores. "
-                            "SEMPRE iniciar CSS com: body { margin: 0; background: var(--bg); "
-                            "color: var(--text-primary); font-family: var(--font-sans); overflow: hidden; }. "
-                            "Sem imagens externas, sem fetch(), sem XMLHttpRequest. "
-                            "Dados dinâmicos simples (hora, data) podem usar setInterval + JS puro."
+                            "Briefing COMPLETO do widget, em português (NÃO escreva HTML aqui): "
+                            "o que o widget mostra; dados/textos EXATOS (títulos, itens, valores, datas); "
+                            "interações (cliques, checkboxes, estados, o que acontece em cada ação); "
+                            "direção estética sugerida (ex: terminal, minimal, retrô, elegante); "
+                            "quantidade de itens/elementos. O gerador NÃO vê a conversa — "
+                            "briefing incompleto = widget incompleto."
                         ),
                     },
                     "label": {
@@ -107,13 +100,14 @@ class AiDynamicPlugin(BasePlugin):
                     "size": {
                         "type": "STRING",
                         "description": (
-                            "Tamanho do iframe (ESCOLHA ANTES de escrever o HTML). "
+                            "Tamanho do iframe (ESCOLHA ANTES de escrever o HTML — os px reais de "
+                            "cada size para o grid atual estão em ACTUAL WIDGET DIMENSIONS). "
                             "PADRÃO: 'large' para a maioria dos widgets ricos. "
-                            "'small'=386×120px (1 elemento simples), "
-                            "'medium'=780×120px (APENAS barra/texto horizontal de 1 linha — nunca use para listas ou múltiplos itens), "
-                            "'tall'=386×248px (lista vertical compacta), "
-                            "'large'=780×248px (padrão: hábitos, calendário, relógio, jogos, qualquer widget com mais de 1 linha), "
-                            "'screen'=780×504px (tela cheia: kanban, dashboard). "
+                            "'small' (1 elemento simples), "
+                            "'medium' (APENAS barra/texto horizontal de 1 linha — nunca use para listas ou múltiplos itens), "
+                            "'tall' (lista vertical compacta), "
+                            "'large' (padrão: hábitos, calendário, relógio, jogos, qualquer widget com mais de 1 linha), "
+                            "'screen' (tela cheia: kanban, dashboard). "
                             "NUNCA use 'medium' se o widget empilha elementos verticalmente — ficará cortado. "
                             "NOTA: o backend pode AUMENTAR este size automaticamente para garantir o mínimo do 'intent'. "
                             "Você não pode escolher size MENOR do que o intent exige."
@@ -127,12 +121,12 @@ class AiDynamicPlugin(BasePlugin):
                             "Valores permitidos: "
                             "'compact' (info de 1 número/status — força mínimo 'small'), "
                             "'standard' (widget rico padrão como calendário, jogos, hábitos — força mínimo 'large'; ESTE É O DEFAULT), "
-                            "'immersive' (educacional/explicativo/dashboard completo — força mínimo 'screen' tela cheia). "
-                            "GATILHOS para 'immersive': pedidos como 'ensinar X', 'explicar como funciona X', "
-                            "'para minha turma/aula', 'tutorial', 'diagrama de Y', 'fluxograma', 'demonstrar visualmente', "
-                            "'visualizar X completo', 'dashboard completo', 'kanban grande'. "
+                            "'immersive' (precisa da tela inteira — força mínimo 'screen'). "
+                            "GATILHOS para 'immersive': 'dashboard completo', 'board de status', 'kanban', "
+                            "'tela cheia', 'modo foco num único widget', 'visualizar X completo', "
+                            "'demonstrar/explicar visualmente', 'tutorial', 'diagrama/fluxograma'. "
                             "Quando usar 'immersive', você TAMBÉM deve chamar layout_change_columns(4) se não estiver "
-                            "em 4 colunas, e perguntar ao usuário sobre widgets existentes (ver SIZE MANAGEMENT RULES)."
+                            "em 4 colunas, e perguntar ao usuário sobre widgets existentes (ver TAMANHOS E GRID)."
                         ),
                     },
                     "intent_reason": {
@@ -166,7 +160,7 @@ class AiDynamicPlugin(BasePlugin):
                         },
                     },
                 },
-                "required": ["html", "label", "description", "intent"],
+                "required": ["brief", "label", "description", "intent"],
             },
         }
 
