@@ -390,7 +390,9 @@ interface ConfigUpdatePayload { version: string, layout: DeviceLayout }
 ```json
 Request:  { "history": [{ "role": "user|model", "content": "..." }] }
 Response: {
-  "text_response": "...",          // mensagem de texto do LLM (opcional)
+  "text_response": "...",          // mensagem de texto do LLM (opcional) — só a voz do assistente
+  "warnings": ["..."],             // avisos de sistema (opcional) — o desktop renderiza como nota
+                                   // discreta (variant 'warning'), separada da bolha do assistente
   "generated_widget": {...},       // widget singular (opcional)
   "generated_widgets": [...],      // múltiplos widgets (opcional)
   "resulting_layout": {...},       // layout completo após operação

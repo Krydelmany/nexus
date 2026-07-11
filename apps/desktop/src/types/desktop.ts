@@ -21,7 +21,7 @@ export type PendingWidget = {
   astAnalysis?: AstAnalysis
 }
 
-export type ChatMessageVariant = 'success' | 'error' | 'info' | 'muted'
+export type ChatMessageVariant = 'success' | 'error' | 'warning' | 'info' | 'muted'
 
 export type ChatMessage = {
   role: 'user' | 'model'

@@ -83,6 +83,7 @@ function buildRestoredHistory(session: StoredSession): ChatMessage[] {
 interface ChatResponseData {
   error?: string
   text_response?: string
+  warnings?: string[]  // avisos de sistema (voz separada da resposta do assistente)
   generated_widget?: Widget
   generated_widgets?: Widget[]
   resulting_layout?: ConfigUpdatePayload
@@ -211,6 +212,19 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     })
   }
 
+  // Avisos de sistema chegam separados do texto do assistente (data.warnings) e viram
+  // notas discretas no chat. Ficam SEM `type` de propósito: assim continuam no
+  // histórico enviado ao LLM (cleanHistory filtra type==='system'), preservando a
+  // coerência da conversa — o modelo precisa saber que um botão foi ignorado, etc.
+  const pushWarnings = (data: ChatResponseData) => {
+    const warnings = data.warnings ?? []
+    if (warnings.length === 0) return
+    setChatHistory(prev => [
+      ...prev,
+      ...warnings.map(w => ({ role: 'model' as const, content: w, variant: 'warning' as const })),
+    ])
+  }
+
   // Processa o payload completo do evento 'complete'
   // textAlreadyShown=true quando o texto foi exibido via streaming — evita mensagem duplicada
   const processCompletePayload = async (data: ChatResponseData, textAlreadyShown = false) => {
@@ -238,6 +252,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       if (data.text_response && !textAlreadyShown) {
         pushUniqueModelMsg(data.text_response)
       }
+      pushWarnings(data)
       return
     }
 
@@ -341,6 +356,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         }),
       }, ...prev])
     }
+
+    pushWarnings(data)
   }
 
   // textOverride: envia um prompt direto (ex: dropdown da tela vazia), sem passar pelo input

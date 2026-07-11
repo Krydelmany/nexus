@@ -177,7 +177,7 @@ async def _expand_html_briefs(
         if key == ('ai_dynamic', 'html_create') and not args.get('html'):
             brief = (args.get('brief') or '').strip()
             if not brief:
-                warnings.append('⚠️ Não recebi a descrição do widget — pode pedir de novo?')
+                warnings.append('Não recebi a descrição do widget — pode pedir de novo?')
                 continue
             request = (
                 f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
@@ -191,7 +191,7 @@ async def _expand_html_briefs(
             )
             log_event('html_generation', kind='create', success=bool(html), label=args.get('label'), **tele)
             if not html:
-                warnings.append('⚠️ Não consegui desenhar o widget agora. Tente de novo em instantes.')
+                warnings.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
                 continue
             fc = {**fc, 'args': {**args, 'html': html}}
 
@@ -217,7 +217,7 @@ async def _expand_html_briefs(
             )
             log_event('html_generation', kind='update', success=bool(html), label=widget.get('label'), **tele)
             if not html:
-                warnings.append('⚠️ Não consegui regenerar o widget agora. Tente de novo em instantes.')
+                warnings.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
                 continue
             new_args = {k: v for k, v in args.items() if k != 'change_brief'}
             fc = {**fc, 'args': {**new_args, 'html': html}}
@@ -247,7 +247,7 @@ async def _expand_html_briefs(
                 )
                 log_event('html_generation', kind='skin', success=bool(html), label=widget.get('label'), **tele)
                 if not html:
-                    warnings.append('⚠️ Não consegui desenhar o tema agora. Tente de novo em instantes.')
+                    warnings.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
                     continue
                 fc = {**fc, 'args': {**new_args, 'skin_html': html}}
 
@@ -327,7 +327,7 @@ async def _execute_function_calls(
                                 'widget_id_b': last_id if args.get('widget_id_b') == '__last_added__' else args['widget_id_b'],
                             }
                     else:
-                        result.text_additions.append('⚠️ Nenhum widget foi adicionado para reposicionar.')
+                        result.text_additions.append('Nenhum widget foi adicionado para reposicionar.')
                         result.ops_log.append(_ops_log_entry(
                             action, args, 'skipped',
                             summary='__last_added__ sem widget anterior',
@@ -346,7 +346,7 @@ async def _execute_function_calls(
                 op_result = apply_layout_operation(action, args, layout=result.working_layout)
 
             if op_result['status'] == 'error':
-                result.text_additions.append(f"⚠️ {op_result['message']}")
+                result.text_additions.append(f"{op_result['message']}")
                 result.ops_log.append(_ops_log_entry(action, args, 'error', error=op_result.get('message')))
             else:
                 new_layout = op_result['resulting_layout']['layout']
@@ -366,7 +366,7 @@ async def _execute_function_calls(
 
                 if bad_cmds:
                     msg = f"Patch rejeitado — botão(ões) com comando inválido/ausente: {', '.join(bad_cmds)}."
-                    result.text_additions.append(f"⚠️ {msg}")
+                    result.text_additions.append(f"{msg}")
                     result.ops_log.append(_ops_log_entry(action, args, 'error', error=msg))
                 else:
                     result.working_layout = new_layout
@@ -413,13 +413,13 @@ async def _execute_function_calls(
         if plugin_result.get('status') == 'error':
             error_msg = plugin_result.get('message', 'Plugin execution failed.')
             ctx.logger.warning(f'Plugin {namespace} returned error: {error_msg}')
-            result.text_additions.append(f'⚠️ {error_msg}')
+            result.text_additions.append(f'{error_msg}')
             result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error=error_msg))
             continue
 
         # Aviso não-fatal do plugin (ex: HTML com comandos mortos) — surfaça ao usuário.
         if plugin_result.get('warning'):
-            result.text_additions.append(f"⚠️ {plugin_result['warning']}")
+            result.text_additions.append(f"{plugin_result['warning']}")
 
         new_widgets = plugin_result.get('widgets') or (
             [plugin_result['widget']] if plugin_result.get('widget') else []
@@ -434,7 +434,7 @@ async def _execute_function_calls(
                     validate_widget(w, origin=f'{namespace}.{action}')
                 except ValueError as exc:
                     ctx.logger.error(f'validate_widget falhou: {exc}')
-                    result.text_additions.append(f'⚠️ Plugin {namespace} retornou widget inválido.')
+                    result.text_additions.append(f'Plugin {namespace} retornou widget inválido.')
                     continue
                 # Validação de fronteira: botões não podem apontar para comandos inexistentes
                 # (defesa em profundidade — o plugin controls já valida, mas qualquer
@@ -443,7 +443,7 @@ async def _execute_function_calls(
                 if bad_cmds:
                     ctx.logger.warning(f'Widget com comandos inexistentes {bad_cmds} — descartado ({namespace}.{action})')
                     result.text_additions.append(
-                        f"⚠️ Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
+                        f"Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
                     )
                     continue
                 valid_widgets.append(w)
@@ -538,16 +538,19 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
     exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
-    # 3. Monta o texto final (resposta do LLM + warnings/erros acumulados no pipeline)
-    all_text_parts = [text_response] + expand_warnings + exec_result.text_additions
-    full_text = '\n'.join(p for p in all_text_parts if p).strip() or None
+    # 3. Voz do assistente e avisos de sistema seguem SEPARADOS: text_response é só
+    # o texto do LLM; warnings vão em campo próprio — o desktop renderiza como nota
+    # discreta fora da bolha do assistente (não misturar as duas vozes).
+    warnings = expand_warnings + exec_result.text_additions
 
     # 4. Monta o payload de resposta
     result_payload: dict = {
         'status': 'success',
-        'text_response': full_text,
+        'text_response': (text_response or '').strip() or None,
         **exec_result.extra_payload,
     }
+    if warnings:
+        result_payload['warnings'] = warnings
 
     # 5. Adiciona layout resultante e decisão de aprovação (apenas se houve operações)
     auto_approve: bool | None = None
@@ -736,15 +739,17 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
     exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
 
-    # 4. Monta o payload final
-    all_text_parts = ([accumulated_text] if accumulated_text else []) + expand_warnings + exec_result.text_additions
-    full_text = "\n".join(p for p in all_text_parts if p).strip() or None
+    # 4. Monta o payload final — voz do LLM e avisos de sistema em campos separados
+    # (o desktop renderiza warnings como nota discreta, fora da bolha do assistente)
+    warnings = expand_warnings + exec_result.text_additions
 
     result_payload: dict = {
         "status": "success",
-        "text_response": full_text,
+        "text_response": (accumulated_text or "").strip() or None,
         **exec_result.extra_payload,
     }
+    if warnings:
+        result_payload["warnings"] = warnings
 
     auto_approve: bool | None = None
     risk_level_str: str | None = None
