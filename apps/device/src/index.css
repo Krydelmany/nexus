@@ -19,8 +19,10 @@
   --text-disabled: #4a4a52;
 
   --accent: #7c6ef0;
-  --accent-subtle: rgba(124, 110, 240, 0.08);
-  --accent-glow: rgba(124, 110, 240, 0.15);
+  /* Derivados via color-mix: quando o tema do perfil sobrescreve --accent,
+     subtle/glow acompanham automaticamente (nada fica preso no violeta base). */
+  --accent-subtle: color-mix(in srgb, var(--accent) 8%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 15%, transparent);
 
   --timer-orange: #F59E0B;
   --cpu-blue: #3B82F6;

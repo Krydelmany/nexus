@@ -145,6 +145,10 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
   const isEmpty = !layout || layout.widgets.length === 0
   const showEmptyState = isEmpty && !exiting && !pendingWidget
 
+  // Acento com transparência derivado do token — o tema do perfil ativo (que
+  // sobrescreve --accent) passa a valer também no empty state, sem cor fixa.
+  const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${pct}%, transparent)`
+
   return (
     // theme: overrides de CSS vars do perfil ativo aplicados ao root — cascateiam para
     // todos os widgets NATIVOS via var(). (Widgets HTML em iframe recebem por injeção própria.)
@@ -191,38 +195,38 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
                     fontSize: 13,
                     fontWeight: 500,
                     color: 'var(--text-primary)',
-                    background: 'linear-gradient(135deg, rgba(124, 110, 240, 0.12) 0%, rgba(124, 110, 240, 0.04) 100%)',
-                    border: '1px solid rgba(124, 110, 240, 0.15)',
+                    background: `linear-gradient(135deg, ${accentMix(12)} 0%, ${accentMix(4)} 100%)`,
+                    border: `1px solid ${accentMix(15)}`,
                     borderRadius: 12,
                     padding: '12px 28px',
                     cursor: 'pointer',
                     letterSpacing: '0.02em',
                     backdropFilter: 'blur(8px)',
                     WebkitBackdropFilter: 'blur(8px)',
-                    boxShadow: '0 0 20px rgba(124, 110, 240, 0.06), inset 0 1px 0 rgba(255,255,255,0.04)',
+                    boxShadow: `0 0 20px ${accentMix(6)}, inset 0 1px 0 rgba(255,255,255,0.04)`,
                     transition: 'all 200ms ease',
                     position: 'relative',
                     overflow: 'hidden',
                   }}
                   onMouseEnter={e => {
-                    e.currentTarget.style.background = 'linear-gradient(135deg, rgba(124, 110, 240, 0.2) 0%, rgba(124, 110, 240, 0.08) 100%)'
-                    e.currentTarget.style.borderColor = 'rgba(124, 110, 240, 0.3)'
-                    e.currentTarget.style.boxShadow = '0 0 30px rgba(124, 110, 240, 0.12), inset 0 1px 0 rgba(255,255,255,0.06)'
+                    e.currentTarget.style.background = `linear-gradient(135deg, ${accentMix(20)} 0%, ${accentMix(8)} 100%)`
+                    e.currentTarget.style.borderColor = accentMix(30)
+                    e.currentTarget.style.boxShadow = `0 0 30px ${accentMix(12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
                     e.currentTarget.style.transform = 'translateY(-1px)'
                   }}
                   onMouseLeave={e => {
-                    e.currentTarget.style.background = 'linear-gradient(135deg, rgba(124, 110, 240, 0.12) 0%, rgba(124, 110, 240, 0.04) 100%)'
-                    e.currentTarget.style.borderColor = 'rgba(124, 110, 240, 0.15)'
-                    e.currentTarget.style.boxShadow = '0 0 20px rgba(124, 110, 240, 0.06), inset 0 1px 0 rgba(255,255,255,0.04)'
+                    e.currentTarget.style.background = `linear-gradient(135deg, ${accentMix(12)} 0%, ${accentMix(4)} 100%)`
+                    e.currentTarget.style.borderColor = accentMix(15)
+                    e.currentTarget.style.boxShadow = `0 0 20px ${accentMix(6)}, inset 0 1px 0 rgba(255,255,255,0.04)`
                     e.currentTarget.style.transform = 'translateY(0)'
                   }}
                   onMouseDown={e => {
                     e.currentTarget.style.transform = 'translateY(1px) scale(0.98)'
-                    e.currentTarget.style.boxShadow = '0 0 10px rgba(124, 110, 240, 0.04), inset 0 2px 4px rgba(0,0,0,0.3)'
+                    e.currentTarget.style.boxShadow = `0 0 10px ${accentMix(4)}, inset 0 2px 4px rgba(0,0,0,0.3)`
                   }}
                   onMouseUp={e => {
                     e.currentTarget.style.transform = 'translateY(-1px)'
-                    e.currentTarget.style.boxShadow = '0 0 30px rgba(124, 110, 240, 0.12), inset 0 1px 0 rgba(255,255,255,0.06)'
+                    e.currentTarget.style.boxShadow = `0 0 30px ${accentMix(12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
                   }}
                 >
                   {/* External link icon */}

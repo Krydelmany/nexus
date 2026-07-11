@@ -128,7 +128,7 @@ export function DeviceConfigModal({ widget, onSave, onClose }: Props) {
                 style={{
                   height: 48, borderRadius: 10,
                   border: `1px solid ${values[field.key] ? 'var(--accent)' : 'var(--border)'}`,
-                  background: values[field.key] ? 'rgba(124,110,240,0.2)' : 'var(--surface-2)',
+                  background: values[field.key] ? 'color-mix(in srgb, var(--accent) 20%, transparent)' : 'var(--surface-2)',
                   color: values[field.key] ? 'var(--accent)' : 'var(--text-tertiary)',
                   fontSize: 14, fontWeight: 500, cursor: 'pointer', width: '100%',
                 }}
