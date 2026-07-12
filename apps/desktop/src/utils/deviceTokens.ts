@@ -28,9 +28,9 @@ const DEVICE_TOKENS: Record<string, string> = {
   '--text-tertiary': '#6b6b73',
   '--text-disabled': '#4a4a52',
 
-  '--accent': '#7c6ef0',
-  '--accent-subtle': 'rgba(124, 110, 240, 0.08)',
-  '--accent-glow': 'rgba(124, 110, 240, 0.15)',
+  '--accent': '#0A84FF',
+  '--accent-subtle': 'rgba(10, 132, 255, 0.08)',
+  '--accent-glow': 'rgba(10, 132, 255, 0.15)',
 
   '--timer-orange': '#F59E0B',
   '--cpu-blue': '#3B82F6',

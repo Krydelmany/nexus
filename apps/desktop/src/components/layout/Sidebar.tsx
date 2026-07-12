@@ -221,11 +221,17 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
   )
 }
 
+// iOS em destaque; Mono disponível mas recolhido (não polui a Sidebar).
+const PRIMARY_THEME_KEYS: ThemeKey[] = ['dark-ios', 'light-ios']
+const ALT_THEME_KEYS: ThemeKey[] = ['dark-mono', 'light-mono']
+
 export function Sidebar({ active, setActive, connected, activeProfile, onOpenProfile }: SidebarProps) {
   const { T, themeKey, setThemeKey } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [collapseHovered, setCollapseHovered] = useState(false)
   const [footerHovered, setFooterHovered] = useState<string | null>(null)
+  // Começa aberto só se o tema ativo for um dos alternativos (não esconder a seleção atual)
+  const [showAltThemes, setShowAltThemes] = useState<boolean>(() => ALT_THEME_KEYS.includes(themeKey))
 
   return (
     <div style={{
@@ -346,7 +352,8 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         </div>
 
 
-        {/* Theme switcher */}
+        {/* Theme switcher — iOS é o padrão em destaque; Mono fica recolhido
+            atrás do toggle "alternativos" para não poluir a Sidebar */}
         <div style={{ padding: collapsed ? '12px 0 4px' : '12px 8px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           {!collapsed && (
             <div style={{
@@ -363,17 +370,50 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
             </div>
           )}
           <div style={{ display: 'grid', gridTemplateColumns: collapsed ? '1fr' : '1fr 1fr', gap: 4, width: '100%' }}>
-            {(Object.entries(THEMES) as [ThemeKey, Theme][]).map(([key, theme]) => (
+            {PRIMARY_THEME_KEYS.map(key => (
               <ThemeButton
                 key={key}
                 themeKey={themeKey}
                 themeId={key}
-                theme={theme}
+                theme={THEMES[key]}
                 collapsed={collapsed}
                 onClick={() => setThemeKey(key)}
               />
             ))}
           </div>
+          {!collapsed && (
+            <button
+              onClick={() => setShowAltThemes(v => !v)}
+              style={{
+                marginTop: 4,
+                padding: '2px 4px',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: T.mono,
+                fontSize: 8,
+                color: T.t4,
+                letterSpacing: '0.08em',
+                alignSelf: 'flex-start',
+              }}
+            >
+              {showAltThemes ? '− alternativos' : '+ alternativos'}
+            </button>
+          )}
+          {showAltThemes && (
+            <div style={{ display: 'grid', gridTemplateColumns: collapsed ? '1fr' : '1fr 1fr', gap: 4, width: '100%', marginTop: collapsed ? 4 : 2 }}>
+              {ALT_THEME_KEYS.map(key => (
+                <ThemeButton
+                  key={key}
+                  themeKey={themeKey}
+                  themeId={key}
+                  theme={THEMES[key]}
+                  collapsed={collapsed}
+                  onClick={() => setThemeKey(key)}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Collapse toggle */}

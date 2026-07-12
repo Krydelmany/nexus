@@ -39,9 +39,10 @@ def derive_theme_tokens(profile: dict | None) -> dict[str, str]:
             "--text-disabled": "#8c8c96",
             "--border": "#5a5a64",
         })
-    # Baixa visão: fundo preto puro + acento mais vívido (contraste máximo) e fontes gigantes.
+    # Baixa visão: fundo preto puro + acento mais claro/vívido (contraste máximo sobre
+    # preto — variante light do azul iOS base) e fontes gigantes.
     if visual == "low_vision":
-        tokens.update({"--bg": "#000000", "--accent": "#9d8cff", "--ui-scale": "1.3"})
+        tokens.update({"--bg": "#000000", "--accent": "#5ac8fa", "--ui-scale": "1.3"})
 
     # Criança ou estilo divertido: paleta mais vibrante/saturada.
     if age == "child" or style == "playful":

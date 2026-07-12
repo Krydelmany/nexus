@@ -114,7 +114,7 @@ Antes do CSS, escolha UMA direção e execute com precisão:
 PROIBIDO por padrão (clichês que igualam todos os widgets):
 - text-shadow neon em números como default — só em tema cyber/neon explícito
 - linear-gradient de --surface-1 + accent a ≤5% de opacidade (só sujeira visual)
-- Roxo (--accent) como única cor de destaque independente do tema
+- A cor de acento padrão (--accent) como única cor de destaque independente do tema
 - Inter como única fonte (já é a global — zero personalidade adicional)
 - UPPERCASE com letter-spacing em todos os labels indiscriminadamente
 - Um emoji diferente por botão/item — emoji é exceção de ênfase, não sistema de ícones

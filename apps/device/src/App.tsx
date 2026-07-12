@@ -9,7 +9,7 @@ import type { HtmlWidget } from 'shared-types'
 const FS_CSS_VARS = `
   --bg: #0c0c0e; --surface-1: #1a1a1d; --surface-2: #232326; --surface-3: #2d2d31;
   --border: #2d2d31; --text-primary: #ececef; --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73; --text-disabled: #4a4a52; --accent: #7c6ef0;
+  --text-tertiary: #6b6b73; --text-disabled: #4a4a52; --accent: #0A84FF;
   --success: #22C55E; --error: #EF4444;
   --font-sans: 'Inter', sans-serif; --font-mono: 'JetBrains Mono', monospace;
 `

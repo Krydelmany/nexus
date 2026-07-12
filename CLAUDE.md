@@ -468,7 +468,7 @@ Response: { "status": "ok", ... }
 ### `POST /api/user_profile/preview_theme`
 ```json
 Request:  { "age_range": "elderly", "visual_needs": "low_vision", "tech_familiarity": "low", "interaction_style": "minimal" }
-Response: { "status": "ok", "tokens": { "--bg": "#000000", "--accent": "#9d8cff", "--ui-scale": "1.3", ... } }
+Response: { "status": "ok", "tokens": { "--bg": "#000000", "--accent": "#5ac8fa", "--ui-scale": "1.3", ... } }
 // Tokens que ESTE perfil aplicaria no device (fonte única: profile_theme.derive_theme_tokens).
 // Usado pelo preview ao vivo do modal de perfis; não persiste nada. Perfil neutro → tokens {}.
 ```

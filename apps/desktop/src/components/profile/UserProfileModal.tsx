@@ -586,7 +586,7 @@ const DEVICE_DEFAULTS: Record<string, string> = {
   '--surface-3': '#2d2d31',
   '--text-primary': '#ececef',
   '--text-tertiary': '#6b6b73',
-  '--accent': '#7c6ef0',
+  '--accent': '#0A84FF',
   '--timer-orange': '#F59E0B',
 }
 

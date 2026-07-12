@@ -30,7 +30,7 @@ export const SKIN_CSS_VARS = `
   --text-secondary: #a0a0a8;
   --text-tertiary: #6b6b73;
   --text-disabled: #4a4a52;
-  --accent: #7c6ef0;
+  --accent: #0A84FF;
   --stat-cyan: #22D3EE;
   --sysmon-accent: var(--stat-cyan);
   --success: #22C55E;

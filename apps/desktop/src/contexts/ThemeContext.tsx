@@ -12,9 +12,27 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
+// iOS é o tema padrão; Mono fica como alternativo (recolhido no seletor da Sidebar).
+const DEFAULT_THEME: ThemeKey = 'dark-ios'
+const STORAGE_KEY = 'nexus_theme_v1'
+
+function loadThemeKey(): ThemeKey {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved && saved in THEMES) return saved as ThemeKey
+  } catch { /* localStorage indisponível — usa o padrão */ }
+  return DEFAULT_THEME
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [themeKey, setThemeKey] = useState<ThemeKey>('dark-mono')
+  const [themeKey, setThemeKeyState] = useState<ThemeKey>(loadThemeKey)
   const T = THEMES[themeKey]
+
+  const setThemeKey = (k: ThemeKey) => {
+    setThemeKeyState(k)
+    try { localStorage.setItem(STORAGE_KEY, k) } catch { /* ok sem persistir */ }
+  }
+
   return (
     <ThemeContext.Provider value={{ T, themeKey, setThemeKey }}>
       {children}

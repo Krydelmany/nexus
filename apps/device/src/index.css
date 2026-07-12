@@ -18,9 +18,10 @@
   --text-tertiary: #6b6b73;
   --text-disabled: #4a4a52;
 
-  --accent: #7c6ef0;
+  /* Acento padrão = azul iOS (identidade unificada com o tema iOS do desktop). */
+  --accent: #0A84FF;
   /* Derivados via color-mix: quando o tema do perfil sobrescreve --accent,
-     subtle/glow acompanham automaticamente (nada fica preso no violeta base). */
+     subtle/glow acompanham automaticamente (nada fica preso na cor base). */
   --accent-subtle: color-mix(in srgb, var(--accent) 8%, transparent);
   --accent-glow: color-mix(in srgb, var(--accent) 15%, transparent);
 
