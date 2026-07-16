@@ -154,25 +154,25 @@
             font-weight="600"
             fill="#263F56">Orquestra a interface reconfigurável.</text>
 
-      <circle id="responsibility-intent-dot" cx="731" cy="496" r="7" fill="#315F8B"/>
+      <circle id="responsibility-intent-dot" cx="745" cy="496" r="7" fill="#315F8B"/>
       <text id="responsibility-intent-text"
-            x="754"
+            x="768"
             y="502"
             font-size="20"
             font-weight="400"
             fill="#33495E">Interpreta a intenção com o LLM</text>
 
-      <circle id="responsibility-actions-dot" cx="731" cy="556" r="7" fill="#315F8B"/>
+      <circle id="responsibility-actions-dot" cx="745" cy="556" r="7" fill="#315F8B"/>
       <text id="responsibility-actions-text"
-            x="754"
+            x="768"
             y="562"
             font-size="20"
             font-weight="400"
             fill="#33495E">Aciona plugins e comandos validados</text>
 
-      <circle id="responsibility-control-dot" cx="731" cy="616" r="7" fill="#315F8B"/>
+      <circle id="responsibility-control-dot" cx="745" cy="616" r="7" fill="#315F8B"/>
       <text id="responsibility-control-text"
-            x="754"
+            x="768"
             y="622"
             font-size="20"
             font-weight="400"

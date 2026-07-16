@@ -224,6 +224,8 @@ A composição `Orquestrador central`, o conteúdo dos componentes e a paleta pe
 
 Os três pares ponto–frase do Nexus Core devem permanecer na mesma linha visual. Nenhum marcador pode ser deslocado independentemente de sua frase.
 
+Para evitar que os marcadores pareçam encostados ou soltos junto à borda esquerda do Nexus Core, somente esses três pares devem ser deslocados 14 px para a direita: marcadores de `x=731` para `x=745` e frases de `x=754` para `x=768`. As coordenadas verticais e todos os demais componentes do diagrama permanecem inalterados.
+
 ## Formato e entregáveis
 
 ### Arquivo mestre
