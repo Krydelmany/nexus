@@ -2,7 +2,7 @@
 
 **Data:** 2026-07-16
 
-**Status:** aprovado para planejamento
+**Status:** aprovado para implementação, com refinamento visual validado
 
 ## Objetivo
 
@@ -204,6 +204,25 @@ O acabamento será acadêmico, limpo e adequado à impressão:
 - conexões e textos: azul-acinzentado escuro.
 
 O Nexus Core recebe maior contraste e área, mas não deve parecer um banner ou painel visualmente pesado.
+
+## Refinamento visual aprovado
+
+A composição `Orquestrador central`, o conteúdo dos componentes e a paleta permanecem inalterados. A revisão final trata somente de microdetalhes:
+
+- remover fundos brancos dos rótulos das relações;
+- posicionar cada rótulo em uma área livre, próximo à respectiva seta;
+- manter todo o contorno tracejado da plataforma visível;
+- colocar `Plataforma Nexus` acima do contorno, sem encobrir os traços;
+- ampliar e regularizar os vãos entre Usuário, Desktop, Nexus Core e Device;
+- alinhar setas e conectores ao centro vertical dos componentes;
+- aproximar `Gemini API e Function Calling` da conexão vertical;
+- centralizar `Orquestra a interface reconfigurável.` dentro do Nexus Core, em 18 px;
+- usar títulos em peso 700, subtítulos e rótulos em 600 e descrições em 400;
+- elevar como um único bloco os três marcadores e as três responsabilidades do Nexus Core, preservando o alinhamento ponto–frase;
+- manter as tecnologias em rótulos discretos dentro dos componentes;
+- manter Arial com fallbacks `Helvetica, sans-serif`.
+
+Os três pares ponto–frase do Nexus Core devem permanecer na mesma linha visual. Nenhum marcador pode ser deslocado independentemente de sua frase.
 
 ## Formato e entregáveis
 

@@ -63,3 +63,5 @@ As cores não são o único indicador: cada componente possui título, descriç�
 ### Geração
 
 O PNG foi renderizado diretamente do SVG com fundo branco. O SVG não depende de fontes, scripts, imagens ou recursos externos.
+
+Os rótulos das relações foram posicionados em áreas livres e não possuem fundo opaco, preservando a leitura das setas e do limite tracejado da plataforma.

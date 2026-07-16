@@ -34,12 +34,12 @@
   <rect id="background" x="0" y="0" width="1800" height="1000" fill="#FFFFFF"/>
 
   <g id="platform-boundary">
-    <rect x="150"
-          y="250"
-          width="1580"
-          height="690"
+    <rect x="170"
+          y="260"
+          width="1560"
+          height="680"
           rx="24"
-          fill="#FFFFFF"
+          fill="none"
           stroke="#9AA7B6"
           stroke-width="3"
           stroke-dasharray="12 10"/>
@@ -53,37 +53,37 @@
      stroke-linejoin="round">
     <line id="relation-user-desktop"
           x1="130"
-          y1="515"
-          x2="220"
-          y2="515"
+          y1="530"
+          x2="260"
+          y2="530"
           marker-end="url(#arrow-end)"/>
     <line id="relation-desktop-core"
-          x1="570"
-          y1="515"
-          x2="680"
-          y2="515"
+          x1="610"
+          y1="530"
+          x2="720"
+          y2="530"
           marker-start="url(#arrow-start)"
           marker-end="url(#arrow-end)"/>
     <line id="relation-core-device"
-          x1="1120"
-          y1="515"
-          x2="1260"
-          y2="515"
+          x1="1180"
+          y1="530"
+          x2="1320"
+          y2="530"
           marker-start="url(#arrow-start)"
           marker-end="url(#arrow-end)"/>
     <line id="relation-core-gemini"
-          x1="900"
+          x1="950"
           y1="195"
-          x2="900"
+          x2="950"
           y2="335"
           marker-start="url(#arrow-start)"
           marker-end="url(#arrow-end)"/>
     <path id="relation-core-persistence"
-          d="M810 735 V765 H825 V795"
+          d="M820 735 V765 H790 V795"
           marker-start="url(#arrow-start)"
           marker-end="url(#arrow-end)"/>
     <path id="relation-core-observability"
-          d="M990 735 V765 H1145 V795"
+          d="M1080 735 V765 H1110 V795"
           marker-end="url(#arrow-end)"/>
   </g>
 
@@ -92,8 +92,7 @@
      fill="#182235">
 
     <g id="platform-label">
-      <rect x="178" y="227" width="240" height="44" rx="8" fill="#FFFFFF"/>
-      <text x="194" y="257" font-size="25" font-weight="700">Plataforma Nexus</text>
+      <text x="200" y="246" font-size="25" font-weight="700">Plataforma Nexus</text>
     </g>
 
     <g id="user">
@@ -107,7 +106,7 @@
             stroke="#6F7D8D"
             stroke-width="3"/>
       <text x="75" y="493" text-anchor="middle" font-size="24" font-weight="700">Usuário</text>
-      <text x="75" y="530" text-anchor="middle" font-size="17" fill="#4F5E6D">
+      <text x="75" y="530" text-anchor="middle" font-size="17" font-weight="400" fill="#4F5E6D">
         <tspan x="75" dy="0">Objetivo</tspan>
         <tspan x="75" dy="24">e decisão</tspan>
       </text>
@@ -115,7 +114,7 @@
 
     <g id="desktop">
       <rect id="desktop-box"
-            x="220"
+            x="260"
             y="410"
             width="350"
             height="240"
@@ -123,47 +122,69 @@
             fill="#EDF5FC"
             stroke="#4A7EA8"
             stroke-width="3"/>
-      <text x="252" y="463" font-size="31" font-weight="700">Aplicação Desktop</text>
-      <text x="252" y="510" font-size="21" fill="#46586A">
-        <tspan x="252" dy="0">Conversa com o sistema,</tspan>
-        <tspan x="252" dy="30">apresenta mudanças e</tspan>
-        <tspan x="252" dy="30">recebe aprovações.</tspan>
+      <text x="292" y="463" font-size="31" font-weight="700">Aplicação Desktop</text>
+      <text x="292" y="510" font-size="21" font-weight="400" fill="#46586A">
+        <tspan x="292" dy="0">Conversa com o sistema,</tspan>
+        <tspan x="292" dy="30">apresenta mudanças e</tspan>
+        <tspan x="292" dy="30">recebe aprovações.</tspan>
       </text>
-      <rect x="252" y="598" width="230" height="34" rx="17" fill="#DCEBFA"/>
-      <text x="367" y="621" text-anchor="middle" font-size="16" font-weight="700" fill="#314A61">React 19 + TypeScript</text>
+      <rect x="292" y="598" width="230" height="34" rx="17" fill="#DCEBFA"/>
+      <text x="407" y="621" text-anchor="middle" font-size="16" font-weight="600" fill="#314A61">React 19 + TypeScript</text>
     </g>
 
     <g id="nexus-core">
       <rect id="core-box"
-            x="680"
+            x="720"
             y="335"
-            width="440"
+            width="460"
             height="400"
             rx="22"
             fill="#E7F0F7"
             stroke="#173F66"
             stroke-width="4"/>
-      <rect x="680" y="335" width="440" height="76" rx="22" fill="#173F66"/>
-      <rect x="680" y="383" width="440" height="28" fill="#173F66"/>
-      <text x="720" y="386" font-size="38" font-weight="700" fill="#FFFFFF">Nexus Core</text>
-      <text x="720" y="454" font-size="21" font-weight="700" fill="#263F56">Orquestra a interface reconfigurável.</text>
+      <path d="M742 335 H1158 Q1180 335 1180 357 V411 H720 V357 Q720 335 742 335 Z"
+            fill="#173F66"/>
+      <text x="760" y="386" font-size="38" font-weight="700" fill="#FFFFFF">Nexus Core</text>
 
-      <circle cx="731" cy="512" r="7" fill="#315F8B"/>
-      <text x="754" y="520" font-size="20" fill="#33495E">Interpreta a intenção com o LLM</text>
+      <text id="core-subtitle"
+            x="950"
+            y="454"
+            text-anchor="middle"
+            font-size="18"
+            font-weight="600"
+            fill="#263F56">Orquestra a interface reconfigurável.</text>
 
-      <circle cx="731" cy="572" r="7" fill="#315F8B"/>
-      <text x="754" y="580" font-size="20" fill="#33495E">Aciona plugins e comandos validados</text>
+      <circle id="responsibility-intent-dot" cx="731" cy="496" r="7" fill="#315F8B"/>
+      <text id="responsibility-intent-text"
+            x="754"
+            y="502"
+            font-size="20"
+            font-weight="400"
+            fill="#33495E">Interpreta a intenção com o LLM</text>
 
-      <circle cx="731" cy="632" r="7" fill="#315F8B"/>
-      <text x="754" y="640" font-size="20" fill="#33495E">Controla layout, risco e perfis</text>
+      <circle id="responsibility-actions-dot" cx="731" cy="556" r="7" fill="#315F8B"/>
+      <text id="responsibility-actions-text"
+            x="754"
+            y="562"
+            font-size="20"
+            font-weight="400"
+            fill="#33495E">Aciona plugins e comandos validados</text>
 
-      <rect x="720" y="680" width="315" height="38" rx="19" fill="#D4E3EF"/>
-      <text x="877.5" y="706" text-anchor="middle" font-size="16" font-weight="700" fill="#29455F">Python + FastAPI + Socket.IO</text>
+      <circle id="responsibility-control-dot" cx="731" cy="616" r="7" fill="#315F8B"/>
+      <text id="responsibility-control-text"
+            x="754"
+            y="622"
+            font-size="20"
+            font-weight="400"
+            fill="#33495E">Controla layout, risco e perfis</text>
+
+      <rect x="770" y="680" width="360" height="38" rx="19" fill="#D4E3EF"/>
+      <text x="950" y="706" text-anchor="middle" font-size="16" font-weight="600" fill="#29455F">Python + FastAPI + Socket.IO</text>
     </g>
 
     <g id="device">
       <rect id="device-box"
-            x="1260"
+            x="1320"
             y="410"
             width="380"
             height="240"
@@ -171,18 +192,18 @@
             fill="#EAF7F2"
             stroke="#33836F"
             stroke-width="3"/>
-      <text x="1292" y="463" font-size="31" font-weight="700">Aplicação Device</text>
-      <text x="1292" y="510" font-size="21" fill="#46586A">
-        <tspan x="1292" dy="0">Exibe widgets e recebe</tspan>
-        <tspan x="1292" dy="30">interações na tela física.</tspan>
+      <text x="1352" y="463" font-size="31" font-weight="700">Aplicação Device</text>
+      <text x="1352" y="510" font-size="21" font-weight="400" fill="#46586A">
+        <tspan x="1352" dy="0">Exibe widgets e recebe</tspan>
+        <tspan x="1352" dy="30">interações na tela física.</tspan>
       </text>
-      <rect x="1292" y="598" width="245" height="34" rx="17" fill="#D6EEE5"/>
-      <text x="1414.5" y="621" text-anchor="middle" font-size="16" font-weight="700" fill="#28584C">Raspberry Pi + React 19</text>
+      <rect x="1352" y="598" width="245" height="34" rx="17" fill="#D6EEE5"/>
+      <text x="1474.5" y="621" text-anchor="middle" font-size="16" font-weight="600" fill="#28584C">Raspberry Pi + React 19</text>
     </g>
 
     <g id="gemini">
       <rect id="gemini-box"
-            x="690"
+            x="740"
             y="40"
             width="420"
             height="155"
@@ -190,18 +211,18 @@
             fill="#FFF4D8"
             stroke="#B9852E"
             stroke-width="3"/>
-      <text x="900" y="82" text-anchor="middle" font-size="32" font-weight="700">Google Gemini</text>
-      <text x="900" y="116" text-anchor="middle" font-size="17" fill="#5C513B">
-        <tspan x="900" dy="0">Interpretação de linguagem natural</tspan>
-        <tspan x="900" dy="22">e Function Calling.</tspan>
+      <text x="950" y="82" text-anchor="middle" font-size="32" font-weight="700">Google Gemini</text>
+      <text x="950" y="116" text-anchor="middle" font-size="17" font-weight="400" fill="#5C513B">
+        <tspan x="950" dy="0">Interpretação de linguagem natural</tspan>
+        <tspan x="950" dy="22">e Function Calling.</tspan>
       </text>
-      <rect x="820" y="151" width="160" height="28" rx="14" fill="#F5E5B9"/>
-      <text x="900" y="170" text-anchor="middle" font-size="14" font-weight="700" fill="#6C572B">Serviço externo</text>
+      <rect x="870" y="151" width="160" height="28" rx="14" fill="#F5E5B9"/>
+      <text x="950" y="170" text-anchor="middle" font-size="14" font-weight="600" fill="#6C572B">Serviço externo</text>
     </g>
 
     <g id="persistence">
       <rect id="persistence-box"
-            x="690"
+            x="655"
             y="795"
             width="270"
             height="125"
@@ -209,15 +230,15 @@
             fill="#F3F5F7"
             stroke="#7C8996"
             stroke-width="3"/>
-      <text x="720" y="838" font-size="27" font-weight="700">Persistência</text>
-      <text x="720" y="870" font-size="18" fill="#4F5E6D">Layouts, perfis e skins</text>
-      <rect x="720" y="885" width="120" height="25" rx="12.5" fill="#E2E6EA"/>
-      <text x="780" y="903" text-anchor="middle" font-size="14" font-weight="700" fill="#485563">JSON local</text>
+      <text x="685" y="838" font-size="27" font-weight="700">Persistência</text>
+      <text x="685" y="870" font-size="18" font-weight="400" fill="#4F5E6D">Layouts, perfis e skins</text>
+      <rect x="685" y="885" width="120" height="25" rx="12.5" fill="#E2E6EA"/>
+      <text x="745" y="903" text-anchor="middle" font-size="14" font-weight="600" fill="#485563">JSON local</text>
     </g>
 
     <g id="observability">
       <rect id="observability-box"
-            x="1010"
+            x="975"
             y="795"
             width="270"
             height="125"
@@ -225,42 +246,35 @@
             fill="#F3F5F7"
             stroke="#7C8996"
             stroke-width="3"/>
-      <text x="1040" y="838" font-size="27" font-weight="700">Observabilidade</text>
-      <text x="1040" y="870" font-size="18" fill="#4F5E6D">Eventos, traces e métricas</text>
-      <rect x="1040" y="885" width="125" height="25" rx="12.5" fill="#E2E6EA"/>
-      <text x="1102.5" y="903" text-anchor="middle" font-size="14" font-weight="700" fill="#485563">JSON Lines</text>
+      <text x="1005" y="838" font-size="27" font-weight="700">Observabilidade</text>
+      <text x="1005" y="870" font-size="18" font-weight="400" fill="#4F5E6D">Eventos, traces e métricas</text>
+      <rect x="1005" y="885" width="125" height="25" rx="12.5" fill="#E2E6EA"/>
+      <text x="1067.5" y="903" text-anchor="middle" font-size="14" font-weight="600" fill="#485563">JSON Lines</text>
     </g>
 
-    <g id="relation-labels" font-size="16" font-weight="700" fill="#425466">
-      <rect x="105" y="365" width="140" height="45" rx="7" fill="#FFFFFF"/>
-      <text x="175" y="384" text-anchor="middle">
-        <tspan x="175" dy="0">Pedido e</tspan>
-        <tspan x="175" dy="19">aprovação</tspan>
+    <g id="relation-labels" font-size="15" font-weight="600" fill="#425466">
+      <text x="215" y="472" text-anchor="middle">
+        <tspan x="215" dy="0">Pedido e</tspan>
+        <tspan x="215" dy="20">aprovação</tspan>
       </text>
 
-      <rect x="578" y="454" width="94" height="54" rx="7" fill="#FFFFFF"/>
-      <text x="625" y="473" text-anchor="middle">
-        <tspan x="625" dy="0">REST, SSE e</tspan>
-        <tspan x="625" dy="20">Socket.IO</tspan>
+      <text x="665" y="472" text-anchor="middle">
+        <tspan x="665" dy="0">REST, SSE e</tspan>
+        <tspan x="665" dy="20">Socket.IO</tspan>
       </text>
 
-      <rect x="1130" y="454" width="120" height="54" rx="7" fill="#FFFFFF"/>
-      <text x="1190" y="473" text-anchor="middle">
-        <tspan x="1190" dy="0">Configuração</tspan>
-        <tspan x="1190" dy="20">e interação</tspan>
+      <text x="1250" y="472" text-anchor="middle">
+        <tspan x="1250" dy="0">Configuração</tspan>
+        <tspan x="1250" dy="20">e interação</tspan>
       </text>
 
-      <rect x="925" y="228" width="220" height="54" rx="7" fill="#FFFFFF"/>
-      <text x="1035" y="247" text-anchor="middle">
-        <tspan x="1035" dy="0">Gemini API e</tspan>
-        <tspan x="1035" dy="20">Function Calling</tspan>
+      <text x="980" y="220">
+        <tspan x="980" dy="0">Gemini API e</tspan>
+        <tspan x="980" dy="20">Function Calling</tspan>
       </text>
 
-      <rect x="777" y="747" width="75" height="31" rx="7" fill="#FFFFFF"/>
-      <text x="814.5" y="768" text-anchor="middle">Estado</text>
-
-      <rect x="1003" y="747" width="105" height="31" rx="7" fill="#FFFFFF"/>
-      <text x="1055.5" y="768" text-anchor="middle">Telemetria</text>
+      <text x="770" y="756" text-anchor="end">Estado</text>
+      <text x="1125" y="756">Telemetria</text>
     </g>
   </g>
 </svg>
