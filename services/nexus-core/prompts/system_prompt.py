@@ -28,7 +28,16 @@ from .core_rules import CORE_RULES
 # prompt com as métricas (acerto de tool, tokens, latência). Bump a cada mudança
 # de conteúdo: MAJOR = reestruturação, MINOR = regra nova/removida, PATCH = ajuste.
 # 3.0.0 = dois estágios (orquestrador com briefings + gerador de HTML dedicado).
-PROMPT_VERSION = "3.0.0"
+# 3.1.0 = regra nova: min-width:0 em filhos flex com texto truncado (nowrap+ellipsis)
+# para evitar vazamento de conteúdo (título/artista de mídia longos cortando o card).
+# 3.2.0 = AVAILABLE COMMANDS agora marca 'args OBRIGATÓRIOS' e avisa que botão sem eles
+# é rejeitado (deck inteiro) — reforça a validação nova de missing_required_args.
+# 3.3.0 = SKINS agora cobre button_grid (contrato nexus_buttons) — deck ganhou suporte
+# a tema visual igual media_player/system_monitor.
+# 3.4.0 = canvas canônico 800×480: alturas 100/210/430 (era 120/248/504), gap 10 e
+# grade FIXA de 4 linhas sem scroll — add em grade cheia agora falha com erro honesto.
+# 3.4.1 = default do timer: small → large (2×2) — padronização visual dos widgets.
+PROMPT_VERSION = "3.4.1"
 
 
 # ---------------------------------------------------------------------------
@@ -105,12 +114,13 @@ def build_layout_context(current_layout: dict | None) -> str:
     )
 
 
-# Espelha HtmlWidget.tsx (TOTAL_WIDTH/GAP/SIZE_HEIGHT/SIZE_COL_SPAN) — a largura real
-# de um widget HTML depende do nº de colunas do grid, NÃO é fixa em 780.
+# Espelha GRID_GEOMETRY/SIZE_HEIGHT em packages/shared-types/src/index.ts (canvas
+# canônico do Pi: 800×480, status bar 30, padding 10, gap 10, 4 linhas de 100px) —
+# a largura real de um widget HTML depende do nº de colunas do grid, NÃO é fixa em 780.
 _GRID_TOTAL_W = 780
-_GRID_GAP = 8
+_GRID_GAP = 10
 _SIZE_COLSPAN = {'small': 1, 'medium': 2, 'tall': 1, 'large': 2, 'full': 4, 'screen': 4}
-_SIZE_HEIGHT_PX = {'small': 120, 'medium': 120, 'tall': 248, 'large': 248, 'full': 120, 'screen': 504}
+_SIZE_HEIGHT_PX = {'small': 100, 'medium': 100, 'tall': 210, 'large': 210, 'full': 100, 'screen': 430}
 
 
 def build_dimensions_context(current_layout: dict | None) -> str:
@@ -140,6 +150,8 @@ def build_dimensions_context(current_layout: dict | None) -> str:
         + "\n".join(lines)
         + f"\n  A largura do iframe MUDA com o nº de colunas: em {columns} colunas, 'large' = {_w('large')}px "
         "(não 780). Se você for mudar as colunas neste mesmo turno, projete para as dimensões DEPOIS da mudança."
+        "\n  A grade é FIXA: 4 linhas na tela física de 800×480, SEM scroll. Widget novo que não couber "
+        "é rejeitado com erro — se a grade estiver cheia, proponha remover ou diminuir um widget existente."
     )
 
 
@@ -314,7 +326,7 @@ def build_commands_context() -> str:
         scope = c.get('scope', 'global')
         label = c.get('label', '')
         args = c.get('args_schema') or {}
-        args_str = f" — args: {', '.join(args.keys())}" if args else ""
+        args_str = f" — args OBRIGATÓRIOS: {', '.join(args.keys())}" if args else ""
         lines.append(f"  {c['command']}  [{scope}]  {label}{args_str}")
 
     return (
@@ -323,7 +335,10 @@ def build_commands_context() -> str:
         + "\n  REGRA ABSOLUTA: ao criar botões (controls_deck_create) ou ligar postMessage em HTML, "
         "use SOMENTE comandos desta lista, exatamente como escritos. NUNCA invente comandos nem use "
         "o placeholder 'ns.action' — botão com comando fora desta lista não funciona e é rejeitado. "
-        "Comandos [global] funcionam sozinhos num deck; [instance] já funcionam tocando no próprio widget."
+        "Comandos [global] funcionam sozinhos num deck; [instance] já funcionam tocando no próprio widget. "
+        "Comando com 'args OBRIGATÓRIOS' listado SEMPRE precisa desse args no botão (ex: app.open "
+        "SEMPRE leva args={\"app\":\"<nome>\"}) — omitir o args cria um botão que não faz nada; o deck "
+        "inteiro é rejeitado se algum botão vier sem o argumento obrigatório do seu comando."
     )
 
 

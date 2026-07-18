@@ -12,7 +12,9 @@ import { DEVICE_CSS_VARS_CSS } from './deviceTokens'
 export const PREVIEW_W = 380
 
 export function previewHeight(widgetType: string): number {
-  return widgetType === 'system_monitor' ? 150 : 130
+  if (widgetType === 'system_monitor') return 150
+  if (widgetType === 'button_grid') return 180
+  return 130
 }
 
 // Fonte única dos tokens em deviceTokens.ts — só o alias específico de skin fica aqui.
@@ -90,6 +92,24 @@ function sampleSysmon(elapsedMs: number) {
   }
 }
 
+// Deck de exemplo — estático (nexus_buttons não é "ao vivo": só muda quando o
+// deck real é editado), então elapsedMs é ignorado aqui de propósito.
+function sampleDeck() {
+  return {
+    type: 'nexus_buttons',
+    data: {
+      buttons: [
+        { label: 'Spotify', icon: '🎵', command: 'app.open', args: { app: 'Spotify' } },
+        { label: 'Discord', icon: '💬', command: 'app.open', args: { app: 'Discord' } },
+        { label: 'Mutar', icon: '🔇', command: 'media.set_volume', args: { value: 0 } },
+        { label: 'Volume Máximo', icon: '🔊', command: 'media.set_volume', args: { value: 100 } },
+      ],
+    },
+  }
+}
+
 export function sampleMessage(widgetType: string, elapsedMs: number) {
-  return widgetType === 'system_monitor' ? sampleSysmon(elapsedMs) : sampleMedia(elapsedMs)
+  if (widgetType === 'system_monitor') return sampleSysmon(elapsedMs)
+  if (widgetType === 'button_grid') return sampleDeck()
+  return sampleMedia(elapsedMs)
 }

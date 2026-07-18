@@ -59,7 +59,9 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
         style={{
           background: 'var(--surface-1)',
           borderColor: 'rgba(255,255,255,0.07)',
-          padding: '14px 16px',
+          // Orçamento da célula de 100px: label 12 + hora 48 + data 14 ≤ 80
+          padding: '10px 14px',
+          overflow: 'hidden',
         }}
       >
         {/* Label */}
@@ -82,7 +84,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(56),
+                fontSize: S(48),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -96,7 +98,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
               className="colon-blink"
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(50),
+                fontSize: S(42),
                 fontWeight: 300,
                 color: blue,
                 lineHeight: 1,
@@ -108,7 +110,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(56),
+                fontSize: S(48),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',

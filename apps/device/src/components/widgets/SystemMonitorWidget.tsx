@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SystemMonitorWidget as SystemMonitorData, WidgetSize } from 'shared-types'
-import { SKIN_TOTAL_WIDTH, SKIN_GAP, SKIN_SIZE_HEIGHT, buildSkinSrcDoc } from '../../utils/skinUtils'
+import { SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
+import { buildSkinSrcDoc } from '../../utils/skinUtils'
 
 const HISTORY_LENGTH = 40
 
@@ -266,10 +267,9 @@ function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2 }: {
   layoutColumns?: number
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
-  const h = SKIN_SIZE_HEIGHT[size] ?? 120
+  const h = SIZE_HEIGHT[size]
   const colSpan = effectiveCols ?? 2
-  const colWidth = (SKIN_TOTAL_WIDTH - (layoutColumns - 1) * SKIN_GAP) / layoutColumns
-  const w = Math.round(colSpan * colWidth + (colSpan - 1) * SKIN_GAP)
+  const w = calcWidgetWidth(colSpan, layoutColumns)
 
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)

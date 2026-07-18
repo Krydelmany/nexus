@@ -1,11 +1,14 @@
+import copy
 from typing import Literal
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app_discovery import list_apps
 from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, rollback_layout
-from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation
+from layout_grid import SIZE_DIMENSIONS
+from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from metrics import log_event, read_metrics
 from llm import get_current_model, set_current_model, GEMINI_MODELS
 from user_profile_store import (
@@ -35,6 +38,12 @@ class QuickActionRequest(BaseModel):
   namespace: str
   action: str
   args: dict = {}
+  # Tamanho opcional escolhido na UI (galeria) — sobrescreve o default do plugin.
+  size: str | None = None
+
+
+class RemoveWidgetRequest(BaseModel):
+  widget_id: str
 
 
 class UpdateConfigRequest(BaseModel):
@@ -321,6 +330,9 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if req.namespace not in ctx.plugins:
       return {'status': 'error', 'message': f"Plugin '{req.namespace}' não encontrado."}
 
+    if req.size is not None and req.size not in SIZE_DIMENSIONS:
+      return {'status': 'error', 'message': f"Tamanho inválido: '{req.size}'."}
+
     layout_ref = ctx.current_layout or {'columns': 2, 'widgets': []}
 
     if check_duplicate_in(req.namespace, layout_ref, ctx):
@@ -350,15 +362,51 @@ def register_api_routes(app: FastAPI, sio, ctx):
     async with ctx.layout_lock:
       if ctx.current_layout is None:
         ctx.current_layout = {'columns': 2, 'rows': 4, 'widgets': []}
-      # Auto-posiciona widgets
-      for w in new_widgets:
-        auto_position_widget(w, ctx.current_layout)
-        ctx.current_layout['widgets'] = ctx.current_layout.get('widgets', []) + [w]
+      # Auto-posiciona numa cópia: grade cheia (4 linhas fixas) não pode deixar
+      # o layout meio-aplicado — ou todos os widgets entram, ou nenhum.
+      working = copy.deepcopy(ctx.current_layout)
+      try:
+        for w in new_widgets:
+          if req.size:
+            w['size'] = req.size
+          auto_position_widget(w, working)
+          working['widgets'] = working.get('widgets', []) + [w]
+      except GridFullError:
+        await sio.emit('widget_pending_clear', {})
+        return {
+          'status': 'error',
+          'message': 'A grade está cheia (4 linhas). Remova ou diminua um widget para abrir espaço.',
+        }
+      ctx.current_layout = working
       updated_layout = ctx.current_layout
 
     await _apply_layout(ctx, sio, updated_layout)
 
     return {'status': 'success', 'layout': ctx.current_layout}
+
+  @app.post('/api/widget/remove')
+  async def remove_widget(req: RemoveWidgetRequest):
+    """
+    Remove um widget por ação direta do usuário (galeria/UI), sem passar pelo LLM.
+    Reusa apply_layout_operation p/ ganhar gravidade do grid + histórico de graça.
+    """
+    layout = ctx.current_layout or {'columns': 2, 'widgets': []}
+    result = apply_layout_operation('remove_widget', {'widget_id': req.widget_id}, layout)
+    if result['status'] == 'error':
+      return result
+    updated_layout = result['resulting_layout']['layout']
+    await _apply_layout(ctx, sio, updated_layout,
+                        summary=result.get('summary', ''),
+                        operation='remove_widget')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  @app.get('/api/apps')
+  async def get_apps():
+    """
+    Catálogo de programas instalados (Tier 2, app_discovery) — só os NOMES, que é o
+    que um botão app.open referencia. Fora do Windows a lista vem vazia.
+    """
+    return {'apps': [{'name': a['name']} for a in list_apps()]}
 
   @app.post('/api/chat/stream')
   async def stream_chat(req: ChatRequest):

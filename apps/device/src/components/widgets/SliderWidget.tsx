@@ -24,7 +24,9 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
       style={{
         background: 'var(--surface-1)',
         borderColor: 'rgba(255,255,255,0.07)',
-        padding: '14px 16px',
+        // Orçamento da célula de 100px: header 16 + valor 36 + trilho 14 ≤ 80
+        padding: '10px 14px',
+        overflow: 'hidden',
       }}
     >
       {/* Header */}
@@ -47,7 +49,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: 40,
+            fontSize: 36,
             fontWeight: 600,
             color: 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',

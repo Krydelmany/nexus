@@ -3,7 +3,8 @@ import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload, WidgetS
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
-import { SKIN_TOTAL_WIDTH, SKIN_GAP, SKIN_SIZE_HEIGHT, buildSkinSrcDoc } from '../../utils/skinUtils'
+import { SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
+import { buildSkinSrcDoc } from '../../utils/skinUtils'
 
 // Escala de fontes/alvos de toque guiada pelo perfil ativo (acessibilidade nativa)
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
@@ -18,10 +19,9 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
   layoutColumns?: number
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
-  const h = SKIN_SIZE_HEIGHT[size] ?? 120
+  const h = SIZE_HEIGHT[size]
   const colSpan = effectiveCols ?? 2
-  const colWidth = (SKIN_TOTAL_WIDTH - (layoutColumns - 1) * SKIN_GAP) / layoutColumns
-  const w = Math.round(colSpan * colWidth + (colSpan - 1) * SKIN_GAP)
+  const w = calcWidgetWidth(colSpan, layoutColumns)
 
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
@@ -108,10 +108,11 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
       }} />
 
       <div className="relative z-10 flex flex-col h-full">
-        {/* Art + Info */}
+        {/* Art + Info — orçamento da célula 'large' (210px): arte 90 + coluna de
+            info ≤ 99 (3 linhas + controles de 44) p/ sobrar espaço a progresso+volume */}
         <div className="flex gap-4 p-4 pb-2">
           {/* Album art — rounded-[14px] with strong shadow */}
-          <div className="w-[100px] h-[100px] rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center relative"
+          <div className="w-[90px] h-[90px] rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center relative"
             style={{
               background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
               boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
@@ -161,34 +162,34 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
             </div>
 
             {/* Controls — larger touch targets */}
-            <div className="flex items-center gap-5 mt-2">
+            <div className="flex items-center gap-5 mt-1">
               <button
                 onClick={() => onAction(widget.actions?.previous)}
                 className="media-skip media-skip-prev flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: S(44), height: S(44) }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(40), height: S(40) }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
               </button>
               <button
                 onClick={() => onAction(widget.actions?.play_pause)}
                 className="media-play rounded-full flex items-center justify-center"
                 style={{
-                  width: S(52), height: S(52),
+                  width: S(44), height: S(44),
                   background: 'rgba(255,255,255,0.15)',
                   backdropFilter: 'blur(12px)',
                   border: '1px solid rgba(255,255,255,0.1)',
                   color: '#fff',
                 }}>
                 {widget.playing ? (
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
                 ) : (
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
                 )}
               </button>
               <button
                 onClick={() => onAction(widget.actions?.next)}
                 className="media-skip media-skip-next flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: S(44), height: S(44) }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(40), height: S(40) }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
               </button>
             </div>
           </div>
@@ -197,7 +198,7 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
         <MediaProgressSlider widget={widget} onAction={onAction} />
 
         {/* Volume bar — slightly thicker */}
-        <div className="flex items-center gap-2.5 px-4 pb-4">
+        <div className="flex items-center gap-2.5 px-4 pb-3">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>

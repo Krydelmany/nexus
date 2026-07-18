@@ -41,7 +41,7 @@ const PERIODS: Array<{ from: number; to: number } & Period> = [
       { text: `Bom dia, ${name}.`, shape: 'nexus' },
       { text: 'Pronto pra começar?', shape: 'sun' },
       { text: 'Seu painel, suas regras.', shape: 'nexus' },
-      { text: 'Clima, timers, música — só pedir.', shape: 'note' },
+      { text: 'Clima, timers, música? só pedir.', shape: 'note' },
       { text: 'O que montamos hoje?', shape: 'nexus' },
       { text: 'Dia claro, painel afiado.', shape: 'sun' },
     ],
@@ -99,7 +99,7 @@ const CATEGORIES: Array<{ key: CategoryKey; label: string; prompts: string[] }> 
   {
     key: 'produtividade', label: 'Produtividade',
     prompts: [
-      'Timer pomodoro de 25 minutos',
+      'Um pomodoro para meus estudos',
       'Um timer de 10 minutos pro chá',
       'Lembrete diário: beber água às 15h',
     ],

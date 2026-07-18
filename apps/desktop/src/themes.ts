@@ -96,7 +96,7 @@ export const THEMES: Record<ThemeKey, Theme> = {
     shadow: '0 8px 32px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
   },
   'dark-ios': {
-    name: 'iOS',
+    name: 'Escuro',
     bg:      '#000000',
     s1:      'rgba(28, 28, 30, 0.38)',
     s2:      'rgba(44, 44, 46, 0.42)',
@@ -127,7 +127,7 @@ export const THEMES: Record<ThemeKey, Theme> = {
     shadow: '0 8px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06)',
   },
   'light-ios': {
-    name: 'iOS',
+    name: 'Claro',
     bg:      '#F2F2F7',
     s1:      'rgba(255, 255, 255, 0.50)',
     s2:      'rgba(242, 242, 247, 0.55)',

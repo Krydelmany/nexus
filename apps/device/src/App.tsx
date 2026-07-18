@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import './index.css'
 import { DeviceScreen } from './components/layout/DeviceScreen'
+import { DeviceStage } from './components/layout/DeviceStage'
 import { DeviceConfigModal } from './components/widgets/DeviceConfigModal'
 import { useDeviceController } from './hooks/useDeviceController'
 import type { HtmlWidget } from 'shared-types'
@@ -62,8 +63,10 @@ export default function App() {
     return () => window.removeEventListener('message', handle)
   }, [])
 
+  // Tudo (tela, modais, fullscreen) vive DENTRO do palco 800×480 — o transform do
+  // stage ancora os position:fixed, então em dev os modais cobrem o palco, não a janela.
   return (
-    <>
+    <DeviceStage>
       <DeviceScreen
         layout={layout}
         connected={connected}
@@ -89,6 +92,6 @@ export default function App() {
           />
         </div>
       )}
-    </>
+    </DeviceStage>
   )
 }

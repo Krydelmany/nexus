@@ -32,7 +32,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
 
   // ── Sparkline SVG ──
   const sparkW = 100
-  const sparkH = 22
+  const sparkH = 14
   let sparkPath = ''
   if (history.length > 1) {
     const min = Math.min(...history)
@@ -54,7 +54,9 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
       style={{
         background: 'var(--surface-1)',
         borderColor: 'rgba(255,255,255,0.07)',
-        padding: '14px 16px',
+        // Orçamento vertical da célula de 100px (ROW_HEIGHT): 11+40+spark ≤ 80
+        padding: '10px 14px',
+        overflow: 'hidden',
       }}
     >
       {/* Header row */}
@@ -126,7 +128,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
       {/* Uma linha de contexto só: sparkline quando há histórico;
           timestamp apenas enquanto não há (não empilhar os dois) */}
       {history.length > 1 ? (
-        <div style={{ marginTop: 6, opacity: 0.6 }}>
+        <div style={{ marginTop: 4, opacity: 0.6 }}>
           <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
             <path
               d={`${sparkPath} L${((history.length - 1) * sparkW / (HISTORY_LENGTH - 1)).toFixed(1)},${sparkH} L0,${sparkH} Z`}

@@ -8,10 +8,12 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import asyncio
 import logging
 import pytest
 from layout_ops import (
     apply_layout_operation,
+    change_weather_city,
     check_duplicate_in,
     register_plugins,
 )
@@ -120,6 +122,46 @@ def test_update_widget_timer_syncs_remaining_when_duration_changes():
     w = get_widget(result, 'w1')
     assert w['duration'] == 600
     assert w['remaining'] == 600
+
+def test_update_widget_normalizes_flat_button_added_to_deck():
+    # Bug real recorrente: layout_update_widget adiciona um botão a um button_grid
+    # existente com command/args soltos (sem o wrapper 'action') — formato plano que
+    # o LLM aprende de controls_deck_create, que só embrulha internamente na criação.
+    # Antes: patch "sucedia" mas o botão ficava com dados soltos (invalidado depois,
+    # ou — pior — sem a checagem de find_invalid_commands — ficava morto em silêncio).
+    # Agora: normaliza pra {"action": {"command":..., "args":...}} automaticamente.
+    layout = make_layout(make_widget(
+        'deck1', widget_type='button_grid', label='Atalhos',
+        buttons=[{'label': 'Steam', 'action': {'command': 'app.open', 'args': {'app': 'Steam'}}}],
+    ))
+    result = apply_layout_operation(
+        'update_widget',
+        {'widget_id': 'deck1', 'patch': [{'op': 'add', 'path': '/buttons/-', 'value': {
+            'label': 'Brave', 'icon': '🌐', 'command': 'app.open', 'args': {'app': 'brave'},
+        }}]},
+        layout=layout,
+    )
+    assert result['status'] == 'success'
+    buttons = get_widget(result, 'deck1')['buttons']
+    assert buttons[-1] == {'label': 'Brave', 'icon': '🌐', 'action': {'command': 'app.open', 'args': {'app': 'brave'}}}
+    assert 'command' not in buttons[-1]
+    assert 'args' not in buttons[-1]
+
+def test_update_widget_does_not_wrap_button_with_malformed_args():
+    # 'args' de tipo errado (não-dict) NÃO é normalizado — sinal de dado genuinamente
+    # quebrado, não só de forma; deve continuar detectável como inválido depois.
+    layout = make_layout(make_widget('deck1', widget_type='button_grid', label='Atalhos', buttons=[]))
+    result = apply_layout_operation(
+        'update_widget',
+        {'widget_id': 'deck1', 'patch': [{'op': 'add', 'path': '/buttons/-', 'value': {
+            'label': 'Quebrado', 'command': 'app.open', 'args': 2,
+        }}]},
+        layout=layout,
+    )
+    assert result['status'] == 'success'
+    button = get_widget(result, 'deck1')['buttons'][-1]
+    assert 'action' not in button
+    assert button['command'] == 'app.open'
 
 def test_update_widget_not_found_returns_error():
     layout = make_layout(make_widget('w1'))
@@ -362,6 +404,78 @@ def test_swap_widgets_missing_ids_returns_error():
 
 
 # ---------------------------------------------------------------------------
+# changed_widget_ids — usado pelo frontend para destacar o widget afetado no
+# grid preview do chat (mover/redimensionar/trocar/skin, não só criar).
+# ---------------------------------------------------------------------------
+
+def test_update_widget_returns_changed_widget_ids():
+    layout = make_layout(make_widget('w1'))
+    result = apply_layout_operation(
+        'update_widget',
+        {'widget_id': 'w1', 'patch': [{'op': 'replace', 'path': '/label', 'value': 'X'}]},
+        layout=layout,
+    )
+    assert result['changed_widget_ids'] == ['w1']
+
+def test_reorder_widget_returns_changed_widget_ids():
+    layout = make_layout(make_widget('w1', col=0, row=0), make_widget('w2', col=1, row=0))
+    result = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'w1', 'gridColumn': 0, 'gridRow': 1},
+        layout=layout,
+    )
+    assert result['changed_widget_ids'] == ['w1']
+
+def test_swap_widgets_returns_both_changed_widget_ids():
+    layout = make_layout(make_widget('w1', col=0, row=0), make_widget('w2', col=1, row=0))
+    result = apply_layout_operation(
+        'swap_widgets',
+        {'widget_id_a': 'w1', 'widget_id_b': 'w2'},
+        layout=layout,
+    )
+    assert result['changed_widget_ids'] == ['w1', 'w2']
+
+def test_apply_skin_returns_changed_widget_ids():
+    layout = make_layout(make_widget('w1', widget_type='media_player'))
+    result = apply_layout_operation(
+        'apply_skin',
+        {'widget_id': 'w1', 'skin_html': '<div></div>'},
+        layout=layout,
+    )
+    assert result['changed_widget_ids'] == ['w1']
+
+def test_apply_skin_accepts_button_grid():
+    layout = make_layout(make_widget('deck1', widget_type='button_grid', buttons=[]))
+    result = apply_layout_operation(
+        'apply_skin',
+        {'widget_id': 'deck1', 'skin_html': '<div></div>'},
+        layout=layout,
+    )
+    assert result['status'] == 'success'
+    assert get_widget(result, 'deck1')['_skin_html'] == '<div></div>'
+
+def test_apply_skin_rejects_unsupported_widget_type():
+    layout = make_layout(make_widget('w1', widget_type='timer'))
+    result = apply_layout_operation(
+        'apply_skin',
+        {'widget_id': 'w1', 'skin_html': '<div></div>'},
+        layout=layout,
+    )
+    assert result['status'] == 'error'
+    assert 'timer' in result['message']
+
+def test_remove_widget_returns_empty_changed_widget_ids():
+    layout = make_layout(make_widget('w1'))
+    result = apply_layout_operation('remove_widget', {'widget_id': 'w1'}, layout=layout)
+    assert result['changed_widget_ids'] == []
+
+def test_change_columns_returns_empty_changed_widget_ids():
+    layout = make_layout(make_widget('w1'))
+    result = apply_layout_operation('change_columns', {'columns': 3}, layout=layout)
+    assert result['changed_widget_ids'] == []
+
+
+# ---------------------------------------------------------------------------
 # check_duplicate_in
 # ---------------------------------------------------------------------------
 
@@ -434,3 +548,78 @@ def test_register_plugins_plugin_without_widget_type_not_in_map():
     ctx = _make_ctx(weather=_FakePlugin('weather', widget_type=None, is_singleton=False))
     register_plugins(ctx)
     assert 'weather' not in ctx.widget_type_to_plugin.values()
+
+
+# ---------------------------------------------------------------------------
+# change_weather_city — preserva posição/tamanho do widget antigo
+#
+# Bug real: WeatherPlugin.execute() nunca define size/gridColumn/gridRow —
+# sem copiar do widget antigo, o novo cai no fallback DEFAULT_WIDGET_SIZE do
+# frontend, que pode divergir do tamanho que o widget tinha antes (ex: mudou
+# de 'medium' pra 'large' entre a criação e a troca de cidade), fazendo o
+# widget "crescer" sozinho só por trocar a cidade.
+# ---------------------------------------------------------------------------
+
+class _FakeWeatherPlugin:
+    """Plugin de clima de mentira — devolve um widget novo SEM size/posição,
+    igual o WeatherPlugin real faz (essa é a fonte do bug reproduzido aqui)."""
+    async def execute(self, action, args):
+        return {'status': 'success', 'widget': {
+            'type': 'weather', 'id': 'weather_new', 'label': f"Temp {args['city']}",
+            'city': args['city'], 'value': '20.0', 'unit': '°C', 'condition': 'clear',
+        }}
+
+
+def _weather_widget(widget_id, **extra):
+    w = {'type': 'weather', 'id': widget_id, 'label': 'Temp X', 'city': 'X',
+         'value': '10.0', 'unit': '°C', 'condition': 'clouds'}
+    w.update(extra)
+    return w
+
+
+def test_change_weather_city_preserves_size_and_position():
+    old = _weather_widget('weather_old', size='large', gridColumn=2, gridRow=1)
+    layout = make_layout(old, columns=4)
+    ctx_plugins = {'weather': _FakeWeatherPlugin()}
+
+    result = asyncio.run(change_weather_city(
+        {'widget_id': 'weather_old', 'new_city': 'Oslo'}, layout, ctx_plugins,
+    ))
+
+    assert result['status'] == 'success'
+    new_widget = result['resulting_layout']['layout']['widgets'][0]
+    assert new_widget['id'] == 'weather_new'  # é de fato o widget novo
+    assert new_widget['size'] == 'large'
+    assert new_widget['gridColumn'] == 2
+    assert new_widget['gridRow'] == 1
+
+
+def test_change_weather_city_preserves_style_override():
+    old = _weather_widget('weather_old', size='medium', gridColumn=0, gridRow=0,
+                           _style={'--stat-accent': '#ff0000'})
+    layout = make_layout(old, columns=4)
+    ctx_plugins = {'weather': _FakeWeatherPlugin()}
+
+    result = asyncio.run(change_weather_city(
+        {'widget_id': 'weather_old', 'new_city': 'Oslo'}, layout, ctx_plugins,
+    ))
+
+    new_widget = result['resulting_layout']['layout']['widgets'][0]
+    assert new_widget['_style'] == {'--stat-accent': '#ff0000'}
+
+
+def test_change_weather_city_without_old_position_stays_without_position():
+    # Widget antigo sem size/posição (ex: já era órfão de um bug anterior) —
+    # não deve inventar campos que não existiam.
+    old = _weather_widget('weather_old')
+    layout = make_layout(old, columns=4)
+    ctx_plugins = {'weather': _FakeWeatherPlugin()}
+
+    result = asyncio.run(change_weather_city(
+        {'widget_id': 'weather_old', 'new_city': 'Oslo'}, layout, ctx_plugins,
+    ))
+
+    new_widget = result['resulting_layout']['layout']['widgets'][0]
+    assert 'size' not in new_widget
+    assert 'gridColumn' not in new_widget
+    assert 'gridRow' not in new_widget

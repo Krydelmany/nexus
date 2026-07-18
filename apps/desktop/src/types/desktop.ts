@@ -1,6 +1,6 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
-export type NavPage = 'dashboard' | 'metrics' | 'skins'
+export type NavPage = 'dashboard' | 'metrics' | 'skins' | 'widgets'
 
 export type AstAnalysis = {
   ast_precheck: boolean
@@ -52,6 +52,10 @@ export type WidgetData = Widget
 
 export type QuickAction = { namespace: string; action: string; args: Record<string, unknown> }
 
+// Resultado devolvido por handleQuickAction/removeWidget — permite que superfícies
+// fora do chat (ex: galeria de widgets) mostrem feedback in-place do que aconteceu.
+export type QuickActionResult = { status: 'success' | 'duplicate' | 'error'; message?: string }
+
 export type AgeRange = 'child' | 'teen' | 'adult' | 'elderly'
 export type VisualNeeds = 'standard' | 'low_vision' | 'high_contrast'
 export type TechFamiliarity = 'low' | 'medium' | 'high'
@@ -91,7 +95,8 @@ export const PLUGINS = [
 // (só ai_dynamic fica de fora — precisa do LLM gerar o HTML).
 export const SUGGESTIONS: { icon: string; text: string; quickAction: QuickAction }[] = [
   { icon: 'media', text: 'Controle de Mídia', quickAction: { namespace: 'media', action: 'create', args: {} } },
-  { icon: 'timer', text: 'Timer de 25 min', quickAction: { namespace: 'timer', action: 'create', args: { mode: 'pomodoro', duration: 1500, label: 'Pomodoro 25min' } } },
+  // Timer ≠ Pomodoro: pomodoro tem widget próprio (chip abaixo) — nunca nomear timer assim
+  { icon: 'timer', text: 'Timer de 25 min', quickAction: { namespace: 'timer', action: 'create', args: { duration: 1500, label: 'Timer 25 min' } } },
   { icon: 'pomodoro', text: 'Pomodoro completo', quickAction: { namespace: 'pomodoro', action: 'create', args: {} } },
   { icon: 'cpu', text: 'Monitor de CPU', quickAction: { namespace: 'system_stats', action: 'get', args: {} } },
   { icon: 'bitcoin', text: 'Preço do Bitcoin', quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', json_path: 'bitcoin.usd', label: 'Bitcoin', unit: 'USD', interval: 60 } } },

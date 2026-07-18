@@ -34,6 +34,7 @@ export interface ButtonGridWidget extends BaseWidget {
     type: 'button_grid';
     buttons: ButtonItem[];
     columns?: 2 | 3 | 4;
+    _skin_html?: string;
 }
 export interface SliderWidget extends BaseWidget {
     type: 'slider';
@@ -153,6 +154,20 @@ export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;
 }>;
+export declare const GRID_GEOMETRY: {
+    readonly STAGE_WIDTH: 800;
+    readonly STAGE_HEIGHT: 480;
+    readonly STATUS_BAR_HEIGHT: 30;
+    readonly PADDING: 10;
+    readonly GAP: 10;
+    readonly TOTAL_WIDTH: 780;
+    readonly GRID_HEIGHT: 430;
+    readonly ROWS: 4;
+    readonly ROW_HEIGHT: 100;
+};
+export declare const SIZE_HEIGHT: Record<WidgetSize, number>;
+export declare const SIZE_COL_SPAN: Record<WidgetSize, number>;
+export declare function calcWidgetWidth(colSpan: number, layoutColumns: number): number;
 export declare const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize>;
 export interface DeviceLayout {
     widgets: Widget[];

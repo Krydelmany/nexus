@@ -20,7 +20,7 @@ DEFAULT_WIDGET_SIZES: dict[str, str] = {
     'button':         'small',
     'button_grid':    'large',
     'stat':           'small',
-    'timer':          'small',
+    'timer':          'large',
     'text':           'small',
     'slider':         'medium',
     'media_player':   'large',
@@ -44,6 +44,15 @@ SIZE_DIMENSIONS: dict[str, tuple[int, int]] = {
 # Limites padrão do Raspberry Pi (800x480 com grid 2 colunas)
 DEFAULT_COLUMNS = 2
 DEFAULT_ROWS = 4
+
+
+class GridFullError(Exception):
+    """
+    Grade cheia: não há slot livre para o widget. A grade é FIXA em 4 linhas
+    (tela física 800×480, sem scroll) — adds novos não expandem linhas; quem
+    chama deve devolver um erro honesto para o LLM/usuário propor remover ou
+    diminuir um widget.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -120,10 +129,15 @@ def find_free_slot(
     return None
 
 
-def auto_position_widget(widget: dict, layout: dict) -> dict:
+def auto_position_widget(widget: dict, layout: dict, *, expand_rows: bool = False) -> dict:
     """
     Atribui posição automática ao widget se ele não tiver gridColumn/gridRow.
     Modifica o widget in-place e retorna-o.
+
+    Sem slot livre: levanta GridFullError — a grade de 4 linhas é fixa (tela
+    800×480, sem scroll). expand_rows=True restaura o comportamento antigo de
+    crescer linhas abaixo, reservado à migração de layouts legados
+    (normalize_widget_positions), onde falhar não é opção.
     """
     if widget.get('gridColumn') is not None and widget.get('gridRow') is not None:
         return widget  # já posicionado
@@ -145,8 +159,8 @@ def auto_position_widget(widget: dict, layout: dict) -> dict:
     if slot:
         widget['gridColumn'] = slot[0]
         widget['gridRow'] = slot[1]
-    else:
-        # Sem espaço no grid atual: expande adicionando linhas abaixo em vez de sobrepor
+    elif expand_rows:
+        # Migração de layout legado: expande adicionando linhas abaixo em vez de sobrepor
         occupied_rows = [
             w.get('gridRow', 0) + get_size_dimensions(get_widget_size(w))[1]
             for w in widgets
@@ -156,6 +170,11 @@ def auto_position_widget(widget: dict, layout: dict) -> dict:
         widget['gridColumn'] = 0
         widget['gridRow'] = next_row
         layout['rows'] = max(rows, next_row + rows_needed)
+    else:
+        raise GridFullError(
+            f"Sem espaço livre para um widget '{widget['size']}' na grade de "
+            f"{columns} colunas × {rows} linhas."
+        )
 
     return widget
 
@@ -196,7 +215,8 @@ def normalize_widget_positions(layout: dict) -> dict:
 
     temp_layout = {**layout, 'widgets': positioned}
     for widget in unpositioned:
-        auto_position_widget(widget, temp_layout)
+        # Migração não pode falhar: layouts legados podem exceder as 4 linhas
+        auto_position_widget(widget, temp_layout, expand_rows=True)
         temp_layout['widgets'].append(widget)
 
     layout['widgets'] = temp_layout['widgets']

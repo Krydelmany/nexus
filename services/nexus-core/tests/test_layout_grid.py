@@ -21,6 +21,7 @@ from layout_grid import (
     normalize_widget_positions,
     DEFAULT_COLUMNS,
     DEFAULT_ROWS,
+    GridFullError,
 )
 
 
@@ -54,7 +55,7 @@ def test_get_widget_size_inferred_button():
     assert get_widget_size({'type': 'button'}) == 'small'
 
 def test_get_widget_size_inferred_media_player():
-    assert get_widget_size({'type': 'media_player'}) == 'medium'
+    assert get_widget_size({'type': 'media_player'}) == 'large'
 
 def test_get_widget_size_inferred_slider():
     assert get_widget_size({'type': 'slider'}) == 'medium'
@@ -208,20 +209,35 @@ def test_auto_position_widget_assigns_size_if_missing():
     widget = {'id': 'w1', 'type': 'media_player'}
     layout = make_layout([])
     auto_position_widget(widget, layout)
-    assert widget['size'] == 'medium'
+    assert widget['size'] == 'large'
 
-def test_auto_position_widget_no_space_expands_rows_below():
-    # Preenche todas as células de um grid 2x1; sem espaço, expande para a
-    # próxima linha abaixo em vez de sobrepor em (0, 0).
+def test_auto_position_widget_no_space_raises_grid_full():
+    # Grade fixa (tela 800×480, sem scroll): sem slot livre, add novo NÃO
+    # expande linhas — levanta GridFullError e não muta widget nem layout.
     existing = [
         make_widget('w1', col=0, row=0),
         make_widget('w2', col=1, row=0),
     ]
     layout = make_layout(existing, rows=1)
     widget = make_widget('w3')
-    result = auto_position_widget(widget, layout)
+    with pytest.raises(GridFullError):
+        auto_position_widget(widget, layout)
+    assert 'gridColumn' not in widget
+    assert layout['rows'] == 1
+
+def test_auto_position_widget_expand_rows_keeps_legacy_growth():
+    # expand_rows=True (migração de layouts legados): comportamento antigo de
+    # expandir para a próxima linha abaixo em vez de sobrepor em (0, 0).
+    existing = [
+        make_widget('w1', col=0, row=0),
+        make_widget('w2', col=1, row=0),
+    ]
+    layout = make_layout(existing, rows=1)
+    widget = make_widget('w3')
+    result = auto_position_widget(widget, layout, expand_rows=True)
     assert result['gridColumn'] == 0
     assert result['gridRow'] == 1
+    assert layout['rows'] == 2
 
 
 # ---------------------------------------------------------------------------

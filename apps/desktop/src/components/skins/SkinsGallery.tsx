@@ -14,16 +14,18 @@ interface SkinMeta {
   description?: string  // prompt usado na criação (captura automática server-side)
 }
 
-type FilterKey = 'all' | 'media_player' | 'system_monitor'
+type FilterKey = 'all' | 'media_player' | 'system_monitor' | 'button_grid'
 
 const TYPE_LABEL: Record<string, string> = {
   media_player: 'Mídia',
   system_monitor: 'Monitor',
+  button_grid: 'Deck',
 }
 
 const TYPE_ACCENT: Record<string, keyof Theme> = {
   media_player: 'green',
   system_monitor: 'cyan',
+  button_grid: 'amber',
 }
 
 // ── Preview ao vivo: iframe escalado + dados de exemplo animados ─────────────
@@ -72,7 +74,7 @@ function SkinPreviewLarge({ html, widgetType }: { html: string; widgetType: stri
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const W = 760
-  const H = widgetType === 'system_monitor' ? 380 : 280
+  const H = widgetType === 'system_monitor' ? 380 : widgetType === 'button_grid' ? 320 : 280
 
   useEffect(() => {
     if (!ready) return
@@ -330,13 +332,17 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
     } catch { /* noop */ }
   }, [])
 
-  // Widgets do layout que suportam skin (singletons: 0–1 de cada tipo).
-  const skinnable = deviceWidgets.filter(w => w.type === 'media_player' || w.type === 'system_monitor')
+  // Widgets do layout que suportam skin — media_player/system_monitor são
+  // singletons (0–1); button_grid não é (vários decks podem coexistir), então
+  // "target" no card de skin pega só o primeiro — aplicar num deck específico
+  // quando há mais de um ainda depende do chat.
+  const skinnable = deviceWidgets.filter(w => w.type === 'media_player' || w.type === 'system_monitor' || w.type === 'button_grid')
 
   const counts = {
     all: skins.length,
     media_player: skins.filter(s => s.widget_type === 'media_player').length,
     system_monitor: skins.filter(s => s.widget_type === 'system_monitor').length,
+    button_grid: skins.filter(s => s.widget_type === 'button_grid').length,
   }
   const visible = filter === 'all' ? skins : skins.filter(s => s.widget_type === filter)
 
@@ -344,6 +350,7 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
     { key: 'all', label: `Todas (${counts.all})` },
     { key: 'media_player', label: `Mídia (${counts.media_player})` },
     { key: 'system_monitor', label: `Monitor (${counts.system_monitor})` },
+    { key: 'button_grid', label: `Deck (${counts.button_grid})` },
   ]
 
   return (
@@ -357,7 +364,7 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
             Galeria de Skins
           </h2>
           <p style={{ margin: '4px 0 0 14px', fontSize: 11, color: T.t3 }}>
-            Temas visuais para widgets de mídia e monitor — preview ao vivo, aplique no device.
+            Temas visuais para widgets de mídia, monitor e decks — preview ao vivo, aplique no device.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>

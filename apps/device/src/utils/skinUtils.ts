@@ -1,24 +1,9 @@
 /**
  * Utilitários compartilhados para widgets com skin HTML (iframe sandboxed + postMessage).
  *
- * Usado por: MediaPlayerWidget, SystemMonitorWidget.
+ * Usado por: MediaPlayerWidget, SystemMonitorWidget, ButtonGridWidget.
+ * Dimensões em px vêm da geometria canônica de shared-types (SIZE_HEIGHT/calcWidgetWidth).
  */
-
-import type { WidgetSize } from 'shared-types'
-
-export const SKIN_TOTAL_WIDTH = 780
-export const SKIN_GAP = 8
-export const SKIN_ROW_HEIGHT = 120
-export const SKIN_ROW_GAP = 8
-
-export const SKIN_SIZE_HEIGHT: Record<WidgetSize, number> = {
-  small:  120,
-  medium: 120,
-  tall:   SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
-  large:  SKIN_ROW_HEIGHT * 2 + SKIN_ROW_GAP,
-  full:   120,
-  screen: SKIN_ROW_HEIGHT * 4 + SKIN_ROW_GAP * 3,
-}
 
 export const SKIN_CSS_VARS = `
   --bg: #0c0c0e;

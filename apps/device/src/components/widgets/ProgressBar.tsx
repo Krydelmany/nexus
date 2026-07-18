@@ -70,7 +70,7 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
       <div className="px-4 pt-1">
         <div
           ref={barRef}
-          className="relative h-8 flex items-center touch-none select-none cursor-pointer"
+          className="relative h-6 flex items-center touch-none select-none cursor-pointer"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             draggingRef.current = true
@@ -112,7 +112,7 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
             }}
           />
         </div>
-        <div className="flex justify-between mt-1 mb-1.5">
+        <div className="flex justify-between mt-0.5 mb-1">
           <span
             ref={timeCurrentRef}
             className="text-[10.5px] font-medium"

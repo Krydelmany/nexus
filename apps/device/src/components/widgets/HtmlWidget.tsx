@@ -1,42 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import type { HtmlWidget as HtmlWidgetData, WidgetSize } from 'shared-types'
-
-// ---------------------------------------------------------------------------
-// Dimensões em pixels no Raspberry Pi 7" 800×480
-// Grid: p-2.5 (10px padding cada lado) → 780px de largura disponível
-// gap-2 (8px) entre colunas e linhas
-// ---------------------------------------------------------------------------
-const TOTAL_WIDTH = 780
-const GAP = 8
-const ROW_HEIGHT = 120
-const ROW_GAP = 8
-
-const SIZE_HEIGHT: Record<WidgetSize, number> = {
-  small:  120,
-  medium: 120,
-  tall:   ROW_HEIGHT * 2 + ROW_GAP,       // 248
-  large:  ROW_HEIGHT * 2 + ROW_GAP,       // 248
-  full:   120,
-  screen: ROW_HEIGHT * 4 + ROW_GAP * 3,  // 504 — tela cheia
-}
-
-const SIZE_COL_SPAN: Record<WidgetSize, number> = {
-  small:  1,
-  medium: 2,
-  tall:   1,
-  large:  2,
-  full:   4,
-  screen: 4,
-}
-
-/**
- * Calcula a largura real em px do widget dado o span de colunas e o número de colunas do grid.
- * Leva em conta o gap entre colunas.
- */
-function calcWidth(colSpan: number, layoutColumns: number): number {
-  const colWidth = (TOTAL_WIDTH - (layoutColumns - 1) * GAP) / layoutColumns
-  return Math.round(colSpan * colWidth + (colSpan - 1) * GAP)
-}
+// Geometria canônica do device (800×480) — fonte única em shared-types
+import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
 
 // CSS variables do design system injetadas no :root do iframe
 const CSS_VARS = `

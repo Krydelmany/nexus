@@ -35,6 +35,18 @@ const NAV_ITEMS: NavItem[] = [
     ),
   },
   {
+    id: 'Widgets',
+    page: 'widgets',
+    icon: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <path d="M17.5 14v7M14 17.5h7" />
+      </>
+    ),
+  },
+  {
     id: 'Métricas',
     page: 'metrics',
     icon: (
@@ -251,7 +263,7 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
         padding: collapsed ? '0 0 24px' : '0 14px 24px',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: collapsed ? 'center' : 'flex-start',
+        justifyContent: collapsed ? 'center' : 'space-between',
         gap: 10,
       }}>
 
@@ -279,6 +291,35 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
             </div>
           </div>
         )}
+
+        {/* Collapse toggle */}
+        <button
+          className="tactile-btn"
+          onClick={() => setCollapsed(c => !c)}
+          onMouseEnter={() => setCollapseHovered(true)}
+          onMouseLeave={() => setCollapseHovered(false)}
+          style={{
+            width: 28,
+            height: 28,
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 8,
+            background: collapseHovered ? T.s4 : T.s3,
+            border: `1px solid ${T.border}`,
+            color: collapseHovered ? T.t2 : T.t4,
+            cursor: 'pointer',
+            transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+            transform: collapseHovered ? 'scale(1.08)' : 'none',
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            {collapsed
+              ? <polyline points="9 18 15 12 9 6" />
+              : <polyline points="15 18 9 12 15 6" />}
+          </svg>
+        </button>
       </div>
 
       {/* Main nav */}
@@ -414,40 +455,6 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
               ))}
             </div>
           )}
-        </div>
-
-        {/* Collapse toggle */}
-        <div style={{
-          display: 'flex',
-          justifyContent: collapsed ? 'center' : 'flex-end',
-          padding: collapsed ? '12px 0 0' : '12px 8px 0',
-        }}>
-          <button
-            className="tactile-btn"
-            onClick={() => setCollapsed(c => !c)}
-            onMouseEnter={() => setCollapseHovered(true)}
-            onMouseLeave={() => setCollapseHovered(false)}
-            style={{
-              width: 28,
-              height: 28,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: 8,
-              background: collapseHovered ? T.s4 : T.s3,
-              border: `1px solid ${T.border}`,
-              color: collapseHovered ? T.t2 : T.t4,
-              cursor: 'pointer',
-              transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-              transform: collapseHovered ? 'scale(1.08)' : 'none',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              {collapsed
-                ? <polyline points="9 18 15 12 9 6" />
-                : <polyline points="15 18 9 12 15 6" />}
-            </svg>
-          </button>
         </div>
       </div>
     </div>

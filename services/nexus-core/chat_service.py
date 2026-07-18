@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import json
 from llm import get_action_from_history, stream_llm_response
-from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget
+from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget, GridFullError
 from nexus_context import NexusContext
 from metrics import log_event
 from llm_trace import write_trace
@@ -220,6 +220,7 @@ class _FunctionCallResult:
     text_additions: list[str] = field(default_factory=list)  # warnings/erros do loop
     extra_payload: dict = field(default_factory=dict)        # plugin_namespace, generated_widget, etc.
     changed_widget_ids: list[str] = field(default_factory=list)  # widgets afetados por ops de layout (dedup, ordem preservada)
+    all_new_widgets: list = field(default_factory=list)  # TODOS os widgets criados no turno (não só o último — turno composto)
 
 
 async def _execute_function_calls(
@@ -480,10 +481,26 @@ async def _execute_function_calls(
             new_widgets = valid_widgets
 
         if new_widgets:
+            # Grade fixa de 4 linhas (800×480, sem scroll): widget que não cabe é
+            # descartado com aviso honesto — o LLM/usuário decide o que remover.
+            placed_widgets = []
             for w in new_widgets:
-                auto_position_widget(w, result.working_layout)
+                try:
+                    auto_position_widget(w, result.working_layout)
+                except GridFullError as exc:
+                    ctx.logger.warning(f'Grade cheia — widget descartado ({namespace}.{action}): {exc}')
+                    if not any('grade está cheia' in t for t in result.text_additions):
+                        cols = result.working_layout.get('columns', 2)
+                        result.text_additions.append(
+                            f'A grade está cheia ({cols} colunas × 4 linhas) e o novo widget '
+                            'não coube. Remova ou diminua um widget para abrir espaço.'
+                        )
+                    continue
                 result.working_layout['widgets'] = result.working_layout.get('widgets', []) + [w]
+                placed_widgets.append(w)
+            new_widgets = placed_widgets
 
+        if new_widgets:
             result.ops_performed.append('add_widget')
             last_new_widgets = new_widgets
             first = new_widgets[0]
@@ -492,12 +509,25 @@ async def _execute_function_calls(
             result.ops_log.append(_ops_log_entry(
                 f'{namespace}.{action}', args, 'ok', summary=result.last_summary,
             ))
+            result.all_new_widgets.extend(new_widgets)
             result.extra_payload.update({
                 'plugin_namespace': namespace,
                 'action': action,
                 'generated_widgets': plugin_result.get('widgets'),
                 'generated_widget': plugin_result.get('widget'),
             })
+
+    # Turno composto (2+ widgets criados em chamadas separadas, ex: "adicione mídia,
+    # monitor e clima"): sem isto, extra_payload/last_summary só carregavam o ÚLTIMO
+    # widget criado (sobrescrito a cada iteração acima) — o layout salvo tinha todos,
+    # mas o chat só mostrava/resumia o último, e ainda duplicava a bolha (ver
+    # useChatService.processCompletePayload, que empurra uma mensagem pro
+    # generated_widget/summary do último E outra pro operation_summary do último).
+    if len(result.all_new_widgets) > 1:
+        labels = [w.get('label') or w.get('type', 'widget') for w in result.all_new_widgets]
+        result.last_summary = f"Adicionando {len(labels)} widgets: {', '.join(labels)}"
+        result.extra_payload['generated_widgets'] = result.all_new_widgets
+        result.extra_payload.pop('generated_widget', None)
 
     if result.changed_widget_ids:
         result.extra_payload['changed_widget_ids'] = result.changed_widget_ids

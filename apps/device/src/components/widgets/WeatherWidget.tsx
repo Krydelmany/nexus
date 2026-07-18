@@ -54,9 +54,10 @@ function MoonIcon() {
           <stop offset="100%" stopColor="#D6D2F2" />
         </radialGradient>
       </defs>
-      {/* Crescente Lucide (proporção testada) — a versão anterior com arco
-          derivado manualmente ficava fina/torta demais em 42px. */}
-      <g transform="translate(9,9) scale(1.75)">
+      {/* Crescente Lucide — escala calibrada para caber no viewBox de 42:
+          bounds do path ≈ 3..21,5 → ×1.7 + 5 = 10..41,5 (scale 1.75 + translate 9
+          estourava até ~46 e cortava a lua à direita/embaixo). */}
+      <g transform="translate(5,5) scale(1.7)">
         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="url(#moonCore)" />
       </g>
     </svg>

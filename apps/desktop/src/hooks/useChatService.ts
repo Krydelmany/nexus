@@ -97,7 +97,7 @@ interface ChatResponseData {
 
 function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): string {
   if (data.generated_widgets) {
-    return `${allWidgets.length} widgets de mídia gerados (Volume, Play/Pause, Anterior, Próxima)`
+    return `${allWidgets.length} widgets adicionados: ${allWidgets.map(w => w.label || w.type).join(', ')}`
   }
   const w = allWidgets[0]
   if (w.type === 'timer') return `Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
@@ -118,7 +118,7 @@ function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null)
     return data.operation_summary
   }
   if (data.generated_widgets) {
-    return `Painel de Mídia Completo (${allWidgets!.length} widgets)`
+    return `${allWidgets!.length} widgets adicionados`
   }
   const w = allWidgets?.[0]
   if (data.plugin_namespace === 'timer' && w && w.type === 'timer') {
@@ -291,10 +291,17 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     }
 
     if (data.auto_approve) {
+      // Exatamente UMA mensagem por turno: texto do LLM > resumo de widgets criados >
+      // resumo genérico da operação (fallback pra ops de layout puras, sem widget novo).
+      // Antes, o segundo e o terceiro podiam disparar juntos num turno composto (vários
+      // add_widget numa mensagem só), duplicando a bolha no chat.
+      let messageShown = false
       if (data.text_response && !textAlreadyShown) {
         pushUniqueModelMsg(data.text_response, { type: 'widget', widgetName: summary, gridPreview })
+        messageShown = true
       } else if (allWidgets && allWidgets.length > 0 && !textAlreadyShown) {
         pushUniqueModelMsg(buildWidgetAutoMsg(data, allWidgets), { type: 'widget', widgetName: summary, gridPreview })
+        messageShown = true
       }
       try {
         const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
@@ -304,7 +311,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         })
         if (updateRes.ok) {
           onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
-          if (!data.text_response && data.operation_summary && data.operation !== 'add_widget' && !textAlreadyShown) {
+          if (!messageShown && data.operation_summary && !textAlreadyShown) {
             pushUniqueModelMsg(data.operation_summary, { variant: 'success' as const, type: 'widget', widgetName: summary, gridPreview })
           }
           addOperation({

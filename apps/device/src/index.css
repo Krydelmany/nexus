@@ -153,7 +153,8 @@ body {
    ============================================================ */
 .widget-card {
   position: relative;
-  border-radius: 22px;
+  /* 26px = raio canônico de TODOS os cards (o mesmo dos redesenhados clima/monitor) */
+  border-radius: 26px;
   overflow: hidden;
   /* Sombra base leve — junto com a borda, dá o "referencia que é um widget" */
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
@@ -236,7 +237,7 @@ body {
     0 4px 32px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(4px) saturate(160%);
   -webkit-backdrop-filter: blur(4px) saturate(160%);
-  border-radius: 22px;
+  border-radius: 26px;
 }
 
 .media-play {

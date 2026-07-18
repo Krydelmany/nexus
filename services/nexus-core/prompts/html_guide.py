@@ -45,6 +45,13 @@ HTML_HARD_CONSTRAINTS = f"""\
   container. Se o conteúdo não cabe → size maior ou menos itens, nunca scroll.
 - Sempre: body {{ margin:0; width:var(--widget-width); height:var(--widget-height);
   overflow:hidden; box-sizing:border-box }} — o que extrapolar a altura é CORTADO.
+- Texto truncado (white-space:nowrap + overflow:hidden + text-overflow:ellipsis, ex:
+  título/artista de mídia) dentro de um filho flex (flex:1 ou similar) SEMPRE precisa de
+  min-width:0 nesse mesmo filho — sem isso o navegador recusa encolher o item abaixo da
+  largura do texto inteiro (regra automática de min-width:auto do flexbox) e o conteúdo
+  vaza pra fora do card em vez de truncar, especialmente com textos dinâmicos longos
+  (nome de música/artista real). Aplica-se a QUALQUER elemento flex ancestral do texto
+  truncado, não só o pai direto.
 - Projete para as dimensões em px do size escolhido (seção ACTUAL WIDGET DIMENSIONS).
 - Conteúdo visível obrigatório: texto, ícone ou forma — nunca só um fundo colorido.
 - CSS vars do design system (injetadas no :root): {CSS_VARS_LIST},
@@ -233,7 +240,7 @@ Correto: "Jogo da velha 3×3, layout row: board esquerda | placar+restart direit
 Estética terminal, Space Mono, âmbar."
 Inclua sempre: layout (row/column), direção estética, fonte, cores de acento.
 
-# SKINS — tema visual com dados REAIS (media_player / system_monitor)
+# SKINS — tema visual com dados REAIS (media_player / system_monitor / button_grid)
 
 Aplicar: layout_apply_skin com widget_id + skin_html (HTML completo do tema).
 Remover (voltar ao nativo): layout_apply_skin com skin_html: "".
@@ -258,8 +265,17 @@ O iframe do skin recebe dados reais via postMessage a cada segundo:
 Para system_monitor: e.data.type === 'nexus_sysmon' com cpu_percent, ram_used_mb,
 ram_total_mb, ram_pct, net_sent_mb, net_recv_mb, disk_used_gb, disk_total_gb.
 
+Para button_grid (deck): e.data.type === 'nexus_buttons' com data.buttons = lista de
+  { label, icon, sublabel, accent, command, args }. DIFERENTE de media/system_monitor:
+  não é "ao vivo" a cada segundo — reenvia só quando os botões do deck mudam (deck
+  editado). Renderize a lista inteira a cada mensagem (não acumule estado entre elas).
+  Toque num botão do skin dispara o MESMO comando real dele:
+    btn.onclick = () => window.parent.postMessage({ command: b.command, args: b.args ?? {} }, '*')
+
 Comandos de controle (postMessage para o device):
   { command: 'media.play_pause', args: {} } | { command: 'media.next', args: {} }
   { command: 'media.previous', args: {} } | { command: 'media.set_volume', args: { value: 75 } }
   { command: 'media.seek', args: { position_s: 30 } }
+  Deck: qualquer comando de AVAILABLE COMMANDS — vem pronto em cada item de data.buttons,
+  não invente um novo.
 """

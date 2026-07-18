@@ -8,6 +8,7 @@ from layout_grid import (
     SIZE_DIMENSIONS,
     DEFAULT_COLUMNS,
     DEFAULT_ROWS,
+    GridFullError,
     _find_widget_by_id,
     get_widget_size,
     get_size_dimensions,
@@ -63,6 +64,40 @@ def check_duplicate_in(namespace: str, layout: dict, ctx: NexusContext) -> bool:
 # ao resultado de sucesso antes de retornar ao chamador.
 # ---------------------------------------------------------------------------
 
+def _normalize_flat_button_actions(widget: dict) -> None:
+  """
+  Corrige em memória botões de button_grid patcheados com command/args SOLTOS no
+  nível do botão, sem o wrapper 'action' — erro de geração recorrente em
+  layout_update_widget: o LLM aprende o formato PLANO de controls_deck_create
+  (label/command/args/icon soltos — ControlsPlugin.execute() embrulha em 'action'
+  só na CRIAÇÃO) e reusa o mesmo formato ao editar um deck já existente via JSON
+  Patch, cujo alvo já precisa vir no formato embrulhado. Os dados estavam todos
+  certos, só no lugar errado — normaliza em vez de rejeitar um patch por lugar errado.
+
+  Só embrulha quando 'args' está ausente OU já é um dict (formato plausível). Um
+  'args' de tipo errado (ex: inteiro) fica como está — sinal de dado genuinamente
+  malformado, não só de forma; find_invalid_commands continua rejeitando esse caso.
+  """
+  if widget.get('type') != 'button_grid':
+    return
+  buttons = widget.get('buttons')
+  if not isinstance(buttons, list):
+    return
+  for i, b in enumerate(buttons):
+    if not isinstance(b, dict):
+      continue
+    command = b.get('command')
+    action = b.get('action')
+    has_valid_args = 'args' not in b or isinstance(b.get('args'), dict)
+    if isinstance(command, str) and command and not isinstance(action, dict) and has_valid_args:
+      fixed = {k: v for k, v in b.items() if k not in ('command', 'args')}
+      new_action = {'command': command}
+      if 'args' in b:
+        new_action['args'] = b['args']
+      fixed['action'] = new_action
+      buttons[i] = fixed
+
+
 def _handle_update(args: dict, layout: dict) -> dict:
   """Atualiza campos de um widget existente via JSON Patch (RFC 6902)."""
   widgets = layout.get('widgets', [])
@@ -92,6 +127,7 @@ def _handle_update(args: dict, layout: dict) -> dict:
 
     patched = jsonpatch.apply_patch(widget, normalized_patch)
     patched['id'] = widget_id  # garante que o id não foi removido/alterado
+    _normalize_flat_button_actions(patched)
     # Sincroniza remaining com duration em timers para evitar estado inconsistente
     if patched.get('type') == 'timer' and patched.get('duration') != widget.get('duration'):
       patched['remaining'] = patched['duration']
@@ -304,10 +340,10 @@ def _handle_swap(args: dict, layout: dict) -> dict:
 # Registry de operações — adicionar nova operação = adicionar uma entrada aqui
 # ---------------------------------------------------------------------------
 
-_SKIN_SUPPORTED_TYPES = {'media_player', 'system_monitor'}
+_SKIN_SUPPORTED_TYPES = {'media_player', 'system_monitor', 'button_grid'}
 
 def _handle_apply_skin(args: dict, layout: dict) -> dict:
-  """Aplica ou remove um skin HTML em um widget media_player ou system_monitor."""
+  """Aplica ou remove um skin HTML em um widget media_player, system_monitor ou button_grid."""
   widget_id = args.get('widget_id')
   skin_html = args.get('skin_html', '')
   source_prompt = args.get('source_prompt')

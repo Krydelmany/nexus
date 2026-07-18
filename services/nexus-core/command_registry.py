@@ -106,11 +106,30 @@ def get_registry() -> dict[str, RegisteredCommand]:
     return dict(_REGISTRY)
 
 
+def missing_required_args(command: str, args: dict | None) -> list[str]:
+    """
+    Chaves de `args_schema` (declaradas por cada plugin em get_actions()) ausentes ou
+    vazias em `args` — um botão que referencia um comando REGISTRADO mas sem o(s)
+    argumento(s) que ele precisa pra fazer algo (ex: app.open sem args.app: o comando
+    existe, mas roda com app='' e falha mudo — só o usuário descobre ao tocar o botão).
+
+    `0`/`False` contam como presentes (ex: media.set_volume args={"value": 0} pra
+    mutar) — só None, ausência da chave e string vazia contam como "faltando".
+    """
+    spec = get_command(command)
+    schema = (spec or {}).get('args_schema') or {}
+    if not schema:
+        return []
+    args = args or {}
+    return [k for k in schema if k not in args or args.get(k) in (None, '')]
+
+
 def find_invalid_commands(widget: dict) -> list[str]:
     """
-    Retorna os comandos referenciados por um widget que NÃO existem no registro —
-    OU que não têm `action.command` nenhum. Validação de fronteira (defesa em
-    profundidade) usada no chat_service antes de adicionar/atualizar o widget no layout.
+    Retorna os comandos referenciados por um widget que NÃO existem no registro, que
+    não têm `action.command` nenhum, OU que existem mas estão sem um argumento
+    obrigatório (`args_schema`). Validação de fronteira (defesa em profundidade) usada
+    no chat_service antes de adicionar/atualizar o widget no layout.
 
     Cobre:
       - button/slider → campo `action.command`
@@ -124,24 +143,34 @@ def find_invalid_commands(widget: dict) -> list[str]:
     PARA DENTRO de um `action` já existente, esses botões passavam como "válidos" por
     omissão — o device então tentava apertar um botão sem `action`, `onAction(undefined)`
     mandava um payload vazio pro servidor, e o `button_press` crashava.
+
+    Segundo bug real: um deck com botões "Discord"/"Steam" (`app.open`, sem
+    `args.app`) passava por aqui como válido — comando registrado, então "existe" —
+    mas o botão não fazia nada no device (catálogo procurava app=''). `command` OK e
+    `args_schema` incompleto agora conta como inválido também.
     """
     bad: list[str] = []
 
-    def _check(cmd) -> None:
-        if isinstance(cmd, str) and cmd and is_registered(cmd):
+    def _check(action) -> None:
+        if not isinstance(action, dict):
+            bad.append('(sem action.command)')
             return
-        bad.append(cmd if isinstance(cmd, str) and cmd else '(sem action.command)')
+        cmd = action.get('command')
+        if not (isinstance(cmd, str) and cmd and is_registered(cmd)):
+            bad.append(cmd if isinstance(cmd, str) and cmd else '(sem action.command)')
+            return
+        missing = missing_required_args(cmd, action.get('args'))
+        if missing:
+            bad.append(f"{cmd} (falta args: {', '.join(missing)})")
 
     if 'action' in widget:
-        action = widget.get('action')
-        _check(action.get('command') if isinstance(action, dict) else None)
+        _check(widget.get('action'))
 
     for b in widget.get('buttons') or []:
         if not isinstance(b, dict):
             bad.append('(botão malformado)')
             continue
-        action = b.get('action')
-        _check(action.get('command') if isinstance(action, dict) else None)
+        _check(b.get('action'))
 
     return bad
 

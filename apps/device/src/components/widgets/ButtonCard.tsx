@@ -1,10 +1,13 @@
+import { useRef } from 'react'
+
 /**
  * ButtonCard — card de botão físico/tátil reutilizável.
  *
  * Visual compartilhado entre o `ButtonWidget` (botão único) e o `ButtonGridWidget`
- * (deck estilo Stream Deck). Estética: contorno completo e espesso na cor de acento
- * (nosso design system, não uma cor fixa), cantos bem arredondados, preenchimento
- * escuro chapado — conteúdo centralizado, com feedback de pressão (scale).
+ * (deck estilo Stream Deck). Segue a mesma gramática dos outros widgets nativos
+ * (ver memória feedback-device-visual-grammar): borda hairline neutra, cor de
+ * acento só no CONTEÚDO — aqui, o chip por trás do ícone — nunca na moldura do
+ * card inteiro.
  *
  * Sempre dispara `onPress` — quem monta o card decide qual ação real chamar.
  */
@@ -22,17 +25,21 @@ export function ButtonCard({
   onPress: () => void
 }) {
   const accentColor = accent || 'var(--accent)'
+  const chipRef = useRef<HTMLSpanElement>(null)
 
   // Escala de fontes/alvos guiada pelo perfil ativo (acessibilidade nativa)
   const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 
-  // Flash de fundo na cor do acento durante o toque — junto com o scale da
-  // .touchable, dá o feedback físico do "apertar" (fundo volta a ser limpo).
-  const flashOn = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.background = `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`
+  const chipRestBg = `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`
+  const chipPressedBg = `color-mix(in srgb, ${accentColor} 28%, var(--surface-1))`
+
+  // Flash no CHIP do ícone durante o toque (não no card inteiro) — junto com o
+  // scale da .touchable, dá o feedback físico do "apertar" sem tingir o card.
+  const flashOn = () => {
+    if (chipRef.current) chipRef.current.style.background = chipPressedBg
   }
-  const flashOff = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.background = 'var(--surface-1)'
+  const flashOff = () => {
+    if (chipRef.current) chipRef.current.style.background = chipRestBg
   }
 
   return (
@@ -53,19 +60,33 @@ export function ButtonCard({
         height: '100%',
         minHeight: 0,
         minWidth: 0,
-        gap: 8,
-        padding: 14,
+        // Orçamento do deck 'large' (210px): 2 linhas internas → cards de ~100px
+        gap: 6,
+        padding: '10px 12px',
         background: 'var(--surface-1)',
-        border: `2px solid ${accentColor}`,
+        border: '1px solid rgba(255,255,255,0.07)',
         textAlign: 'center',
         overflow: 'hidden',
-        // Inclui o transform da .touchable — transition inline sobrescreve a
-        // da classe, então os dois precisam estar declarados juntos aqui.
-        transition: 'transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease',
+        transition: 'transform 120ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
       {icon && (
-        <span style={{ fontSize: S(28), lineHeight: 1, flexShrink: 0 }}>{icon}</span>
+        <span
+          ref={chipRef}
+          style={{
+            width: S(38),
+            height: S(38),
+            borderRadius: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            background: chipRestBg,
+            transition: 'background 140ms ease',
+          }}
+        >
+          <span style={{ fontSize: S(20), lineHeight: 1 }}>{icon}</span>
+        </span>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
@@ -73,7 +94,7 @@ export function ButtonCard({
           style={{
             color: 'var(--text-primary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: S(14),
+            fontSize: S(13),
             fontWeight: 700,
             letterSpacing: '0.01em',
             whiteSpace: 'nowrap',

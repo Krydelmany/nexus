@@ -91,7 +91,8 @@ nexus/
 │   │       │   └── useMediaThumbnailCrossfade.ts # crossfade de thumbnail
 │   │       ├── components/
 │   │       │   ├── layout/
-│   │       │   │   └── DeviceScreen.tsx          # grid de widgets
+│   │       │   │   ├── DeviceStage.tsx           # palco fixo 800×480 (scale-to-fit em dev; no Pi = 1:1)
+│   │       │   │   └── DeviceScreen.tsx          # grid fixo de widgets (4 linhas, sem scroll)
 │   │       │   └── widgets/
 │   │       │       ├── WidgetRenderer.tsx         # switch → componente certo
 │   │       │       ├── ButtonWidget.tsx
@@ -110,7 +111,8 @@ nexus/
 │   │       │       ├── ProgressBar.tsx            # imperativo via ref/rAF
 │   │       │       └── TouchSlider.tsx
 │   │       └── utils/
-│   │           └── mediaProgressLogic.ts          # lógica pura de interpolação
+│   │           ├── mediaProgressLogic.ts          # lógica pura de interpolação
+│   │           └── skinUtils.ts                   # srcDoc de skins (px vêm de shared-types)
 │   │
 │   └── desktop/                   # UI de controle (chat + aprovação)
 │       └── src/                   # (principais arquivos — há outros componentes)
@@ -127,9 +129,17 @@ nexus/
 │           │   │                             # grid nas mensagens) + ConstellationLogo
 │           │   ├── layout/                   # DesktopNavbar, Sidebar, RightPanel (preview + aprovação)
 │           │   ├── widgets/
-│           │   │   ├── DeviceWidget.tsx
+│           │   │   ├── DeviceWidget.tsx              # espelhos ESTÁTICOS 1:1 dos widgets do device,
+│           │   │   │                                 # nos px REAIS (célula 100/210px) — mudou no
+│           │   │   │                                 # device, atualizar o espelho aqui
+│           │   │   ├── DeviceMiniature.tsx           # DeviceMiniature (palco 800×450 em miniatura via
+│           │   │   │                                 # transform scale — RightPanel) + WidgetMiniature
+│           │   │   │                                 # (widget solto em px reais escalado — galeria)
 │           │   │   ├── DynamicPluginReviewModal.tsx  # revisão do código ai_dynamic
 │           │   │   └── HtmlConfigModal.tsx           # config de widgets HTML
+│           │   ├── gallery/                  # WidgetGallery (página "Widgets": catálogo pré-pronto
+│           │   │                             # — tamanho selecionável, add/remove sem LLM, estado
+│           │   │                             # real do device) + AppDeckModal (deck de programas)
 │           │   ├── skins/SkinsGallery.tsx    # galeria de skins (preview + aplicar)
 │           │   ├── profile/                  # ProfileBadge, UserProfileModal
 │           │   └── metrics/MetricsPanel.tsx  # dashboard de métricas (atualiza 15s)
@@ -341,8 +351,11 @@ type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat
 
 type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
 
-// Tamanhos padrão (DEFAULT_WIDGET_SIZE): button/stat/timer/text=small, slider/html=medium,
-// media_player/system_monitor/button_grid/pomodoro/reminder/weather=large
+// Tamanhos padrão (DEFAULT_WIDGET_SIZE): button/stat/text=small, slider/html=medium,
+// timer/media_player/system_monitor/button_grid/pomodoro/reminder/weather=large
+
+// GRID_GEOMETRY / SIZE_HEIGHT / calcWidgetWidth: fonte ÚNICA de px do frontend
+// (canvas 800×480 do Pi — ver "Geometria canônica do device" nas Convenções)
 
 interface ButtonWidget       { type: 'button';         icon?, action: ActionPayload }
 interface ButtonItem          { label, icon?, sublabel?, action: ActionPayload, accent? }
@@ -434,10 +447,26 @@ Response: { "status": "ok", "steps_undone": 1, "layout": {...} }
 
 ### `POST /api/quick_action`
 ```json
-Request:  { "namespace": "media", "action": "create", "args": {} }
+Request:  { "namespace": "media", "action": "create", "args": {}, "size": "large" }
+          // size opcional — sobrescreve o default do plugin (usado pela galeria de widgets)
 Response: { "status": "success", "layout": {...} }
         | { "status": "duplicate", "message": "..." }  // singleton já existe
         | { "status": "error", "message": "..." }
+```
+
+### `POST /api/widget/remove`
+```json
+Request:  { "widget_id": "..." }
+Response: { "status": "ok", "layout": {...} } | { "status": "error", "message": "..." }
+// Remoção direta pelo usuário (galeria) — reusa apply_layout_operation('remove_widget'):
+// gravidade do grid + histórico de graça, sem passar pelo LLM/Risk Engine (ação humana explícita)
+```
+
+### `GET /api/apps`
+```json
+Response: { "apps": [{ "name": "Spotify" }, ...] }
+// Catálogo de programas instalados (app_discovery, Windows-only) — só nomes, que é o que
+// um botão app.open referencia. Consumido pelo AppDeckModal (deck de programas na galeria)
 ```
 
 ### `GET /api/model` / `POST /api/model`
@@ -563,6 +592,33 @@ Usa `anchorPos + elapsed` para interpolar suavemente entre ticks do servidor.
 - **Sem** linha `Co-Authored-By: Claude` nos commits
 - **Não commitar** arquivos de teste unitário (`.test.ts`, `__tests__/`) — ficam localmente
 
+### Geometria canônica do device — 800×480 (`shared-types GRID_GEOMETRY`)
+A tela física do Pi (touchscreen 7", 800×480) é o canvas canônico de TODO o sistema:
+
+```
+Stage 800×480 · status bar 30px · padding 10px · gap 10px
+Área do grid: 780×430 · 4 linhas FIXAS de 100px · SEM scroll
+SIZE_HEIGHT: small/medium/full=100 · tall/large=210 · screen=430
+```
+
+- **Fonte única (frontend):** `GRID_GEOMETRY`/`SIZE_HEIGHT`/`calcWidgetWidth` em
+  `packages/shared-types/src/index.ts` — consumidos por `HtmlWidget.tsx`, `skinUtils.ts`
+  (device) e `htmlWidgetPreview.ts` (desktop). O backend espelha em
+  `prompts/system_prompt.py` (`_GRID_TOTAL_W`/`_GRID_GAP`/`_SIZE_HEIGHT_PX`) — mudou
+  num lado, mudar no outro.
+- **Stage (DeviceStage.tsx):** o app renderiza num palco de exatamente 800×480,
+  centralizado e escalado (`scale = min(vw/800, vh/480)`) — em dev vira um "emulador"
+  pixel-perfect; no Pi a escala é 1. O transform ancora `position: fixed` dos
+  descendentes (toast, modais) ao palco.
+- **Grade fixa, sem scroll:** `gridTemplateRows: repeat(rows, 1fr)` + `overflow: hidden`.
+  Widget novo que não cabe → `GridFullError` (`layout_grid.auto_position_widget`) →
+  erro honesto ao LLM/usuário ("grade cheia — remova ou diminua algo"). A expansão de
+  linhas antiga só sobrevive em `normalize_widget_positions` (migração de layouts
+  legados, `expand_rows=True`); layouts legados com rows>4 comprimem no render.
+- **Widgets nativos:** projetados para os orçamentos de 100px (1 linha) e 210px
+  (2 linhas) — o grid antigo tinha linhas auto-expansíveis (`minmax(128px, auto)`),
+  não confiar em altura "que cresce".
+
 ### Gravidade do grid (`layout_grid.compact_layout` + `layout_ops._should_compact`)
 Após operações que abrem lacunas no grid, os widgets restantes "caem" para cima/esquerda
 e preenchem o espaço — como a tela de apps do Android. `apply_layout_operation` chama
@@ -676,6 +732,7 @@ Gera widgets `type: html` em que o código HTML+JS é criado pelo Gemini e re-ex
 | `socket_app` não `app` | FastAPI app é wrapeado pelo Socket.IO | Uvicorn deve apontar para `main:socket_app` |
 | Skin não renderiza no device | HTML não recebe postMessage do wrapper | Verificar `HtmlWidget.tsx` — iframes sandboxados precisam de `allow-scripts` |
 | Perfil ativo não reflete no LLM | `ctx.user_profile_state` desatualizado | Perfil é lido em `chat_service.py` a cada request — verificar `get_active_profile()` |
+| Widget pedido não aparece no layout | Grade cheia (4 linhas fixas, sem scroll) — add rejeitado com `GridFullError` | Aviso "grade está cheia" vem na resposta do chat; remover/diminuir um widget antes |
 | Plugin `media` não carrega no Linux | Dependência WinRT/SMTC Windows-only | Esperado — `plugins/__init__.py` só importa em `sys.platform == 'win32'` |
 
 ---

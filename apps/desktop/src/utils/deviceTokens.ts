@@ -10,9 +10,6 @@
  * - `DEVICE_CSS_VARS_CSS`: mesmo conteúdo como texto, para injetar num :root de
  *   iframe isolado (widgets HTML/skins, que são documentos separados — var() não
  *   atravessa a fronteira do iframe, a injeção precisa ser manual).
- *
- * `--spotify-green-dim` não existe nem no device real (usado por engano em
- * DeviceWidget.tsx) — valor razoável adicionado aqui para não ficar indefinido.
  */
 
 const DEVICE_TOKENS: Record<string, string> = {
@@ -36,7 +33,6 @@ const DEVICE_TOKENS: Record<string, string> = {
   '--cpu-blue': '#3B82F6',
   '--stat-cyan': '#22D3EE',
   '--spotify-green': '#1DB954',
-  '--spotify-green-dim': 'rgba(29, 185, 84, 0.15)',
   '--success': '#22C55E',
   '--error': '#EF4444',
 

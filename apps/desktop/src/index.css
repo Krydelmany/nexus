@@ -165,6 +165,26 @@ body {
   filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.3));
 }
 
+/* Motion dos espelhos do device (DeviceWidget.tsx) — copia apps/device/index.css:
+   dot "respirando" de dado vivo + colon piscando do relógio. */
+@keyframes breathe {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.2); }
+}
+
+@keyframes colonBlink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.3; }
+}
+
+.indicator-breathe {
+  animation: breathe 2.8s ease-in-out infinite;
+}
+
+.colon-blink {
+  animation: colonBlink 1.8s ease-in-out infinite;
+}
+
 /* ============================================================
    WIDGET BASE — GPU-accelerated hover lift
    ============================================================ */

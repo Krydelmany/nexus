@@ -13,7 +13,7 @@ válidos (a IA se corrige no próximo turno).
 import uuid
 
 from .base import BasePlugin
-from command_registry import list_commands, get_command
+from command_registry import list_commands, get_command, missing_required_args
 
 
 class ControlsPlugin(BasePlugin):
@@ -87,6 +87,7 @@ class ControlsPlugin(BasePlugin):
         buttons: list[dict] = []
         invalid: list[str] = []
         instance_only: list[str] = []
+        missing_args: list[str] = []
         for b in raw_buttons:
             command = (b.get('command') or '').strip()
             spec = get_command(command)
@@ -98,6 +99,14 @@ class ControlsPlugin(BasePlugin):
                 # widget-alvo — um deck genérico não tem alvo. Ele já funciona tocando no
                 # próprio widget, então rejeitamos em vez de criar um botão que falha mudo.
                 instance_only.append(command)
+                continue
+            missing = missing_required_args(command, b.get('args'))
+            if missing:
+                # Comando real (ex: app.open) mas sem o argumento que ele precisa pra
+                # funcionar (ex: args.app) — passava batido antes: deck "criado com
+                # sucesso" com um botão que não fazia nada ao ser tocado no device.
+                label = b.get('label') or command
+                missing_args.append(f"{command} (falta {', '.join(missing)} em '{label}')")
                 continue
             payload: dict = {'command': command}
             if b.get('args'):
@@ -111,7 +120,7 @@ class ControlsPlugin(BasePlugin):
                 item['accent'] = b['accent']
             buttons.append(item)
 
-        if invalid or instance_only:
+        if invalid or instance_only or missing_args:
             global_cmds = ', '.join(sorted(c['command'] for c in list_commands('global')))
             parts = []
             if invalid:
@@ -120,6 +129,8 @@ class ControlsPlugin(BasePlugin):
                 parts.append(
                     f"de widget específico (controle pelo próprio widget, não por deck): {', '.join(instance_only)}"
                 )
+            if missing_args:
+                parts.append(f"sem argumento obrigatório: {'; '.join(missing_args)}")
             return {
                 'status': 'error',
                 'message': (

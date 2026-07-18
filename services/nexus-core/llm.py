@@ -326,6 +326,13 @@ def _load_tool_schemas():
                     "    Neon ciano stat:  {\"--stat-accent\":\"#22d3ee\"}\n"
                     "    Âmbar slider:     {\"--slider-accent\":\"#f59e0b\"}\n"
                     "    Minimalista dark stat: {\"--stat-accent\":\"#ffffff\",\"--surface-1\":\"#000000\",\"--text-primary\":\"#ffffff\",\"--text-tertiary\":\"#888888\"}\n"
+                    "• buttons (button_grid): cada item JÁ ARMAZENADO tem o comando embrulhado em 'action' — "
+                    "{\"label\":\"...\", \"icon\":\"...\", \"action\":{\"command\":\"...\", \"args\":{...}}}. "
+                    "Isso é DIFERENTE do formato plano de controls_deck_create (que embrulha internamente só na "
+                    "criação). Pra adicionar um botão a um deck existente: "
+                    "[{\"op\":\"add\",\"path\":\"/buttons/-\",\"value\":{\"label\":\"Brave\",\"icon\":\"🌐\","
+                    "\"action\":{\"command\":\"app.open\",\"args\":{\"app\":\"brave\"}}}}]. "
+                    "NUNCA solte command/args fora de 'action' num patch de buttons — vira botão morto."
                 ),
                 "parameters": {
                     "type": "OBJECT",
@@ -462,8 +469,8 @@ def _load_tool_schemas():
             {
                 "name": "layout_apply_skin",
                 "description": (
-                    "Aplica um tema visual HTML (skin) em um widget media_player ou system_monitor existente. "
-                    "O skin renderiza dados reais recebidos via postMessage. "
+                    "Aplica um tema visual HTML (skin) em um widget media_player, system_monitor ou "
+                    "button_grid (deck) existente. O skin renderiza dados reais recebidos via postMessage. "
                     "Use quando o usuário pedir um tema visual diferente (ex: terminal, minimal, dark, roxo, neon). "
                     "Você NÃO escreve o HTML: descreva o tema em 'skin_brief' — um gerador dedicado cria o skin. "
                     "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_brief vazio ('')."
@@ -473,7 +480,7 @@ def _load_tool_schemas():
                     "properties": {
                         "widget_id": {
                             "type": "STRING",
-                            "description": "ID do widget media_player ou system_monitor. Use '__last_added__' para o widget recém-criado no mesmo turno."
+                            "description": "ID do widget media_player, system_monitor ou button_grid. Use '__last_added__' para o widget recém-criado no mesmo turno."
                         },
                         "skin_brief": {
                             "type": "STRING",

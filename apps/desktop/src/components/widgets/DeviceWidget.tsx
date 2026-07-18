@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
+
+/**
+ * Espelhos visuais dos widgets do device — cópias ESTÁTICAS 1:1 dos componentes
+ * de apps/device/src/components/widgets/, nos PX REAIS do palco 800×480 (células
+ * de 100/210px, fontes 36–50px). Quem reduz é o DeviceMiniature/WidgetMiniature
+ * via transform: scale — aqui nada é "adaptado" para caber.
+ *
+ * Gramática (memória feedback-device-visual-grammar + device real): cantos 26px,
+ * fundo neutro var(--surface-1), borda hairline 0.07, sem ícone de header, dado
+ * principal mono gigante, acento só no CONTEÚDO. Ao mudar um widget no device,
+ * atualizar o espelho correspondente aqui.
+ */
 
 export function DeviceWidget({ widget, onEditConfig, currentColumns = 2 }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void, currentColumns?: number }) {
   switch (widget.type) {
@@ -13,7 +26,7 @@ export function DeviceWidget({ widget, onEditConfig, currentColumns = 2 }: { wid
     case 'weather':
       return <WeatherPreview widget={widget} />
     case 'text':
-      return <SystemStatsPreview widget={widget} />
+      return <TextWidgetPreview widget={widget} />
     case 'slider':
       return <SliderWidgetPreview widget={widget} />
     case 'media_player':
@@ -28,71 +41,136 @@ export function DeviceWidget({ widget, onEditConfig, currentColumns = 2 }: { wid
       return <SystemMonitorPreview widget={widget} />
     default:
       return (
-        <div className="rounded-xl p-3 border" style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
-          <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{widget.label || widget.type}</span>
+        <div style={{ ...CARD, padding: '10px 14px' }}>
+          <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{widget.label || widget.type}</span>
         </div>
       )
   }
 }
 
+// ── Base compartilhada ──────────────────────────────────────────────────────
+
+// .widget-card do device: raio canônico 26px + fundo/borda neutros.
+const CARD: React.CSSProperties = {
+  background: 'var(--surface-1)',
+  border: '1px solid rgba(255,255,255,0.07)',
+  borderRadius: 26,
+  overflow: 'hidden',
+  height: '100%',
+  position: 'relative',
+}
+
+function LiveDot({ color, size = 5 }: { color: string, size?: number }) {
+  return (
+    <span
+      className="indicator-breathe"
+      style={{ width: size, height: size, borderRadius: '50%', background: color, boxShadow: `0 0 6px ${color}`, flexShrink: 0 }}
+    />
+  )
+}
+
+function sizeOf(widget: Widget): WidgetSize {
+  return (widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small') as WidgetSize
+}
+
+// Histórico determinístico para sparklines/gráficos de preview — o device
+// acumula amostras reais em memória; o espelho é stateless, então desenha uma
+// curva plausível em torno do valor atual (só ornamento, opacity reduzida).
+function fakeHistory(seed: number, n: number): number[] {
+  return Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1)
+    const wave = Math.sin(t * Math.PI * 2 + (seed % 7)) * Math.sin(t * 9 + (seed % 3))
+    return Math.max(0, seed * (0.82 + 0.18 * wave))
+  })
+}
+
+// ── ButtonGrid (deck) — igual ao device: SEM card externo, cada botão é um
+// widget-card próprio (ButtonCard.tsx: chip 38 + label 13, gap 10 entre cards) ──
+
 function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
   const buttons = widget.buttons ?? []
   const columns = widget.columns ?? (buttons.length <= 4 ? 2 : buttons.length <= 9 ? 3 : 4)
   return (
-    <div className="widget-card rounded-xl p-2 border h-full overflow-hidden"
-      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div style={{
-        display: 'grid', height: '100%', gap: 8,
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        gridAutoRows: 'minmax(0, 1fr)',
-      }}>
-        {buttons.map((b, i) => {
-          const accentColor = b.accent || 'var(--accent)'
-          return (
-            <div key={i} style={{
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
-              padding: 8, borderRadius: 14, minWidth: 0, overflow: 'hidden', textAlign: 'center',
-              background: 'var(--surface-1)',
-              border: `2px solid ${accentColor}`,
-            }}>
-              {b.icon && <span style={{ fontSize: 15, lineHeight: 1 }}>{b.icon}</span>}
+    <div style={{
+      width: '100%', height: '100%',
+      display: 'grid', gap: 10,
+      gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+      gridAutoRows: 'minmax(0, 1fr)',
+    }}>
+      {buttons.map((b, i) => {
+        const accentColor = b.accent || 'var(--accent)'
+        return (
+          <div key={i} style={{
+            ...CARD,
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            gap: 6, padding: '10px 12px', minWidth: 0, minHeight: 0, textAlign: 'center',
+          }}>
+            {b.icon && (
               <span style={{
-                color: 'var(--text-primary)', fontSize: 10, fontWeight: 700,
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+                width: 38, height: 38, borderRadius: 12, flexShrink: 0,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`,
+              }}>
+                <span style={{ fontSize: 20, lineHeight: 1 }}>{b.icon}</span>
+              </span>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
+              <span style={{
+                color: 'var(--text-primary)', fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700,
+                letterSpacing: '0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
               }}>
                 {b.label}
               </span>
+              {b.sublabel && (
+                <span style={{
+                  color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)', fontSize: 9, fontWeight: 500,
+                  textTransform: 'uppercase', letterSpacing: '0.06em',
+                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+                }}>
+                  {b.sublabel}
+                </span>
+              )}
             </div>
-          )
-        })}
-      </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
+
+// ── Reminder — device ReminderWidget.tsx: título 22, estado 14 mono, botão 54 ──
 
 function ReminderPreview({ widget }: { widget: ReminderWidget }) {
   const accent = widget.done ? 'var(--success)' : widget.due ? 'var(--timer-orange)' : 'var(--stat-cyan)'
   const state = widget.done ? '✓ Feito hoje' : widget.due ? 'HORA DE FAZER' : `Agendado · ${widget.time}`
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full justify-between overflow-hidden"
-      style={{ background: 'var(--surface-1)', borderColor: `color-mix(in srgb, ${accent} 20%, transparent)` }}>
+    <div className="widget-card" style={{
+      ...CARD,
+      border: `1px solid color-mix(in srgb, ${accent} ${widget.due ? 45 : 14}%, transparent)`,
+      display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 16,
+    }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: 18, lineHeight: 1 }}>⏰</span>
-          <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 15, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {widget.title}
-          </span>
-        </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: accent, fontWeight: 600 }}>
+        <span style={{
+          fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, lineHeight: 1.1,
+          color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>
+          {widget.title}
+        </span>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: 14, letterSpacing: '0.06em',
+          textTransform: 'uppercase', color: accent, fontWeight: 600,
+        }}>
           {state}
         </span>
       </div>
       <div style={{
-        marginTop: 10, padding: '8px 0', borderRadius: 8, textAlign: 'center',
-        fontFamily: 'var(--font-sans)', fontSize: 12, fontWeight: 700,
+        width: '100%', minHeight: 54, marginTop: 12, borderRadius: 12,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 15, letterSpacing: '0.01em',
         background: widget.done ? 'transparent' : accent,
         color: widget.done ? 'var(--text-tertiary)' : '#0c0c0e',
         border: widget.done ? '1px solid var(--border)' : 'none',
+        boxShadow: widget.done ? 'none' : `0 4px 16px color-mix(in srgb, ${accent} 28%, transparent)`,
       }}>
         {widget.done ? 'Desmarcar' : 'Marcar como feito'}
       </div>
@@ -100,34 +178,79 @@ function ReminderPreview({ widget }: { widget: ReminderWidget }) {
   )
 }
 
+// ── Timer — device TimerWidget.tsx: anel espelhado (esvazia pela direita),
+// variantes large (anel 120 + tempo 48) e compacta (anel 64 + tempo 26) ──
+
+const TIMER_R = 40
+const TIMER_CIRC = 2 * Math.PI * TIMER_R
+const TIMER_TICKS = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i * 30 - 90) * (Math.PI / 180)
+  return {
+    x1: 52 + Math.cos(angle) * (TIMER_R + 3),
+    y1: 52 + Math.sin(angle) * (TIMER_R + 3),
+    x2: 52 + Math.cos(angle) * (TIMER_R + 7),
+    y2: 52 + Math.sin(angle) * (TIMER_R + 7),
+  }
+})
+
 function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
-  const circumference = 2 * Math.PI * 34
   const pct = widget.duration > 0 ? widget.remaining / widget.duration : 0
-  const offset = circumference * (1 - pct)
+  const offset = TIMER_CIRC * (1 - pct)
   const mins = Math.floor((widget.remaining || 0) / 60)
   const secs = (widget.remaining || 0) % 60
+  const orange = 'var(--timer-accent, var(--timer-orange))'
+
+  const isLarge = sizeOf(widget) === 'large' || sizeOf(widget) === 'screen'
+  const ringSize = isLarge ? 120 : 64
+  const strokeScale = 104 / ringSize
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(245, 158, 11, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="flex items-center gap-1.5 mb-1">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--timer-orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" />
+    <div className="widget-card" style={{
+      ...CARD,
+      display: 'flex', alignItems: 'center',
+      padding: isLarge ? '16px 20px' : '10px 14px',
+      gap: isLarge ? 20 : 12,
+    }}>
+      <div style={{ position: 'relative', width: ringSize, height: ringSize, flexShrink: 0 }}>
+        <svg className="timer-ring" viewBox="0 0 104 104" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+          {TIMER_TICKS.map((t, i) => (
+            <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
+              stroke={widget.running ? orange : 'var(--surface-3)'}
+              strokeWidth={1.2 * strokeScale} strokeLinecap="round"
+              opacity={i % 3 === 0 ? 0.6 : 0.25} />
+          ))}
+          <circle cx="52" cy="52" r={TIMER_R} fill="none" stroke="var(--surface-3)" strokeWidth={3 * strokeScale} opacity="0.5" />
+          <circle className="timer-arc" cx="52" cy="52" r={TIMER_R} fill="none" stroke={orange}
+            strokeWidth={3.5 * strokeScale} strokeLinecap="round"
+            strokeDasharray={TIMER_CIRC} strokeDashoffset={offset}
+            transform="translate(104 0) scale(-1 1) rotate(-90 52 52)"
+            opacity={widget.running ? 1 : 0.35} />
         </svg>
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'Timer'}</span>
       </div>
-      <div className="flex-1 flex flex-col items-center justify-center gap-1.5">
-        <div className="relative w-20 h-20 flex items-center justify-center">
-          <svg className="timer-ring w-20 h-20" viewBox="0 0 80 80">
-            <circle cx="40" cy="40" r="34" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
-            <circle className="timer-arc" cx="40" cy="40" r="34" fill="none" stroke="var(--timer-orange)" strokeWidth="3" strokeLinecap="round"
-              strokeDasharray={circumference} strokeDashoffset={offset} transform="rotate(-90 40 40)" />
-          </svg>
-          <span className="absolute text-base font-medium" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
-            {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0, gap: isLarge ? 6 : 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span style={{
+            color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: isLarge ? 13 : 11, fontWeight: 500,
+            letterSpacing: '0.02em', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>
+            {widget.label || 'Timer'}
           </span>
+          {widget.running && <LiveDot color={orange} />}
         </div>
-        <span className="text-[10px] font-medium uppercase tracking-widest" style={{ color: widget.running ? 'var(--timer-orange)' : 'var(--text-disabled)' }}>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: isLarge ? 48 : 26, fontWeight: 600,
+          color: widget.running ? 'var(--text-primary)' : 'var(--text-tertiary)',
+          fontFeatureSettings: '"tnum"', letterSpacing: '-0.03em', lineHeight: 1,
+        }}>
+          {String(mins).padStart(2, '0')}
+          <span style={{ color: widget.running ? orange : 'var(--text-disabled)', opacity: 0.7 }}>:</span>
+          {String(secs).padStart(2, '0')}
+        </span>
+        <span style={{
+          fontFamily: 'var(--font-sans)', fontSize: isLarge ? 10 : 9, fontWeight: 600,
+          letterSpacing: '0.1em', textTransform: 'uppercase',
+          color: widget.running ? orange : 'var(--text-disabled)',
+        }}>
           {widget.running ? 'Em progresso' : 'Pausado'}
         </span>
       </div>
@@ -135,101 +258,153 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
   )
 }
 
+// ── Pomodoro — proporções do device (anel 96 viewBox 136, tabs de fase, play 44).
+// Anel NÃO espelhado: o PomodoroWidget do device ainda não espelha (refactor futuro). ──
+
 function PomodoroWidgetPreview({ widget }: { widget: PomodoroWidget }) {
   const PHASE_COLOR: Record<string, string> = {
-    focus:       'var(--timer-orange)',
-    short_break: 'var(--success)',
-    long_break:  'var(--stat-cyan)',
+    focus: 'var(--timer-orange)', short_break: 'var(--success)', long_break: 'var(--stat-cyan)',
   }
   const PHASE_LABEL: Record<string, string> = {
-    focus: 'FOCO', short_break: 'PAUSA CURTA', long_break: 'PAUSA LONGA',
+    focus: 'Foco', short_break: 'Pausa', long_break: 'Pausa longa',
   }
   const color = PHASE_COLOR[widget.phase] ?? 'var(--timer-orange)'
-  const total_dur = widget.phase === 'focus' ? widget.work_duration
+  const total = widget.phase === 'focus' ? widget.work_duration
     : widget.phase === 'short_break' ? widget.short_break_duration
     : widget.long_break_duration
-  const pct = total_dur > 0 ? widget.remaining / total_dur : 0
-  const circ = 2 * Math.PI * 28
+  const pct = total > 0 ? widget.remaining / total : 0
+  const R = 52
+  const circ = 2 * Math.PI * R
   const offset = circ * (1 - pct)
   const mins = Math.floor((widget.remaining || 0) / 60)
   const secs = (widget.remaining || 0) % 60
-  const cap = Math.min(widget.total_sessions, 6)
+  const cap = Math.min(widget.total_sessions, 8)
 
   return (
-    <div className="widget-card rounded-xl p-3 border flex flex-col h-full overflow-hidden"
-      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
+    <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column' }}>
+      {/* Header: label + dots de sessão */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px 0' }}>
+        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)' }}>
           {widget.label || 'Pomodoro'}
         </span>
-        <div className="flex gap-0.5">
+        <div style={{ display: 'flex', gap: 3 }}>
           {Array.from({ length: cap }, (_, i) => (
-            <div key={i} style={{
-              width: 4, height: 4, borderRadius: '50%',
-              background: i < widget.sessions_completed ? color : 'var(--surface-3)',
-            }} />
+            <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: i < widget.sessions_completed ? color : 'var(--surface-3)' }} />
           ))}
         </div>
       </div>
-      {/* Ring */}
-      <div className="flex-1 flex flex-col items-center justify-center gap-1">
-        <div className="relative flex items-center justify-center" style={{ width: 72, height: 72 }}>
-          <svg className="timer-ring" width="72" height="72" viewBox="0 0 72 72" style={{ position: 'absolute' }}>
-            <circle cx="36" cy="36" r="28" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
-            <circle className="timer-arc" cx="36" cy="36" r="28" fill="none" stroke={color} strokeWidth="3"
-              strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 36 36)" />
+      {/* Tabs de fase */}
+      <div style={{ display: 'flex', gap: 4, padding: '6px 14px 0' }}>
+        {(['focus', 'short_break', 'long_break'] as const).map(phase => {
+          const active = widget.phase === phase
+          return (
+            <span key={phase} style={{
+              padding: '3px 8px', borderRadius: 6, fontSize: 8, fontWeight: 600,
+              letterSpacing: '0.08em', textTransform: 'uppercase', fontFamily: 'var(--font-sans)',
+              background: active ? `color-mix(in srgb, ${PHASE_COLOR[phase]} 18%, var(--surface-1))` : 'var(--surface-2)',
+              color: active ? PHASE_COLOR[phase] : 'var(--text-disabled)',
+            }}>
+              {PHASE_LABEL[phase]}
+            </span>
+          )
+        })}
+      </div>
+      {/* Anel + tempo */}
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 0 }}>
+        <div style={{ position: 'relative', width: 96, height: 96, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg className="timer-ring" viewBox="0 0 136 136" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+            <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="5.5" />
+            <circle className="timer-arc" cx="68" cy="68" r={R} fill="none" stroke={color} strokeWidth="6"
+              strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 68 68)" />
           </svg>
-          <span className="relative text-sm font-semibold" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
             {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
           </span>
         </div>
-        <span className="text-[9px] font-semibold uppercase tracking-widest" style={{ color }}>
-          {PHASE_LABEL[widget.phase] ?? widget.phase}
-        </span>
+      </div>
+      {/* Controles estáticos */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, paddingBottom: 12 }}>
+        <div style={{ width: 30, height: 30, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--text-tertiary)"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+        </div>
+        <div style={{ width: 44, height: 44, borderRadius: '50%', background: `color-mix(in srgb, ${color} 22%, var(--surface-1))`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {widget.running ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={color}><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={color}><polygon points="8 4 20 12 8 20" /></svg>
+          )}
+        </div>
+        <div style={{ width: 30, height: 30, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+        </div>
       </div>
     </div>
   )
 }
+
+// ── Stat — device StatWidget.tsx: label 11 + dot, valor 40 mono, sparkline ──
 
 function StatWidgetPreview({ widget }: { widget: StatWidget }) {
   const isLoading = widget.value === '--'
+  const accent = 'var(--stat-accent, var(--stat-cyan))'
+  const num = parseFloat(widget.value)
+  const hasSpark = !isLoading && !isNaN(num)
+
+  const sparkW = 100
+  const sparkH = 14
+  let sparkPath = ''
+  if (hasSpark) {
+    const history = fakeHistory(Math.abs(num) || 1, 20)
+    const min = Math.min(...history)
+    const max = Math.max(...history)
+    const range = max - min || 1
+    const step = sparkW / (history.length - 1)
+    sparkPath = history
+      .map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)},${(sparkH - ((v - min) / range) * sparkH * 0.85 - sparkH * 0.075).toFixed(1)}`)
+      .join(' ')
+  }
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full relative overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="absolute top-2.5 right-3">
-        <span className="relative flex h-1.5 w-1.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
+    <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'auto' }}>
+        <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, letterSpacing: '0.02em' }}>
+          {widget.label}
         </span>
+        <LiveDot color={accent} />
       </div>
-      <div className="flex items-center gap-1.5 mb-1">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--stat-cyan)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label}</span>
-      </div>
-      <div className="flex-1 flex flex-col gap-1">
-        <div className="flex items-baseline gap-1">
-          <span className={`text-2xl font-medium ${isLoading ? 'animate-pulse' : ''}`}
-            style={{ fontFamily: 'var(--font-mono)', color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)', fontFeatureSettings: '"tnum"', letterSpacing: '-0.02em' }}>
-            {widget.value}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 'auto', minWidth: 0 }}>
+        <span className={isLoading ? 'animate-pulse' : ''} style={{
+          fontFamily: 'var(--font-mono)', fontSize: 40, fontWeight: 600,
+          color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)',
+          fontFeatureSettings: '"tnum"', letterSpacing: '-0.04em', lineHeight: 1,
+          minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>
+          {widget.value}
+        </span>
+        {widget.unit && !isLoading && (
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: accent, opacity: 0.7, letterSpacing: '0.02em', flexShrink: 0 }}>
+            {widget.unit}
           </span>
-          {widget.unit && !isLoading && (
-            <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>{widget.unit}</span>
-          )}
-        </div>
-        {widget.last_updated && (
-          <span className="text-[10px]" style={{ color: 'var(--text-disabled)' }}>Atualizado às {widget.last_updated}</span>
         )}
       </div>
+      {hasSpark ? (
+        <div style={{ marginTop: 4, opacity: 0.6 }}>
+          <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
+            <path d={`${sparkPath} L${sparkW},${sparkH} L0,${sparkH} Z`} fill={accent} opacity="0.1" />
+            <path d={sparkPath} fill="none" stroke={accent} strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        </div>
+      ) : widget.last_updated ? (
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)', marginTop: 2, letterSpacing: '0.03em' }}>
+          {widget.last_updated}
+        </span>
+      ) : null}
     </div>
   )
 }
 
-// Céus estilo iPhone — espelha a tabela SKY do device real (WeatherWidget.tsx):
-// gradientes verticais de cores de céu, nunca acento misturado com preto.
+// ── Weather — hero card do device (exceção deliberada: gradiente de céu) ──
+
 const WEATHER_SKY: Record<string, [string, string]> = {
   'clear-day':    ['#47A4E8', '#2E66C2'],
   'clear-night':  ['#2E3D6B', '#151B33'],
@@ -255,11 +430,11 @@ function weatherCloud(fill: string) {
 
 // Preview estático (sem animação idle — essa só existe no device real via
 // keyframes de apps/device/index.css), mesma linguagem visual (ícone com
-// volume/preenchido, não stroke fino).
+// volume/preenchido, não stroke fino). Tamanho 42 = device real.
 function WeatherConditionIcon({ condition, isDay }: { condition: WeatherCondition, isDay: boolean }) {
   if (condition === 'clear') {
     return isDay ? (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         <defs><radialGradient id="pv-sun" cx="40%" cy="35%" r="65%"><stop offset="0%" stopColor="#FFF3CE" /><stop offset="100%" stopColor="#FFD34D" /></radialGradient></defs>
         {Array.from({ length: 8 }).map((_, i) => (
           <rect key={i} x="19.5" y="1" width="3" height="6" rx="1.5" fill="#FFD34D" opacity="0.9" transform={`rotate(${i * 45} 21 21)`} />
@@ -267,10 +442,10 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
         <circle cx="21" cy="21" r="11" fill="url(#pv-sun)" />
       </svg>
     ) : (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         <defs><radialGradient id="pv-moon" cx="35%" cy="30%" r="75%"><stop offset="0%" stopColor="#FFFFFF" /><stop offset="100%" stopColor="#D6D2F2" /></radialGradient></defs>
-        {/* Crescente Lucide (proporção testada, espelha WeatherWidget.tsx do device) */}
-        <g transform="translate(9,9) scale(1.25)">
+        {/* Crescente Lucide — mesmo enquadramento do device (translate 5,5 / scale 1.7 em viewBox 42) */}
+        <g transform="translate(5,5) scale(1.7)">
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="url(#pv-moon)" />
         </g>
       </svg>
@@ -278,7 +453,7 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
   }
   if (condition === 'fog') {
     return (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         <rect x="6" y="14" width="30" height="4" rx="2" fill="#B8BEC9" opacity="0.7" />
         <rect x="3" y="21" width="36" height="4" rx="2" fill="#B8BEC9" />
         <rect x="9" y="28" width="24" height="4" rx="2" fill="#B8BEC9" opacity="0.7" />
@@ -287,7 +462,7 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
   }
   if (condition === 'clouds') {
     return (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         {!isDay && <circle cx="27" cy="12" r="7" fill="#EDEAFF" opacity="0.95" />}
         {weatherCloud(isDay ? '#F2F5FA' : '#C3CBDD')}
       </svg>
@@ -295,7 +470,7 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
   }
   if (condition === 'rain') {
     return (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         {weatherCloud('#DCE5F0')}
         {[13, 21, 29].map(x => <ellipse key={x} cx={x} cy="32" rx="1.6" ry="3" fill="#9CC7F5" />)}
       </svg>
@@ -303,7 +478,7 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
   }
   if (condition === 'storm') {
     return (
-      <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+      <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
         {weatherCloud('#C9C3E4')}
         <polygon points="24,26 18,35 22,35 19,42 30,30 25,30 27,26" fill="#FFD34D" />
       </svg>
@@ -311,7 +486,7 @@ function WeatherConditionIcon({ condition, isDay }: { condition: WeatherConditio
   }
   // snow
   return (
-    <svg width="30" height="30" viewBox="0 0 42 42" fill="none">
+    <svg width="42" height="42" viewBox="0 0 42 42" fill="none">
       {weatherCloud('#EAF6FA')}
       {[13, 21, 29].map(x => <circle key={x} cx={x} cy="32" r="1.8" fill="#BDE9F5" />)}
     </svg>
@@ -327,41 +502,53 @@ const WEATHER_TREND_TEXT: Record<WeatherWidget['temp_trend'], string> = {
 function WeatherPreview({ widget }: { widget: WeatherWidget }) {
   const isLoading = widget.value === '--'
   const isDay = widget.is_day ?? true
-  const gradient = weatherGradient(widget.condition, isDay)
   const displayTemp = isLoading ? '--' : Math.round(parseFloat(widget.value))
 
   return (
-    <div className="rounded-[22px] p-3.5 flex flex-col h-full relative overflow-hidden"
-      style={{
-        background: gradient,
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04)',
-      }}>
-      <div className="flex items-start justify-between">
-        <div className="min-w-0 flex flex-col">
-          <span className={`font-bold ${isLoading ? 'animate-pulse' : ''}`}
-            style={{ fontFamily: 'var(--font-mono)', fontSize: 30, color: '#fff', lineHeight: 1, letterSpacing: '-0.02em', fontFeatureSettings: '"tnum"' }}>
+    <div className="widget-card" style={{
+      height: '100%', position: 'relative', overflow: 'hidden',
+      display: 'flex', flexDirection: 'column',
+      borderRadius: 26,
+      padding: '18px 20px 16px',
+      background: weatherGradient(widget.condition, isDay),
+      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <span className={isLoading ? 'animate-pulse' : ''} style={{
+            fontFamily: 'var(--font-mono)', fontSize: 46, fontWeight: 700, color: '#fff',
+            lineHeight: 1, letterSpacing: '-0.02em', fontFeatureSettings: '"tnum"',
+          }}>
             {displayTemp}°
           </span>
-          <div className="flex items-center gap-1 mt-1.5">
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8 }}>
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
             </svg>
-            <span className="text-[11px] font-medium truncate" style={{ color: 'rgba(255,255,255,0.75)' }}>{widget.city || widget.label}</span>
+            <span style={{
+              fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 500, color: 'rgba(255,255,255,0.75)',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            }}>
+              {widget.city || widget.label}
+            </span>
           </div>
         </div>
-        {!isLoading && <div className="shrink-0"><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
+        {!isLoading && <div style={{ flexShrink: 0 }}><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
       </div>
       {!isLoading && (
-        <span className="mt-auto pt-2 text-[10px]" style={{ color: 'rgba(255,255,255,0.65)', lineHeight: 1.35, maxWidth: '80%' }}>
+        <span style={{ marginTop: 'auto', paddingTop: 14, fontSize: 12, color: 'rgba(255,255,255,0.65)', lineHeight: 1.35, maxWidth: '75%', fontFamily: 'var(--font-sans)' }}>
           {WEATHER_TREND_TEXT[widget.temp_trend ?? 'same']}
         </span>
       )}
       {widget.forecast && widget.forecast.length > 0 && (
-        <div className="flex gap-1 mt-2">
+        <div style={{ display: 'flex', gap: 6, marginTop: 10, minWidth: 0 }}>
           {widget.forecast.map(day => (
-            <div key={day.label} className="flex-1 flex flex-col items-center gap-0.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.1)', padding: '3px 2px' }}>
-              <span className="text-[8px]" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.55)' }}>{day.label}</span>
-              <span className="text-[10px] font-medium" style={{ fontFamily: 'var(--font-mono)', color: '#fff' }}>{day.temp}°</span>
+            <div key={day.label} style={{
+              flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+              borderRadius: 10, background: 'rgba(255,255,255,0.1)', padding: '6px 2px', minWidth: 0,
+            }}>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8, color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>{day.label}</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>{day.temp}°</span>
             </div>
           ))}
         </div>
@@ -370,102 +557,231 @@ function WeatherPreview({ widget }: { widget: WeatherWidget }) {
   )
 }
 
-function SystemStatsPreview({ widget }: { widget: TextWidget }) {
-  return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(59, 130, 246, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="flex items-center gap-1.5 mb-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--cpu-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
-          <line x1="9" y1="2" x2="9" y2="4" /><line x1="15" y1="2" x2="15" y2="4" />
-          <line x1="9" y1="20" x2="9" y2="22" /><line x1="15" y1="20" x2="15" y2="22" />
-        </svg>
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'System Monitor'}</span>
+// ── Text — device TextWidget.tsx: relógio gigante OU terminal ──
+
+function TextWidgetPreview({ widget }: { widget: TextWidget }) {
+  const extended = widget as TextWidget & { action?: { command?: string } }
+  const label = widget.label ?? ''
+  const isTimeWidget =
+    extended.action?.command === 'time.display' ||
+    (widget.id ?? '').includes('time') ||
+    label.toLowerCase().includes('horário') ||
+    label.toLowerCase().includes('hora')
+
+  if (isTimeWidget) {
+    const match = /^(\d{1,2}):(\d{2})/.exec(widget.content ?? '')
+    const now = new Date()
+    const hh = match ? match[1] : String(now.getHours()).padStart(2, '0')
+    const mm = match ? match[2] : String(now.getMinutes()).padStart(2, '0')
+    const dateStr = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })
+    const blue = 'var(--text-accent, var(--cpu-blue))'
+    const digit: React.CSSProperties = {
+      fontFamily: 'var(--font-mono)', fontSize: 48, fontWeight: 600, color: 'var(--text-primary)',
+      fontFeatureSettings: '"tnum"', letterSpacing: '-0.05em', lineHeight: 1,
+    }
+    return (
+      <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
+        <span style={{
+          color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 10, fontWeight: 500,
+          letterSpacing: '0.08em', textTransform: 'uppercase',
+        }}>
+          {label || 'Horário'}
+        </span>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline' }}>
+            <span style={digit}>{hh}</span>
+            <span className="colon-blink" style={{ fontFamily: 'var(--font-mono)', fontSize: 42, fontWeight: 300, color: blue, lineHeight: 1, margin: '0 1px' }}>:</span>
+            <span style={digit}>{mm}</span>
+          </div>
+        </div>
+        <span style={{
+          textAlign: 'center', fontFamily: 'var(--font-sans)', fontSize: 11,
+          color: 'var(--text-disabled)', letterSpacing: '0.02em', textTransform: 'capitalize',
+        }}>
+          {dateStr}
+        </span>
       </div>
-      <pre className="text-[10px] leading-relaxed whitespace-pre-wrap" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+    )
+  }
+
+  return (
+    <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '14px 16px' }}>
+      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, marginBottom: 10 }}>
+        {label}
+      </span>
+      <pre style={{
+        flex: 1, margin: 0, overflow: 'hidden', whiteSpace: 'pre-wrap',
+        fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.6, color: 'var(--text-secondary)',
+      }}>
         {widget.content}
       </pre>
     </div>
   )
 }
 
-function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
-  const cyan = 'var(--stat-cyan)'
-  const cpuPct = widget.cpu_percent ?? 0
-  const R = 26
-  const circ = 2 * Math.PI * R
-  const offset = circ * (1 - cpuPct / 100)
-  const ramPct = widget.ram_total_mb > 0 ? (widget.ram_used_mb / widget.ram_total_mb) * 100 : 0
-  const ramUsedGb = (widget.ram_used_mb / 1024).toFixed(1)
-  const ramTotalGb = (widget.ram_total_mb / 1024).toFixed(1)
-  const cpuColor = cpuPct > 85 ? 'var(--error)' : cpuPct > 60 ? 'var(--timer-orange)' : cyan
-
-  return (
-    <div className="widget-card rounded-xl p-3.5 border flex items-center gap-3.5 h-full overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(34, 211, 238, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      {/* CPU Gauge */}
-      <div className="relative flex items-center justify-center" style={{ width: 64, height: 64, flexShrink: 0 }}>
-        <svg width="64" height="64" viewBox="0 0 64 64">
-          <circle cx="32" cy="32" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="3" opacity="0.4" />
-          <circle cx="32" cy="32" r={R} fill="none" stroke={cpuColor} strokeWidth="3" strokeLinecap="round"
-            strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 32 32)"
-            style={{ transition: 'stroke-dashoffset 1s linear, stroke 300ms ease' }} />
-        </svg>
-        <div className="absolute flex flex-col items-center">
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"', lineHeight: 1 }}>
-            {Math.round(cpuPct)}
-          </span>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8, color: cpuColor, letterSpacing: '0.05em' }}>CPU%</span>
-        </div>
-      </div>
-      {/* Right: label + RAM */}
-      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={cyan} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
-            <line x1="9" y1="2" x2="9" y2="4" /><line x1="15" y1="2" x2="15" y2="4" />
-          </svg>
-          <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label || 'System Monitor'}</span>
-          <span className="relative flex h-1.5 w-1.5 ml-auto">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
-          </span>
-        </div>
-        <div className="flex items-baseline justify-between">
-          <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>RAM</span>
-          <span className="text-[10px]" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"' }}>
-            {ramUsedGb} / {ramTotalGb} GB
-          </span>
-        </div>
-        <div className="h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-          <div className="h-full rounded-full" style={{ width: `${Math.min(ramPct, 100)}%`, background: ramPct > 85 ? 'var(--error)' : cyan, transition: 'width 1s linear' }} />
-        </div>
-      </div>
-    </div>
-  )
-}
+// ── Slider — device SliderWidget.tsx: valor 36 central, trilho 8px verde ──
 
 function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
   const pct = widget.max > widget.min ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100 : 0
+  const green = 'var(--slider-accent, var(--spotify-green))'
 
   return (
-    <div className="widget-card rounded-xl p-3.5 border flex flex-col h-full overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.03) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="flex items-center gap-1.5 mb-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="1.5">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-        </svg>
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{widget.label}</span>
+    <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
+      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, marginBottom: 4 }}>
+        {widget.label}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: 36, fontWeight: 600, color: 'var(--text-primary)',
+          fontFeatureSettings: '"tnum"', letterSpacing: '-0.04em', lineHeight: 1,
+        }}>
+          {widget.value}
+        </span>
       </div>
-      <div className="flex items-center gap-2">
-        <div className="flex-1 h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-          <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--spotify-green)' }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 'auto' }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>{widget.min}</span>
+        <div style={{ flex: 1, height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--surface-3)' }}>
+          <div style={{ height: '100%', borderRadius: 4, width: `${pct}%`, background: green }} />
         </div>
-        <span className="text-xs font-medium" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{widget.value}</span>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>{widget.max}</span>
       </div>
     </div>
   )
 }
+
+// ── System Monitor — device SystemMonitorWidget.tsx: número gigante + acento
+// por carga; variantes completa (large/tall) e compacta (medium) ──
+
+const SYSMON_CAPS: React.CSSProperties = {
+  fontFamily: 'var(--font-sans)', fontSize: 10, fontWeight: 600,
+  letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
+}
+
+function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
+  const cpuPct = widget.cpu_percent ?? 0
+  const ramPct = widget.ram_total_mb > 0 ? (widget.ram_used_mb / widget.ram_total_mb) * 100 : 0
+  const ramUsedGb = (widget.ram_used_mb / 1024).toFixed(1)
+  const ramTotalGb = Math.round(widget.ram_total_mb / 1024)
+  const hasDetailed = widget.net_sent_mb !== undefined
+
+  const status = cpuPct > 85 ? 'critical' : cpuPct > 60 ? 'high' : 'normal'
+  const accent = status === 'critical' ? 'var(--error)' : status === 'high' ? 'var(--timer-orange)' : 'var(--sysmon-accent, var(--ios-blue))'
+  const statusText = status === 'critical' ? 'Crítico' : status === 'high' ? 'Carga alta' : null
+  const dotColor = status === 'normal' ? 'var(--success)' : accent
+
+  const size = sizeOf(widget)
+  const isTall = size === 'large' || size === 'screen' || size === 'tall'
+
+  // Gráfico com curva determinística de preview (o device usa histórico real)
+  const chartW = 200
+  const chartH = isTall ? 60 : 34
+  const history = fakeHistory(Math.max(cpuPct, 4), 40)
+  const step = chartW / (history.length - 1)
+  const yOf = (v: number) => chartH - (Math.min(v, 100) / 100) * chartH * 0.86 - chartH * 0.07
+  const linePath = history.map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ')
+  const fillPath = `${linePath} L${chartW},${chartH} L0,${chartH} Z`
+  const gradId = `pv-sysgrad-${widget.id}`
+
+  const chart = (
+    <svg width="100%" height={chartH} viewBox={`0 0 ${chartW} ${chartH}`} preserveAspectRatio="none" style={{ display: 'block' }}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" style={{ stopColor: accent, stopOpacity: 0.26 }} />
+          <stop offset="100%" style={{ stopColor: accent, stopOpacity: 0 }} />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map(f => (
+        <line key={f} x1="0" y1={chartH * f} x2={chartW} y2={chartH * f} stroke="rgba(255,255,255,0.04)" strokeWidth="1" />
+      ))}
+      <path d={fillPath} fill={`url(#${gradId})`} />
+      <path d={linePath} fill="none" stroke={accent} strokeWidth="1.8" strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 5px ${accent})` }} />
+      <circle cx={chartW} cy={yOf(history[history.length - 1])} r="2.6" fill={accent} style={{ filter: `drop-shadow(0 0 4px ${accent})` }} />
+    </svg>
+  )
+
+  const bigNumber = (
+    <div style={{ flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 2 }}>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: isTall ? 50 : 34, fontWeight: 600,
+          color: 'var(--text-primary)', fontFeatureSettings: '"tnum"', letterSpacing: '-0.03em', lineHeight: 0.95,
+        }}>
+          {cpuPct.toFixed(1)}
+        </span>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: isTall ? 20 : 14, fontWeight: 500, color: accent }}>%</span>
+      </div>
+      <span style={{ ...SYSMON_CAPS, color: accent, display: 'inline-block', marginTop: 4 }}>CPU</span>
+    </div>
+  )
+
+  const header = (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <span style={SYSMON_CAPS}>{widget.label || 'Sistema'}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <LiveDot color={dotColor} size={6} />
+        {statusText && <span style={{ ...SYSMON_CAPS, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>}
+      </div>
+    </div>
+  )
+
+  if (!isTall) {
+    return (
+      <div className="widget-card" style={{
+        ...CARD, border: '1px solid rgba(255,255,255,0.08)',
+        display: 'flex', flexDirection: 'column', padding: '12px 16px 0',
+      }}>
+        {header}
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, minHeight: 0 }}>
+          {bigNumber}
+          <div style={{ flex: 1, alignSelf: 'flex-end', marginRight: -16 }}>{chart}</div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, border: '1px solid rgba(255,255,255,0.08)',
+      display: 'flex', flexDirection: 'column', padding: '16px 18px 0',
+    }}>
+      {header}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 8 }}>
+        {bigNumber}
+        {hasDetailed && (
+          <div style={{ textAlign: 'right', paddingBottom: 4 }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
+              NET <span style={{ color: 'var(--text-secondary)' }}>↑{widget.net_sent_mb} ↓{widget.net_recv_mb}</span> MB
+            </div>
+            {widget.disk_used_gb !== undefined && (
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
+                DSK <span style={{ color: 'var(--text-secondary)' }}>{widget.disk_used_gb}/{widget.disk_total_gb}G</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
+        <span style={{ ...SYSMON_CAPS, width: 30, flexShrink: 0 }}>RAM</span>
+        <div style={{ flex: 1, height: 5, borderRadius: 3, background: 'var(--surface-3)', position: 'relative', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', left: 0, top: 0, bottom: 0,
+            width: `${Math.min(ramPct, 100)}%`, borderRadius: 3,
+            background: 'linear-gradient(90deg, var(--ios-blue), var(--ios-blue-light))',
+          }} />
+        </div>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
+          {ramUsedGb}<span style={{ color: 'var(--text-disabled)' }}>/{ramTotalGb}G</span>
+        </span>
+      </div>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-end', margin: '10px -18px 0', minHeight: 0 }}>
+        <div style={{ width: '100%' }}>{chart}</div>
+      </div>
+    </div>
+  )
+}
+
+// ── HTML — iframe fiel (srcDoc do device) escalado no card ──
 
 function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: HtmlWidget, onEdit?: (w: HtmlWidget) => void, currentColumns?: number }) {
   const hasConfig = !!widget._config_schema?.length
@@ -497,8 +813,7 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
   }, [ready, widget._config])
 
   return (
-    <div className="widget-card rounded-xl border relative h-full overflow-hidden"
-      style={{ background: 'var(--surface-1)', borderColor: 'rgba(255,255,255,0.04)' }}>
+    <div className="widget-card" style={CARD}>
       {hasConfig && onEdit && (
         <button
           onClick={() => onEdit(widget)}
@@ -528,6 +843,9 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
   )
 }
 
+// ── Media Player — device MediaPlayerWidget.tsx (.media-player do index.css):
+// vidro escuro, arte 90 r14, play 44 glass, progresso branco, linha de volume ──
+
 function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
   const fmtTime = (s: number) => {
     if (!s || s < 0) return '0:00'
@@ -538,95 +856,127 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
     return `${m}:${String(sec).padStart(2, '0')}`
   }
 
-  const progressPct = widget.duration_s > 0
-    ? Math.min((widget.position_s / widget.duration_s) * 100, 100)
-    : 0
-
+  const progressPct = widget.duration_s > 0 ? Math.min((widget.position_s / widget.duration_s) * 100, 100) : 0
   const volumePct = widget.volume ?? 50
+  const timeStyle: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 10.5, fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }
 
   return (
-    <div className="widget-card rounded-xl border overflow-hidden group h-full flex flex-col justify-center gap-3"
-      style={{ background: 'linear-gradient(135deg, var(--surface-1) 0%, rgba(29, 185, 84, 0.04) 100%)', borderColor: 'rgba(255,255,255,0.04)' }}>
-      <div className="flex items-center gap-3.5 px-3">
-        <div className="w-[72px] h-[72px] rounded-xl shrink-0 overflow-hidden flex items-center justify-center relative"
-          style={{ background: 'linear-gradient(135deg, #2d1f3d 0%, #1a2a1a 50%, #1f2d1f 100%)' }}>
-          {widget.thumbnail_b64 ? (
-            <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <>
-              <div className="absolute inset-0" style={{
-                background: 'radial-gradient(circle at 30% 40%, rgba(29,185,84,0.3) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(124,110,240,0.2) 0%, transparent 40%), radial-gradient(circle at 50% 80%, rgba(245,158,11,0.15) 0%, transparent 45%)'
-              }} />
-              <svg className="relative z-10" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1.5">
-                <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-              </svg>
-            </>
-          )}
-        </div>
+    <div style={{
+      height: '100%', position: 'relative', overflow: 'hidden',
+      borderRadius: 26,
+      background: 'linear-gradient(180deg, rgba(28,28,34,0.88) 0%, rgba(16,16,20,0.94) 100%)',
+      border: '1px solid rgba(255,255,255,0.07)',
+    }}>
+      {/* Fundo blur da capa */}
+      {widget.thumbnail_b64 && (
+        <div style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none',
+          backgroundImage: `url(data:image/jpeg;base64,${widget.thumbnail_b64})`,
+          backgroundSize: 'cover', backgroundPosition: 'center',
+          filter: 'blur(44px) brightness(0.30) saturate(1.8)', transform: 'scale(1.4)',
+        }} />
+      )}
+      <div style={{
+        position: 'absolute', inset: 0, pointerEvents: 'none',
+        background: 'linear-gradient(180deg, rgba(17,17,19,0.45) 0%, rgba(10,10,14,0.82) 100%)',
+      }} />
 
-        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--spotify-green)" strokeWidth="2">
-              <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-            </svg>
-            <span className="text-[10px] font-medium" style={{ color: 'var(--text-tertiary)' }}>MEDIA</span>
-            <span className="relative flex h-1.5 w-1.5 ml-auto">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ background: widget.playing ? 'var(--spotify-green)' : 'var(--text-disabled)' }} />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5" style={{ background: widget.playing ? 'var(--spotify-green)' : 'var(--text-disabled)' }} />
-            </span>
+      <div style={{ position: 'relative', zIndex: 10, display: 'flex', flexDirection: 'column', height: '100%' }}>
+        {/* Arte + info + controles */}
+        <div style={{ display: 'flex', gap: 16, padding: '16px 16px 8px' }}>
+          <div style={{
+            width: 90, height: 90, borderRadius: 14, flexShrink: 0, overflow: 'hidden',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
+            background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
+            boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
+            border: '1px solid rgba(255,255,255,0.06)',
+          }}>
+            {widget.thumbnail_b64 ? (
+              <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <>
+                <div style={{
+                  position: 'absolute', inset: 0,
+                  background: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(255,255,255,0.04) 0%, transparent 40%)',
+                }} />
+                <svg style={{ position: 'relative', zIndex: 10 }} width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5">
+                  <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+                </svg>
+              </>
+            )}
           </div>
 
-          <span className="text-[13px] font-medium truncate" style={{ color: 'var(--text-primary)', lineHeight: 1.3 }}>
-            {widget.title || 'Nenhuma mídia'}
-          </span>
-          {widget.artist && (
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>{widget.artist}</span>
-          )}
-          {widget.album && (
-            <span className="text-[10px] truncate" style={{ color: 'var(--text-disabled)' }}>{widget.album}</span>
-          )}
-
-          <div className="flex items-center gap-1.5 mt-1">
-            <button className="p-1 rounded-md transition-colors hover:bg-white/5" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
-            </button>
-            <button className="w-[30px] h-[30px] rounded-full flex items-center justify-center transition-colors hover:brightness-110"
-              style={{ background: 'var(--spotify-green-dim)', color: 'var(--spotify-green)' }}>
-              {widget.playing ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21" /></svg>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '2px 0' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+              <span style={{
+                fontFamily: 'var(--font-sans)', fontSize: 15, fontWeight: 600, color: '#fff',
+                lineHeight: 1.3, letterSpacing: '-0.01em',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {widget.title || 'Nenhuma mídia'}
+              </span>
+              {widget.artist && (
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: 12, color: 'rgba(255,255,255,0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {widget.artist}
+                </span>
               )}
-            </button>
-            <button className="p-1 rounded-md transition-colors hover:bg-white/5" style={{ color: 'var(--text-tertiary)' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
-            </button>
+              {widget.album && (
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: 11, color: 'rgba(255,255,255,0.28)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {widget.album}
+                </span>
+              )}
+            </div>
 
-            <div className="flex items-center gap-1.5 ml-auto">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-disabled)" strokeWidth="1.5">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              </svg>
-              <div className="w-14 h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-                <div className="h-full rounded-full" style={{ width: `${volumePct}%`, background: 'var(--text-tertiary)' }} />
-              </div>
-              <span className="text-[9px] w-5 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>{volumePct}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginTop: 4 }}>
+              <span style={{ color: 'rgba(255,255,255,0.65)', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
+              </span>
+              <span style={{
+                width: 44, height: 44, borderRadius: '50%',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff',
+              }}>
+                {widget.playing ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
+                )}
+              </span>
+              <span style={{ color: 'rgba(255,255,255,0.65)', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+              </span>
             </div>
           </div>
         </div>
-      </div>
 
-      <div className="flex items-center gap-2 px-3">
-        <span className="text-[10px] w-12 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
-          {fmtTime(widget.position_s)}
-        </span>
-        <div className="flex-1 h-[3px] rounded-full overflow-hidden relative" style={{ background: 'var(--surface-3)' }}>
-          <div className="h-full rounded-full transition-[width] duration-1000 linear relative" style={{ width: `${progressPct}%`, background: 'var(--spotify-green)' }}>
-            <span className="absolute right-[-3px] top-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'var(--spotify-green)' }} />
+        {/* Barra de progresso + tempos */}
+        <div style={{ padding: '4px 16px 0' }}>
+          <div style={{ height: 24, display: 'flex', alignItems: 'center' }}>
+            <div style={{ width: '100%', height: 5, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.12)' }}>
+              <div style={{ height: '100%', borderRadius: 3, width: `${progressPct}%`, background: 'rgba(255,255,255,0.9)' }} />
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, marginBottom: 4 }}>
+            <span style={timeStyle}>{fmtTime(widget.position_s)}</span>
+            <span style={timeStyle}>{fmtTime(widget.duration_s)}</span>
           </div>
         </div>
-        <span className="text-[10px] w-12" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
-          {fmtTime(widget.duration_s)}
-        </span>
+
+        {/* Linha de volume */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px 12px' }}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          </svg>
+          <div style={{ flex: 1, height: 5, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
+            <div style={{ height: '100%', borderRadius: 3, width: `${volumePct}%`, background: 'rgba(255,255,255,0.45)' }} />
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, minWidth: 28, textAlign: 'right', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
+            {volumePct}%
+          </span>
+        </div>
       </div>
     </div>
   )

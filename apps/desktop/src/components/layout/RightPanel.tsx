@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import type { WidgetType, HtmlWidget } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
-import { DeviceWidget } from '../widgets/DeviceWidget'
+import { DeviceMiniature } from '../widgets/DeviceMiniature'
 import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
 import { useTheme } from '../../contexts/ThemeContext'
@@ -10,7 +9,6 @@ import type { PendingWidget, WidgetData } from '../../types/desktop'
 import type { Theme } from '../../themes'
 import { SERVER_URL } from '../../config'
 import { widgetRect } from '../../utils/gridPreview'
-import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
 
 
 const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
@@ -525,67 +523,28 @@ export function RightPanel({
                   boxShadow: `0 0 20px ${T.violet}`,
                   animation: 'led 3.5s ease-in-out infinite',
                 }} />
-                {(() => {
-                  // Grid responsivo: ocupa toda a largura disponível, sem transform scale.
-                  // Células têm altura proporcional à largura (3:4).
-                  // Container fixo em 2 linhas de células + padding — não cresce infinitamente.
-                  const gridCols = Math.max(2, currentColumns)
-                  const availW = Math.max(160, panelWidth - 72)
-                  const cellW = Math.floor((availW - (gridCols - 1) * 8) / gridCols)
-                  const cellH = Math.max(150, Math.round(cellW * 0.85))
-                  // Altura fixa = 2 linhas de widgets + gap entre elas + padding do grid
-                  const previewH = cellH * 2 + 8 + 16
-
-                  return (
-                    <div
-                      className="nscroll"
-                      style={{
-                        ...DEVICE_CSS_VARS_STYLE,
-                        borderRadius: 8,
-                        background: '#050507',
-                        border: '1px solid rgba(255,255,255,0.04)',
-                        height: previewH,
-                        overflowY: 'auto',
-                        overflowX: 'hidden',
-                      }}
-                    >
-                      {deviceWidgets.length === 0 ? (
-                        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-                          <NexusLogo size={32} color={T.t4} />
-                          <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.14em' }}>NENHUM WIDGET ATIVO</span>
-                          <span style={{ fontFamily: T.sans, fontSize: 12, color: T.t4 }}>Use o chat para adicionar widgets</span>
-                        </div>
-                      ) : (
-                        <div style={{
-                          padding: 8,
-                          display: 'grid',
-                          gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-                          gridAutoRows: `${cellH}px`,
-                          gap: 8,
-                        }}>
-                          {deviceWidgets.map(widget => {
-                            const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
-                            const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
-                            const clampedCols = Math.min(cols, gridCols)
-                            const spanStyle: React.CSSProperties = {}
-                            if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
-                              spanStyle.gridColumn = `${widget.gridColumn + 1} / span ${clampedCols}`
-                              spanStyle.gridRow = `${widget.gridRow + 1} / span ${rows}`
-                            } else {
-                              if (clampedCols > 1) spanStyle.gridColumn = `span ${clampedCols}`
-                              if (rows > 1) spanStyle.gridRow = `span ${rows}`
-                            }
-                            return (
-                              <div key={widget.id} style={spanStyle}>
-                                <DeviceWidget widget={widget} onEditConfig={setConfigWidget} currentColumns={gridCols} />
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })()}
+                {/* Miniatura proporcional do palco 800×450 (DeviceMiniature) —
+                    os espelhos renderizam nos px reais do device e o scale
+                    reduz tudo; 4 linhas sempre visíveis, sem scroll. */}
+                {deviceWidgets.length === 0 ? (
+                  <div style={{
+                    borderRadius: 12,
+                    background: '#050507',
+                    border: '1px solid rgba(255,255,255,0.04)',
+                    aspectRatio: '800 / 450',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10,
+                  }}>
+                    <NexusLogo size={32} color={T.t4} />
+                    <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.14em' }}>NENHUM WIDGET ATIVO</span>
+                    <span style={{ fontFamily: T.sans, fontSize: 12, color: T.t4 }}>Use o chat para adicionar widgets</span>
+                  </div>
+                ) : (
+                  <DeviceMiniature
+                    widgets={deviceWidgets}
+                    columns={currentColumns}
+                    onEditConfig={setConfigWidget}
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -702,7 +661,7 @@ export function RightPanel({
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {skinned.map(w => {
-                    const accent = w.type === 'media_player' ? T.green : T.cyan
+                    const accent = w.type === 'media_player' ? T.green : w.type === 'button_grid' ? T.amber : T.cyan
                     const isSaving = savingWidgetId === w.id
                     return (
                       <div key={w.id} style={{
@@ -712,7 +671,7 @@ export function RightPanel({
                         borderRadius: 8, padding: '9px 10px',
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
-                          <WidgetTypeIcon type={w.type as 'media_player' | 'system_monitor'} color={accent} />
+                          <WidgetTypeIcon type={w.type} color={accent} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontFamily: T.sans, fontSize: 10, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {w.label || w.type}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { QuickAction, WidgetData } from '../types/desktop'
+import type { WidgetSize } from 'shared-types'
+import type { QuickAction, QuickActionResult, WidgetData } from '../types/desktop'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
@@ -37,23 +38,27 @@ export function useDesktopController() {
     streamingContent,
   } = useChatService(setDeviceWidgets, deviceWidgets)
 
-  const handleQuickAction = async (qa: QuickAction, label?: string) => {
-    if (isGenerating) return
+  const handleQuickAction = async (qa: QuickAction, label?: string, size?: WidgetSize): Promise<QuickActionResult> => {
+    if (isGenerating) return { status: 'error', message: 'Aguarde a geração atual terminar.' }
     // Sem isto, um clique no chip só mexia no device — o chat ficava mudo e o
     // histórico de operações (RightPanel) era o único lugar que registrava o que
     // aconteceu. Espelha o mesmo variant/estilo das respostas normais do chat.
+    // O retorno permite que a galeria mostre o resultado in-place, sem depender do chat.
     const friendly = label || qa.namespace
     try {
       const res = await fetch(`${SERVER_URL}/api/quick_action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(qa)
+        body: JSON.stringify(size ? { ...qa, size } : qa)
       })
+      if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
       const data = await res.json()
       if (data.status === 'duplicate') {
         addMessage({ role: 'model', content: data.message, variant: 'info' })
+        return { status: 'duplicate', message: data.message }
       } else if (data.status === 'error') {
         addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
+        return { status: 'error', message: data.message }
       } else {
         setDeviceWidgets(data.layout.widgets)
         addMessage({ role: 'model', content: `${friendly} adicionado ✓`, variant: 'success' })
@@ -62,10 +67,41 @@ export function useDesktopController() {
           summary: `${friendly} adicionado via ação rápida`,
           timestamp: new Date().toISOString(),
         })
+        return { status: 'success' }
       }
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
       addMessage({ role: 'model', content: `Erro: ${errorMsg}`, isError: true, variant: 'error' })
+      return { status: 'error', message: errorMsg }
+    }
+  }
+
+  const removeWidget = async (widgetId: string, label?: string): Promise<QuickActionResult> => {
+    const friendly = label || widgetId
+    try {
+      const res = await fetch(`${SERVER_URL}/api/widget/remove`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ widget_id: widgetId })
+      })
+      if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
+      const data = await res.json()
+      if (data.status === 'error') {
+        addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
+        return { status: 'error', message: data.message }
+      }
+      setDeviceWidgets(data.layout.widgets)
+      addMessage({ role: 'model', content: `${friendly} removido ✓`, variant: 'success' })
+      addOperation({
+        operation: 'remove_widget',
+        summary: `${friendly} removido via galeria`,
+        timestamp: new Date().toISOString(),
+      })
+      return { status: 'success' }
+    } catch (e: unknown) {
+      const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
+      addMessage({ role: 'model', content: `Erro ao remover: ${errorMsg}`, isError: true, variant: 'error' })
+      return { status: 'error', message: errorMsg }
     }
   }
 
@@ -173,6 +209,7 @@ export function useDesktopController() {
     handleSend,
     handleStop,
     handleQuickAction,
+    removeWidget,
     clearAllWidgets,
     approveAction,
     clearChatHistory,

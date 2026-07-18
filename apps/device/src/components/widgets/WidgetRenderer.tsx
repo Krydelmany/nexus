@@ -63,7 +63,14 @@ export function WidgetRenderer({
       case 'button':
         return <ButtonWidget widget={widget} onAction={onAction} />
       case 'button_grid':
-        return <ButtonGridWidget widget={widget} onAction={onAction} />
+        return (
+          <ButtonGridWidget
+            widget={widget}
+            onAction={onAction}
+            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            layoutColumns={layoutColumns}
+          />
+        )
       case 'reminder':
         return <ReminderWidget widget={widget} onAction={onAction} />
       case 'slider':
@@ -108,7 +115,7 @@ export function WidgetRenderer({
       default:
         return (
           <div
-            className="h-full rounded-[16px] p-4 border flex items-center justify-center"
+            className="h-full rounded-[26px] p-4 border flex items-center justify-center"
             style={{
               background: 'var(--surface-1)',
               borderColor: 'rgba(255,255,255,0.05)',

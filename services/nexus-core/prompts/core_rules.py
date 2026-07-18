@@ -146,7 +146,7 @@ URL com {API_KEY}/YOUR_API_KEY/placeholder de token.
 - Sizes: small=1×1, medium=2×1, tall=1×2, large=2×2, full=4×1, screen=4×4 (tela toda).
 - As dimensões REAIS em px de cada size para o grid ATUAL estão na seção
   ACTUAL WIDGET DIMENSIONS — projete sempre por elas.
-- Defaults por tipo: button/stat/timer/text → small; slider → medium; media_player → large.
+- Defaults por tipo: button/stat/text → small; slider → medium; timer/media_player → large.
 - 'medium' para conteúdo de 1 linha em largura total (barra de progresso, slider);
   'tall' para conteúdo vertical; 'large' para o que o usuário monitora ativamente
   ("grande", "destaque", "principal"). Info de referência rápida → small.

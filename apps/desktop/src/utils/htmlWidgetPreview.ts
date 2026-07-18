@@ -1,41 +1,14 @@
-import type { WidgetSize } from 'shared-types'
 import { DEVICE_CSS_VARS_CSS } from './deviceTokens'
 
 /**
- * Porta fiel do dimensionamento e do srcDoc de apps/device/src/components/widgets/
- * HtmlWidget.tsx — a prévia expandida do RightPanel precisa montar o widget HTML
- * exatamente nas dimensões nativas do device (a mesma matemática que o LLM assume ao
- * gerar o HTML, documentada em prompts/system_prompt.py), e só então escalar
- * visualmente para caber na célula menor do desktop.
+ * Porta fiel do srcDoc de apps/device/src/components/widgets/HtmlWidget.tsx — a
+ * prévia expandida do RightPanel precisa montar o widget HTML exatamente nas
+ * dimensões nativas do device (a mesma matemática que o LLM assume ao gerar o
+ * HTML), e só então escalar visualmente para caber na célula menor do desktop.
+ * As dimensões vêm da geometria canônica de shared-types (fonte única).
  */
 
-const TOTAL_WIDTH = 780
-const GAP = 8
-const ROW_HEIGHT = 120
-const ROW_GAP = 8
-
-export const SIZE_HEIGHT: Record<WidgetSize, number> = {
-  small: 120,
-  medium: 120,
-  tall: ROW_HEIGHT * 2 + ROW_GAP, // 248
-  large: ROW_HEIGHT * 2 + ROW_GAP, // 248
-  full: 120,
-  screen: ROW_HEIGHT * 4 + ROW_GAP * 3, // 504
-}
-
-export const SIZE_COL_SPAN: Record<WidgetSize, number> = {
-  small: 1,
-  medium: 2,
-  tall: 1,
-  large: 2,
-  full: 4,
-  screen: 4,
-}
-
-export function calcWidth(colSpan: number, layoutColumns: number): number {
-  const colWidth = (TOTAL_WIDTH - (layoutColumns - 1) * GAP) / layoutColumns
-  return Math.round(colSpan * colWidth + (colSpan - 1) * GAP)
-}
+export { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
 
 // Auto-fit: mede o conteúdo real e aplica scale<1 só se exceder o iframe — igual ao
 // harness do device real, garante que a prévia nunca mostre algo cortado que na

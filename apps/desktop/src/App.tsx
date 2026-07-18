@@ -6,6 +6,7 @@ import { Sidebar } from './components/layout/Sidebar'
 import { RightPanel } from './components/layout/RightPanel'
 import { MetricsPanel } from './components/metrics/MetricsPanel'
 import { SkinsGallery } from './components/skins/SkinsGallery'
+import { WidgetGallery } from './components/gallery/WidgetGallery'
 import { UserProfileModal } from './components/profile/UserProfileModal'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
@@ -29,6 +30,7 @@ function ThemedApp() {
     handleSend,
     handleStop,
     handleQuickAction,
+    removeWidget,
     clearAllWidgets,
     approveAction,
     clearChatHistory,
@@ -92,6 +94,15 @@ function ThemedApp() {
         ) : activePage === 'skins' ? (
           <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
             <SkinsGallery deviceWidgets={deviceWidgets} />
+          </div>
+        ) : activePage === 'widgets' ? (
+          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
+            <WidgetGallery
+              handleQuickAction={handleQuickAction}
+              removeWidget={removeWidget}
+              deviceWidgets={deviceWidgets}
+              isGenerating={isGenerating}
+            />
           </div>
         ) : (
           <>

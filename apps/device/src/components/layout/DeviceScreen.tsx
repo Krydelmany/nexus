@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeviceLayout, ActionPayload, HtmlWidget, Widget } from 'shared-types'
+import { GRID_GEOMETRY } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
 import type { ActionFeedback } from '../../hooks/useDeviceController'
 
@@ -14,22 +15,23 @@ type DeviceScreenProps = {
 
 // Card skeleton mostrado enquanto uma quick action com I/O lento (ex: weather)
 // ainda não devolveu o widget real — some no próximo config_update.
+// Proporções para a célula de 100px de altura (GRID_GEOMETRY.ROW_HEIGHT).
 function SkeletonCard({ columns }: { columns: number }) {
   return (
     <div
       className="widget-enter"
-      style={{ gridColumn: `span ${Math.min(2, columns)}`, minHeight: 128 }}
+      style={{ gridColumn: `span ${Math.min(2, columns)}`, height: '100%' }}
     >
       <div
-        className="art-shimmer h-full rounded-[16px]"
-        style={{ position: 'relative', background: 'var(--surface-1)', padding: '16px 18px' }}
+        className="art-shimmer h-full rounded-[26px]"
+        style={{ position: 'relative', background: 'var(--surface-1)', padding: '12px 14px' }}
       >
-        <div style={{ width: '38%', height: 10, borderRadius: 5, background: 'var(--surface-3)' }} />
-        <div style={{ width: '55%', height: 26, borderRadius: 8, background: 'var(--surface-3)', marginTop: 14 }} />
-        <div style={{ display: 'flex', gap: 6, marginTop: 18 }}>
-          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
-          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
-          <div style={{ flex: 1, height: 30, borderRadius: 8, background: 'var(--surface-2)' }} />
+        <div style={{ width: '38%', height: 8, borderRadius: 4, background: 'var(--surface-3)' }} />
+        <div style={{ width: '55%', height: 20, borderRadius: 6, background: 'var(--surface-3)', marginTop: 10 }} />
+        <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
+          <div style={{ flex: 1, height: 22, borderRadius: 6, background: 'var(--surface-2)' }} />
+          <div style={{ flex: 1, height: 22, borderRadius: 6, background: 'var(--surface-2)' }} />
+          <div style={{ flex: 1, height: 22, borderRadius: 6, background: 'var(--surface-2)' }} />
         </div>
       </div>
     </div>
@@ -117,19 +119,20 @@ function NexusLogo() {
 
 export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAction, onConfigEdit }: DeviceScreenProps) {
   const columns = layout?.columns || 2
-  const rows = layout?.rows || 4
+  const rows = layout?.rows || GRID_GEOMETRY.ROWS
 
   // Animação de saída no "limpar tudo": quando o layout esvazia, os widgets
   // antigos ficam montados por um instante saindo em stagger (classe widget-exit)
   // antes do empty state aparecer — sem isto o grid some num corte seco.
-  const [exiting, setExiting] = useState<{ widgets: Widget[], columns: number } | null>(null)
+  const [exiting, setExiting] = useState<{ widgets: Widget[], columns: number, rows: number } | null>(null)
   const prevWidgetsRef = useRef<Widget[]>([])
   const prevColumnsRef = useRef(2)
+  const prevRowsRef = useRef(GRID_GEOMETRY.ROWS)
 
   useEffect(() => {
     const current = layout?.widgets ?? []
     if (current.length === 0 && prevWidgetsRef.current.length > 0) {
-      setExiting({ widgets: prevWidgetsRef.current, columns: prevColumnsRef.current })
+      setExiting({ widgets: prevWidgetsRef.current, columns: prevColumnsRef.current, rows: prevRowsRef.current })
       const total = 380 + prevWidgetsRef.current.length * 40
       const t = setTimeout(() => setExiting(null), total)
       prevWidgetsRef.current = []
@@ -139,6 +142,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
       setExiting(null) // widgets novos chegaram no meio da saída — cancela
       prevWidgetsRef.current = current
       if (layout?.columns) prevColumnsRef.current = layout.columns
+      if (layout?.rows) prevRowsRef.current = layout.rows
     }
   }, [layout])
 
@@ -153,12 +157,13 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
     // theme: overrides de CSS vars do perfil ativo aplicados ao root — cascateiam para
     // todos os widgets NATIVOS via var(). (Widgets HTML em iframe recebem por injeção própria.)
     <div
-      className="flex flex-col h-screen"
+      className="flex flex-col h-full"
       style={{ background: 'var(--bg)', ...((layout?.theme ?? {}) as React.CSSProperties) }}
     >
 
-      {/* Widget grid */}
-      <div className="flex-1 overflow-y-auto nexus-scroll p-3">
+      {/* Widget grid — área fixa de 780×430 (GRID_GEOMETRY): a grade preenche a tela
+          e NUNCA rola; p-2.5/gap-2.5 = PADDING/GAP 10px da geometria canônica */}
+      <div className="flex-1 overflow-hidden p-2.5" style={{ minHeight: 0 }}>
         {showEmptyState ? (
           <div className="flex items-center justify-center h-full text-center">
             <div className="flex flex-col items-center gap-5">
@@ -246,8 +251,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
             className="grid gap-2.5 h-full"
             style={{
               gridTemplateColumns: `repeat(${exiting.columns}, minmax(0, 1fr))`,
-              gridAutoRows: 'minmax(128px, auto)',
-              alignContent: 'start',
+              gridTemplateRows: `repeat(${exiting.rows}, minmax(0, 1fr))`,
               pointerEvents: 'none',
             }}
           >
@@ -263,12 +267,12 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
             ))}
           </div>
         ) : (
+          // rows>4 (layout legado) comprime as linhas em vez de estourar a tela
           <div
             className="grid gap-2.5 h-full"
             style={{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              gridAutoRows: 'minmax(128px, auto)',
-              alignContent: 'start',
+              gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
             }}
           >
             {(layout?.widgets ?? []).map((w, idx) => (
@@ -340,7 +344,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
       <div
         className="flex items-center justify-between px-4 shrink-0"
         style={{
-          height: 36,
+          height: GRID_GEOMETRY.STATUS_BAR_HEIGHT,
           borderTop: '1px solid rgba(255,255,255,0.05)',
           background: 'rgba(17,17,19,0.8)',
           backdropFilter: 'blur(8px)',

@@ -108,7 +108,7 @@ export function PomodoroWidget({
       {/* ── Header ── */}
       <div
         className="flex items-center justify-between"
-        style={{ padding: '12px 14px 0' }}
+        style={{ padding: '10px 14px 0' }}
       >
         {/* Label */}
         <span style={{
@@ -131,15 +131,17 @@ export function PomodoroWidget({
       <PhaseTabs phase={widget.phase} />
 
       {/* ── Ring + tempo ── */}
+      {/* Anel de 96px: orçamento da célula 'large' de 210px (header 26 + abas 26 +
+          anel 96 + controles 58) — o anel de 136px dependia das linhas auto-expansíveis */}
       <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: '0 16px' }}>
-        <div className="relative flex items-center justify-center" style={{ width: S(136), height: S(136) }}>
+        <div className="relative flex items-center justify-center" style={{ width: S(96), height: S(96) }}>
           <svg
             className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
             viewBox="0 0 136 136"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
           >
-            {/* Track */}
-            <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="4" opacity="0.4" />
+            {/* Track — strokes compensam a redução do SVG (viewBox 136 → 96px) */}
+            <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="5.5" opacity="0.4" />
             {/* Progresso — glow só quando rodando (motion = informação);
                 esmaecido quando parado (estado legível à distância) */}
             <circle
@@ -147,7 +149,7 @@ export function PomodoroWidget({
               cx="68" cy="68" r={R}
               fill="none"
               stroke={color}
-              strokeWidth="4.5"
+              strokeWidth="6"
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={offset}
@@ -160,12 +162,12 @@ export function PomodoroWidget({
             />
           </svg>
 
-          {/* Tempo — 34px é o teto dentro do anel (R=52 → ~104px internos) */}
+          {/* Tempo — 22px é o teto dentro do anel de 96px (~73px internos) */}
           <div className="relative flex flex-col items-center gap-0.5">
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(34),
+                fontSize: S(22),
                 fontWeight: 600,
                 color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
@@ -180,9 +182,9 @@ export function PomodoroWidget({
             </span>
             <span style={{
               fontFamily: 'var(--font-sans)',
-              fontSize: S(9),
+              fontSize: S(8),
               fontWeight: 600,
-              letterSpacing: '0.12em',
+              letterSpacing: '0.1em',
               color: isRunning ? color : 'var(--text-disabled)',
               textTransform: 'uppercase',
               transition: 'color 300ms ease',
@@ -196,7 +198,7 @@ export function PomodoroWidget({
       {/* ── Controles ── */}
       <div
         className="flex items-center justify-center gap-3"
-        style={{ padding: '4px 16px 14px' }}
+        style={{ padding: '4px 16px 10px' }}
         onClick={e => e.stopPropagation()}
       >
         {/* Pular fase */}
@@ -212,7 +214,7 @@ export function PomodoroWidget({
           onClick={toggle}
           className="touchable"
           style={{
-            width: S(52), height: S(52),
+            width: S(44), height: S(44),
             borderRadius: '50%',
             background: isRunning
               ? `color-mix(in srgb, ${color} 18%, transparent)`
@@ -342,7 +344,7 @@ function ControlButton({
       title={title}
       className="touchable"
       style={{
-        width: S(34), height: S(34),
+        width: S(30), height: S(30),
         borderRadius: 10,
         background: 'var(--surface-2)',
         border: '1px solid var(--border)',

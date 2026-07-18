@@ -1,15 +1,96 @@
 import { useEffect, useState } from 'react'
-import type { TimerWidget as TimerWidgetData, ActionPayload } from 'shared-types'
+import type { TimerWidget as TimerWidgetData, ActionPayload, WidgetSize } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE } from 'shared-types'
 
 /**
  * TimerWidget — Precision timepiece personality.
- * The ring glows and pulses when active. Tick marks around the ring
- * give it clock-face texture. The whole widget feels alive when running.
+ *
+ * Gramática visual padronizada com os demais widgets (clima/mídia): card neutro
+ * com borda hairline SEMPRE — o estado "rodando" vive no conteúdo (anel colorido,
+ * dot respirando, status), nunca na moldura. O anel esvazia pela DIREITA
+ * (espelhado — sentido anti-horário a partir do topo).
+ *
+ * Variantes: large/screen (padrão 2×2 — anel 120 + tempo gigante) e compacta
+ * (small/medium/tall — anel 64 + tempo 26).
  */
 
 // Escala de fontes/anel guiada pelo perfil ativo (acessibilidade nativa).
 // O SVG escala via CSS mantendo o viewBox fixo — ticks/raio não mudam de geometria.
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+
+const R = 40
+const CIRCUMFERENCE = 2 * Math.PI * R
+
+// Tick marks ao redor do anel (12, como um relógio) — geometria fixa do viewBox 104
+const TICKS = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i * 30 - 90) * (Math.PI / 180)
+  const outerR = R + 7
+  const innerR = R + 3
+  return {
+    x1: 52 + Math.cos(angle) * innerR,
+    y1: 52 + Math.sin(angle) * innerR,
+    x2: 52 + Math.cos(angle) * outerR,
+    y2: 52 + Math.sin(angle) * outerR,
+  }
+})
+
+function TimerRing({ size, pct, isRunning, orange, strokeScale }: {
+  size: number
+  pct: number
+  isRunning: boolean
+  orange: string
+  strokeScale: number
+}) {
+  const offset = CIRCUMFERENCE * (1 - pct)
+  return (
+    <div className="relative flex items-center justify-center" style={{ width: S(size), height: S(size), flexShrink: 0 }}>
+      <svg
+        className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
+        viewBox="0 0 104 104"
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+      >
+        {TICKS.map((t, i) => (
+          <line
+            key={i}
+            x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
+            stroke={isRunning ? orange : 'var(--surface-3)'}
+            strokeWidth={1.2 * strokeScale}
+            strokeLinecap="round"
+            opacity={i % 3 === 0 ? 0.6 : 0.25}
+            style={{ transition: 'stroke 300ms ease' }}
+          />
+        ))}
+
+        {/* Track */}
+        <circle
+          cx="52" cy="52" r={R}
+          fill="none"
+          stroke="var(--surface-3)"
+          strokeWidth={3 * strokeScale}
+          opacity="0.5"
+        />
+
+        {/* Progresso — espelhado (translate+scale inverte sobre x=52): o arco
+            recua pela DIREITA do topo ao esvaziar, não pela esquerda.
+            Esmaecido quando parado (estado legível à distância). */}
+        <circle
+          className="timer-arc"
+          cx="52" cy="52" r={R}
+          fill="none"
+          stroke={orange}
+          strokeWidth={3.5 * strokeScale}
+          strokeLinecap="round"
+          strokeDasharray={CIRCUMFERENCE}
+          strokeDashoffset={offset}
+          transform="translate(104 0) scale(-1 1) rotate(-90 52 52)"
+          opacity={isRunning ? 1 : 0.35}
+          style={{ transition: 'opacity 400ms ease' }}
+        />
+      </svg>
+    </div>
+  )
+}
+
 export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
   const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
 
@@ -25,176 +106,97 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
     return () => clearInterval(id)
   }, [widget.running, widget.remaining])
 
-  const R = 40
-  const circumference = 2 * Math.PI * R
   const pct = widget.duration > 0 ? displayed / widget.duration : 0
-  const offset = circumference * (1 - pct)
   const mins = Math.floor(displayed / 60)
   const secs = displayed % 60
   const isRunning = widget.running
   const orange = 'var(--timer-accent, var(--timer-orange))'
 
-  // Generate tick marks around the ring (12 ticks, like a clock)
-  const ticks = Array.from({ length: 12 }, (_, i) => {
-    const angle = (i * 30 - 90) * (Math.PI / 180)
-    const outerR = R + 7
-    const innerR = R + 3
-    return {
-      x1: 52 + Math.cos(angle) * innerR,
-      y1: 52 + Math.sin(angle) * innerR,
-      x2: 52 + Math.cos(angle) * outerR,
-      y2: 52 + Math.sin(angle) * outerR,
-    }
-  })
+  const size = (widget.size ?? DEFAULT_WIDGET_SIZE.timer) as WidgetSize
+  const isLarge = size === 'large' || size === 'screen'
+
+  // Anel: 120px no large (2×2 = 210px de célula), 64px no compacto (célula de 100px).
+  // strokeScale compensa a redução do viewBox 104 para o px final.
+  const ringSize = isLarge ? 120 : 64
+  const strokeScale = 104 / ringSize
 
   return (
     <div
       onClick={() => onAction({ command: 'timer.toggle', args: { widget_state: widget } })}
-      className="widget-card touchable h-full border flex flex-col relative"
+      className="widget-card touchable h-full border flex items-center relative"
       style={{
         background: 'var(--surface-1)',
-        borderColor: isRunning
-          ? `color-mix(in srgb, ${orange} 20%, transparent)`
-          : 'rgba(255,255,255,0.07)',
-        padding: '14px 16px',
-        transition: 'border-color 400ms ease',
+        borderColor: 'rgba(255,255,255,0.07)',
+        padding: isLarge ? '16px 20px' : '10px 14px',
+        gap: S(isLarge ? 20 : 12),
+        overflow: 'hidden',
       }}
     >
-      {/* Ambient glow line when running */}
-      {isRunning && (
-        <div
-          className="ambient-glow"
-          style={{
-            position: 'absolute',
-            top: 0, left: '20%', right: '20%',
-            height: 1,
-            background: `linear-gradient(90deg, transparent, ${orange}, transparent)`,
-            borderRadius: 1,
-          }}
-        />
-      )}
+      <TimerRing size={ringSize} pct={pct} isRunning={isRunning} orange={orange} strokeScale={strokeScale} />
 
-      {/* Header */}
-      <div className="flex items-center gap-2">
+      {/* Label + tempo gigante + status */}
+      <div className="flex flex-col justify-center" style={{ minWidth: 0, gap: isLarge ? 6 : 2 }}>
+        <div className="flex items-center gap-2" style={{ minWidth: 0 }}>
+          <span
+            style={{
+              color: 'var(--text-tertiary)',
+              fontFamily: 'var(--font-sans)',
+              fontSize: S(isLarge ? 13 : 11),
+              fontWeight: 500,
+              letterSpacing: '0.02em',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {widget.label || 'Timer'}
+          </span>
+          {/* Running indicator */}
+          {isRunning && (
+            <span
+              className="indicator-breathe"
+              style={{
+                width: 5, height: 5,
+                borderRadius: '50%',
+                background: orange,
+                boxShadow: `0 0 6px ${orange}`,
+                flexShrink: 0,
+              }}
+            />
+          )}
+        </div>
+
         <span
           style={{
-            color: 'var(--text-tertiary)',
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(11),
-            fontWeight: 500,
-            flex: 1,
+            fontFamily: 'var(--font-mono)',
+            fontSize: S(isLarge ? 48 : 26),
+            fontWeight: 600,
+            color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
+            fontFeatureSettings: '"tnum"',
+            letterSpacing: '-0.03em',
+            lineHeight: 1,
+            transition: 'color 400ms ease',
           }}
         >
-          {widget.label || 'Timer'}
+          {String(mins).padStart(2, '0')}
+          <span style={{ color: isRunning ? orange : 'var(--text-disabled)', opacity: 0.7 }}>:</span>
+          {String(secs).padStart(2, '0')}
         </span>
-        {/* Running indicator */}
-        {isRunning && (
-          <span
-            className="indicator-breathe"
-            style={{
-              width: 5, height: 5,
-              borderRadius: '50%',
-              background: orange,
-              boxShadow: `0 0 6px ${orange}`,
-            }}
-          />
-        )}
-      </div>
 
-      {/* Ring + time */}
-      <div className="flex-1 flex flex-col items-center justify-center gap-1.5">
-        <div className="relative flex items-center justify-center" style={{ width: S(104), height: S(104) }}>
-          <svg
-            className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
-            viewBox="0 0 104 104"
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-          >
-            {/* Tick marks */}
-            {ticks.map((t, i) => (
-              <line
-                key={i}
-                x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
-                stroke={isRunning ? orange : 'var(--surface-3)'}
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                opacity={i % 3 === 0 ? 0.6 : 0.25}
-                style={{ transition: 'stroke 300ms ease' }}
-              />
-            ))}
-
-            {/* Track */}
-            <circle
-              cx="52" cy="52" r={R}
-              fill="none"
-              stroke="var(--surface-3)"
-              strokeWidth="3"
-              opacity="0.5"
-            />
-
-            {/* Progress — esmaecido quando parado (estado legível à distância) */}
-            <circle
-              className="timer-arc"
-              cx="52" cy="52" r={R}
-              fill="none"
-              stroke={orange}
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={offset}
-              transform="rotate(-90 52 52)"
-              opacity={isRunning ? 1 : 0.35}
-              style={{ transition: 'opacity 400ms ease' }}
-            />
-          </svg>
-
-          {/* Time display — 26px é o máximo que cabe dentro do anel (R=40 →
-              ~80px internos); parado = esmaecido, rodando = branco total */}
-          <div className="relative flex flex-col items-center">
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: S(26),
-                fontWeight: 600,
-                color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                fontFeatureSettings: '"tnum"',
-                letterSpacing: '-0.03em',
-                lineHeight: 1,
-                transition: 'color 400ms ease',
-              }}
-            >
-              {String(mins).padStart(2, '0')}
-              <span style={{ color: isRunning ? orange : 'var(--text-disabled)', opacity: 0.7 }}>:</span>
-              {String(secs).padStart(2, '0')}
-            </span>
-          </div>
-        </div>
-
-        {/* Status chip */}
-        <div
+        <span
           style={{
-            padding: '3px 10px',
-            borderRadius: 6,
-            background: isRunning
-              ? `color-mix(in srgb, ${orange} 10%, transparent)`
-              : 'rgba(255,255,255,0.03)',
-            border: `1px solid ${isRunning ? `color-mix(in srgb, ${orange} 15%, transparent)` : 'rgba(255,255,255,0.04)'}`,
-            transition: 'all 300ms ease',
+            fontFamily: 'var(--font-sans)',
+            fontSize: S(isLarge ? 10 : 9),
+            fontWeight: 600,
+            letterSpacing: '0.1em',
+            textTransform: 'uppercase',
+            color: isRunning ? orange : 'var(--text-disabled)',
+            transition: 'color 300ms ease',
           }}
         >
-          <span
-            style={{
-              fontFamily: 'var(--font-sans)',
-              fontSize: S(10),
-              fontWeight: 600,
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
-              color: isRunning ? orange : 'var(--text-disabled)',
-              transition: 'color 300ms ease',
-            }}
-          >
-            {isRunning ? 'Em progresso' : 'Pausado'}
-          </span>
-        </div>
+          {isRunning ? 'Em progresso' : 'Pausado'}
+        </span>
       </div>
     </div>
   )
