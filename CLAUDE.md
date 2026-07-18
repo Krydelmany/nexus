@@ -210,7 +210,7 @@ nexus/
         │   ├── eval_prompt.py     # avaliação de regressão do prompt contra o golden set (LLM real)
         │   ├── golden_set.json    # ~29 casos canônicos: frase → tool(s) esperada(s)
         │   └── smtc_scanner.py    # debug/monitoramento do SMTC (Windows-only)
-        └── tests/                 # testes unitários (não commitados — ficam locais)
+        └── tests/                 # testes unitários (versionados)
 ```
 
 ---
@@ -590,7 +590,7 @@ Usa `anchorPos + elapsed` para interpolar suavemente entre ticks do servidor.
 ### Commits
 - Prefixos: `feat:`, `fix:`, `chore:`, `refactor:`, `docs:`
 - **Sem** linha `Co-Authored-By: Claude` nos commits
-- **Não commitar** arquivos de teste unitário (`.test.ts`, `__tests__/`) — ficam localmente
+- Arquivos de teste (`.test.ts`, `__tests__/`, `tests/test_*.py`) são versionados junto com o código
 
 ### Geometria canônica do device — 800×480 (`shared-types GRID_GEOMETRY`)
 A tela física do Pi (touchscreen 7", 800×480) é o canvas canônico de TODO o sistema:
@@ -810,7 +810,7 @@ log_event('meu_evento', campo1=valor1, campo2=valor2)
 
 ### Dívida técnica
 - `VITE_BACKEND_URL` configurado via `.env` em `apps/device/` e `apps/desktop/`. Default: `http://localhost:8000`. Para rodar com backend no Pi, editar o `.env` ou usar o `.env.pi` como template (`cp apps/device/.env.pi apps/device/.env`)
-- Testes unitários (locais, não commitados) cobrem: `mediaProgressLogic.ts`, `layout_grid`, `layout_ops`, `ast_sandbox` (inclui kill do subprocesso), `llm_trace`, `risk`, `widget_intent`, `chat_service`, montagem de prompts, pipeline de dois estágios e os stores (`user_profile_store`, `layout_store`, `skins_store`) — lacunas restantes: `socket_handlers`, `api_routes`, `runtime`
+- Testes unitários (versionados) cobrem: `mediaProgressLogic.ts`, `layout_grid`, `layout_ops`, `ast_sandbox` (inclui kill do subprocesso), `llm_trace`, `risk`, `widget_intent`, `chat_service`, `app_discovery`, `html_lint`, pipeline de dois estágios (`html_two_stage`, `prompt_assembly`), `reminder`, `weather`, `system_actions`, `llm_leak_guard`, `profile_theme` e os stores (`stores` — `user_profile_store`, `layout_store`, `skins_store`) — lacunas restantes: `socket_handlers`, `api_routes`, `runtime`
 
 ---
 

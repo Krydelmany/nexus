@@ -28,6 +28,9 @@ __pycache__/
 .claude/
 .github/
 
+# Superpowers (skill de brainstorming) - estado de sessão local (servers, previews)
+.superpowers/
+
 # Local/experimental
 experimental/
 Nexus Control Center.html
