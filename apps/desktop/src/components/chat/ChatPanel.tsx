@@ -11,6 +11,8 @@ import type { ChatMessage, PendingWidget, QuickAction, WidgetData, UserProfile }
 import { SUGGESTIONS } from '../../types/desktop'
 import { GridPreviewVisual } from './GridPreviewVisual'
 import { EmptyStateGreeting } from './EmptyStateGreeting'
+import { buildDisplayMessages } from '../../utils/chatMessageFlow'
+import { formatChatMessageTime } from '../../utils/chatSession'
 
 type ChatPanelProps = {
   connected: boolean
@@ -28,6 +30,7 @@ type ChatPanelProps = {
   deviceWidgets: WidgetData[]
   thinkingStep: string | null
   streamingContent: string | null
+  streamingMessageId: string | null
   activeProfile?: UserProfile | null
 }
 
@@ -142,6 +145,7 @@ export function ChatPanel({
   deviceWidgets,
   thinkingStep,
   streamingContent,
+  streamingMessageId,
   activeProfile,
 }: ChatPanelProps) {
   const { T, themeKey } = useTheme()
@@ -149,6 +153,7 @@ export function ChatPanel({
   const [showScrollDown, setShowScrollDown] = useState(false)
 
   const activeNamespaces = new Set(deviceWidgets.map(w => w._source_plugin ?? w.type))
+  const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
 
   // Memoize markdown components so they don't remount on every stream frame
   const mdComponents = useMemo(() => ({
@@ -355,8 +360,8 @@ export function ChatPanel({
           />
         )}
 
-        {chatHistory.map((m, i) => (
-          <Fragment key={i}>
+        {displayMessages.map((m, i) => (
+          <Fragment key={m.id ?? `history-${i}`}>
             {m.sessionBoundary && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, transparent, ${T.border})` }} />
@@ -381,14 +386,18 @@ export function ChatPanel({
             {/* Sender label */}
             {m.role === 'model' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, marginBottom: 2 }}>
-                <NexusLogo size={12} color={T.violet2} />
+                <NexusLogo size={12} color={T.violet2} thinking={m.isStreaming} />
                 <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t3, letterSpacing: '0.14em' }}>NEXUS</span>
               </div>
             )}
             {m.role === 'user' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 2, marginBottom: 2 }}>
                 <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t4, letterSpacing: '0.14em', textTransform: 'uppercase' }}>{activeProfile ? activeProfile.name : 'USER // ROOT'}</span>
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, opacity: 0.5 }}>{new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                {formatChatMessageTime(m.timestamp) && (
+                  <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, opacity: 0.5 }}>
+                    {formatChatMessageTime(m.timestamp)}
+                  </span>
+                )}
               </div>
             )}
 
@@ -406,6 +415,13 @@ export function ChatPanel({
                 boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
               }}>
                 {m.content}
+              </div>
+
+            ) : m.isStreaming ? (
+              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 13, color: T.t2, lineHeight: 1.6 }}>
+                <ReactMarkdown components={mdStreamingComponents} remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
+                  {m.content}
+                </ReactMarkdown>
               </div>
 
             ) : m.isError ? (
@@ -542,21 +558,6 @@ export function ChatPanel({
           </div>
           </Fragment>
         ))}
-
-        {/* Texto sendo gerado em streaming */}
-        {streamingContent && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignSelf: 'flex-start', maxWidth: '82%', animation: 'msgInSpring 0.4s cubic-bezier(0.16,1,0.3,1) both' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, marginBottom: 2 }}>
-              <NexusLogo size={12} color={T.violet2} thinking />
-              <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t3, letterSpacing: '0.14em' }}>NEXUS</span>
-            </div>
-            <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 13, color: T.t2, lineHeight: 1.6 }}>
-              <ReactMarkdown components={mdStreamingComponents} remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
-                {streamingContent}
-              </ReactMarkdown>
-            </div>
-          </div>
-        )}
 
         {/* Loading state — só aparece quando não há texto em streaming */}
         {isGenerating && !streamingContent && (

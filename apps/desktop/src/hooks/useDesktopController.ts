@@ -36,6 +36,7 @@ export function useDesktopController() {
     addOperation,
     thinkingStep,
     streamingContent,
+    streamingMessageId,
   } = useChatService(setDeviceWidgets, deviceWidgets)
 
   const handleQuickAction = async (qa: QuickAction, label?: string, size?: WidgetSize): Promise<QuickActionResult> => {
@@ -217,6 +218,7 @@ export function useDesktopController() {
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
+    streamingMessageId,
     userProfile,
   }
 }

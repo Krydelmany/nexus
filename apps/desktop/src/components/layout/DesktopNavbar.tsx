@@ -1,7 +1,7 @@
 export type NavPage = 'dashboard' | 'metrics'
 
 const NAV_ITEMS: { id: NavPage; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', label: 'Assistente' },
   { id: 'metrics', label: 'Métricas' },
 ]
 

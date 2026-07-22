@@ -54,6 +54,31 @@ def save_skin(name: str, widget_type: str, html: str, description: str | None = 
     return {k: v for k, v in entry.items() if k != "html"}
 
 
+def find_matching_skin(widget_type: str, html: str) -> dict | None:
+    """Returns metadata for a skin with the exact same type and HTML."""
+    for skin in _load_raw():
+        if skin.get("widget_type") == widget_type and skin.get("html") == html:
+            return {k: v for k, v in skin.items() if k != "html"}
+    return None
+
+
+def save_skin_once(
+    name: str,
+    widget_type: str,
+    html: str,
+    description: str | None = None,
+) -> tuple[dict, bool]:
+    """Saves a skin only when its exact content is not already in the library.
+
+    Returns ``(metadata, created)`` so API callers can distinguish a new entry
+    from an existing identical skin.
+    """
+    existing = find_matching_skin(widget_type, html)
+    if existing:
+        return existing, False
+    return save_skin(name, widget_type, html, description), True
+
+
 def get_skin(skin_id: str) -> dict | None:
     """Returns the full skin including html, or None if not found."""
     for s in _load_raw():

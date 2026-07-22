@@ -38,6 +38,7 @@ function ThemedApp() {
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
+    streamingMessageId,
     userProfile,
   } = useDesktopController()
 
@@ -122,6 +123,7 @@ function ThemedApp() {
               deviceWidgets={deviceWidgets}
               thinkingStep={thinkingStep}
               streamingContent={streamingContent}
+              streamingMessageId={streamingMessageId}
               activeProfile={userProfile.activeProfile}
             />
 

@@ -250,6 +250,21 @@ def register_api_routes(app: FastAPI, sio, ctx):
     from skins_store import list_skins
     return {'skins': list_skins(widget_type)}
 
+  @app.get('/api/skins/status/{widget_id}')
+  async def get_widget_skin_status(widget_id: str):
+    """Informa se a skin ativa do widget já existe na biblioteca."""
+    from layout_store import load_layout
+    from skins_store import find_matching_skin
+    layout = load_layout() or ctx.current_layout or {'widgets': []}
+    widget = next((w for w in layout.get('widgets', []) if w.get('id') == widget_id), None)
+    if not widget:
+      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+    html = widget.get('_skin_html', '')
+    if not html:
+      return {'status': 'ok', 'saved': False, 'skin': None}
+    skin = find_matching_skin(widget['type'], html)
+    return {'status': 'ok', 'saved': skin is not None, 'skin': skin}
+
   @app.get('/api/skins/{skin_id}')
   async def get_skin_detail(skin_id: str):
     """Retorna uma skin completa (incluindo o HTML) — usado para preview na galeria."""
@@ -262,7 +277,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/skins')
   async def create_skin(req: SaveSkinRequest):
     """Salva a skin ativa (_skin_html) de um widget como entrada nomeada na biblioteca."""
-    from skins_store import save_skin
+    from skins_store import save_skin_once
     from layout_store import load_layout
     layout = load_layout() or ctx.current_layout or {'widgets': []}
     widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
@@ -272,8 +287,14 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if not html:
       return {'status': 'error', 'message': 'Widget não possui skin ativa.'}
     description = widget.get('_skin_source_prompt')
-    entry = save_skin(req.name, widget['type'], html, description=description)
-    return {'status': 'ok', 'skin': entry}
+    entry, created = save_skin_once(req.name, widget['type'], html, description=description)
+    if not created:
+      return {
+        'status': 'duplicate',
+        'skin': entry,
+        'message': f"Esta skin já está salva como '{entry['name']}'.",
+      }
+    return {'status': 'ok', 'skin': entry, 'message': f"Skin '{entry['name']}' adicionada à biblioteca."}
 
   @app.delete('/api/skins/{skin_id}')
   async def remove_skin(skin_id: str):

@@ -20,6 +20,7 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
+    'gemini-3.6-flash': '3.6 Flash',
     'gemini-3.5-flash': '3.5 Flash',
     'gemini-3.1-pro-preview': '3.1 Pro',
     'gemini-3.1-pro-preview-customtools': '3.1 Pro (Tools)',
@@ -28,12 +29,9 @@ GEMINI_MODELS: dict[str, str] = {
     'gemini-2.5-pro': '2.5 Pro',
     'gemini-2.5-flash': '2.5 Flash',
 }
-# Default de orquestração: modelo GA RÁPIDO (não um preview). O antigo default
-# 'gemini-3.1-pro-preview' é preview não-GA e era a causa real do p95 ~67s e dos erros.
-# gemini-3.5-flash é GA desde 19/mai/2026 (sem sufixo -preview) e é o substituto
-# oficial de gemini-2.5-flash, que segue disponível mas desliga em 16/out/2026 —
-# usar 2.5 como default/fallback quebraria perto da defesa do TCC.
-_DEFAULT_MODEL: str = 'gemini-3.5-flash'
+# Default de orquestração: modelo GA rápido (não um preview). Gemini 3.6 Flash
+# é GA desde 21/jul/2026; o 3.5 Flash permanece como fallback independente.
+_DEFAULT_MODEL: str = 'gemini-3.6-flash'
 # Fallback automático usado quando o modelo ativo falha/timeout (ver get_action_from_history / stream).
 _FALLBACK_MODEL: str = 'gemini-3.5-flash'
 _current_model: str = _DEFAULT_MODEL

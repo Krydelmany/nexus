@@ -9,6 +9,12 @@ import type { PendingWidget, WidgetData } from '../../types/desktop'
 import type { Theme } from '../../themes'
 import { SERVER_URL } from '../../config'
 import { widgetRect } from '../../utils/gridPreview'
+import {
+  getSkinSavePresentation,
+  shouldShowSkinSaveFeedback,
+  type SavedSkinMeta,
+  type SkinSaveFeedbackKind,
+} from '../../utils/skinSaveState'
 
 
 const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
@@ -273,6 +279,13 @@ export function RightPanel({
   const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null)
   const [skinNameInput, setSkinNameInput] = useState('')
   const [skinSaving, setSkinSaving] = useState(false)
+  const [savedSkinsByWidgetId, setSavedSkinsByWidgetId] = useState<Record<string, SavedSkinMeta>>({})
+  const [skinSaveFeedback, setSkinSaveFeedback] = useState<{
+    widgetId: string
+    kind: SkinSaveFeedbackKind
+    message: string
+  } | null>(null)
+  const checkedSkinHtmlRef = useRef<Record<string, string>>({})
 
   const activeModalAction = pendingActions.find(a => a.id === modalActionId) ?? null
 
@@ -322,19 +335,91 @@ export function RightPanel({
 
   const hasSkin = (w: WidgetData) => !!(w as unknown as Record<string, unknown>)._skin_html
 
+  useEffect(() => {
+    const activeWidgetIds = new Set<string>()
+
+    for (const widget of deviceWidgets) {
+      const widgetId = widget.id
+      const html = (widget as unknown as { _skin_html?: string })._skin_html
+      if (!widgetId || !html) continue
+      activeWidgetIds.add(widgetId)
+
+      if (checkedSkinHtmlRef.current[widgetId] === html) continue
+      checkedSkinHtmlRef.current[widgetId] = html
+      setSavedSkinsByWidgetId(previous => {
+        if (!previous[widgetId]) return previous
+        const next = { ...previous }
+        delete next[widgetId]
+        return next
+      })
+      setSkinSaveFeedback(previous => previous?.widgetId === widgetId ? null : previous)
+
+      fetch(`${SERVER_URL}/api/skins/status/${encodeURIComponent(widgetId)}`)
+        .then(response => response.json())
+        .then(data => {
+          if (checkedSkinHtmlRef.current[widgetId] !== html) return
+          setSavedSkinsByWidgetId(previous => {
+            if (data.status === 'ok' && data.saved && data.skin) {
+              return { ...previous, [widgetId]: data.skin as SavedSkinMeta }
+            }
+            if (!previous[widgetId]) return previous
+            const next = { ...previous }
+            delete next[widgetId]
+            return next
+          })
+        })
+        .catch(() => {})
+    }
+
+    for (const widgetId of Object.keys(checkedSkinHtmlRef.current)) {
+      if (!activeWidgetIds.has(widgetId)) delete checkedSkinHtmlRef.current[widgetId]
+    }
+    setSavedSkinsByWidgetId(previous => {
+      const staleIds = Object.keys(previous).filter(widgetId => !activeWidgetIds.has(widgetId))
+      if (staleIds.length === 0) return previous
+      const next = { ...previous }
+      for (const widgetId of staleIds) delete next[widgetId]
+      return next
+    })
+  }, [deviceWidgets])
+
   const handleSaveSkin = async () => {
     if (!savingWidgetId || !skinNameInput.trim()) return
+    const widgetId = savingWidgetId
     setSkinSaving(true)
+    setSkinSaveFeedback(null)
     try {
-      await fetch(`${SERVER_URL}/api/skins`, {
+      const response = await fetch(`${SERVER_URL}/api/skins`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ widget_id: savingWidgetId, name: skinNameInput.trim() }),
+        body: JSON.stringify({ widget_id: widgetId, name: skinNameInput.trim() }),
+      })
+      const data = await response.json()
+      if (!response.ok || data.status === 'error' || !data.skin) {
+        throw new Error(data.message || 'Não foi possível salvar a skin.')
+      }
+      setSavedSkinsByWidgetId(previous => ({
+        ...previous,
+        [widgetId]: data.skin as SavedSkinMeta,
+      }))
+      setSkinSaveFeedback({
+        widgetId,
+        kind: data.status === 'duplicate' ? 'info' : 'success',
+        message: data.message || (data.status === 'duplicate'
+          ? `Esta skin já estava salva como "${data.skin.name}".`
+          : `Skin "${data.skin.name}" adicionada à biblioteca.`),
       })
       setSavingWidgetId(null)
       setSkinNameInput('')
-    } catch {}
-    setSkinSaving(false)
+    } catch (error) {
+      setSkinSaveFeedback({
+        widgetId,
+        kind: 'error',
+        message: error instanceof Error ? error.message : 'Não foi possível salvar a skin.',
+      })
+    } finally {
+      setSkinSaving(false)
+    }
   }
 
   const handleUndo = useCallback(async () => {
@@ -662,7 +747,10 @@ export function RightPanel({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {skinned.map(w => {
                     const accent = w.type === 'media_player' ? T.green : w.type === 'button_grid' ? T.amber : T.cyan
-                    const isSaving = savingWidgetId === w.id
+                    const savedSkin = w.id ? savedSkinsByWidgetId[w.id] ?? null : null
+                    const isSaving = savingWidgetId === w.id && !savedSkin
+                    const savePresentation = getSkinSavePresentation(savedSkin, skinSaving && isSaving)
+                    const feedback = skinSaveFeedback?.widgetId === w.id ? skinSaveFeedback : null
                     return (
                       <div key={w.id} style={{
                         background: T.s2,
@@ -707,11 +795,42 @@ export function RightPanel({
                           </div>
                         ) : (
                           <button
-                            onClick={() => { setSavingWidgetId(w.id ?? null); setSkinNameInput('') }}
-                            style={{ width: '100%', padding: '4px 0', borderRadius: 6, background: 'transparent', border: `1px dashed ${T.border}`, color: T.t3, fontFamily: T.mono, fontSize: 9, cursor: 'pointer', letterSpacing: '0.05em' }}
+                            onClick={() => {
+                              if (savePresentation.disabled) return
+                              setSavingWidgetId(w.id ?? null)
+                              setSkinNameInput('')
+                              setSkinSaveFeedback(null)
+                            }}
+                            disabled={savePresentation.disabled}
+                            title={savedSkin ? `Esta skin já está salva como "${savedSkin.name}"` : 'Salvar esta skin na biblioteca'}
+                            style={{
+                              width: '100%', padding: '4px 7px', borderRadius: 6,
+                              background: savedSkin ? `${accent}12` : 'transparent',
+                              border: `1px ${savedSkin ? 'solid' : 'dashed'} ${savedSkin ? `${accent}44` : T.border}`,
+                              color: savedSkin ? accent : T.t3,
+                              fontFamily: T.mono, fontSize: 9,
+                              cursor: savePresentation.disabled ? 'not-allowed' : 'pointer',
+                              letterSpacing: '0.03em', opacity: savePresentation.disabled && !savedSkin ? 0.5 : 1,
+                              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                            }}
                           >
-                            + Salvar na biblioteca
+                            {savePresentation.label}
                           </button>
+                        )}
+
+                        {feedback && shouldShowSkinSaveFeedback(feedback.kind) && (
+                          <div
+                            role="status"
+                            style={{
+                              marginTop: 6, padding: '5px 7px', borderRadius: 6,
+                              background: feedback.kind === 'error' ? 'rgba(239,68,68,0.1)' : `${accent}10`,
+                              border: `1px solid ${feedback.kind === 'error' ? 'rgba(239,68,68,0.25)' : `${accent}28`}`,
+                              color: feedback.kind === 'error' ? '#f87171' : accent,
+                              fontFamily: T.mono, fontSize: 8, lineHeight: 1.4,
+                            }}
+                          >
+                            {feedback.kind === 'error' ? '⚠ ' : '✓ '}{feedback.message}
+                          </div>
                         )}
                       </div>
                     )

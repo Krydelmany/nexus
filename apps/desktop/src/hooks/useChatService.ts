@@ -4,6 +4,7 @@ import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
 import { SERVER_URL } from '../config'
 import { widgetRect } from '../utils/gridPreview'
+import { keepCompletedTurns, prepareStoredMessages } from '../utils/chatSession'
 const CHAT_HISTORY_LIMIT = 20
 
 // --- Persistência de sessão ---
@@ -20,9 +21,7 @@ type StoredSession = {
 
 function saveSession(messages: ChatMessage[], operationLog: OperationLogEntry[]) {
   try {
-    const storable = messages
-      .filter(m => !m.isError && !m.pendingId && m.type !== 'widget')
-      .slice(-MAX_STORED_MESSAGES)
+    const storable = prepareStoredMessages(messages, MAX_STORED_MESSAGES)
     const session: StoredSession = {
       v: 1,
       savedAt: new Date().toISOString(),
@@ -58,7 +57,8 @@ function formatTimeAgo(isoString: string): string {
 }
 
 function buildRestoredHistory(session: StoredSession): ChatMessage[] {
-  const { messages, operationLog, savedAt } = session
+  const { operationLog, savedAt } = session
+  const messages = keepCompletedTurns(session.messages)
   const result: ChatMessage[] = []
 
   if (operationLog.length > 0) {
@@ -67,6 +67,7 @@ function buildRestoredHistory(session: StoredSession): ChatMessage[] {
       role: 'model',
       content: `Sessão anterior (${formatTimeAgo(savedAt)}):\n${lines}`,
       type: 'system',
+      timestamp: savedAt,
       sessionBoundary: true,
     })
   }
@@ -149,6 +150,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const [pendingActions, setPendingActions] = useState<PendingWidget[]>([])
   const [thinkingStep, setThinkingStep] = useState<string | null>(null)
   const [streamingContent, setStreamingContent] = useState<string | null>(null)
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
   const deviceWidgetsRef = useRef(deviceWidgets)
@@ -208,7 +210,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         }
         return prev
       }
-      return [...prev, { role: 'model', content, ...extra }]
+      return [...prev, { role: 'model', content, timestamp: new Date().toISOString(), ...extra }]
     })
   }
 
@@ -221,7 +223,12 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     if (warnings.length === 0) return
     setChatHistory(prev => [
       ...prev,
-      ...warnings.map(w => ({ role: 'model' as const, content: w, variant: 'warning' as const })),
+      ...warnings.map(w => ({
+        role: 'model' as const,
+        content: w,
+        variant: 'warning' as const,
+        timestamp: new Date().toISOString(),
+      })),
     ])
   }
 
@@ -373,18 +380,24 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     if (!userMsg || isGenerating || pendingActions.length > 0) return
     setPromptInput('')
 
-    const updatedHistory = [...chatHistory, { role: 'user' as const, content: userMsg }]
+    const userMessage: ChatMessage = {
+      role: 'user',
+      content: userMsg,
+      timestamp: new Date().toISOString(),
+    }
+    const updatedHistory = [...chatHistory, userMessage]
     setChatHistory(updatedHistory)
     setIsGenerating(true)
     setThinkingStep('Analisando...')
     setStreamingContent(null)
+    const streamMessageId = `stream-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    setStreamingMessageId(streamMessageId)
 
     const abortController = new AbortController()
     abortControllerRef.current = abortController
 
     try {
-      const cleanHistory = updatedHistory
-        .filter(msg => !msg.isError && msg.type !== 'system')
+      const cleanHistory = [...keepCompletedTurns(chatHistory), userMessage]
         .slice(-CHAT_HISTORY_LIMIT)
 
       const res = await fetch(`${SERVER_URL}/api/chat/stream`, {
@@ -395,7 +408,13 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       })
 
       if (!res.ok || !res.body) {
-        setChatHistory(prev => [...prev, { role: 'model', content: 'Falha na comunicação com o servidor.', isError: true, variant: 'error' as const }])
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: 'Falha na comunicação com o servidor.',
+          isError: true,
+          variant: 'error' as const,
+          timestamp: new Date().toISOString(),
+        }])
         return
       }
 
@@ -438,7 +457,13 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
             } else if (event.type === 'complete') {
               completeResult = event.result
             } else if (event.type === 'error') {
-              setChatHistory(prev => [...prev, { role: 'model', content: event.content, isError: true, variant: 'error' as const }])
+              setChatHistory(prev => [...prev, {
+                role: 'model',
+                content: event.content,
+                isError: true,
+                variant: 'error' as const,
+                timestamp: new Date().toISOString(),
+              }])
               hasError = true
               break loop
             }
@@ -451,7 +476,12 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       // Commit do texto acumulado — após o loop para evitar conflito de re-renders
       setStreamingContent(null)
       if (liveText && !hasError) {
-        setChatHistory(prev => [...prev, { role: 'model', content: liveText }])
+        setChatHistory(prev => [...prev, {
+          id: streamMessageId,
+          role: 'model',
+          content: liveText,
+          timestamp: new Date().toISOString(),
+        }])
       }
       if (completeResult && !hasError) {
         await processCompletePayload(completeResult, !!liveText)
@@ -459,16 +489,28 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
     } catch (e: unknown) {
       if (e instanceof Error && e.name === 'AbortError') {
-        setChatHistory(prev => [...prev, { role: 'model', content: 'Geração cancelada.', variant: 'muted' as const }])
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: 'Geração cancelada.',
+          variant: 'muted' as const,
+          timestamp: new Date().toISOString(),
+        }])
       } else {
         const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
-        setChatHistory(prev => [...prev, { role: 'model', content: `Erro de conexão: ${errorMsg}`, isError: true, variant: 'error' as const }])
+        setChatHistory(prev => [...prev, {
+          role: 'model',
+          content: `Erro de conexão: ${errorMsg}`,
+          isError: true,
+          variant: 'error' as const,
+          timestamp: new Date().toISOString(),
+        }])
       }
     } finally {
       abortControllerRef.current = null
       setIsGenerating(false)
       setThinkingStep(null)
       setStreamingContent(null)
+      setStreamingMessageId(null)
     }
   }
 
@@ -481,7 +523,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   }
 
   const addMessage = (msg: ChatMessage) => {
-    setChatHistory(prev => [...prev, msg])
+    setChatHistory(prev => [...prev, { timestamp: new Date().toISOString(), ...msg }])
   }
 
   const clearChatHistory = () => {
@@ -498,6 +540,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     pendingActions,
     thinkingStep,
     streamingContent,
+    streamingMessageId,
     chatEndRef,
     handleSend,
     handleStop,

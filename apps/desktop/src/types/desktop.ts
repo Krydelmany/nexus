@@ -24,6 +24,8 @@ export type PendingWidget = {
 export type ChatMessageVariant = 'success' | 'error' | 'warning' | 'info' | 'muted'
 
 export type ChatMessage = {
+  id?: string
+  timestamp?: string
   role: 'user' | 'model'
   content: string
   isError?: boolean

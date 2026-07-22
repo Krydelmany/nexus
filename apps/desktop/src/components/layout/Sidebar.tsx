@@ -23,7 +23,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   {
-    id: 'Dashboard',
+    id: 'Assistente',
     page: 'dashboard',
     icon: (
       <>
@@ -47,15 +47,6 @@ const NAV_ITEMS: NavItem[] = [
     ),
   },
   {
-    id: 'Métricas',
-    page: 'metrics',
-    icon: (
-      <>
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-      </>
-    ),
-  },
-  {
     id: 'Skins',
     page: 'skins',
     icon: (
@@ -63,6 +54,15 @@ const NAV_ITEMS: NavItem[] = [
         <polygon points="12 2 2 7 12 12 22 7 12 2" />
         <polyline points="2 17 12 22 22 17" />
         <polyline points="2 12 12 17 22 12" />
+      </>
+    ),
+  },
+  {
+    id: 'Métricas',
+    page: 'metrics',
+    icon: (
+      <>
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
       </>
     ),
   },

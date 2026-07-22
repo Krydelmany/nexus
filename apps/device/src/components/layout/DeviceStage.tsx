@@ -13,8 +13,9 @@ function computeScale(): number {
  * Em dev (janela arbitrária) o palco é centralizado e escalado para caber, como um
  * emulador; no Pi (viewport exatamente 800×480) a escala é 1 e ele preenche a tela.
  * Assim os px que o LLM assume ao gerar HTML (shared-types GRID_GEOMETRY) valem
- * pixel-perfect também em dev. Bônus: o transform vira containing block para
- * position:fixed dos descendentes (toast, modais) — tudo ancora no palco.
+ * pixel-perfect também em dev. `zoom` participa do layout e mantém texto/iframes
+ * nítidos em escalas fracionárias; `contain` ancora os descendentes fixed
+ * (toast, modais) no palco sem rasterizar o conjunto como uma textura.
  */
 export function DeviceStage({ children }: { children: ReactNode }) {
   const [scale, setScale] = useState(() => computeScale())
@@ -42,8 +43,8 @@ export function DeviceStage({ children }: { children: ReactNode }) {
           width: STAGE_WIDTH,
           height: STAGE_HEIGHT,
           flexShrink: 0,
-          transform: `scale(${scale})`,
-          transformOrigin: 'center center',
+          zoom: scale,
+          contain: 'layout paint',
           overflow: 'hidden',
           background: 'var(--bg)',
           // Moldura de emulador só quando escalado (em dev); no Pi (scale 1) é invisível
