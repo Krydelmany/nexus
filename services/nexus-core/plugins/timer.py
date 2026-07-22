@@ -44,6 +44,7 @@ class TimerPlugin(BasePlugin):
         return [
             {'action': 'toggle', 'label': 'Iniciar / Pausar timer', 'scope': 'instance'},
             {'action': 'reset',  'label': 'Resetar timer',          'scope': 'instance'},
+            {'action': 'restart', 'label': 'Reiniciar timer',       'scope': 'instance'},
         ]
 
     async def execute(self, action: str, args: dict) -> dict:
@@ -86,6 +87,18 @@ class TimerPlugin(BasePlugin):
             w['running'] = False
             return {"status": "widget_update", "widget": w}
 
+        elif action == 'restart':
+            widget_state = args.get('widget_state')
+            if not widget_state:
+                return {"status": "error", "message": "widget_state não fornecido."}
+            duration = widget_state.get('duration')
+            if not isinstance(duration, (int, float)) or duration <= 0:
+                return {"status": "error", "message": "duration do timer deve ser positiva."}
+            w = dict(widget_state)
+            w['remaining'] = int(duration)
+            w['running'] = True
+            return {"status": "widget_update", "widget": w}
+
         else:
             self.logger.warning(f"TimerPlugin: ação desconhecida '{action}'")
             return {"status": "error", "message": f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
@@ -100,11 +113,14 @@ class TimerPlugin(BasePlugin):
             
         new_state = widget_state.copy()
         remaining = new_state.get('remaining', 0)
-        mode = new_state.get('mode', 'countdown')
         
         if remaining > 0:
-            new_state['remaining'] = remaining - 1
+            new_remaining = max(0, remaining - 1)
+            new_state['remaining'] = new_remaining
+            if new_remaining == 0:
+                new_state['running'] = False
         else:
+            new_state['remaining'] = 0
             new_state['running'] = False
                 
         return new_state

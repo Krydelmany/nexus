@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TimerWidget as TimerWidgetData, ActionPayload, WidgetSize } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE } from 'shared-types'
+import { getTimerTapAction } from './timerWidgetLogic'
 
 /**
  * TimerWidget — Precision timepiece personality.
@@ -110,6 +111,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
   const mins = Math.floor(displayed / 60)
   const secs = displayed % 60
   const isRunning = widget.running
+  const isFinished = displayed <= 0 && !isRunning
   const orange = 'var(--timer-accent, var(--timer-orange))'
 
   const size = (widget.size ?? DEFAULT_WIDGET_SIZE.timer) as WidgetSize
@@ -122,7 +124,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
 
   return (
     <div
-      onClick={() => onAction({ command: 'timer.toggle', args: { widget_state: widget } })}
+      onClick={() => onAction(getTimerTapAction(widget))}
       className="widget-card touchable h-full border flex items-center relative"
       style={{
         background: 'var(--surface-1)',
@@ -195,7 +197,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
             transition: 'color 300ms ease',
           }}
         >
-          {isRunning ? 'Em progresso' : 'Pausado'}
+          {isFinished ? 'Finalizado · toque para reiniciar' : isRunning ? 'Em progresso' : 'Pausado'}
         </span>
       </div>
     </div>
