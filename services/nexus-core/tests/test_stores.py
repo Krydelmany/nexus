@@ -216,6 +216,29 @@ class TestSkinsStore:
         assert len(skins_store.list_skins("media_player")) == 1
         assert len(skins_store.list_skins()) == 2
 
+    def test_save_once_reuses_identical_skin(self, skins_file):
+        first, first_created = skins_store.save_skin_once(
+            "Terminal", "media_player", "<div>skin</div>"
+        )
+        duplicate, duplicate_created = skins_store.save_skin_once(
+            "Outro nome", "media_player", "<div>skin</div>"
+        )
+
+        assert first_created is True
+        assert duplicate_created is False
+        assert duplicate["id"] == first["id"]
+        assert len(skins_store.list_skins()) == 1
+
+    def test_find_matching_skin_requires_same_type_and_html(self, skins_file):
+        saved = skins_store.save_skin("Terminal", "media_player", "<div>skin</div>")
+
+        match = skins_store.find_matching_skin("media_player", "<div>skin</div>")
+
+        assert match is not None
+        assert match["id"] == saved["id"]
+        assert skins_store.find_matching_skin("system_monitor", "<div>skin</div>") is None
+        assert skins_store.find_matching_skin("media_player", "<div>outra</div>") is None
+
     def test_arquivo_corrompido_degrada_para_vazio(self, skins_file):
         skins_file.write_text("###", encoding="utf-8")
         assert skins_store.list_skins() == []
