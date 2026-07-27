@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useState } from 'react'
 import type { StatWidget as StatWidgetData } from 'shared-types'
 
 const HISTORY_LENGTH = 20
@@ -17,18 +17,12 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
   const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 
   // ── History tracking (in-memory) ──
-  const historyRef = useRef<number[]>([])
-
-  useEffect(() => {
-    const num = parseFloat(widget.value)
-    if (!isNaN(num)) {
-      const h = historyRef.current
-      h.push(num)
-      if (h.length > HISTORY_LENGTH) h.shift()
-    }
-  }, [widget.value])
-
-  const history = historyRef.current
+  const [history, setHistory] = useState<number[]>([])
+  const num = parseFloat(widget.value)
+  const lastSample = history[history.length - 1]
+  if (!Number.isNaN(num) && num !== lastSample) {
+    setHistory([...history, num].slice(-HISTORY_LENGTH))
+  }
 
   // ── Sparkline SVG ──
   const sparkW = 100

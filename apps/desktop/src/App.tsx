@@ -117,7 +117,7 @@ function ThemedApp() {
               handleStop={handleStop}
               clearChatHistory={clearChatHistory}
               chatEndRef={chatEndRef}
-              handleQuickAction={handleQuickAction}
+              handleQuickAction={async (qa, label) => { await handleQuickAction(qa, label) }}
               pendingActions={pendingActions}
               approveAction={approveAction}
               deviceWidgets={deviceWidgets}

@@ -1,6 +1,6 @@
 import React, { Fragment, useRef, useMemo, useState } from 'react'
 import type { RefObject } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
@@ -90,7 +90,13 @@ const SUGGESTION_NAMESPACE: Record<string, string> = {
   'Pomodoro completo': 'pomodoro',
 }
 
-function CodeBlock({ children, className, match, ...props }: any) {
+type CodeBlockProps = React.ComponentPropsWithoutRef<'code'> & {
+  children?: React.ReactNode
+  match?: RegExpExecArray | null
+}
+
+function CodeBlock({ children, className, match, style: codeStyle, ...props }: CodeBlockProps) {
+  void className
   const { T, themeKey } = useTheme()
   const [copied, setCopied] = useState(false)
   const language = match ? match[1] : 'text'
@@ -116,10 +122,10 @@ function CodeBlock({ children, className, match, ...props }: any) {
       </div>
       <div style={{ padding: '12px 16px', overflowX: 'auto' }}>
         <SyntaxHighlighter
-          style={vscDarkPlus as any}
+          style={vscDarkPlus as { [key: string]: React.CSSProperties }}
           language={language}
           PreTag="div"
-          customStyle={{ margin: 0, padding: 0, background: 'transparent', fontSize: 13, fontFamily: T.mono }}
+          customStyle={{ margin: 0, padding: 0, background: 'transparent', fontSize: 13, fontFamily: T.mono, ...codeStyle }}
           {...props}
         >
           {String(children).replace(/\n$/, '')}
@@ -156,16 +162,16 @@ export function ChatPanel({
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
 
   // Memoize markdown components so they don't remount on every stream frame
-  const mdComponents = useMemo(() => ({
-    p: ({ children }: any) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}>{children}</p>,
-    strong: ({ children }: any) => <strong style={{ color: T.t1, fontWeight: 600 }}>{children}</strong>,
-    ul: ({ className, children }: any) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
-    ol: ({ children }: any) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
-    li: ({ className, children, ...props }: any) => {
+  const mdComponents = useMemo<Components>(() => ({
+    p: ({ children }) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}>{children}</p>,
+    strong: ({ children }) => <strong style={{ color: T.t1, fontWeight: 600 }}>{children}</strong>,
+    ul: ({ className, children }) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
+    ol: ({ children }) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
+    li: ({ className, children, ...props }) => {
       const isTask = className?.includes('task-list-item')
       let isChecked = false
       if (isTask && Array.isArray(children)) {
-        const checkbox = children.find((c: any) => c?.props?.type === 'checkbox')
+        const checkbox = children.find(child => React.isValidElement<{ type?: string; checked?: boolean }>(child) && child.props.type === 'checkbox')
         if (checkbox && checkbox.props.checked) isChecked = true
       }
       return (
@@ -183,14 +189,16 @@ export function ChatPanel({
         </li>
       )
     },
-    input: ({ type, checked, ...props }: any) => {
+    input: ({ type, checked, ...props }) => {
       if (type === 'checkbox') {
         const { disabled, ...rest } = props
+        void disabled
         return <input type="checkbox" readOnly checked={checked} onClick={e => e.preventDefault()} style={{ margin: 0, width: 16, height: 16, accentColor: 'var(--accent, #3b82f6)', cursor: 'default' }} {...rest} />
       }
       return <input type={type} {...props} />
     },
-    code: ({ node, className, children, ...props }: any) => {
+    code: ({ node, className, children, ...props }) => {
+      void node
       const isBlock = /language-(\w+)/.test(className || '') || (typeof children === 'string' && children.includes('\n')) || (Array.isArray(children) && children.some(c => typeof c === 'string' && c.includes('\n')))
       const match = /language-(\w+)/.exec(className || '')
       if (isBlock) {
@@ -198,34 +206,34 @@ export function ChatPanel({
       }
       return <code style={{ fontFamily: T.mono, fontSize: 12, color: T.cyan, background: `${T.cyan}14`, borderRadius: 4, padding: '2px 6px' }} {...props}>{children}</code>
     },
-    pre: ({ children }: any) => <>{children}</>,
-    h1: ({ children }: any) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>{children}</h1>,
-    h2: ({ children }: any) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}>{children}</h2>,
-    h3: ({ children }: any) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}>{children}</h3>,
-    h4: ({ children }: any) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}>{children}</h4>,
-    h5: ({ children }: any) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}>{children}</h5>,
-    h6: ({ children }: any) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{children}</h6>,
+    pre: ({ children }) => <>{children}</>,
+    h1: ({ children }) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>{children}</h1>,
+    h2: ({ children }) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}>{children}</h2>,
+    h3: ({ children }) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}>{children}</h3>,
+    h4: ({ children }) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}>{children}</h4>,
+    h5: ({ children }) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}>{children}</h5>,
+    h6: ({ children }) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{children}</h6>,
     hr: () => <div style={{ height: 1, background: `linear-gradient(90deg, ${T.t4}, transparent)`, margin: '24px 0', opacity: 0.4 }} />,
-    blockquote: ({ children }: any) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}>{children}</blockquote>,
-    a: ({ children, href }: any) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}>{children}</a>,
-    table: ({ children }: any) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
-    thead: ({ children }: any) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
-    tbody: ({ children }: any) => <tbody>{children}</tbody>,
-    tr: ({ children }: any) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
-    th: ({ children }: any) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}>{children}</th>,
-    td: ({ children }: any) => <td style={{ padding: '10px 12px', color: T.t2 }}>{children}</td>,
+    blockquote: ({ children }) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}>{children}</blockquote>,
+    a: ({ children, href }) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}>{children}</a>,
+    table: ({ children }) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
+    thead: ({ children }) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
+    tbody: ({ children }) => <tbody>{children}</tbody>,
+    tr: ({ children }) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
+    th: ({ children }) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}>{children}</th>,
+    td: ({ children }) => <td style={{ padding: '10px 12px', color: T.t2 }}>{children}</td>,
   }), [T])
 
-  const mdStreamingComponents = useMemo(() => ({
-    p: ({ children }: any) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}><FlowText>{children}</FlowText></p>,
-    strong: ({ children }: any) => <strong style={{ color: T.t1, fontWeight: 600 }}><FlowText>{children}</FlowText></strong>,
-    ul: ({ className, children }: any) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
-    ol: ({ children }: any) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
-    li: ({ className, children, ...props }: any) => {
+  const mdStreamingComponents = useMemo<Components>(() => ({
+    p: ({ children }) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}><FlowText>{children}</FlowText></p>,
+    strong: ({ children }) => <strong style={{ color: T.t1, fontWeight: 600 }}><FlowText>{children}</FlowText></strong>,
+    ul: ({ className, children }) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
+    ol: ({ children }) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
+    li: ({ className, children, ...props }) => {
       const isTask = className?.includes('task-list-item')
       let isChecked = false
       if (isTask && Array.isArray(children)) {
-        const checkbox = children.find((c: any) => c?.props?.type === 'checkbox')
+        const checkbox = children.find(child => React.isValidElement<{ type?: string; checked?: boolean }>(child) && child.props.type === 'checkbox')
         if (checkbox && checkbox.props.checked) isChecked = true
       }
       return (
@@ -243,14 +251,16 @@ export function ChatPanel({
         </li>
       )
     },
-    input: ({ type, checked, ...props }: any) => {
+    input: ({ type, checked, ...props }) => {
       if (type === 'checkbox') {
         const { disabled, ...rest } = props
+        void disabled
         return <input type="checkbox" readOnly checked={checked} onClick={e => e.preventDefault()} style={{ margin: 0, width: 16, height: 16, accentColor: 'var(--accent, #3b82f6)', cursor: 'default' }} {...rest} />
       }
       return <input type={type} {...props} />
     },
-    code: ({ node, className, children, ...props }: any) => {
+    code: ({ node, className, children, ...props }) => {
+      void node
       const isBlock = /language-(\w+)/.test(className || '') || (typeof children === 'string' && children.includes('\n')) || (Array.isArray(children) && children.some(c => typeof c === 'string' && c.includes('\n')))
       const match = /language-(\w+)/.exec(className || '')
       if (isBlock) {
@@ -258,22 +268,22 @@ export function ChatPanel({
       }
       return <code style={{ fontFamily: T.mono, fontSize: 12, color: T.cyan, background: `${T.cyan}14`, borderRadius: 4, padding: '2px 6px' }} {...props}><FlowText>{children}</FlowText></code>
     },
-    pre: ({ children }: any) => <>{children}</>,
-    h1: ({ children }: any) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}><FlowText>{children}</FlowText></h1>,
-    h2: ({ children }: any) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}><FlowText>{children}</FlowText></h2>,
-    h3: ({ children }: any) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h3>,
-    h4: ({ children }: any) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h4>,
-    h5: ({ children }: any) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}><FlowText>{children}</FlowText></h5>,
-    h6: ({ children }: any) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}><FlowText>{children}</FlowText></h6>,
+    pre: ({ children }) => <>{children}</>,
+    h1: ({ children }) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}><FlowText>{children}</FlowText></h1>,
+    h2: ({ children }) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}><FlowText>{children}</FlowText></h2>,
+    h3: ({ children }) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h3>,
+    h4: ({ children }) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h4>,
+    h5: ({ children }) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}><FlowText>{children}</FlowText></h5>,
+    h6: ({ children }) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}><FlowText>{children}</FlowText></h6>,
     hr: () => <div style={{ height: 1, background: `linear-gradient(90deg, ${T.t4}, transparent)`, margin: '24px 0', opacity: 0.4 }} />,
-    blockquote: ({ children }: any) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}><FlowText>{children}</FlowText></blockquote>,
-    a: ({ children, href }: any) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}><FlowText>{children}</FlowText></a>,
-    table: ({ children }: any) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
-    thead: ({ children }: any) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
-    tbody: ({ children }: any) => <tbody>{children}</tbody>,
-    tr: ({ children }: any) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
-    th: ({ children }: any) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}><FlowText>{children}</FlowText></th>,
-    td: ({ children }: any) => <td style={{ padding: '10px 12px', color: T.t2 }}><FlowText>{children}</FlowText></td>,
+    blockquote: ({ children }) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}><FlowText>{children}</FlowText></blockquote>,
+    a: ({ children, href }) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}><FlowText>{children}</FlowText></a>,
+    table: ({ children }) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
+    thead: ({ children }) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
+    tbody: ({ children }) => <tbody>{children}</tbody>,
+    tr: ({ children }) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
+    th: ({ children }) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}><FlowText>{children}</FlowText></th>,
+    td: ({ children }) => <td style={{ padding: '10px 12px', color: T.t2 }}><FlowText>{children}</FlowText></td>,
   }), [T])
 
 
@@ -614,7 +624,7 @@ export function ChatPanel({
               zIndex: 100,
               transition: 'all 0.2s',
             }}
-            onMouseEnter={e => { e.currentTarget.style.color = T.blue; e.currentTarget.style.transform = 'scale(1.05)' }}
+            onMouseEnter={e => { e.currentTarget.style.color = T.cyan; e.currentTarget.style.transform = 'scale(1.05)' }}
             onMouseLeave={e => { e.currentTarget.style.color = T.t1; e.currentTarget.style.transform = 'none' }}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

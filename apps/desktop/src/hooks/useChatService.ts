@@ -29,7 +29,9 @@ function saveSession(messages: ChatMessage[], operationLog: OperationLogEntry[])
       operationLog: operationLog.slice(-MAX_STORED_OPERATIONS),
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
-  } catch {}
+  } catch {
+    // Falha de persistência não deve interromper o chat em memória.
+  }
 }
 
 function loadSession(): StoredSession | null {
@@ -39,11 +41,17 @@ function loadSession(): StoredSession | null {
     const parsed = JSON.parse(raw) as StoredSession
     if (parsed.v !== 1) return null
     return parsed
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
 function clearSession() {
-  try { localStorage.removeItem(STORAGE_KEY) } catch {}
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Falha de persistência não deve interromper o chat em memória.
+  }
 }
 
 function formatTimeAgo(isoString: string): string {

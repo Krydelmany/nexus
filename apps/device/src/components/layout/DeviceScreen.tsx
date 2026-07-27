@@ -127,7 +127,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
   const [exiting, setExiting] = useState<{ widgets: Widget[], columns: number, rows: number } | null>(null)
   const prevWidgetsRef = useRef<Widget[]>([])
   const prevColumnsRef = useRef(2)
-  const prevRowsRef = useRef(GRID_GEOMETRY.ROWS)
+  const prevRowsRef = useRef<number>(GRID_GEOMETRY.ROWS)
 
   useEffect(() => {
     const current = layout?.widgets ?? []

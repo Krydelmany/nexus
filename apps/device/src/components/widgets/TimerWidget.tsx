@@ -94,10 +94,14 @@ function TimerRing({ size, pct, isRunning, orange, strokeScale }: {
 
 export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
   const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
+  const [lastServerRemaining, setLastServerRemaining] = useState(widget.remaining)
 
-  useEffect(() => {
+  // Mantém a amostra do servidor e o contador local em sincronia sem setState
+  // síncrono dentro de effect.
+  if (widget.remaining !== lastServerRemaining) {
+    setLastServerRemaining(widget.remaining)
     setDisplayed(widget.remaining ?? 0)
-  }, [widget.remaining])
+  }
 
   useEffect(() => {
     if (!widget.running) return

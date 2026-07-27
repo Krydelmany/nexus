@@ -3,7 +3,6 @@ import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { THEMES } from '../../themes'
 import type { Theme, ThemeKey } from '../../themes'
-import { NexusLogo } from '../shared/NexusLogo'
 import { ProfileBadge } from '../profile/ProfileBadge'
 
 interface SidebarProps {
@@ -237,7 +236,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
 const PRIMARY_THEME_KEYS: ThemeKey[] = ['dark-ios', 'light-ios']
 const ALT_THEME_KEYS: ThemeKey[] = ['dark-mono', 'light-mono']
 
-export function Sidebar({ active, setActive, connected, activeProfile, onOpenProfile }: SidebarProps) {
+export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: SidebarProps) {
   const { T, themeKey, setThemeKey } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [collapseHovered, setCollapseHovered] = useState(false)

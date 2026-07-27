@@ -52,11 +52,14 @@ export function PomodoroWidget({
   onAction: (a: ActionPayload) => void
 }) {
   const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
+  const [lastServerRemaining, setLastServerRemaining] = useState(widget.remaining)
 
-  // Sincroniza com o servidor
-  useEffect(() => {
+  // Deriva a exibição da nova amostra do servidor durante o render, como o
+  // SystemMonitorWidget, sem encadear um segundo render a partir de um effect.
+  if (widget.remaining !== lastServerRemaining) {
+    setLastServerRemaining(widget.remaining)
     setDisplayed(widget.remaining ?? 0)
-  }, [widget.remaining])
+  }
 
   // Interpolação local entre ticks do servidor (igual ao TimerWidget)
   useEffect(() => {

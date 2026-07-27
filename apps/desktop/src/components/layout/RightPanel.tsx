@@ -26,6 +26,7 @@ const WIDGET_ACCENT: Partial<Record<WidgetType, keyof Theme>> = {
   slider: 'green',
   button: 'violet2',
   html: 'violet2',
+  weather: 'cyan',
 }
 
 function pad(n: number) {
@@ -113,6 +114,12 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
       <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
         <path d="M6 10.5C6 10.5 9 8.5 9 5.5C9 3.84315 7.65685 2.5 6 2.5C4.34315 2.5 3 3.84315 3 5.5C3 8.5 6 10.5 6 10.5Z" stroke={color} strokeWidth="1.1"/>
         <circle cx="6" cy="1.5" r="1" fill={color}/>
+      </svg>
+    ),
+    weather: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <circle cx="6" cy="6" r="2" fill={color}/>
+        <path d="M6 1v1M6 10v1M1 6h1M10 6h1M2.5 2.5l.7.7M8.8 8.8l.7.7M9.5 2.5l-.7.7M3.2 8.8l-.7.7" stroke={color} strokeWidth="1" strokeLinecap="round"/>
       </svg>
     ),
   }
@@ -321,14 +328,14 @@ export function RightPanel({
         setCurrentModel({ id: d.current_model, label: d.current_label })
         setAvailableModels(d.available)
       })
-      .catch(() => {})
+      .catch(() => undefined)
   }, [])
 
   const refreshHistoryCount = useCallback(() => {
     fetch(`${SERVER_URL}/api/layout/history`)
       .then(r => r.json())
       .then(d => setHistoryCount(d.count ?? 0))
-      .catch(() => {})
+      .catch(() => undefined)
   }, [])
 
   useEffect(() => { refreshHistoryCount() }, [refreshHistoryCount])
@@ -440,7 +447,9 @@ export function RightPanel({
         }, ...prev.slice(0, 4)])
         setHistoryCount(c => Math.max(0, c - 1))
       }
-    } catch {}
+    } catch {
+      // O feedback de falha já é refletido pelo estado do painel.
+    }
     setUndoLoading(false)
   }, [undoLoading, historyCount, now, T.violet2])
 
@@ -455,7 +464,9 @@ export function RightPanel({
       })
       const d = await res.json()
       if (d.status === 'ok') setCurrentModel({ id: d.current_model, label: d.label })
-    } catch {}
+    } catch {
+      // Mantém o modelo atual se a troca falhar.
+    }
     setModelSwitching(false)
   }, [])
 
