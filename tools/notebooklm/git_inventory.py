@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import os
-import re
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import TypeAlias
@@ -31,14 +30,8 @@ _LANGUAGES = {
     ".tsx": "typescript-react",
     ".txt": "text",
 }
-_STATIC_TYPESCRIPT_IMPORT = re.compile(
-    r"^[ \t]*import\b(?!\s*\()[^;]*?\bfrom\s*([\"'])([^\"'\r\n]+)\1",
-    re.MULTILINE,
-)
-_DYNAMIC_TYPESCRIPT_IMPORT = re.compile(
-    r"\bimport\s*\(\s*([\"'])([^\"']+)\1\s*\)"
-)
 _TreeNode: TypeAlias = dict[str, "_TreeNode"]
+_TypeScriptToken: TypeAlias = tuple[str, str]
 
 
 def run_git(root: Path, *args: str) -> bytes:
@@ -63,7 +56,11 @@ def _nul_list(raw: bytes) -> tuple[str, ...]:
     )
 
 
-def _sha256(path: Path) -> str:
+def _sha256(path: Path, logical_path: str) -> str:
+    if path.is_symlink():
+        raise BuildError(
+            f"Link simbólico não permitido no snapshot: {logical_path}"
+        )
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
@@ -167,9 +164,9 @@ def collect_snapshot(root: Path, config: PackConfig) -> GitSnapshot:
     for path in tracked_files:
         target = _worktree_path(root, path)
         if _path_exists(target) and _matching_forbidden(path, config) is None:
-            file_hashes[path] = _sha256(target)
+            file_hashes[path] = _sha256(target, path)
     for path in untracked_relevant:
-        file_hashes[path] = _sha256(_worktree_path(root, path))
+        file_hashes[path] = _sha256(_worktree_path(root, path), path)
 
     return GitSnapshot(
         root=root,
@@ -190,6 +187,99 @@ def _language_for(path: str) -> str:
         return "json"
     suffix = PurePosixPath(path).suffix
     return _LANGUAGES.get(suffix, suffix.removeprefix(".") or "text")
+
+
+def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
+    tokens: list[_TypeScriptToken] = []
+    index = 0
+    while index < len(content):
+        character = content[index]
+        if character.isspace():
+            index += 1
+            continue
+        if content.startswith("//", index):
+            newline = content.find("\n", index + 2)
+            index = len(content) if newline < 0 else newline + 1
+            continue
+        if content.startswith("/*", index):
+            closing = content.find("*/", index + 2)
+            index = len(content) if closing < 0 else closing + 2
+            continue
+        if character in {"'", '"'}:
+            quote = character
+            value_start = index + 1
+            index += 1
+            while index < len(content):
+                if content[index] == "\\":
+                    index += 2
+                    continue
+                if content[index] == quote:
+                    tokens.append(("string", content[value_start:index]))
+                    index += 1
+                    break
+                index += 1
+            continue
+        if character == "`":
+            index += 1
+            while index < len(content):
+                if content[index] == "\\":
+                    index += 2
+                    continue
+                if content[index] == "`":
+                    index += 1
+                    break
+                index += 1
+            continue
+        if character.isalpha() or character in {"_", "$"}:
+            start = index
+            index += 1
+            while index < len(content) and (
+                content[index].isalnum() or content[index] in {"_", "$"}
+            ):
+                index += 1
+            tokens.append(("identifier", content[start:index]))
+            continue
+        tokens.append(("punctuation", character))
+        index += 1
+    return tuple(tokens)
+
+
+def _typescript_imports(content: str) -> set[str]:
+    tokens = _typescript_tokens(content)
+    imports: set[str] = set()
+    for index, token in enumerate(tokens):
+        if token != ("identifier", "import"):
+            continue
+        if index > 0 and tokens[index - 1] == ("punctuation", "."):
+            continue
+        following = tokens[index + 1 :]
+        if not following:
+            continue
+        if following[0] == ("punctuation", "("):
+            if (
+                len(following) > 2
+                and following[1][0] == "string"
+                and following[2]
+                in {("punctuation", ")"), ("punctuation", ",")}
+            ):
+                imports.add(following[1][1])
+            continue
+        if following[0][0] == "string":
+            imports.add(following[0][1])
+            continue
+        for offset, candidate in enumerate(following):
+            if candidate == ("punctuation", ";"):
+                break
+            if offset > 0 and candidate == ("identifier", "import"):
+                break
+            if candidate == ("identifier", "from"):
+                if (
+                    offset + 1 < len(following)
+                    and following[offset + 1][0] == "string"
+                ):
+                    imports.add(following[offset + 1][1])
+                break
+    return imports
 
 
 def _classification_pass(
@@ -319,6 +409,5 @@ def extract_imports(path: str, content: str) -> tuple[str, ...]:
             elif isinstance(node, ast.ImportFrom):
                 imports.add("." * node.level + (node.module or ""))
     elif suffix in {".ts", ".tsx"}:
-        imports.update(match.group(2) for match in _STATIC_TYPESCRIPT_IMPORT.finditer(content))
-        imports.update(match.group(2) for match in _DYNAMIC_TYPESCRIPT_IMPORT.finditer(content))
+        imports.update(_typescript_imports(content))
     return tuple(sorted(imports, key=lambda item: (item.casefold(), item)))
