@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { StatWidget as StatWidgetData } from 'shared-types'
-
-const HISTORY_LENGTH = 20
+import { appendStatSample, STAT_HISTORY_LENGTH } from './statWidgetHistory'
 
 /**
  * StatWidget — Live instrument personality.
@@ -17,11 +16,13 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
   const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 
   // ── History tracking (in-memory) ──
-  const [history, setHistory] = useState<number[]>([])
-  const num = parseFloat(widget.value)
-  const lastSample = history[history.length - 1]
-  if (!Number.isNaN(num) && num !== lastSample) {
-    setHistory([...history, num].slice(-HISTORY_LENGTH))
+  const [history, setHistory] = useState(() => appendStatSample([], widget.value))
+  const [lastWidget, setLastWidget] = useState(widget)
+  const [lastValue, setLastValue] = useState(widget.value)
+  if (widget !== lastWidget || widget.value !== lastValue) {
+    setLastWidget(widget)
+    setLastValue(widget.value)
+    setHistory(previous => appendStatSample(previous, widget.value))
   }
 
   // ── Sparkline SVG ──
@@ -32,7 +33,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
     const min = Math.min(...history)
     const max = Math.max(...history)
     const range = max - min || 1
-    const step = sparkW / (HISTORY_LENGTH - 1)
+    const step = sparkW / (STAT_HISTORY_LENGTH - 1)
     sparkPath = history
       .map((v, i) => {
         const x = i * step
@@ -125,7 +126,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
         <div style={{ marginTop: 4, opacity: 0.6 }}>
           <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
             <path
-              d={`${sparkPath} L${((history.length - 1) * sparkW / (HISTORY_LENGTH - 1)).toFixed(1)},${sparkH} L0,${sparkH} Z`}
+              d={`${sparkPath} L${((history.length - 1) * sparkW / (STAT_HISTORY_LENGTH - 1)).toFixed(1)},${sparkH} L0,${sparkH} Z`}
               fill={accent}
               opacity="0.1"
             />
