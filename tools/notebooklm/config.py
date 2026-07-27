@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -34,6 +35,34 @@ _CHAPTER_KEYS = {"id", "template", "output", "dependencies", "required_headings"
 _DOSSIER_KEYS = {"output", "subsystem", "include", "exclude"}
 _FLOW_KEYS = {"id", "title", "entrypoint", "steps", "evidence", "runtime_status"}
 _LIMIT_KEYS = {"max_sources", "max_words_per_source", "max_bytes_per_source"}
+
+
+def _normalize_posix(value: str) -> str:
+    return value.replace("\\", "/")
+
+
+def glob_matches(path: str, pattern: str) -> bool:
+    normalized_path = _normalize_posix(path)
+    normalized_pattern = _normalize_posix(pattern)
+    expression: list[str] = ["^"]
+    index = 0
+    while index < len(normalized_pattern):
+        character = normalized_pattern[index]
+        if character == "*" and normalized_pattern[index : index + 2] == "**":
+            index += 2
+            if index < len(normalized_pattern) and normalized_pattern[index] == "/":
+                expression.append("(?:.*/)?")
+                index += 1
+            else:
+                expression.append(".*")
+            continue
+        if character == "*":
+            expression.append("[^/]*")
+        else:
+            expression.append(re.escape(character))
+        index += 1
+    expression.append("$")
+    return re.match("".join(expression), normalized_path) is not None
 
 
 def _required(data: dict[str, Any], key: str) -> Any:
