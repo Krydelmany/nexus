@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from .models import (
+    BuildError,
+    BuildLimits,
+    ChapterSpec,
+    CheckStatus,
+    DossierSpec,
+    PackConfig,
+)
+
+
+_TOP_LEVEL_KEYS = {
+    "version",
+    "source_names",
+    "limits",
+    "chapters",
+    "dossiers",
+    "forbidden_paths",
+    "relevant_roots",
+    "relevant_files",
+    "relevant_suffixes",
+    "exclusion_reasons",
+    "critical_files",
+    "critical_flows",
+    "required_symbols",
+    "verification_commands",
+}
+_CHAPTER_KEYS = {"id", "template", "output", "dependencies", "required_headings"}
+_DOSSIER_KEYS = {"output", "subsystem", "include", "exclude"}
+_FLOW_KEYS = {"id", "title", "entrypoint", "steps", "evidence", "runtime_status"}
+_LIMIT_KEYS = {"max_sources", "max_words_per_source", "max_bytes_per_source"}
+
+
+def _required(data: dict[str, Any], key: str) -> Any:
+    if key not in data:
+        raise BuildError(f"Config key ausente: {key}")
+    return data[key]
+
+
+def _strict_positive_int(data: dict[str, Any], key: str) -> int:
+    value = _required(data, key)
+    if type(value) is not int or value <= 0:
+        raise BuildError(f"Config key deve ser inteiro positivo: {key}")
+    return value
+
+
+def _expect_exact_keys(data: Any, expected: set[str], name: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise BuildError(f"Config {name} deve ser objeto")
+    actual = set(data)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise BuildError(f"Config {name} tem chaves inválidas: ausentes={missing}, extras={extra}")
+    return data
+
+
+def _non_empty_string(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise BuildError(f"Config {name} deve ser texto não vazio")
+    return value
+
+
+def _string_list(value: Any, name: str) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise BuildError(f"Config {name} deve ser lista")
+    return tuple(_non_empty_string(item, name) for item in value)
+
+
+def _relative_posix_path(value: Any, name: str) -> str:
+    text = _non_empty_string(value, name)
+    if "\\" in text or ":" in text:
+        raise BuildError(f"Config {name} deve usar caminho POSIX relativo: {text}")
+    path = PurePosixPath(text)
+    if path.is_absolute() or any(part in {".", ".."} for part in path.parts):
+        raise BuildError(f"Config {name} deve usar caminho POSIX relativo: {text}")
+    return text
+
+
+def _patterns_with_reasons(
+    patterns: tuple[str, ...], reasons: dict[str, str], name: str
+) -> None:
+    for pattern in patterns:
+        reason = reasons.get(pattern)
+        if not isinstance(reason, str) or not reason.strip():
+            raise BuildError(f"Config {name} sem justificativa: {pattern}")
+
+
+def _repo_root(path: Path) -> Path:
+    try:
+        return path.resolve().parents[2]
+    except IndexError as exc:
+        raise BuildError(f"Config fora de tools/notebooklm: {path}") from exc
+
+
+def _load_chapters(raw: Any, source_names: tuple[str, ...]) -> tuple[ChapterSpec, ...]:
+    if not isinstance(raw, list):
+        raise BuildError("Config chapters deve ser lista")
+    chapters: list[ChapterSpec] = []
+    ids: set[str] = set()
+    for item in raw:
+        chapter = _expect_exact_keys(item, _CHAPTER_KEYS, "chapter")
+        chapter_id = _non_empty_string(chapter["id"], "chapter.id")
+        if chapter_id in ids:
+            raise BuildError(f"chapter id duplicado: {chapter_id}")
+        ids.add(chapter_id)
+        output = _non_empty_string(chapter["output"], "chapter.output")
+        if output not in source_names:
+            raise BuildError(f"chapter output ausente de source_names: {output}")
+        chapters.append(
+            ChapterSpec(
+                chapter_id=chapter_id,
+                template=_relative_posix_path(chapter["template"], "chapter.template"),
+                output=output,
+                dependencies=tuple(
+                    _relative_posix_path(value, "chapter.dependencies")
+                    for value in _string_list(chapter["dependencies"], "chapter.dependencies")
+                ),
+                required_headings=_string_list(
+                    chapter["required_headings"], "chapter.required_headings"
+                ),
+            )
+        )
+    if len(chapters) != 18:
+        raise BuildError("Config deve definir exatamente 18 chapters")
+    return tuple(chapters)
+
+
+def _load_dossiers(raw: Any, source_names: tuple[str, ...]) -> tuple[DossierSpec, ...]:
+    if not isinstance(raw, list):
+        raise BuildError("Config dossiers deve ser lista")
+    dossiers: list[DossierSpec] = []
+    for item in raw:
+        dossier = _expect_exact_keys(item, _DOSSIER_KEYS, "dossier")
+        output = _non_empty_string(dossier["output"], "dossier.output")
+        if output not in source_names:
+            raise BuildError(f"dossier output ausente de source_names: {output}")
+        dossiers.append(
+            DossierSpec(
+                output=output,
+                subsystem=_non_empty_string(dossier["subsystem"], "dossier.subsystem"),
+                include=_string_list(dossier["include"], "dossier.include"),
+                exclude=_string_list(dossier["exclude"], "dossier.exclude"),
+            )
+        )
+    if len(dossiers) != 5:
+        raise BuildError("Config deve definir exatamente 5 dossiers")
+    return tuple(dossiers)
+
+
+def _load_flows(raw: Any, repo_root: Path) -> tuple[dict[str, object], ...]:
+    if not isinstance(raw, list) or len(raw) != 18:
+        raise BuildError("Config critical_flows deve conter exatamente 18 registros")
+    flows: list[dict[str, object]] = []
+    ids: set[int] = set()
+    for item in raw:
+        flow = _expect_exact_keys(item, _FLOW_KEYS, "critical_flow")
+        flow_id = flow["id"]
+        if type(flow_id) is not int or flow_id < 1 or flow_id > 18 or flow_id in ids:
+            raise BuildError("Config critical_flows deve ter ids únicos de 1 a 18")
+        ids.add(flow_id)
+        evidence = tuple(
+            _relative_posix_path(value, "critical_flow.evidence")
+            for value in _string_list(flow["evidence"], "critical_flow.evidence")
+        )
+        if not evidence:
+            raise BuildError("Config critical_flow.evidence não pode ser vazio")
+        runtime_status = _non_empty_string(flow["runtime_status"], "critical_flow.runtime_status")
+        if runtime_status not in {status.value for status in CheckStatus}:
+            raise BuildError(f"runtime_status inválido: {runtime_status}")
+        steps = _string_list(flow["steps"], "critical_flow.steps")
+        if not steps:
+            raise BuildError("Config critical_flow.steps não pode ser vazio")
+        flows.append(
+            {
+                "id": flow_id,
+                "title": _non_empty_string(flow["title"], "critical_flow.title"),
+                "entrypoint": _non_empty_string(
+                    flow["entrypoint"], "critical_flow.entrypoint"
+                ),
+                "steps": steps,
+                "evidence": evidence,
+                "runtime_status": runtime_status,
+            }
+        )
+    if ids != set(range(1, 19)):
+        raise BuildError("Config critical_flows deve ter ids de 1 a 18")
+    for flow in flows:
+        for evidence_path in flow["evidence"]:
+            if not (repo_root / evidence_path).is_file():
+                raise BuildError(f"Evidência de fluxo inexistente: {evidence_path}")
+    return tuple(flows)
+
+
+def load_pack_config(path: Path) -> PackConfig:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise BuildError(f"Config inválida em {path}: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise BuildError("Config raiz deve ser objeto")
+    for key in _TOP_LEVEL_KEYS:
+        _required(raw, key)
+    raw = _expect_exact_keys(raw, _TOP_LEVEL_KEYS, "raiz")
+    source_names = _string_list(_required(raw, "source_names"), "source_names")
+    if len(source_names) != len(set(source_names)):
+        raise BuildError("source_names contém nomes duplicados")
+    if any(not name.endswith(".md") for name in source_names):
+        raise BuildError("source_names deve conter somente arquivos .md")
+
+    limits_raw = _expect_exact_keys(_required(raw, "limits"), _LIMIT_KEYS, "limits")
+    limits = BuildLimits(
+        max_sources=_strict_positive_int(limits_raw, "max_sources"),
+        max_words_per_source=_strict_positive_int(limits_raw, "max_words_per_source"),
+        max_bytes_per_source=_strict_positive_int(limits_raw, "max_bytes_per_source"),
+    )
+    if limits.max_sources > 45:
+        raise BuildError("max_sources excede a margem aprovada de 45")
+
+    reasons_raw = _required(raw, "exclusion_reasons")
+    if not isinstance(reasons_raw, dict):
+        raise BuildError("Config exclusion_reasons deve ser objeto")
+    exclusion_reasons = {
+        _non_empty_string(key, "exclusion_reasons chave"): _non_empty_string(
+            value, "exclusion_reasons valor"
+        )
+        for key, value in reasons_raw.items()
+    }
+    forbidden_paths = _string_list(_required(raw, "forbidden_paths"), "forbidden_paths")
+    _patterns_with_reasons(forbidden_paths, exclusion_reasons, "forbidden_paths")
+
+    dossiers = _load_dossiers(_required(raw, "dossiers"), source_names)
+    for dossier in dossiers:
+        _patterns_with_reasons(dossier.exclude, exclusion_reasons, "dossier.exclude")
+
+    critical_files_raw = _required(raw, "critical_files")
+    if not isinstance(critical_files_raw, dict) or not critical_files_raw:
+        raise BuildError("Config critical_files deve ser objeto não vazio")
+    critical_files = {
+        _relative_posix_path(key, "critical_files caminho"): _non_empty_string(
+            value, "critical_files responsabilidade"
+        )
+        for key, value in critical_files_raw.items()
+    }
+
+    required_symbols_raw = _required(raw, "required_symbols")
+    if not isinstance(required_symbols_raw, dict):
+        raise BuildError("Config required_symbols deve ser objeto")
+    required_symbols = {
+        _relative_posix_path(key, "required_symbols caminho"): _string_list(
+            value, "required_symbols valores"
+        )
+        for key, value in required_symbols_raw.items()
+    }
+
+    verification_raw = _required(raw, "verification_commands")
+    if not isinstance(verification_raw, list):
+        raise BuildError("Config verification_commands deve ser lista")
+    verification_commands: list[dict[str, object]] = []
+    for command in verification_raw:
+        if not isinstance(command, dict):
+            raise BuildError("Config verification_commands deve conter objetos")
+        if set(command) != {"name", "command", "cwd"}:
+            raise BuildError("Config verification_commands tem chaves inválidas")
+        verification_commands.append(
+            {
+                "name": _non_empty_string(command["name"], "verification.name"),
+                "command": _string_list(command["command"], "verification.command"),
+                "cwd": _relative_posix_path(command["cwd"], "verification.cwd"),
+            }
+        )
+    if len(verification_commands) != 5:
+        raise BuildError("Config deve definir exatamente 5 verificações locais")
+
+    relevant_suffixes = _string_list(_required(raw, "relevant_suffixes"), "relevant_suffixes")
+    if any(not value.startswith(".") for value in relevant_suffixes):
+        raise BuildError("Config sufixos devem começar com ponto")
+
+    return PackConfig(
+        version=_strict_positive_int(raw, "version"),
+        source_names=source_names,
+        limits=limits,
+        chapters=_load_chapters(_required(raw, "chapters"), source_names),
+        dossiers=dossiers,
+        forbidden_paths=forbidden_paths,
+        relevant_roots=tuple(
+            _relative_posix_path(value, "relevant_roots")
+            for value in _string_list(_required(raw, "relevant_roots"), "relevant_roots")
+        ),
+        relevant_files=tuple(
+            _relative_posix_path(value, "relevant_files")
+            for value in _string_list(_required(raw, "relevant_files"), "relevant_files")
+        ),
+        relevant_suffixes=relevant_suffixes,
+        exclusion_reasons=exclusion_reasons,
+        critical_files=critical_files,
+        critical_flows=_load_flows(_required(raw, "critical_flows"), _repo_root(path)),
+        required_symbols=required_symbols,
+        verification_commands=tuple(verification_commands),
+    )
