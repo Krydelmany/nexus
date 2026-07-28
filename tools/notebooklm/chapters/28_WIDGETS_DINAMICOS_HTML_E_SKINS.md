@@ -2,7 +2,7 @@
 
 ## Em uma frase
 
-O `ai_dynamic` suporta dois caminhos distintos: `ai_dynamic_create` para computação Python restrita e widgets HTML gerados por briefing em dois estágios; ambos podem ser configurados/inspecionados sem transformar HTML em código Python no device.
+O `ai_dynamic` tem dois ramos: `ai_dynamic_create` para computação Python restrita e o caminho HTML-only gerado por briefing em dois estágios; ambos têm contratos e riscos diferentes.
 
 ## Conceitos básicos necessários
 
@@ -10,7 +10,7 @@ Um briefing descreve intenção; `srcDoc` fornece HTML ao iframe; `postMessage` 
 
 ## Por que isso existe
 
-O Nexus precisa de UI adaptável, mas preserva widgets nativos para funções estáveis e limita a superfície dinâmica ao contrato de HTML/configuração.
+O Nexus precisa de UI adaptável, mas preserva widgets nativos para funções estáveis e separa conteúdo visual HTML de computação Python restrita.
 
 ## Onde aparece no Nexus
 
@@ -18,14 +18,14 @@ O Nexus precisa de UI adaptável, mas preserva widgets nativos para funções es
 
 ## Entrada → processamento → saída
 
-No caminho HTML-only, o orquestrador recebe briefing: `_expand_html_briefs` chama `generate_widget_html` no segundo estágio e injeta HTML nos argumentos antes de executar o plugin. Ele monta widget `type: html`, podendo conservar `_dynamic_html` e descrição/configuração. Separadamente, o schema de `ai_dynamic_create` recebe Python `generate()` para computação pura, valida e executa inicialmente com `execute_generate_isolated`, persiste `_dynamic_code` e `on_tick` reexecuta `generate()` no intervalo `_refresh_interval`. O device entrega `html` ao iframe e envia `nexus_config` por `postMessage`; o desktop usa preview separado e `HtmlConfigModal` para editar `_config` segundo `_config_schema`.
+No ramo HTML-only, `_execute_function_calls` recebe o briefing e chama `_generate_html_from_brief`, que usa `generate_widget_html` no segundo estágio e injeta HTML nos argumentos antes de executar o plugin. Ele monta widget `type: html`, podendo conservar `_dynamic_html` e descrição/configuração. Separadamente, o schema de `ai_dynamic_create` recebe Python `generate()` para computação pura, valida e executa inicialmente com `execute_generate_isolated`, persiste `_dynamic_code` e `on_tick` reexecuta `generate()` no intervalo `_refresh_interval`. O device entrega `html` ao iframe e envia `nexus_config` por `postMessage`; o desktop usa preview separado e `HtmlConfigModal` para editar `_config` segundo `_config_schema`.
 
 ## Arquivos e símbolos responsáveis
 
 | Arquivo | Símbolo | Responsabilidade |
 | --- | --- | --- |
 | `services/nexus-core/plugins/ai_dynamic.py` | `AiDynamicPlugin` | criação/refinamento do widget dinâmico |
-| `services/nexus-core/chat_service.py` | `_expand_html_briefs` | ponte entre estágio 1 e HTML |
+| `services/nexus-core/chat_service.py` | `_execute_function_calls`, `_generate_html_from_brief` | executa tool e expande briefing HTML |
 | `services/nexus-core/llm.py` | `generate_widget_html` | estágio gerador dedicado |
 | `services/nexus-core/example_widgets.py` | exemplos | few-shot selecionado para geração |
 | `services/nexus-core/html_lint.py` | linter | validação estática de HTML |
@@ -34,7 +34,7 @@ No caminho HTML-only, o orquestrador recebe briefing: `_expand_html_briefs` cham
 
 ## Chamado por / chama
 
-`process_chat_request`/stream processa tools; `_expand_html_briefs` chama o LLM de HTML; o plugin retorna widget; operações de layout persistem. `HtmlConfigModal` envia atualização via desktop; `HtmlWidget` repassa estado para iframe. As rotas de skins chamam a store e depois o layout é publicado por `config_update`.
+`process_chat_request`/stream chama `_execute_function_calls`; nele, `_generate_html_from_brief` chama o LLM de HTML quando a tool traz briefing. O plugin retorna widget; operações de layout persistem. `HtmlConfigModal` envia atualização via desktop; `HtmlWidget` repassa estado para iframe. As rotas de skins chamam a store e depois o layout é publicado por `config_update`.
 
 ## Estado e efeitos colaterais
 
@@ -42,7 +42,7 @@ No caminho HTML-only, o orquestrador recebe briefing: `_expand_html_briefs` cham
 
 ## Erros e caminhos alternativos
 
-O `html_lint` é informativo/non-blocking: APIs/padrões, rolagem, conteúdo vazio ou controles mortos viram `warnings`; o sucesso continua. Quando há warnings, uma auto-refinement é tentada e o resultado/avisos fica anexado ao resumo/resposta; se não melhorar, o HTML original segue. O preview do desktop é uma simulação visual: sucesso nele não garante execução/layout no device.
+`lint_html` é informativo/non-blocking: APIs/padrões, rolagem ou conteúdo vazio viram `warnings`; o sucesso continua. Somente esses warnings de `lint_html` podem chamar `_maybe_autocritique` e auto-refinement; resultado/avisos ficam anexados ao resumo/resposta e, se não melhorar, o HTML original segue. Depois, `find_invalid_html_commands` procura comandos mortos e apenas acrescenta seus warnings; não aciona refinement. O preview do desktop é uma simulação visual: sucesso nele não garante execução/layout no device.
 
 ## Fronteiras de confiança
 
