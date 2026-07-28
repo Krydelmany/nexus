@@ -50,7 +50,7 @@ Rode os comandos focais listados no troubleshooting e depois a suíte relevante.
 
 ## Limitações e partes não verificadas
 
-As definições descrevem o snapshot do repositório. Elas não certificam disponibilidade de API, dispositivo, rede, permissões Windows, credenciais ou resultado de estudo com pessoas. Termos de segurança resumem barreiras do projeto, não uma garantia universal.
+As definições descrevem o snapshot do repositório. Elas não certificam disponibilidade de API, dispositivo, rede, permissões Windows, credenciais ou resultado de estudo com pessoas. Termos de segurança resumem barreiras do projeto, não uma garantia universal. **Autonomia de bateria medida do Raspberry Pi: não consta nas fontes.**
 
 ## Perguntas de revisão
 

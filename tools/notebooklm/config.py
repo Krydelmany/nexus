@@ -53,6 +53,52 @@ _VALIDATION_RUNTIME_STATUSES = {
     "NÃO VERIFICADO EM RUNTIME",
     "FORA DE COBERTURA",
 }
+_VALIDATION_CATEGORIES = {
+    "fundamentos", "fluxos", "arquitetura", "frontend", "seguranca", "operacao", "tcc"
+}
+_CANONICAL_VALIDATION_QUESTIONS = (
+    "O que é um componente React e onde ele aparece no device?",
+    "Qual é a diferença entre props, state, effect e ref no Nexus?",
+    "O que TypeScript verifica e o que ele não verifica em runtime?",
+    "Como `Widget` e `DeviceLayout` conectam frontend e backend?",
+    "O que significa `async`/`await` no tick e nas chamadas LLM?",
+    "Como o FastAPI registra e valida uma rota do Nexus?",
+    "Qual é a diferença entre REST, SSE e Socket.IO neste projeto?",
+    "Quais são os entrypoints dos três processos principais?",
+    "Como o backend registra plugins no startup?",
+    "Como um POST `/api/chat` vira uma resposta?",
+    "Como o streaming de chat difere do endpoint REST?",
+    "Como um pedido vira widget e chega ao device?",
+    "Como funciona a geração HTML em dois estágios?",
+    "Quando o Risk Engine aprova automaticamente?",
+    "Como `/api/update_config` persiste e transmite o layout?",
+    "O que acontece quando device ou desktop reconecta?",
+    "Como um `button_press` encontra e executa um comando?",
+    "Quando e por que `action_feedback` é emitido?",
+    "Como o `tick_loop` escolhe o plugin responsável?",
+    "Qual é o contrato obrigatório de `BasePlugin`?",
+    "Qual é a diferença entre tool de criação e action de controle?",
+    "Como o Command Registry evita botões inexistentes?",
+    "Como singleton e `_source_plugin` afetam o layout?",
+    "O que `validate_widget` garante e o que TypedDict sozinho não garante?",
+    "Como o grid encontra espaço, detecta colisão e aplica gravidade?",
+    "Como layout, backup, histórico e rollback são persistidos?",
+    "Como os hooks do desktop dividem socket, chat e perfil?",
+    "Como o chat restaurado evita um comando órfão?",
+    "Como o device escolhe o componente de cada widget?",
+    "Por que a ProgressBar do media player usa ref imperativa?",
+    "Como o HtmlWidget executa conteúdo e qual limite o iframe impõe?",
+    "Quais são as três camadas do sandbox Python?",
+    "O que o linter HTML bloqueia ou apenas sinaliza?",
+    "Como autenticação, CORS e ações whitelisted se relacionam?",
+    "Como o perfil ativo altera novos pedidos e o tema atual?",
+    "Como skins são salvas, aplicadas e removidas?",
+    "O que métricas e traces conseguem provar?",
+    "Que testes executar depois de alterar layout, segurança ou prompt?",
+    "Qual é a contribuição técnica defensável do Nexus para o TCC?",
+    "Qual é a autonomia de bateria medida do Raspberry Pi do Nexus?",
+)
+_CRITICAL_VALIDATION_CASE_IDS = set(range(10, 20)) | {31, 32, 33, 34, 38, 39}
 
 
 def _normalize_posix(value: str) -> str:
@@ -296,6 +342,24 @@ def load_validation_cases(
                 "smoke": case["smoke"],
             }
         )
+    if len(cases) != 40:
+        raise BuildError("Suíte de validação deve conter exatamente 40 casos")
+    if [case["id"] for case in cases] != list(range(1, 41)):
+        raise BuildError("Suíte de validação deve manter ids canônicos de 1 a 40 em ordem")
+    if tuple(case["question"] for case in cases) != _CANONICAL_VALIDATION_QUESTIONS:
+        raise BuildError("Suíte de validação contém perguntas canônicas alteradas")
+    categories = {case["category"] for case in cases}
+    if categories != _VALIDATION_CATEGORIES:
+        raise BuildError("Suíte de validação deve cobrir todas as categorias canônicas")
+    smoke_categories = {case["category"] for case in cases if case["smoke"]}
+    if sum(case["smoke"] for case in cases) < 10 or smoke_categories != categories:
+        raise BuildError("Suíte de validação deve ter ao menos 10 smokes cobrindo cada categoria")
+    critical_ids = {case["id"] for case in cases if case["critical"]}
+    if critical_ids != _CRITICAL_VALIDATION_CASE_IDS:
+        raise BuildError("Suíte de validação tem conjunto crítico inválido")
+    out_of_coverage = [case for case in cases if case["runtime_status"] == "FORA DE COBERTURA"]
+    if len(out_of_coverage) != 1 or out_of_coverage[0]["id"] != 40:
+        raise BuildError("Apenas o caso 40 pode estar fora de cobertura")
     return tuple(cases)
 
 
