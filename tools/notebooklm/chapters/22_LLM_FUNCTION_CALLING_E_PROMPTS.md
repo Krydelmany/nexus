@@ -1,0 +1,65 @@
+# 22 — LLM, Function Calling e prompts
+
+## Em uma frase
+
+O modelo escolhe ferramentas por **Function Calling**; o Nexus valida e executa a proposta determinística depois.
+
+## Conceitos básicos necessários
+
+`GEMINI_MODELS` cataloga ids permitidos e `CURRENT_MODEL` representa o modelo ativo. Function Calling transporta nome/args de ferramenta; **não usa Structured Output rígido** como contrato de toda a resposta.
+
+## Por que isso existe
+
+Separar intenção gerada de execução impede que texto do modelo seja uma ação direta e permite registrar `PROMPT_VERSION`, modelo e latência.
+
+## Onde aparece no Nexus
+
+`llm.py` monta schemas e chama Gemini; `prompts/system_prompt.py` constrói contexto; `chat_service.py` converte as chamadas em layout/plugins.
+
+## Entrada → processamento → saída
+
+Histórico entra em `get_action_from_history`; o modelo retorna texto e Function Calls; `_execute_function_calls` executa cada uma. Para HTML, `generate_widget_html` é estágio dois. No SSE, `stream_llm_response` alimenta progresso.
+
+## Arquivos e símbolos responsáveis
+
+| Arquivo | Símbolo | Evidência |
+|---|---|---|
+| `llm.py` | `GEMINI_MODELS`, `get_action_from_history`, `stream_llm_response` | modelo e streaming |
+| `llm.py` | `generate_widget_html` | gerador HTML dedicado |
+| `chat_service.py` | `_execute_function_calls` | aplicação controlada |
+| `prompts/system_prompt.py` | builders de prompt | contexto versionado |
+
+## Chamado por / chama
+
+`process_chat_request` chama `get_action_from_history` e `_execute_function_calls`; streaming chama `stream_llm_response`; brief HTML chama `generate_widget_html` antes da operação de layout.
+
+## Estado e efeitos colaterais
+
+Trocar modelo altera seleção ativa; histórico e args ficam transitórios no turno. Métricas e trace registram `PROMPT_VERSION`; nenhum Function Call persiste layout por si só.
+
+## Erros e caminhos alternativos
+
+Modelo sem resposta, tool desconhecida, args incompletos ou HTML vazio retornam aviso/erro. Texto é preservado quando possível; uma tool inválida não deve virar execução livre.
+
+## Fronteiras de confiança
+
+Prompt e output do modelo são não confiáveis. Schema orienta, mas plugin, validação de widget, command registry, grid, lint e Risk Engine decidem a ação efetiva.
+
+## Como modificar com segurança
+
+Mude schema, consumidor, prompt e golden set juntos. Não alegue que Function Calling valida JSON de domínio; mantenha o gerador HTML separado do orquestrador.
+
+## Como provar que funciona
+
+Teste `get_action_from_history`, `_execute_function_calls`, geração de prompt e golden set com modelo configurado. O fluxo de código está **IMPLEMENTADO**; resposta Gemini real é **NÃO VERIFICADO EM RUNTIME**.
+
+## Limitações e partes não verificadas
+
+Disponibilidade, custo, latência e aderência do Gemini variam externamente e são **NÃO VERIFICADO EM RUNTIME**.
+
+## Perguntas de revisão
+
+1. Function Calling substitui validação de domínio?
+2. Quando `generate_widget_html` roda?
+3. Onde `PROMPT_VERSION` é evidência?
+
