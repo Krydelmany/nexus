@@ -5,7 +5,7 @@ import hashlib
 import os
 import stat
 import subprocess
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TypeAlias
 
 from .config import glob_matches
@@ -92,7 +92,15 @@ def _validated_worktree_path(
 ) -> tuple[Path, bool]:
     normalized = _normalize_path(logical_path)
     relative = PurePosixPath(normalized)
-    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+    windows_path = PureWindowsPath(logical_path)
+    components = normalized.split("/")
+    if (
+        windows_path.drive
+        or windows_path.root
+        or relative.is_absolute()
+        or not relative.parts
+        or any(component in {"", ".", ".."} for component in components)
+    ):
         raise BuildError(f"Caminho fora do snapshot: {logical_path}")
 
     current = root
@@ -255,6 +263,44 @@ def _language_for(path: str) -> str:
 
 def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
     tokens: list[_TypeScriptToken] = []
+    regex_prefix_identifiers = {
+        "await",
+        "case",
+        "delete",
+        "do",
+        "else",
+        "in",
+        "instanceof",
+        "new",
+        "of",
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "yield",
+    }
+    regex_prefix_punctuation = {
+        "!",
+        "%",
+        "&",
+        "(",
+        "*",
+        "+",
+        ",",
+        "-",
+        "/",
+        ":",
+        ";",
+        "<",
+        "=",
+        ">",
+        "?",
+        "[",
+        "^",
+        "{",
+        "|",
+        "~",
+    }
 
     def scan_string(index: int, quote: str) -> int:
         value_start = index + 1
@@ -263,11 +309,55 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
             if content[index] == "\\":
                 index += 2
                 continue
+            if content[index] in {"\r", "\n"}:
+                return index
             if content[index] == quote:
                 tokens.append(("string", content[value_start:index]))
                 return index + 1
             index += 1
         return index
+
+    def scan_regex(index: int) -> int | None:
+        index += 1
+        in_character_class = False
+        while index < len(content):
+            character = content[index]
+            if character in {"\r", "\n"}:
+                return None
+            if character == "\\":
+                index += 2
+                continue
+            if character == "[" and not in_character_class:
+                in_character_class = True
+                index += 1
+                continue
+            if character == "]" and in_character_class:
+                in_character_class = False
+                index += 1
+                continue
+            if character == "/" and not in_character_class:
+                index += 1
+                while index < len(content) and content[index].isalpha():
+                    index += 1
+                return index
+            index += 1
+        return None
+
+    def can_start_regex(context_start: int) -> bool:
+        if len(tokens) == context_start:
+            return True
+        token_kind, token_value = tokens[-1]
+        if token_kind == "identifier":
+            return token_value in regex_prefix_identifiers
+        if token_kind != "punctuation":
+            return False
+        if (
+            token_value in {"+", "-"}
+            and len(tokens) - context_start >= 2
+            and tokens[-2] == ("punctuation", token_value)
+        ):
+            return False
+        return token_value in regex_prefix_punctuation
 
     def scan_template(index: int) -> int:
         index += 1
@@ -278,12 +368,18 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
             if content[index] == "`":
                 return index + 1
             if content.startswith("${", index):
-                index = scan_code(index + 2, stop_at_closing_brace=True)
+                index = scan_code(
+                    index + 2,
+                    stop_at_closing_brace=True,
+                    context_start=len(tokens),
+                )
                 continue
             index += 1
         return index
 
-    def scan_code(index: int, *, stop_at_closing_brace: bool) -> int:
+    def scan_code(
+        index: int, *, stop_at_closing_brace: bool, context_start: int
+    ) -> int:
         while index < len(content):
             character = content[index]
             if character.isspace():
@@ -302,13 +398,24 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
                 continue
             if character == "`":
                 index = scan_template(index)
+                tokens.append(("template", ""))
                 continue
+            if character == "/" and can_start_regex(context_start):
+                regex_end = scan_regex(index)
+                if regex_end is not None:
+                    tokens.append(("regex", ""))
+                    index = regex_end
+                    continue
             if character == "}" and stop_at_closing_brace:
                 tokens.append(("punctuation", character))
                 return index + 1
             if character == "{":
                 tokens.append(("punctuation", character))
-                index = scan_code(index + 1, stop_at_closing_brace=True)
+                index = scan_code(
+                    index + 1,
+                    stop_at_closing_brace=True,
+                    context_start=context_start,
+                )
                 continue
             if character.isalpha() or character in {"_", "$"}:
                 start = index
@@ -324,7 +431,7 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
             index += 1
         return index
 
-    scan_code(0, stop_at_closing_brace=False)
+    scan_code(0, stop_at_closing_brace=False, context_start=0)
     return tuple(tokens)
 
 
