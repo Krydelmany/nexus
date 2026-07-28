@@ -6,7 +6,7 @@ O modelo escolhe ferramentas por **Function Calling**; o Nexus valida e executa 
 
 ## Conceitos básicos necessários
 
-`GEMINI_MODELS` cataloga os ids permitidos e seus rótulos. `_DEFAULT_MODEL` inicializa `_current_model`; `_FALLBACK_MODEL` é usado em falha, timeout ou tool call vazada. `get_current_model`/`set_current_model` expõem catálogo e ativo pelas rotas `/api/model`. Function Calling transporta nome/args de ferramenta; **não usa Structured Output rígido** como contrato de toda a resposta.
+`GEMINI_MODELS` cataloga exatamente oito ids permitidos: `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.1-pro-preview`, `gemini-3.1-pro-preview-customtools`, `gemini-3.1-flash-lite-preview`, `gemini-3-flash-preview`, `gemini-2.5-pro` e `gemini-2.5-flash`. `_DEFAULT_MODEL` é `gemini-3.6-flash` e inicializa `_current_model`; portanto esse é o modelo ativo inicial, que pode ser trocado por `set_current_model` e lido por `get_current_model`. `_FALLBACK_MODEL` é `gemini-3.5-flash`, usado em falha, timeout ou tool call vazada sem alterar o ativo escolhido. As rotas `/api/model` expõem catálogo e ativo. Function Calling transporta nome/args de ferramenta; **não usa Structured Output rígido** como contrato de toda a resposta.
 
 ## Por que isso existe
 

@@ -69,8 +69,8 @@ Os 18 mapas abaixo usam exatamente os ids e títulos de `critical_flows` em `too
 
 - **Entrypoint:** `services/nexus-core/api_routes.py`, `POST /api/update_config` e `_apply_layout`.
 - **Happy path:** atualiza `ctx.current_layout`, chama `save_layout`, injeta tema apenas no payload e emite `config_update`.
-- **Error path:** `save_layout` captura falhas de validação/I/O e retorna `False`, mas `_apply_layout` atualmente ignora esse retorno; portanto ainda emite `config_update` com o estado em memória. Esse é um risco real de divergência entre clientes e disco, a ser observado por log e inspeção do arquivo.
-- **Mutação de estado:** troca o layout corrente antes da persistência; layout/histórico só são gravados se `save_layout` retornar `True`.
+- **Error path:** `save_layout` captura falhas de validação/I/O e retorna `False`, mas `_apply_layout` atualmente ignora esse retorno; portanto ainda emite `config_update` com o estado em memória. Além disso, `save_layout` chama `push_history` antes de backup, escrita temporária e `os.replace`: uma falha posterior pode retornar `False` com o histórico já alterado. Esse é um risco real de divergência entre clientes, disco e histórico, a ser observado por log e inspeção dos arquivos.
+- **Mutação de estado:** troca o layout corrente antes da persistência; `push_history` pode alterar o histórico antes da escrita principal, enquanto layout/backup só refletem o novo conteúdo depois do caminho de escrita/`os.replace` bem-sucedido.
 - **Evento emitido:** Socket.IO `config_update` e métrica `layout_applied`.
 - **Verificação em runtime:** **IMPLEMENTADO**; durabilidade e broadcast multicliente reais são **NÃO VERIFICADO EM RUNTIME**.
 
