@@ -43,7 +43,14 @@ from .render_sources import (
     split_source,
     validate_source_catalog,
 )
-from .reporting import build_manifest, compute_build_id, diff_manifests, write_reports
+from .reporting import (
+    build_manifest,
+    compute_build_id,
+    diff_manifests,
+    ensure_safe_directory,
+    write_reports,
+    write_text_safely,
+)
 from .security import SecurityFinding, scan_report_files, scan_upload
 from .verification import external_boundary_checks, run_project_checks
 
@@ -293,17 +300,27 @@ def _safe_error(message: str, repo_root: Path) -> str:
     return safe
 
 
-def _write_failure_summary(candidate: Path, build_id: str, message: str) -> None:
-    reports = candidate / "reports"
-    reports.mkdir(parents=True, exist_ok=True)
-    (reports / "RESUMO.md").write_text(
+def _write_failure_summary(
+    candidate: Path,
+    build_id: str,
+    message: str,
+    *,
+    output_root: Path | None = None,
+) -> None:
+    if output_root is not None:
+        guard_output_path(output_root, candidate)
+        guard_output_path(output_root, candidate / "reports")
+    reports = ensure_safe_directory(candidate, candidate / "reports")
+    if output_root is not None:
+        guard_output_path(output_root, reports)
+        guard_output_path(output_root, reports / "RESUMO.md")
+    write_text_safely(
+        candidate,
+        reports / "RESUMO.md",
         "# Falha do pacote NotebookLM\n\n"
         "- Resultado: `FAIL`\n"
         f"- Build: `{build_id}`\n"
         f"- Motivo: {message}\n",
-        encoding="utf-8",
-        errors="strict",
-        newline="\n",
     )
 
 
@@ -428,7 +445,12 @@ def run_build(args: argparse.Namespace) -> int:
         if candidate is not None and build_id is not None and candidate.exists():
             try:
                 if not security_findings:
-                    _write_failure_summary(candidate, build_id, safe_message)
+                    _write_failure_summary(
+                        candidate,
+                        build_id,
+                        safe_message,
+                        output_root=output_root,
+                    )
                 failed = publish_failure(
                     output_root,
                     candidate,

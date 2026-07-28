@@ -298,10 +298,6 @@ def _json_text(payload: object) -> str:
     ) + "\n"
 
 
-def _write(path: Path, content: str) -> None:
-    path.write_text(content, encoding="utf-8", errors="strict", newline="\n")
-
-
 def _reject_symlink_components(path: Path) -> None:
     absolute = Path(os.path.abspath(path))
     current = Path(absolute.anchor)
@@ -315,6 +311,93 @@ def _reject_symlink_components(path: Path) -> None:
             raise BuildError("Falha ao validar caminho de relatório") from exc
         if stat.S_ISLNK(metadata.st_mode):
             raise BuildError("Caminho de relatório não pode ser simbólico")
+
+
+def _strict_descendant(boundary: Path, target: Path) -> tuple[Path, Path]:
+    absolute_boundary = Path(os.path.abspath(boundary))
+    absolute_target = Path(os.path.abspath(target))
+    _reject_symlink_components(absolute_boundary)
+    try:
+        absolute_target.relative_to(absolute_boundary)
+    except ValueError as exc:
+        raise BuildError("Relatório fora do candidato") from exc
+    if absolute_target == absolute_boundary:
+        raise BuildError("Relatório exige descendente estrito")
+    _reject_symlink_components(absolute_target.parent)
+    try:
+        resolved_boundary = absolute_boundary.resolve(strict=True)
+        resolved_parent = absolute_target.parent.resolve(strict=True)
+        resolved_parent.relative_to(resolved_boundary)
+    except (OSError, ValueError) as exc:
+        raise BuildError("Relatório fora do candidato") from exc
+    return absolute_boundary, absolute_target
+
+
+def ensure_safe_directory(boundary: Path, directory: Path) -> Path:
+    _, safe_directory = _strict_descendant(boundary, directory)
+    try:
+        metadata = safe_directory.lstat()
+    except FileNotFoundError:
+        try:
+            safe_directory.mkdir()
+        except OSError as exc:
+            raise BuildError("Falha ao criar diretório de relatório") from exc
+        _, safe_directory = _strict_descendant(boundary, safe_directory)
+        try:
+            metadata = safe_directory.lstat()
+        except OSError as exc:
+            raise BuildError("Falha ao validar diretório de relatório") from exc
+    except OSError as exc:
+        raise BuildError("Falha ao validar diretório de relatório") from exc
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+        raise BuildError("Diretório de relatório inválido")
+    return safe_directory
+
+
+def write_text_safely(boundary: Path, path: Path, content: str) -> None:
+    _, safe_path = _strict_descendant(boundary, path)
+    encoded = content.encode("utf-8", errors="strict")
+    flags = os.O_WRONLY
+    try:
+        before = safe_path.lstat()
+    except FileNotFoundError:
+        before = None
+        flags |= os.O_CREAT | os.O_EXCL
+    except OSError as exc:
+        raise BuildError("Falha ao validar arquivo de relatório") from exc
+    if before is not None:
+        if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+            raise BuildError("Arquivo de relatório inválido")
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(safe_path, flags, 0o600)
+        _strict_descendant(boundary, safe_path)
+        after_path = safe_path.lstat()
+        after_open = os.fstat(descriptor)
+        if (
+            stat.S_ISLNK(after_path.st_mode)
+            or not stat.S_ISREG(after_path.st_mode)
+            or not stat.S_ISREG(after_open.st_mode)
+            or (after_path.st_dev, after_path.st_ino)
+            != (after_open.st_dev, after_open.st_ino)
+        ):
+            raise BuildError("Arquivo de relatório mudou durante a escrita")
+        os.ftruncate(descriptor, 0)
+        offset = 0
+        while offset < len(encoded):
+            written = os.write(descriptor, encoded[offset:])
+            if written <= 0:
+                raise OSError("escrita incompleta")
+            offset += written
+    except BuildError:
+        raise
+    except OSError as exc:
+        raise BuildError("Falha ao escrever arquivo de relatório") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 def _outcome(checks: object) -> str:
@@ -338,9 +421,7 @@ def write_reports(
 ) -> None:
     _reject_symlink_components(candidate)
     reports = candidate / "reports"
-    _reject_symlink_components(reports)
-    reports.mkdir(parents=True, exist_ok=True)
-    _reject_symlink_components(reports)
+    reports = ensure_safe_directory(candidate, reports)
     manifest = _sanitize(manifest, Path("<REPO_ROOT>"))
     changes = _sanitize(changes, Path("<REPO_ROOT>"))
     assert isinstance(manifest, dict)
@@ -440,13 +521,14 @@ def write_reports(
         else:
             changes_md.append("- Nenhum.\n")
 
-    _write(reports / "RESUMO.md", "".join(summary))
-    _write(reports / "manifest.json", _json_text(manifest))
-    _write(reports / "changes.md", "".join(changes_md))
-    _write(reports / "coverage.json", _json_text(coverage))
-    _write(reports / "conflicts.md", "".join(conflicts_md))
-    _write(reports / "exclusions.md", "".join(exclusion_md))
-    _write(
+    write_text_safely(candidate, reports / "RESUMO.md", "".join(summary))
+    write_text_safely(candidate, reports / "manifest.json", _json_text(manifest))
+    write_text_safely(candidate, reports / "changes.md", "".join(changes_md))
+    write_text_safely(candidate, reports / "coverage.json", _json_text(coverage))
+    write_text_safely(candidate, reports / "conflicts.md", "".join(conflicts_md))
+    write_text_safely(candidate, reports / "exclusions.md", "".join(exclusion_md))
+    write_text_safely(
+        candidate,
         reports / "verification.json",
         _json_text({"checks": checks if isinstance(checks, list) else []}),
     )
