@@ -37,7 +37,7 @@ Uma intenção chega pelo desktop. O backend prepara contexto de layout e perfil
 
 ## Estado e efeitos colaterais
 
-O layout e os perfis são persistidos localmente; uma operação aprovada pode alterar o layout e emitir atualização. Métricas e traces registram evidência operacional quando configurados. Ações Tier 2 são declaradas e resolvidas por nomes curados, não por texto de comando arbitrário.
+O layout e os perfis são persistidos localmente; uma operação aprovada pode alterar o layout e emitir atualização. Métricas e traces registram evidência operacional quando configurados. Ações Tier 2 são declaradas e resolvidas por nomes curados, não por texto de comando arbitrário. O LLM não dispara Tier 2 diretamente: os plugins `app` e `system` têm schemas vazios e entram no fluxo como referências de comandos para um deck `controls`; o toque do device emite `button_press`, cujo handler resolve e executa a ação.
 
 ## Erros e caminhos alternativos
 
@@ -45,7 +45,7 @@ Falha do LLM, plugin inválido, widget inválido ou operação de risco não dev
 
 ## Fronteiras de confiança
 
-Tier 1 cobre conteúdo/código gerado pelo LLM: validações, sandbox e aprovação humana reduzem a superfície, mas não transformam o subprocesso no mesmo usuário em isolamento de sistema operacional. Tier 2 concede ações reais somente por allow-list e registro de comandos. Token e CORS protegem o acesso quando habilitados; configuração local, traces e perfis não são evidência pública automática.
+Tier 1 cobre conteúdo/código gerado pelo LLM: validações, sandbox e aprovação humana reduzem a superfície, mas não transformam o subprocesso no mesmo usuário em isolamento de sistema operacional. Tier 2 concede ações reais somente por allow-list e registro de comandos. `controls_deck_create` pode criar referências a essas capacidades curadas; isso não equivale ao LLM executar `app` ou `system` diretamente. Token e CORS protegem o acesso quando habilitados; configuração local, traces e perfis não são evidência pública automática.
 
 ## Como modificar com segurança
 
@@ -77,13 +77,13 @@ O alvo é o cockpit pessoal; educação, casa inteligente e outros cenários sã
 4. **Por que não deixar o LLM gerar qualquer HTML para a interface principal?** O núcleo usa tipos/componentes conhecidos para reduzir a superfície e permitir validação; HTML dinâmico é caminho separado e controlado. Evidência: `docs/TCC_NORTH_STAR.md`, `docs/SECURITY_TIERS.md`.
 5. **Como o pedido em linguagem natural chega ao Pi?** API/chat coordena LLM e plugins; o layout atualizado é distribuído aos clientes. Evidência: `services/nexus-core/chat_service.py`, `apps/device/src/App.tsx`.
 6. **O que torna um plugin extensível?** O contrato declara namespace, schema/ações e execução, em vez de acoplar cada recurso ao chat. Evidência: `services/nexus-core/plugins/base.py`.
-7. **Como o sistema evita botões inventados?** Ações controláveis passam pelo Command Registry e plugins declarados. Evidência: `docs/TCC_NORTH_STAR.md`, `services/nexus-core/plugins/base.py`.
-8. **Como o perfil altera a experiência?** Perfil influencia contexto e tema determinístico, mantendo a mesma infraestrutura para personas de contraste. Evidência: `docs/TCC_NORTH_STAR.md`, `docs/TCC_OVERVIEW.md`.
+7. **Como o sistema evita botões inventados?** `controls_deck_create` valida referências contra o Command Registry antes de criar o deck. Evidência: `services/nexus-core/plugins/controls.py`, `services/nexus-core/command_registry.py`.
+8. **Como o perfil altera a experiência?** Perfil influencia contexto e `profile_theme.py` deriva tokens de tema de modo determinístico, mantendo a mesma infraestrutura para personas de contraste. Evidência: `docs/TCC_NORTH_STAR.md`, `services/nexus-core/profile_theme.py`.
 9. **A acessibilidade é o domínio da tese?** Não; é eixo de adaptação demonstrado por persona, com cockpit como domínio primário. Evidência: `docs/TCC_NORTH_STAR.md`.
-10. **Quais ações reais o LLM pode disparar?** Somente capacidades Tier 2 curadas e referenciadas por nome, nunca shell arbitrário. Evidência: `docs/SECURITY_TIERS.md`.
+10. **Quais ações reais o LLM pode disparar?** O LLM **não dispara Tier 2 diretamente**: `app` e `system` têm `get_tool_schema()` com **schemas vazios**. Ele pode chamar `controls_deck_create` para criar um deck que referencia capacidades curadas pelo Command Registry; só o toque do device envia `button_press`, e o handler resolve/executa a ação. Evidência: `services/nexus-core/plugins/system_actions.py`, `services/nexus-core/plugins/controls.py`, `services/nexus-core/command_registry.py`, `services/nexus-core/socket_handlers.py`.
 11. **O sandbox prova segurança absoluta?** Não; limita código Tier 1 e tempo/memória, mas o subprocesso ainda compartilha usuário e a aprovação humana permanece relevante. Evidência: `docs/SECURITY_TIERS.md`.
 12. **O que está implementado versus planejado?** Mecanismos de orquestração, perfis, plugins e tiers estão no snapshot; avaliação heurística, comparação e estudo formal são planejados. Evidência: `docs/TCC_NORTH_STAR.md`, `docs/TCC_OVERVIEW.md`.
 13. **Como demonstrar sem estudo formal com participantes?** Walkthrough heurístico, auto-demonstração cronometrada e evidência de personas, explicitando o limite metodológico. Evidência: `docs/TCC_NORTH_STAR.md`.
 14. **O que uma métrica de latência não demonstra?** Não prova qualidade percebida, segurança ou correção universal; mostra apenas a janela observada. Evidência: `docs/TCC_NORTH_STAR.md`, `docs/TCC_OVERVIEW.md`.
-15. **Que prova é necessária para afirmar operação no hardware físico?** Executar e registrar a demo no Pi com a versão/ambiente identificados; o código e a documentação, isoladamente, não substituem essa execução. Evidência: `docs/TCC_OVERVIEW.md`, `apps/device/src/App.tsx`.
+15. **Que prova é necessária para afirmar operação no hardware físico?** Executar e registrar a demo no Pi com a versão/ambiente identificados; o código e a documentação, isoladamente, não substituem essa execução. Evidência: `docs/TCC_OVERVIEW.md`, `apps/device/src/App.tsx`, `apps/device/src/hooks/useDeviceController.ts`, `apps/device/src/components/widgets/WidgetRenderer.tsx`.
 16. **Por que as limitações são parte da contribuição?** Elas delimitam a alegação verificável e impedem confundir mecanismo implementado com resultado de avaliação. Evidência: `docs/TCC_NORTH_STAR.md`, `docs/SECURITY_TIERS.md`.
