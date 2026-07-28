@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -21,18 +23,19 @@ _EXTERNAL_BOUNDARIES = (
 )
 
 
-def _path_variants(path: Path) -> tuple[str, ...]:
-    resolved = path.resolve(strict=False)
-    values = {str(resolved), resolved.as_posix()}
-    return tuple(sorted((value for value in values if value), key=len, reverse=True))
+def _redact_path(value: str, path: Path, placeholder: str) -> str:
+    canonical = str(path.resolve(strict=False))
+    if not canonical:
+        return value
+    if os.name == "nt":
+        expression = re.escape(canonical).replace(re.escape("\\"), r"[\\/]+")
+        return re.sub(expression, placeholder, value, flags=re.IGNORECASE)
+    return value.replace(canonical, placeholder)
 
 
 def _sanitize(value: str, repo_root: Path) -> str:
-    sanitized = value
-    for raw in _path_variants(repo_root):
-        sanitized = sanitized.replace(raw, "<REPO_ROOT>")
-    for raw in _path_variants(Path.home()):
-        sanitized = sanitized.replace(raw, "<USER_HOME>")
+    sanitized = _redact_path(value, repo_root, "<REPO_ROOT>")
+    sanitized = _redact_path(sanitized, Path.home(), "<USER_HOME>")
     return sanitized
 
 
@@ -47,13 +50,28 @@ def _safe_environment() -> dict[str, str]:
     return environment
 
 
-def _summary(output: bytes | str | None, repo_root: Path) -> str:
+def _resolve_executable(command: tuple[str, ...]) -> tuple[str, ...]:
+    if os.name != "nt" or not command:
+        return command
+    resolved = shutil.which(command[0])
+    if resolved is None:
+        return command
+    return (resolved, *command[1:])
+
+
+def _summary(
+    output: bytes | str | None,
+    repo_root: Path,
+    *,
+    max_lines: int = _MAX_SUMMARY_LINES,
+    max_chars: int = _MAX_SUMMARY_CHARS,
+) -> str:
     if isinstance(output, bytes):
         text = output.decode("utf-8", errors="replace")
     else:
         text = output or ""
-    lines = [line for line in text.splitlines() if line.strip()][-_MAX_SUMMARY_LINES:]
-    return _sanitize("\n".join(lines)[-_MAX_SUMMARY_CHARS:], repo_root)
+    lines = [line for line in text.splitlines() if line.strip()][-max_lines:]
+    return _sanitize("\n".join(lines)[-max_chars:], repo_root)
 
 
 def resolve_backend_python(repo_root: Path) -> Path:
@@ -76,7 +94,8 @@ def run_check(
     repo_root: Path,
     timeout_s: int = 900,
 ) -> CheckResult:
-    execution_command = tuple(command)
+    stored_command = tuple(_sanitize(part, repo_root) for part in command)
+    execution_command = _resolve_executable(tuple(command))
     execution_cwd = cwd
     started = time.perf_counter_ns()
     try:
@@ -92,24 +111,29 @@ def run_check(
         )
     except subprocess.TimeoutExpired as exc:
         duration_ms = (time.perf_counter_ns() - started) // 1_000_000
-        detail = _summary(exc.output, repo_root)
         message = f"Tempo excedido após {timeout_s}s"
+        detail = _summary(
+            exc.output,
+            repo_root,
+            max_lines=_MAX_SUMMARY_LINES - 1,
+            max_chars=max(0, _MAX_SUMMARY_CHARS - len(message) - 1),
+        )
         if detail:
             message = f"{message}\n{detail}"
         return CheckResult(
             name=name,
-            command=tuple(_sanitize(part, repo_root) for part in execution_command),
+            command=stored_command,
             cwd=_sanitize(str(execution_cwd), repo_root),
             status=CheckStatus.FAIL,
             exit_code=None,
-            summary=message[-_MAX_SUMMARY_CHARS:],
+            summary=message,
             duration_ms=duration_ms,
         )
     except OSError as exc:
         duration_ms = (time.perf_counter_ns() - started) // 1_000_000
         return CheckResult(
             name=name,
-            command=tuple(_sanitize(part, repo_root) for part in execution_command),
+            command=stored_command,
             cwd=_sanitize(str(execution_cwd), repo_root),
             status=CheckStatus.FAIL,
             exit_code=None,
@@ -120,7 +144,7 @@ def run_check(
     duration_ms = (time.perf_counter_ns() - started) // 1_000_000
     return CheckResult(
         name=name,
-        command=tuple(_sanitize(part, repo_root) for part in execution_command),
+        command=stored_command,
         cwd=_sanitize(str(execution_cwd), repo_root),
         status=CheckStatus.PASS if completed.returncode == 0 else CheckStatus.FAIL,
         exit_code=completed.returncode,
