@@ -435,7 +435,11 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
                     and tokens[-1][1] in control_parenthesis_identifiers
                     and (
                         len(tokens) < 2
-                        or tokens[-2] != ("punctuation", ".")
+                        or tokens[-2]
+                        not in {
+                            ("punctuation", "."),
+                            ("punctuation", "#"),
+                        }
                     )
                 )
                 parenthesis_stack.append(follows_control_keyword)
