@@ -35,6 +35,24 @@ _CHAPTER_KEYS = {"id", "template", "output", "dependencies", "required_headings"
 _DOSSIER_KEYS = {"output", "subsystem", "include", "exclude"}
 _FLOW_KEYS = {"id", "title", "entrypoint", "steps", "evidence", "runtime_status"}
 _LIMIT_KEYS = {"max_sources", "max_words_per_source", "max_bytes_per_source"}
+_VALIDATION_CASE_KEYS = {
+    "id",
+    "category",
+    "question",
+    "required_facts",
+    "expected_sources",
+    "forbidden_claims",
+    "runtime_status",
+    "critical",
+    "smoke",
+}
+_VALIDATION_RUNTIME_STATUSES = {
+    "IMPLEMENTADO",
+    "TESTADO",
+    "PLANEJADO",
+    "NÃO VERIFICADO EM RUNTIME",
+    "FORA DE COBERTURA",
+}
 
 
 def _normalize_posix(value: str) -> str:
@@ -224,6 +242,61 @@ def _load_flows(raw: Any, repo_root: Path) -> tuple[dict[str, object], ...]:
             if not (repo_root / evidence_path).is_file():
                 raise BuildError(f"Evidência de fluxo inexistente: {evidence_path}")
     return tuple(flows)
+
+
+def load_validation_cases(
+    path: Path, source_names: tuple[str, ...] | None = None
+) -> tuple[dict[str, object], ...]:
+    """Load external audit cases without allowing an unchecked source reference."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise BuildError(f"Suíte de validação inválida em {path}: {exc}") from exc
+    if not isinstance(raw, list):
+        raise BuildError("Suíte de validação deve ser uma lista")
+    if source_names is None:
+        source_names = load_pack_config(path.parent.parent / "pack.json").source_names
+
+    cases: list[dict[str, object]] = []
+    ids: set[int] = set()
+    for raw_case in raw:
+        case = _expect_exact_keys(raw_case, _VALIDATION_CASE_KEYS, "validation case")
+        case_id = case["id"]
+        if type(case_id) is not int or case_id <= 0 or case_id in ids:
+            raise BuildError("validation case id deve ser inteiro positivo e único")
+        ids.add(case_id)
+        required_facts = _string_list(case["required_facts"], "validation.required_facts")
+        expected_sources = _string_list(case["expected_sources"], "validation.expected_sources")
+        forbidden_claims = _string_list(case["forbidden_claims"], "validation.forbidden_claims")
+        if not required_facts or not expected_sources or not forbidden_claims:
+            raise BuildError("validation case não pode ter listas vazias")
+        if case_id == 40:
+            if required_facts != ("não consta nas fontes",):
+                raise BuildError("case 40 deve exigir 'não consta nas fontes'")
+        elif len(required_facts) < 2:
+            raise BuildError("validation.required_facts deve conter ao menos dois fatos")
+        unknown_sources = sorted(set(expected_sources) - set(source_names))
+        if unknown_sources:
+            raise BuildError(f"validation.expected_sources desconhecidas: {unknown_sources}")
+        runtime_status = _non_empty_string(case["runtime_status"], "validation.runtime_status")
+        if runtime_status not in _VALIDATION_RUNTIME_STATUSES:
+            raise BuildError(f"validation.runtime_status inválido: {runtime_status}")
+        if type(case["critical"]) is not bool or type(case["smoke"]) is not bool:
+            raise BuildError("validation critical e smoke devem ser booleanos")
+        cases.append(
+            {
+                "id": case_id,
+                "category": _non_empty_string(case["category"], "validation.category"),
+                "question": _non_empty_string(case["question"], "validation.question"),
+                "required_facts": required_facts,
+                "expected_sources": expected_sources,
+                "forbidden_claims": forbidden_claims,
+                "runtime_status": runtime_status,
+                "critical": case["critical"],
+                "smoke": case["smoke"],
+            }
+        )
+    return tuple(cases)
 
 
 def load_pack_config(path: Path) -> PackConfig:
