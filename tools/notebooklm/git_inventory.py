@@ -263,6 +263,15 @@ def _language_for(path: str) -> str:
 
 def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
     tokens: list[_TypeScriptToken] = []
+    control_parenthesis_identifiers = {
+        "catch",
+        "for",
+        "if",
+        "switch",
+        "while",
+        "with",
+    }
+    parenthesis_stack: list[bool] = []
     regex_prefix_identifiers = {
         "await",
         "case",
@@ -347,6 +356,8 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
         if len(tokens) == context_start:
             return True
         token_kind, token_value = tokens[-1]
+        if token_kind == "control_close":
+            return True
         if token_kind == "identifier":
             return token_value in regex_prefix_identifiers
         if token_kind != "punctuation":
@@ -416,6 +427,32 @@ def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
                     stop_at_closing_brace=True,
                     context_start=context_start,
                 )
+                continue
+            if character == "(":
+                follows_control_keyword = (
+                    bool(tokens)
+                    and tokens[-1][0] == "identifier"
+                    and tokens[-1][1] in control_parenthesis_identifiers
+                    and (
+                        len(tokens) < 2
+                        or tokens[-2] != ("punctuation", ".")
+                    )
+                )
+                parenthesis_stack.append(follows_control_keyword)
+                tokens.append(("punctuation", character))
+                index += 1
+                continue
+            if character == ")":
+                closes_control_condition = (
+                    parenthesis_stack.pop() if parenthesis_stack else False
+                )
+                token_kind = (
+                    "control_close"
+                    if closes_control_condition
+                    else "punctuation"
+                )
+                tokens.append((token_kind, character))
+                index += 1
                 continue
             if character.isalpha() or character in {"_", "$"}:
                 start = index
