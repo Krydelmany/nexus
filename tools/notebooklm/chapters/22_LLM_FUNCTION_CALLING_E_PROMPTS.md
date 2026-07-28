@@ -6,7 +6,7 @@ O modelo escolhe ferramentas por **Function Calling**; o Nexus valida e executa 
 
 ## Conceitos básicos necessários
 
-`GEMINI_MODELS` cataloga ids permitidos e `CURRENT_MODEL` representa o modelo ativo. Function Calling transporta nome/args de ferramenta; **não usa Structured Output rígido** como contrato de toda a resposta.
+`GEMINI_MODELS` cataloga os ids permitidos e seus rótulos. `_DEFAULT_MODEL` inicializa `_current_model`; `_FALLBACK_MODEL` é usado em falha, timeout ou tool call vazada. `get_current_model`/`set_current_model` expõem catálogo e ativo pelas rotas `/api/model`. Function Calling transporta nome/args de ferramenta; **não usa Structured Output rígido** como contrato de toda a resposta.
 
 ## Por que isso existe
 
@@ -24,8 +24,9 @@ Histórico entra em `get_action_from_history`; o modelo retorna texto e Function
 
 | Arquivo | Símbolo | Evidência |
 |---|---|---|
-| `llm.py` | `GEMINI_MODELS`, `get_action_from_history`, `stream_llm_response` | modelo e streaming |
-| `llm.py` | `generate_widget_html` | gerador HTML dedicado |
+| `llm.py` | `GEMINI_MODELS`, `_DEFAULT_MODEL`, `_FALLBACK_MODEL`, `_current_model`, `get_current_model`, `set_current_model` | catálogo, modelo inicial, fallback e ativo |
+| `llm.py` | `get_action_from_history`, `stream_llm_response`, `_looks_like_leaked_tool_call` | orquestração, streaming e leak guard |
+| `llm.py` | `generate_widget_html`, `refine_html_widget` | gerador HTML dedicado e refinamento após lint |
 | `chat_service.py` | `_execute_function_calls` | aplicação controlada |
 | `prompts/system_prompt.py` | builders de prompt | contexto versionado |
 
@@ -39,7 +40,7 @@ Trocar modelo altera seleção ativa; histórico e args ficam transitórios no t
 
 ## Erros e caminhos alternativos
 
-Modelo sem resposta, tool desconhecida, args incompletos ou HTML vazio retornam aviso/erro. Texto é preservado quando possível; uma tool inválida não deve virar execução livre.
+Modelo sem resposta, tool desconhecida, args incompletos ou HTML vazio retornam aviso/erro. O leak guard `_looks_like_leaked_tool_call` reconhece pseudo-código `tool_code`/`default_api.`, não o entrega como resposta válida e tenta o fallback. Para HTML, o linter pode produzir avisos e `refine_html_widget` pede correção pontual; se o refinamento falhar, retorna `None` e o caminho mantém o aviso/erro. Texto é preservado quando possível; uma tool inválida não deve virar execução livre.
 
 ## Fronteiras de confiança
 
@@ -62,4 +63,3 @@ Disponibilidade, custo, latência e aderência do Gemini variam externamente e s
 1. Function Calling substitui validação de domínio?
 2. Quando `generate_widget_html` roda?
 3. Onde `PROMPT_VERSION` é evidência?
-

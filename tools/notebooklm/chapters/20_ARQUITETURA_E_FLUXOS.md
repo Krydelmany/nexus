@@ -69,8 +69,8 @@ Os 18 mapas abaixo usam exatamente os ids e títulos de `critical_flows` em `too
 
 - **Entrypoint:** `services/nexus-core/api_routes.py`, `POST /api/update_config` e `_apply_layout`.
 - **Happy path:** atualiza `ctx.current_layout`, chama `save_layout`, injeta tema apenas no payload e emite `config_update`.
-- **Error path:** exceções chegam ao handler/framework; a confirmação de gravação deve ser observada em disco e logs.
-- **Mutação de estado:** troca o layout corrente e grava layout/histórico.
+- **Error path:** `save_layout` captura falhas de validação/I/O e retorna `False`, mas `_apply_layout` atualmente ignora esse retorno; portanto ainda emite `config_update` com o estado em memória. Esse é um risco real de divergência entre clientes e disco, a ser observado por log e inspeção do arquivo.
+- **Mutação de estado:** troca o layout corrente antes da persistência; layout/histórico só são gravados se `save_layout` retornar `True`.
 - **Evento emitido:** Socket.IO `config_update` e métrica `layout_applied`.
 - **Verificação em runtime:** **IMPLEMENTADO**; durabilidade e broadcast multicliente reais são **NÃO VERIFICADO EM RUNTIME**.
 
@@ -228,4 +228,3 @@ Não há neste capítulo prova de Gemini, hardware Pi, touchscreen, rede instáv
 2. Qual camada impede o LLM de executar livremente?
 3. Por que o tick usa snapshot, timeout e lock?
 4. Quais fluxos produzem `config_update`?
-

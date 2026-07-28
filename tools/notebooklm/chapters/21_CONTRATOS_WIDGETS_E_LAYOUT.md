@@ -18,7 +18,7 @@ O contrato impede formatos divergentes. Tipagem estática ajuda o editor, mas **
 
 ## Entrada → processamento → saída
 
-Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend chama `validate_widget`, adiciona posição com `find_free_position`, e `apply_layout_operation` devolve um novo layout. O frontend recebe `ConfigUpdatePayload` e renderiza a união `Widget`.
+Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend chama `validate_widget`, usa `build_occupied_grid` e `find_free_slot` para buscar espaço, `check_collision` para rejeitar sobreposição e `normalize_widget_positions` antes de operar. `apply_layout_operation` devolve um novo layout. O frontend recebe `ConfigUpdatePayload` e renderiza a união `Widget`.
 
 ## Arquivos e símbolos responsáveis
 
@@ -26,7 +26,7 @@ Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend c
 |---|---|---|
 | `packages/shared-types/src/index.ts` | `Widget`, `DeviceLayout`, `ActionPayload`, `GRID_GEOMETRY` | contrato frontend |
 | `services/nexus-core/widget_models.py` | `PluginResult`, `validate_widget` | espelho e validação runtime |
-| `services/nexus-core/layout_grid.py` | `SIZE_DIMENSIONS`, `get_occupied_cells`, `find_free_position`, `has_collision`, `normalize_layout`, `compact_layout` | regras puras |
+| `services/nexus-core/layout_grid.py` | `SIZE_DIMENSIONS`, `build_occupied_grid`, `find_free_slot`, `check_collision`, `normalize_widget_positions`, `compact_layout` | regras puras |
 | `services/nexus-core/layout_ops.py` | `apply_layout_operation` | dispatcher |
 
 ## Chamado por / chama
