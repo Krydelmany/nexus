@@ -11,7 +11,7 @@ React mantém e renderiza a interface enquanto ela executa no navegador; TypeScr
 - **Estado:** memória que afeta a tela. `useState` guarda layout, conexão, feedback e modais.
 - **Hook:** função React que reutiliza estado e efeitos. `useDeviceController` e `useDesktopController` concentram coordenação sem serem componentes visuais.
 - **Effect:** `useEffect` sincroniza React com recursos externos, como listeners e sockets, e devolve limpeza quando necessário.
-- **Ref:** `useRef` conserva uma referência entre renderizações sem exigir nova renderização; o device guarda o socket e callbacks atuais.
+- **Ref:** `useRef` conserva uma referência entre renderizações sem exigir nova renderização; o device guarda o socket e timers. No desktop, `useSocketConnection` guarda callbacks atuais em refs para os listeners chamarem a versão mais recente sem recriar a conexão.
 - **Union type:** restringe um valor a alternativas conhecidas. `Widget` é a união dos widgets e `WidgetType` lista seus discriminadores.
 - **Interface:** contrato de campos. `DeviceLayout`, `ActionPayload` e cada interface de widget documentam formatos compartilhados.
 - **Tipagem estrita:** erros de tipo são rejeitados pelo compilador; ainda é necessária validação para dados recebidos da rede.
@@ -52,7 +52,7 @@ O Nexus recebe layouts mutáveis e precisa escolher um componente nativo para ca
 
 ## Estado e efeitos colaterais
 
-`useState` torna mudanças visíveis. `useEffect` abre e fecha a conexão Socket.IO e registra listeners. `useRef` conserva o socket, timers e callbacks sem recriar a conexão. Fetches, emissões de eventos, timers e listeners são efeitos colaterais; as funções de limpeza evitam conexões e timers órfãos. [Evidência: `apps/device/src/hooks/useDeviceController.ts:useDeviceController`.]
+`useState` torna mudanças visíveis. `useEffect` abre e fecha a conexão Socket.IO e registra listeners. No device, `useRef` conserva o socket e timers; no desktop, conserva os callbacks recebidos por `useSocketConnection`, permitindo que listeners estáveis chamem as versões atuais. Fetches, emissões de eventos, timers e listeners são efeitos colaterais; as funções de limpeza evitam conexões e timers órfãos. [Evidência: `apps/device/src/hooks/useDeviceController.ts:useDeviceController`; `apps/desktop/src/hooks/useSocketConnection.ts:useSocketConnection`.]
 
 ## Erros e caminhos alternativos
 

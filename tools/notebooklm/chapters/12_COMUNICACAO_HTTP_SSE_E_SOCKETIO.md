@@ -27,7 +27,7 @@ As rotas REST e SSE são registradas em `services/nexus-core/api_routes.py:regis
 
 **SSE:** o desktop faz `fetch` POST para `/api/chat/stream`, lê `response.body` em partes e separa eventos. `stream_chat_request` produz progresso e termina em `complete` ou `error`.
 
-**Socket.IO:** ao conectar, cada cliente emite `register` com papel. O servidor salva o papel na sessão e responde com estado atual. Um toque no device emite `button_press`; o handler valida papel, comando e args, executa o plugin e pode emitir atualização ou feedback.
+**Socket.IO:** ao conectar, cada cliente emite `register` com papel. O servidor salva o papel na sessão e responde com estado atual. Um toque no device emite `button_press`; o handler valida papel, payload e comando. Args que não são dicionário são normalizados antes da execução do plugin, que pode emitir atualização ou feedback.
 
 ## Arquivos e símbolos responsáveis
 
@@ -52,11 +52,11 @@ Na reconexão, o listener de `connect` emite `register` novamente. O backend ent
 
 ## Erros e caminhos alternativos
 
-Uma resposta REST não OK deve ser tratada pelo cliente. O SSE pode emitir `error` e encerrar. `button_press` rejeita cliente sem papel device, payload que não é dicionário, comando sem `namespace.action` e args que não são dicionário; falhas do plugin podem virar `action_feedback`. Ausência de plugin apenas gera aviso no servidor no caminho atual.
+Uma resposta REST não OK deve ser tratada pelo cliente. O SSE pode emitir `error` e encerrar. `button_press` rejeita cliente sem papel device, payload que não é dicionário e comando sem `namespace.action`. Args que não são dicionário são registrados em warning, normalizados para `{}` e a execução continua; portanto, o plugin recebe argumentos vazios e pode seguir seus defaults. Falhas do plugin podem virar `action_feedback`. Ausência de plugin apenas gera aviso no servidor no caminho atual.
 
 ## Fronteiras de confiança
 
-Corpo HTTP, eventos Socket.IO e mensagens de navegador são entradas não confiáveis. A API possui dependência global de token opcional e CORS configurável; o handshake Socket.IO também verifica token quando a proteção está ativa. Tipo TypeScript no cliente não autentica nem valida o servidor.
+Corpo HTTP, eventos Socket.IO e mensagens de navegador são entradas não confiáveis. Normalizar args inválidos para `{}` evita um crash, mas não transforma os dados recebidos em confiáveis: autorização pelo papel e validações do comando e do plugin continuam necessárias. A API possui dependência global de token opcional e CORS configurável; o handshake Socket.IO também verifica token quando a proteção está ativa. Tipo TypeScript no cliente não autentica nem valida o servidor.
 
 ## Como modificar com segurança
 
