@@ -60,9 +60,10 @@ Rode `python -m pytest tests/test_stores.py tests/test_profile_theme.py tests/te
 
 O p95 só representa a janela registrada; fila cheia/perdas silenciosas podem ocultar telemetria. Golden set não prova segurança, UX ou correção de um pedido não incluído. Diagnóstico ainda exige reproduzir o caso com ambiente identificado.
 
+Checklist de diagnóstico, nesta ordem: **evidência observável → reprodutor mínimo → fronteira provável → comando/teste → antes/depois**. Primeiro capture evento, payload, log ou estado visível; reduza-o a um caso repetível; localize a fronteira (frontend, socket, API, plugin, persistência ou externo); execute o comando/teste focal; por fim compare o resultado antes/depois. Só então amplie para a suíte ou runtime externo.
+
 ## Perguntas de revisão
 
 1. Qual é a diferença entre golden-set e teste unitário?
 2. Por que a troca de perfil reemite `config_update`?
 3. Como distinguir ausência de métrica de ausência de comportamento?
-

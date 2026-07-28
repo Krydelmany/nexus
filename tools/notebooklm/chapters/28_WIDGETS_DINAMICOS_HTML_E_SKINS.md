@@ -2,7 +2,7 @@
 
 ## Em uma frase
 
-O fluxo `ai_dynamic` cria widgets HTML, expande um briefing em dois estágios e permite configurar, refinar, salvar e reaplicar a aparência sem transformar HTML em código Python arbitrário no device.
+O `ai_dynamic` suporta dois caminhos distintos: `ai_dynamic_create` para computação Python restrita e widgets HTML gerados por briefing em dois estágios; ambos podem ser configurados/inspecionados sem transformar HTML em código Python no device.
 
 ## Conceitos básicos necessários
 
@@ -14,11 +14,11 @@ O Nexus precisa de UI adaptável, mas preserva widgets nativos para funções es
 
 ## Onde aparece no Nexus
 
-`plugins/ai_dynamic.py` expõe `ai_dynamic_create`/criação dinâmica; `chat_service.py` expande briefings; `llm.py` gera HTML; `example_widgets.py` oferece exemplos few-shot; `HtmlWidget.tsx` executa no device; `skins_store.py` conserva skins versionadas localmente.
+`plugins/ai_dynamic.py` expõe `ai_dynamic_create` para lógica Python; `chat_service.py` expande briefings HTML; `llm.py` gera HTML; `example_widgets.py` oferece exemplos few-shot; `HtmlWidget.tsx` executa no device; `skins_store.py` conserva skins versionadas localmente.
 
 ## Entrada → processamento → saída
 
-O orquestrador recebe uma tool com briefing. `_expand_html_briefs` chama `generate_widget_html` no segundo estágio e injeta HTML nos argumentos antes de executar o plugin. O plugin monta widget `type: html`, pode conservar `_dynamic_html` e descrição/configuração. O device entrega `html` ao iframe e envia `nexus_config` por `postMessage`; o desktop usa preview separado e `HtmlConfigModal` para editar `_config` segundo `_config_schema`.
+No caminho HTML-only, o orquestrador recebe briefing: `_expand_html_briefs` chama `generate_widget_html` no segundo estágio e injeta HTML nos argumentos antes de executar o plugin. Ele monta widget `type: html`, podendo conservar `_dynamic_html` e descrição/configuração. Separadamente, o schema de `ai_dynamic_create` recebe Python `generate()` para computação pura, valida e executa inicialmente com `execute_generate_isolated`, persiste `_dynamic_code` e `on_tick` reexecuta `generate()` no intervalo `_refresh_interval`. O device entrega `html` ao iframe e envia `nexus_config` por `postMessage`; o desktop usa preview separado e `HtmlConfigModal` para editar `_config` segundo `_config_schema`.
 
 ## Arquivos e símbolos responsáveis
 
@@ -42,7 +42,7 @@ O orquestrador recebe uma tool com briefing. `_expand_html_briefs` chama `genera
 
 ## Erros e caminhos alternativos
 
-HTML inválido, vazio, com APIs bloqueadas, rolagem indevida ou controles mortos pode falhar no linter; refinamento pede nova geração em vez de executar uma correção local cega. O preview do desktop é uma simulação visual: sucesso nele não garante execução/layout no device.
+O `html_lint` é informativo/non-blocking: APIs/padrões, rolagem, conteúdo vazio ou controles mortos viram `warnings`; o sucesso continua. Quando há warnings, uma auto-refinement é tentada e o resultado/avisos fica anexado ao resumo/resposta; se não melhorar, o HTML original segue. O preview do desktop é uma simulação visual: sucesso nele não garante execução/layout no device.
 
 ## Fronteiras de confiança
 
@@ -54,7 +54,7 @@ Mude o esquema, o handler e o payload `postMessage` juntos. Preserve a distinç�
 
 ## Como provar que funciona
 
-Crie HTML por briefing, edite config, confirme recebimento no iframe e persista/reaplique uma skin; teste HTML bloqueado pelo linter. **IMPLEMENTADO**: criação HTML, expansão em dois estágios, store e componentes existem. **NÃO VERIFICADO EM RUNTIME**: não houve chamada Gemini, preview de navegador nem persistência local nesta tarefa.
+Crie HTML por briefing, edite config, confirme recebimento no iframe e persista/reaplique uma skin; teste warnings e auto-refinement sem supor bloqueio. **IMPLEMENTADO**: criação Python restrita, criação HTML, expansão em dois estágios, store e componentes existem. **NÃO VERIFICADO EM RUNTIME**: não houve chamada Gemini, preview de navegador nem persistência local nesta tarefa.
 
 ## Limitações e partes não verificadas
 
@@ -65,4 +65,3 @@ O gerador pode produzir visual inadequado mesmo em HTML válido. A compatibilida
 1. Que camada transforma briefing em HTML?
 2. Qual a diferença entre `_dynamic_html` e `_skin_html`?
 3. Por que preview não é evidência de execução no device?
-

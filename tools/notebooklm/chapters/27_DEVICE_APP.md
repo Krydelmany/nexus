@@ -18,7 +18,7 @@ O Raspberry Pi precisa de uma superfície estável e tocável mesmo que a orques
 
 ## Entrada → processamento → saída
 
-Na conexão, o controller emite `register { type: 'device' }`. `config_update` substitui layout e tema; `widget_pending` mostra skeleton até `config_update` ou `widget_pending_clear`; `action_feedback` cria feedback. Um toque envia `button_press { command, args, source: 'touch' }`; o servidor executa o plugin e pode publicar nova configuração.
+Na conexão, o controller emite `register { type: 'device' }`. `config_update` substitui layout e tema; `widget_pending` mostra skeleton até `config_update` ou `widget_pending_clear`; `action_feedback` cria feedback. Um toque envia o `ActionPayload` sem `source` em `button_press`; `socket_handlers.button_press` defaulta `source='touch'`, executa o plugin e pode publicar nova configuração.
 
 ## Arquivos e símbolos responsáveis
 
@@ -64,4 +64,3 @@ A tela lógica não prova calibração física, performance do Pi ou entrega de 
 1. Qual evento remove o skeleton sem uma configuração nova?
 2. Por que a mídia usa uma barra imperativa?
 3. Onde um novo `WidgetType` precisa ser registrado?
-

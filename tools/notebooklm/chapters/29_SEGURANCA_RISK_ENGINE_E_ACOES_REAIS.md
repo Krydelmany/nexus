@@ -18,7 +18,7 @@ O sistema gera interface e pode acionar recursos locais; sem fronteiras explíci
 
 ## Entrada → processamento → saída
 
-Código dinâmico passa pela análise AST allow/deny e compilação `RestrictedPython`; `execute_generate_isolated` o entrega a processo filho com timeout e limite de memória. HTML passa por lint antes de renderização em iframe `sandbox="allow-scripts"`. Para operação de layout/chat, `classify_risk` retorna LOW/MEDIUM/HIGH/CRITICAL e `is_auto_approved` autoriza somente LOW/MEDIUM. Ações `app`/`system` dependem de configuração permitida e comandos declarados.
+Código dinâmico passa pela análise AST allow/deny e compilação `RestrictedPython`; `execute_generate_isolated` o entrega a processo filho com timeout e limite de memória. O `html_lint` é informativo/non-blocking: produz warnings, tenta auto-refinement e o sucesso continua, com os avisos anexados ao resumo/resposta; a renderização usa iframe `sandbox="allow-scripts"`. Para operação de layout/chat, `classify_risk` retorna LOW/MEDIUM/HIGH/CRITICAL e `is_auto_approved` autoriza somente LOW/MEDIUM. Ações `app`/`system` dependem de configuração permitida e comandos declarados.
 
 ## Arquivos e símbolos responsáveis
 
@@ -42,7 +42,7 @@ Timeout mata/encerra a tentativa no child em vez de manter processo indefinido; 
 
 ## Erros e caminhos alternativos
 
-AST/compilação/lint podem rejeitar conteúdo; timeout retorna falha; token ausente é aceitável apenas se o recurso opt-in não foi configurado. Comando ausente no Registry é rejeitado na criação de deck, mas `button_press` não consulta o Registry: o handler tenta resolver plugin/ação e reporta erro quando aplicável.
+AST/compilação podem rejeitar conteúdo; timeout retorna falha. O linter não rejeita HTML: registra warnings, tenta refinamento e mantém sucesso/HTML original se a tentativa não melhorar. Token ausente é aceitável apenas se o recurso opt-in não foi configurado. Comando ausente no Registry é rejeitado na criação de deck, mas `button_press` não consulta o Registry: o handler tenta resolver plugin/ação e reporta erro quando aplicável.
 
 ## Fronteiras de confiança
 
@@ -54,7 +54,7 @@ Comece por teste de bypass antes de relaxar AST/lint. Não acrescente comando no
 
 ## Como provar que funciona
 
-Rode testes de `test_ast_sandbox.py`, `test_risk.py`, lint e system actions; tente AST/API proibida, HTML bloqueado, timeout e risco HIGH. **IMPLEMENTADO**: as camadas e símbolos citados constam no código. **NÃO VERIFICADO EM RUNTIME**: não houve sandbox hostil, webhook real, autenticação ou CORS em produção nesta tarefa.
+Rode testes de `test_ast_sandbox.py`, `test_risk.py`, lint e system actions; tente AST/API proibida, warnings/auto-refinement HTML, timeout e risco HIGH. **IMPLEMENTADO**: as camadas e símbolos citados constam no código. **NÃO VERIFICADO EM RUNTIME**: não houve sandbox hostil, webhook real, autenticação ou CORS em produção nesta tarefa.
 
 ## Limitações e partes não verificadas
 
@@ -65,4 +65,3 @@ Defesas são dependentes de versão/plataforma e não substituem isolamento de S
 1. Quais níveis recebem autoaprovação?
 2. Por que timeout e memória não equivalem a isolamento absoluto?
 3. Onde um novo comando de deck precisa aparecer?
-
