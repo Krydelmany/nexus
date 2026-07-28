@@ -22,13 +22,14 @@ O núcleo separa proposta de chat, aplicação persistente e atualização de te
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `main.py` | `socket_app` | composição da aplicação |
-| `api_routes.py` | `register_api_routes` | `/api/chat` e `/api/update_config` |
-| `chat_service.py` | `process_chat_request`, `stream_chat_request` | turno de chat |
-| `runtime.py` | `tick_loop` | timeout e atualização |
-| `metrics.py` | writers/leituras | metrics JSONL |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `services/nexus-core/main.py` | `socket_app` | code | PASS |
+| `services/nexus-core/api_routes.py` | `register_api_routes` | code | PASS |
+| `services/nexus-core/chat_service.py` | `process_chat_request` | code | PASS |
+| `services/nexus-core/chat_service.py` | `stream_chat_request` | code | PASS |
+| `services/nexus-core/runtime.py` | `tick_loop` | code | PASS |
+| `services/nexus-core/metrics.py` | `log_event` | code | PASS |
 
 ## Chamado por / chama
 
@@ -63,4 +64,3 @@ Carga prolongada, reconexão e durabilidade sob falha são **NÃO VERIFICADO EM 
 1. Qual rota aplica configuração?
 2. Onde há timeout?
 3. Quem é dono de metrics?
-

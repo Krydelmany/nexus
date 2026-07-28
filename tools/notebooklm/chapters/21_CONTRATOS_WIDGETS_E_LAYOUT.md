@@ -22,12 +22,13 @@ Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend c
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `packages/shared-types/src/index.ts` | `Widget`, `DeviceLayout`, `ActionPayload`, `GRID_GEOMETRY` | contrato frontend |
-| `services/nexus-core/widget_models.py` | `PluginResult`, `validate_widget` | espelho e validação runtime |
-| `services/nexus-core/layout_grid.py` | `SIZE_DIMENSIONS`, `build_occupied_grid`, `find_free_slot`, `check_collision`, `normalize_widget_positions`, `compact_layout` | regras puras |
-| `services/nexus-core/layout_ops.py` | `apply_layout_operation` | dispatcher |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `packages/shared-types/src/index.ts` | `Widget` | code | PASS |
+| `packages/shared-types/src/index.ts` | `DeviceLayout` | code | PASS |
+| `services/nexus-core/widget_models.py` | `validate_widget` | code | PASS |
+| `services/nexus-core/layout_grid.py` | `compact_layout` | code | PASS |
+| `services/nexus-core/layout_ops.py` | `apply_layout_operation` | code | PASS |
 
 ## Chamado por / chama
 

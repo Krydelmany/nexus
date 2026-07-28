@@ -22,15 +22,12 @@ Código dinâmico passa pela análise AST allow/deny e compilação `RestrictedP
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Responsabilidade |
-| --- | --- | --- |
-| `services/nexus-core/ast_sandbox.py` | `execute_generate_isolated` | validação e execução isolada por processo |
-| `services/nexus-core/sandbox_child.py` | child | processo de execução e limites |
-| `services/nexus-core/html_lint.py` | linter HTML | APIs/padrões proibidos e qualidade básica |
-| `services/nexus-core/risk.py` | `classify_risk` | nível de risco e autoaprovação |
-| `services/nexus-core/nexus_auth.py` | auth/CORS | token `NEXUS_API_TOKEN` e origens |
-| `services/nexus-core/command_registry.py` | Registry | comandos declarados para controles |
-| `services/nexus-core/plugins/system_actions.py` | plugins `app`/`system` | ações reais whitelistadas |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `services/nexus-core/ast_sandbox.py` | `execute_generate_isolated` | code | PASS |
+| `services/nexus-core/risk.py` | `classify_risk` | code | PASS |
+| `services/nexus-core/command_registry.py` | `build_command_registry` | code | PASS |
+| `services/nexus-core/plugins/system_actions.py` | `SystemActionsPlugin` | code | PASS |
 
 ## Chamado por / chama
 

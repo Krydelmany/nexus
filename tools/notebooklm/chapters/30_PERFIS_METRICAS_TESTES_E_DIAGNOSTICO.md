@@ -22,15 +22,14 @@ O CRUD altera state de perfis; `set_active` troca o id ativo; `derive_theme_toke
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Responsabilidade |
-| --- | --- | --- |
-| `services/nexus-core/user_profile_store.py` | `load_profile_state`, `set_active` | seeds, migração, CRUD e persistência |
-| `services/nexus-core/profile_theme.py` | `derive_theme_tokens` | tema determinístico de acessibilidade |
-| `services/nexus-core/profile_events.py` | `broadcast_profile_state` | salvar e broadcasts coordenados |
-| `services/nexus-core/metrics.py` | `log_event`, `read_metrics` | fila JSONL e agregação |
-| `services/nexus-core/llm_trace.py` | `write_trace` | trace de decisão LLM |
-| `services/nexus-core/scripts/analyze_metrics.py` | CLI | leitura/análise operacional |
-| `services/nexus-core/scripts/eval_prompt.py` | CLI | regressão com golden set |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `services/nexus-core/user_profile_store.py` | `load_profile_state` | code | PASS |
+| `services/nexus-core/user_profile_store.py` | `set_active` | code | PASS |
+| `services/nexus-core/profile_theme.py` | `derive_theme_tokens` | code | PASS |
+| `services/nexus-core/profile_events.py` | `broadcast_profile_state` | code | PASS |
+| `services/nexus-core/metrics.py` | `log_event` | code | PASS |
+| `services/nexus-core/llm_trace.py` | `write_trace` | code | PASS |
 
 ## Chamado por / chama
 

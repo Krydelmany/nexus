@@ -22,14 +22,14 @@ Na conexão, o controller emite `register { type: 'device' }`. `config_update` s
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Responsabilidade |
-| --- | --- | --- |
-| `apps/device/src/App.tsx` | `App` | estágio 800×480 e relay de mensagens |
-| `apps/device/src/hooks/useDeviceController.ts` | `useDeviceController` | socket, layout, pendência e dispatch |
-| `apps/device/src/components/layout/DeviceScreen.tsx` | `DeviceScreen` | grade e placeholders pendentes |
-| `apps/device/src/components/widgets/WidgetRenderer.tsx` | `WidgetRenderer` | dispatch por `widget.type` |
-| `apps/device/src/components/widgets/HtmlWidget.tsx` | `HtmlWidget` | iframe HTML e mensagens de configuração |
-| `apps/device/src/components/widgets/ProgressBar.tsx` | `ProgressBar` | barra imperativa de mídia |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `apps/device/src/App.tsx` | `App` | code | PASS |
+| `apps/device/src/hooks/useDeviceController.ts` | `useDeviceController` | code | PASS |
+| `apps/device/src/components/layout/DeviceScreen.tsx` | `DeviceScreen` | code | PASS |
+| `apps/device/src/components/widgets/WidgetRenderer.tsx` | `WidgetRenderer` | code | PASS |
+| `apps/device/src/components/widgets/HtmlWidget.tsx` | `HtmlWidget` | code | PASS |
+| `apps/device/src/components/widgets/ProgressBar.tsx` | `ProgressBar` | code | PASS |
 
 ## Chamado por / chama
 

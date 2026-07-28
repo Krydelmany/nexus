@@ -16,7 +16,18 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
     logger.warning("GEMINI_API_KEY is not set. AI generation will fail.")
 
-client = genai.Client(api_key=GEMINI_API_KEY)
+client: genai.Client | None = None
+
+
+def _get_client() -> genai.Client:
+    """Cria o cliente somente na primeira chamada real ao Gemini."""
+    global client
+    if client is not None:
+        return client
+    if not GEMINI_API_KEY:
+        raise ValueError("Gemini API key is not configured.")
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    return client
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
@@ -108,7 +119,7 @@ async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60
     prompt = f"PROBLEMAS APONTADOS PELO LINTER:\n{issues}\n\nHTML A CORRIGIR:\n{html}"
     try:
         resp = await asyncio.wait_for(
-            client.aio.models.generate_content(
+            _get_client().aio.models.generate_content(
                 model=_current_model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
@@ -179,7 +190,7 @@ async def generate_widget_html(
     t0 = time.perf_counter()
     try:
         resp = await asyncio.wait_for(
-            client.aio.models.generate_content(
+            _get_client().aio.models.generate_content(
                 model=telemetry['model'],
                 contents=request,
                 config=types.GenerateContentConfig(
@@ -623,7 +634,7 @@ async def get_action_from_history(
             # Usa cliente async para não bloquear o event loop do Socket.IO durante a chamada.
             # Sem isso, o backend trava enquanto o Gemini processa e os clientes desconectam.
             response = await asyncio.wait_for(
-                client.aio.models.generate_content(
+                _get_client().aio.models.generate_content(
                     model=model,
                     contents=contents,
                     config=types.GenerateContentConfig(
@@ -800,7 +811,7 @@ async def stream_llm_response(
 
         try:
             stream = await asyncio.wait_for(
-                client.aio.models.generate_content_stream(
+                _get_client().aio.models.generate_content_stream(
                     model=model,
                     contents=contents,
                     config=types.GenerateContentConfig(

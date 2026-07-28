@@ -22,7 +22,14 @@ Termos de entrada (props, REST, Socket.IO) descrevem dados recebidos; termos de 
 
 ## Arquivos e símbolos responsáveis
 
-`packages/shared-types/src/index.ts`, `services/nexus-core/widget_models.py`, `services/nexus-core/chat_service.py`, `services/nexus-core/command_registry.py`, `services/nexus-core/risk.py`, `services/nexus-core/ast_sandbox.py` e os controllers dos dois apps são as fronteiras recorrentes.
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+|  `packages/shared-types/src/index.ts` | `Widget` | code | PASS |
+|  `services/nexus-core/widget_models.py` | `validate_widget` | code | PASS |
+|  `services/nexus-core/chat_service.py` | `process_chat_request` | code | PASS |
+|  `services/nexus-core/command_registry.py` | `build_command_registry` | code | PASS |
+|  `services/nexus-core/risk.py` | `classify_risk` | code | PASS |
+|  `services/nexus-core/ast_sandbox.py` | `execute_generate_isolated` | code | PASS |
 
 ## Chamado por / chama
 

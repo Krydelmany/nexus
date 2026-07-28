@@ -14,7 +14,7 @@ A separação permite trocar a interface, o modelo ou um plugin sem entregar ao 
 
 ## Onde aparece no Nexus
 
-Os clientes começam em `apps/desktop/src/App.tsx` e `apps/device/src/App.tsx`. `services/nexus-core/main.py` monta o servidor; `api_routes.py` e `socket_handlers.py` expõem fronteiras; `chat_service.py`, `layout_ops.py` e os plugins executam regras; `runtime.py` mantém atualizações; stores e telemetria registram efeitos.
+Nos dois clientes, `main.tsx` é o entrypoint de processo e `App.tsx` é o componente raiz: `apps/desktop/src/main.tsx` monta `apps/desktop/src/App.tsx`, enquanto `apps/device/src/main.tsx` monta `apps/device/src/App.tsx`. `services/nexus-core/main.py` monta o servidor; `api_routes.py` e `socket_handlers.py` expõem fronteiras; `chat_service.py`, `layout_ops.py` e os plugins executam regras; `runtime.py` mantém atualizações; stores e telemetria registram efeitos.
 
 ## Entrada → processamento → saída
 
@@ -166,7 +166,7 @@ Os 18 mapas abaixo usam exatamente os ids e títulos de `critical_flows` em `too
 
 ### Fluxo 17 — Inicialização e estado do desktop
 
-- **Entrypoint:** `apps/desktop/src/App.tsx`.
+- **Entrypoint:** `apps/desktop/src/main.tsx`; ele cria a raiz React e monta o componente `App` de `apps/desktop/src/App.tsx`.
 - **Happy path:** monta a interface; `useDesktopController` combina socket, chat, perfis e widgets; `useChatService` envia/restaura turnos válidos.
 - **Error path:** falhas HTTP/stream/socket atualizam estado de erro sem aplicar proposta inválida.
 - **Mutação de estado:** altera estado React de conexão, histórico, ações pendentes, layout e perfil.
@@ -175,7 +175,7 @@ Os 18 mapas abaixo usam exatamente os ids e títulos de `critical_flows` em `too
 
 ### Fluxo 18 — Inicialização, renderização e ações do device
 
-- **Entrypoint:** `apps/device/src/App.tsx`.
+- **Entrypoint:** `apps/device/src/main.tsx`; ele cria a raiz React e monta o componente `App` de `apps/device/src/App.tsx`.
 - **Happy path:** `useDeviceController` registra o device, recebe layout, `WidgetRenderer` escolhe componente e ações emitem `button_press`.
 - **Error path:** desconexão usa estado local; widget/tipo ou ação inválida recebe fallback/feedback.
 - **Mutação de estado:** atualiza layout, conexão e feedback no React; ações podem alterar backend.
@@ -184,15 +184,16 @@ Os 18 mapas abaixo usam exatamente os ids e títulos de `critical_flows` em `too
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `services/nexus-core/main.py` | `socket_app` | composição e startup |
-| `services/nexus-core/chat_service.py` | `process_chat_request`, `_execute_function_calls` | orquestração |
-| `services/nexus-core/api_routes.py` | `register_api_routes` | REST e SSE |
-| `services/nexus-core/runtime.py` | `tick_loop` | atualização periódica |
-| `services/nexus-core/layout_ops.py` | `apply_layout_operation` | operações determinísticas |
-| `apps/desktop/src/App.tsx` | `App` | raiz desktop |
-| `apps/device/src/App.tsx` | `App` | raiz device |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `services/nexus-core/main.py` | `socket_app` | code | PASS |
+| `services/nexus-core/chat_service.py` | `process_chat_request` | code | PASS |
+| `services/nexus-core/chat_service.py` | `_execute_function_calls` | code | PASS |
+| `services/nexus-core/api_routes.py` | `register_api_routes` | code | PASS |
+| `services/nexus-core/runtime.py` | `tick_loop` | code | PASS |
+| `services/nexus-core/layout_ops.py` | `apply_layout_operation` | code | PASS |
+| `apps/desktop/src/App.tsx` | `App` | code | PASS |
+| `apps/device/src/App.tsx` | `App` | code | PASS |
 
 ## Chamado por / chama
 

@@ -22,12 +22,12 @@ Cada classe em `AVAILABLE_PLUGINS` é instanciada; `build_command_registry` lê 
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `plugins/base.py` | `BasePlugin`, `execute`, `get_actions` | contrato de extensão |
-| `plugins/__init__.py` | `AVAILABLE_PLUGINS` | catálogo de classes |
-| `command_registry.py` | `build_command_registry`, `is_registered` | catálogo derivado |
-| `layout_ops.py` | `register_plugins` | mapeia tipo/singleton |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `services/nexus-core/plugins/base.py` | `BasePlugin` | code | PASS |
+| `services/nexus-core/plugins/__init__.py` | `AVAILABLE_PLUGINS` | code | PASS |
+| `services/nexus-core/command_registry.py` | `build_command_registry` | code | PASS |
+| `services/nexus-core/layout_ops.py` | `register_plugins` | code | PASS |
 
 ## Chamado por / chama
 

@@ -22,13 +22,13 @@ Histórico entra em `get_action_from_history`; o modelo retorna texto e Function
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `llm.py` | `GEMINI_MODELS`, `_DEFAULT_MODEL`, `_FALLBACK_MODEL`, `_current_model`, `get_current_model`, `set_current_model` | catálogo, modelo inicial, fallback e ativo |
-| `llm.py` | `get_action_from_history`, `stream_llm_response`, `_looks_like_leaked_tool_call` | orquestração, streaming e leak guard |
-| `llm.py` | `generate_widget_html`, `refine_html_widget` | gerador HTML dedicado e refinamento após lint |
-| `chat_service.py` | `_execute_function_calls` | aplicação controlada |
-| `prompts/system_prompt.py` | builders de prompt | contexto versionado |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `services/nexus-core/llm.py` | `GEMINI_MODELS` | code | PASS |
+| `services/nexus-core/llm.py` | `get_action_from_history` | code | PASS |
+| `services/nexus-core/llm.py` | `generate_widget_html` | code | PASS |
+| `services/nexus-core/chat_service.py` | `_execute_function_calls` | code | PASS |
+| `services/nexus-core/prompts/system_prompt.py` | `PROMPT_VERSION` | code | PASS |
 
 ## Chamado por / chama
 

@@ -22,14 +22,12 @@ Uma intenção chega pelo desktop. O backend prepara contexto de layout e perfil
 
 ## Arquivos e símbolos responsáveis
 
-| Evidência | Papel na defesa |
-| --- | --- |
-| `docs/TCC_NORTH_STAR.md` | tese, cockpit pessoal, personas de contraste, escopo e avaliação proposta |
-| `docs/TCC_OVERVIEW.md` | camadas, tecnologias e inventário de mecanismos documentados |
-| `docs/SECURITY_TIERS.md` | modelo de dois tiers, ameaças e limites do sandbox |
-| `services/nexus-core/chat_service.py` | orquestra `process_chat_request`, tools, risco e operações de layout |
-| `services/nexus-core/plugins/base.py` | contrato de plugin, widget e ações controláveis |
-| `apps/device/src/App.tsx` | montagem do cliente que recebe/renderiza a experiência device |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `services/nexus-core/chat_service.py` | `process_chat_request` | code | PASS |
+| `services/nexus-core/plugins/base.py` | `BasePlugin` | code | PASS |
+| `apps/device/src/App.tsx` | `App` | code | PASS |
+| `apps/device/src/components/widgets/WidgetRenderer.tsx` | `WidgetRenderer` | code | PASS |
 
 ## Chamado por / chama
 

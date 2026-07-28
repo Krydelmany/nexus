@@ -22,15 +22,13 @@ No ramo HTML-only, `_execute_function_calls` recebe o briefing e chama `_generat
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Responsabilidade |
-| --- | --- | --- |
-| `services/nexus-core/plugins/ai_dynamic.py` | `AiDynamicPlugin` | criação/refinamento do widget dinâmico |
-| `services/nexus-core/chat_service.py` | `_execute_function_calls`, `_generate_html_from_brief` | executa tool e expande briefing HTML |
-| `services/nexus-core/llm.py` | `generate_widget_html` | estágio gerador dedicado |
-| `services/nexus-core/example_widgets.py` | exemplos | few-shot selecionado para geração |
-| `services/nexus-core/html_lint.py` | linter | validação estática de HTML |
-| `apps/device/src/components/widgets/HtmlWidget.tsx` | `HtmlWidget` | iframe e contrato de configuração |
-| `services/nexus-core/skins_store.py` | store de skins | salvar/listar/aplicar/remover |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `services/nexus-core/plugins/ai_dynamic.py` | `AiDynamicPlugin` | code | PASS |
+| `services/nexus-core/chat_service.py` | `_execute_function_calls` | code | PASS |
+| `services/nexus-core/chat_service.py` | `_generate_html_from_brief` | code | PASS |
+| `services/nexus-core/llm.py` | `generate_widget_html` | code | PASS |
+| `apps/device/src/components/widgets/HtmlWidget.tsx` | `HtmlWidget` | code | PASS |
 
 ## Chamado por / chama
 

@@ -22,11 +22,12 @@ Widget e layout entram; ocupação/posição/colisão são calculadas; `apply_la
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Evidência |
-|---|---|---|
-| `layout_grid.py` | `SIZE_DIMENSIONS`, `build_occupied_grid`, `find_free_slot`, `check_collision`, `normalize_widget_positions`, `compact_layout` | geometria pura |
-| `layout_ops.py` | `apply_layout_operation` | mutação determinística |
-| `layout_store.py` | `save_layout`, `rollback_layout`, `push_history` | disco e histórico |
+| Arquivo | Símbolo | Tipo | Status |
+|---|---|---|---|
+| `services/nexus-core/layout_grid.py` | `compact_layout` | code | PASS |
+| `services/nexus-core/layout_ops.py` | `apply_layout_operation` | code | PASS |
+| `services/nexus-core/layout_store.py` | `save_layout` | code | PASS |
+| `services/nexus-core/layout_store.py` | `rollback_layout` | code | PASS |
 
 ## Chamado por / chama
 
@@ -61,4 +62,3 @@ As equivalências `get_occupied_cells`, `find_free_position`, `has_collision` e 
 1. Quando `compact_layout` roda?
 2. Onde `save_layout` é chamado?
 3. Por que rollback depende de histórico?
-

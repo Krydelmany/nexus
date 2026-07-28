@@ -22,14 +22,14 @@ O usuário envia texto a `useChatService`; ele chama `/api/chat/stream`, consome
 
 ## Arquivos e símbolos responsáveis
 
-| Arquivo | Símbolo | Responsabilidade |
-| --- | --- | --- |
-| `apps/desktop/src/App.tsx` | `App` | composição de painéis e modais |
-| `apps/desktop/src/hooks/useDesktopController.ts` | `useDesktopController` | controlador fino que une hooks |
-| `apps/desktop/src/hooks/useChatService.ts` | `useChatService` | SSE, histórico, pendências e envio |
-| `apps/desktop/src/hooks/useSocketConnection.ts` | `useSocketConnection` | ciclo Socket.IO e `config_update` |
-| `apps/desktop/src/hooks/useUserProfile.ts` | `useUserProfile` | CRUD e evento de perfil |
-| `apps/desktop/src/components/skins/SkinsGallery.tsx` | `SkinsGallery` | consulta, preview e aplicação de skins |
+| Arquivo | Símbolo | Tipo | Status |
+| --- | --- | --- | --- |
+| `apps/desktop/src/App.tsx` | `App` | code | PASS |
+| `apps/desktop/src/hooks/useDesktopController.ts` | `useDesktopController` | code | PASS |
+| `apps/desktop/src/hooks/useChatService.ts` | `useChatService` | code | PASS |
+| `apps/desktop/src/hooks/useSocketConnection.ts` | `useSocketConnection` | code | PASS |
+| `apps/desktop/src/hooks/useUserProfile.ts` | `useUserProfile` | code | PASS |
+| `apps/desktop/src/components/skins/SkinsGallery.tsx` | `SkinsGallery` | code | PASS |
 
 ## Chamado por / chama
 
@@ -64,4 +64,3 @@ O desktop não garante que um evento remoto chegou nem que o device renderizou o
 1. Qual hook pode alterar `pendingActions`?
 2. Por que `config_update` é preferível a assumir sucesso apenas pela resposta HTTP?
 3. O que deve ser removido na restauração de uma sessão incompleta?
-

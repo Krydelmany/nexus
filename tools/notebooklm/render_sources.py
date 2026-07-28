@@ -629,8 +629,7 @@ def render_verification_source(checks: tuple[CheckResult, ...]) -> str:
                 f"- Comando: `{_markdown_cell(command)}`\n",
                 f"- Diretório: `{_markdown_cell(check.cwd)}`\n",
                 f"- Exit code: `{exit_code}`\n",
-                f"- Duração: `{check.duration_ms} ms`\n",
-                f"- Resumo: {_markdown_cell(check.summary)}\n",
+                "- Detalhes transitórios: disponíveis em `reports/manifest.json`.\n",
                 "\n",
             )
         )
