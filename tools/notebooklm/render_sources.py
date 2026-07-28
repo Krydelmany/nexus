@@ -81,14 +81,19 @@ class _PathSanitizer:
 
     def excludes_text(self, value: str) -> bool:
         normalized = value.replace("\\", "/")
-        if any(path and path in normalized for path in self.exact_paths):
+        candidates = tuple(
+            candidate.rstrip(":,.!?")
+            for candidate in re.findall(
+                r"[^\s`'\"<>\[\]{}(),;|:]+", normalized
+            )
+            if candidate.rstrip(":,.!?")
+        )
+        if any(candidate in self.exact_paths for candidate in candidates):
             return True
-        candidates = (normalized, *re.findall(r"[^\s`'\"<>\[\]{}(),;|]+", normalized))
         return any(
-            glob_matches(candidate.rstrip(":,.!?"), pattern)
+            glob_matches(candidate, pattern)
             for candidate in candidates
             for pattern in self.patterns
-            if candidate.rstrip(":,.!?")
         )
 
     def sanitize(self, value: object) -> object:
