@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from dataclasses import dataclass
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Iterable
 
+from .config import glob_matches
 from .git_inventory import _validated_worktree_path, render_tree
 from .models import (
     BuildError,
@@ -22,7 +24,7 @@ from .models import (
 _TOKEN_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 _WORD_RE = re.compile(r"\S+")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,})(.*)$")
-_H2_RE = re.compile(r"^##[ \t]+\S")
+_H2_RE = re.compile(r"^ {0,3}##[ \t]+\S")
 _MARKDOWN_STRUCTURE_RE = re.compile(
     r"(?m)^ {0,3}(?:#{1,6}[ \t]+\S|`{3,})"
 )
@@ -50,6 +52,83 @@ _EXTERNAL_BOUNDARIES = (
     "webhooks/apps",
     "dispositivo físico de toque",
 )
+_DROP = object()
+
+
+@dataclass(frozen=True)
+class _PathSanitizer:
+    exact_paths: tuple[str, ...]
+    patterns: tuple[str, ...]
+
+    @classmethod
+    def from_exclusions(
+        cls, exclusions: tuple[ExclusionRecord, ...]
+    ) -> _PathSanitizer:
+        return cls(
+            exact_paths=tuple(
+                sorted(
+                    {item.path.replace("\\", "/") for item in exclusions},
+                    key=lambda item: (item.casefold(), item),
+                )
+            ),
+            patterns=tuple(
+                sorted(
+                    {item.pattern.replace("\\", "/") for item in exclusions},
+                    key=lambda item: (item.casefold(), item),
+                )
+            ),
+        )
+
+    def excludes_text(self, value: str) -> bool:
+        normalized = value.replace("\\", "/")
+        if any(path and path in normalized for path in self.exact_paths):
+            return True
+        candidates = (normalized, *re.findall(r"[^\s`'\"<>\[\]{}(),;|]+", normalized))
+        return any(
+            glob_matches(candidate.rstrip(":,.!?"), pattern)
+            for candidate in candidates
+            for pattern in self.patterns
+            if candidate.rstrip(":,.!?")
+        )
+
+    def sanitize(self, value: object) -> object:
+        if isinstance(value, str):
+            return _DROP if self.excludes_text(value) else value
+        if isinstance(value, PurePath):
+            return _DROP if self.excludes_text(value.as_posix()) else value
+        if isinstance(value, dict):
+            sanitized: dict[object, object] = {}
+            for key, item in value.items():
+                safe_key = self.sanitize(key)
+                safe_item = self.sanitize(item)
+                if safe_key is _DROP or safe_item is _DROP:
+                    continue
+                sanitized[safe_key] = safe_item
+            return sanitized
+        if isinstance(value, tuple):
+            return tuple(
+                safe
+                for item in value
+                if (safe := self.sanitize(item)) is not _DROP
+            )
+        if isinstance(value, list):
+            return [
+                safe
+                for item in value
+                if (safe := self.sanitize(item)) is not _DROP
+            ]
+        if isinstance(value, (set, frozenset)):
+            return tuple(
+                sorted(
+                    (
+                        safe
+                        for item in value
+                        if (safe := self.sanitize(item)) is not _DROP
+                    ),
+                    key=lambda item: (str(item).casefold(), str(item)),
+                )
+            )
+        return value
 
 
 def _metrics(content: str, *, source_name: str) -> tuple[int, int]:
@@ -320,17 +399,19 @@ def render_repository_map(
     exclusions: tuple[ExclusionRecord, ...],
     facts: dict[str, object],
 ) -> str:
-    excluded_paths = {record.path for record in exclusions}
+    sanitizer = _PathSanitizer.from_exclusions(exclusions)
     safe_tracked = tuple(
-        path for path in snapshot.tracked_files if path not in excluded_paths
+        path
+        for path in snapshot.tracked_files
+        if not sanitizer.excludes_text(path)
     )
     config = _pack_config(facts)
-    critical_files = (
+    critical_files = sanitizer.sanitize(
         config.critical_files
         if config is not None
         else _fact_value(facts, "critical_files")
     )
-    critical_flows = (
+    critical_flows = sanitizer.sanitize(
         config.critical_flows
         if config is not None
         else _fact_value(facts, "critical_flows")
@@ -358,11 +439,16 @@ def render_repository_map(
         "## Alertas de arquivos relevantes não rastreados\n",
         "\n",
     ]
-    if snapshot.untracked_relevant:
+    safe_untracked = tuple(
+        path
+        for path in snapshot.untracked_relevant
+        if not sanitizer.excludes_text(path)
+    )
+    if safe_untracked:
         lines.extend(
             f"- `{path}` — não rastreado\n"
             for path in sorted(
-                snapshot.untracked_relevant, key=lambda item: (item.casefold(), item)
+                safe_untracked, key=lambda item: (item.casefold(), item)
             )
         )
     else:
@@ -377,7 +463,14 @@ def render_repository_map(
             "|---|---|---|---|---|---|\n",
         )
     )
-    for record in sorted(records, key=lambda item: (item.path.casefold(), item.path)):
+    safe_records = tuple(
+        record
+        for record in records
+        if not sanitizer.excludes_text(record.path)
+    )
+    for record in sorted(
+        safe_records, key=lambda item: (item.path.casefold(), item.path)
+    ):
         state = "rastreado" if record.tracked else "não rastreado"
         lines.append(
             f"| `{_markdown_cell(record.path)}` | `{_markdown_cell(record.language)}` "
@@ -430,31 +523,49 @@ def render_repository_map(
     fact_sections = (
         (
             "Entrypoints",
-            _fact_value(facts, "entrypoints")
-            or (
-                "services/nexus-core/main.py:socket_app",
-                "apps/device/src/main.tsx",
-                "apps/desktop/src/main.tsx",
+            sanitizer.sanitize(
+                _fact_value(facts, "entrypoints")
+                or (
+                    "services/nexus-core/main.py:socket_app",
+                    "apps/device/src/main.tsx",
+                    "apps/desktop/src/main.tsx",
+                )
             ),
         ),
         (
             "Endpoints REST e SSE",
-            _fact_value(
-                facts, "rest_endpoints", "rest_routes", "api_routes", "endpoints"
+            sanitizer.sanitize(
+                _fact_value(
+                    facts,
+                    "rest_endpoints",
+                    "rest_routes",
+                    "api_routes",
+                    "endpoints",
+                )
             ),
         ),
         (
             "Eventos Socket.IO",
-            _fact_value(
-                facts, "socket_events", "socketio_events", "socket_handlers"
+            sanitizer.sanitize(
+                _fact_value(
+                    facts, "socket_events", "socketio_events", "socket_handlers"
+                )
             ),
         ),
         (
             "Classes e namespaces de plugins",
-            _fact_value(facts, "plugins", "plugin_classes", "plugin_registry"),
+            sanitizer.sanitize(
+                _fact_value(facts, "plugins", "plugin_classes", "plugin_registry")
+            ),
         ),
-        ("Tipos de widget", _fact_value(facts, "widget_types")),
-        ("Tabela de imports", _fact_value(facts, "imports", "import_table")),
+        (
+            "Tipos de widget",
+            sanitizer.sanitize(_fact_value(facts, "widget_types")),
+        ),
+        (
+            "Tabela de imports",
+            sanitizer.sanitize(_fact_value(facts, "imports", "import_table")),
+        ),
     )
     for heading, value in fact_sections:
         lines.extend(("\n", f"## {heading}\n", "\n"))
