@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import os
+import stat
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import TypeAlias
@@ -56,11 +57,74 @@ def _nul_list(raw: bytes) -> tuple[str, ...]:
     )
 
 
-def _sha256(path: Path, logical_path: str) -> str:
-    if path.is_symlink():
+def _validate_snapshot_root(root: Path) -> Path:
+    absolute_root = Path(os.path.abspath(root))
+    current = Path(absolute_root.anchor)
+    try:
+        anchor_metadata = current.lstat()
+    except OSError as exc:
+        raise BuildError(f"Raiz do snapshot inválida: {absolute_root}") from exc
+    if stat.S_ISLNK(anchor_metadata.st_mode):
         raise BuildError(
-            f"Link simbólico não permitido no snapshot: {logical_path}"
+            f"Raiz do snapshot não pode ser link simbólico: {current}"
         )
+    if not stat.S_ISDIR(anchor_metadata.st_mode):
+        raise BuildError(f"Raiz do snapshot não é diretório: {absolute_root}")
+
+    components = absolute_root.parts[1:]
+    for component in components:
+        current /= component
+        try:
+            metadata = current.lstat()
+        except OSError as exc:
+            raise BuildError(f"Raiz do snapshot inválida: {absolute_root}") from exc
+        if stat.S_ISLNK(metadata.st_mode):
+            raise BuildError(
+                f"Raiz do snapshot não pode ser link simbólico: {current}"
+            )
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise BuildError(f"Raiz do snapshot não é diretório: {absolute_root}")
+    return absolute_root
+
+
+def _validated_worktree_path(
+    root: Path, logical_path: str, *, allow_missing: bool = False
+) -> tuple[Path, bool]:
+    normalized = _normalize_path(logical_path)
+    relative = PurePosixPath(normalized)
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        raise BuildError(f"Caminho fora do snapshot: {logical_path}")
+
+    current = root
+    traversed: list[str] = []
+    for index, component in enumerate(relative.parts):
+        traversed.append(component)
+        current /= component
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            if allow_missing:
+                return current, False
+            raise BuildError(f"Arquivo inexistente no snapshot: {logical_path}")
+        except OSError as exc:
+            raise BuildError(
+                f"Falha ao inspecionar caminho do snapshot: {logical_path}"
+            ) from exc
+        if stat.S_ISLNK(metadata.st_mode):
+            symlink_component = "/".join(traversed)
+            raise BuildError(
+                f"Link simbólico não permitido no snapshot: {logical_path} "
+                f"(componente: {symlink_component})"
+            )
+        if index < len(relative.parts) - 1 and not stat.S_ISDIR(metadata.st_mode):
+            raise BuildError(
+                f"Componente não é diretório no snapshot: {'/'.join(traversed)}"
+            )
+    return current, True
+
+
+def _sha256(root: Path, logical_path: str) -> str:
+    path, _ = _validated_worktree_path(root, logical_path)
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
@@ -74,10 +138,6 @@ def _normalize_path(path: str) -> str:
 
 def _worktree_path(root: Path, path: str) -> Path:
     return root.joinpath(*PurePosixPath(path).parts)
-
-
-def _path_exists(path: Path) -> bool:
-    return os.path.lexists(path)
 
 
 def _matching_forbidden(path: str, config: PackConfig) -> str | None:
@@ -122,7 +182,7 @@ def is_relevant_path(path: str, config: PackConfig) -> bool:
 
 
 def collect_snapshot(root: Path, config: PackConfig) -> GitSnapshot:
-    root = root.resolve()
+    root = _validate_snapshot_root(root)
     head = run_git(root, "rev-parse", "HEAD").decode("ascii", errors="strict").strip()
     branch = (
         run_git(root, "branch", "--show-current")
@@ -138,10 +198,12 @@ def collect_snapshot(root: Path, config: PackConfig) -> GitSnapshot:
     modified_files = tuple(
         sorted(set(unstaged) | set(staged), key=lambda item: (item.casefold(), item))
     )
-    deleted_files = tuple(
-        path
+    tracked_path_states = {
+        path: _validated_worktree_path(root, path, allow_missing=True)
         for path in tracked_files
-        if not _path_exists(_worktree_path(root, path))
+    }
+    deleted_files = tuple(
+        path for path, (_, exists) in tracked_path_states.items() if not exists
     )
     untracked_files = tuple(
         sorted(
@@ -157,16 +219,18 @@ def collect_snapshot(root: Path, config: PackConfig) -> GitSnapshot:
         excluded = _matching_exclusion(path, config)
         if forbidden or (excluded and not dossiers):
             untracked_excluded.append(path)
+            _validated_worktree_path(root, path)
         elif is_relevant_path(path, config):
             untracked_relevant.append(path)
+            _validated_worktree_path(root, path)
 
     file_hashes: dict[str, str] = {}
     for path in tracked_files:
-        target = _worktree_path(root, path)
-        if _path_exists(target) and _matching_forbidden(path, config) is None:
-            file_hashes[path] = _sha256(target, path)
+        _, exists = tracked_path_states[path]
+        if exists and _matching_forbidden(path, config) is None:
+            file_hashes[path] = _sha256(root, path)
     for path in untracked_relevant:
-        file_hashes[path] = _sha256(_worktree_path(root, path), path)
+        file_hashes[path] = _sha256(root, path)
 
     return GitSnapshot(
         root=root,
@@ -191,56 +255,76 @@ def _language_for(path: str) -> str:
 
 def _typescript_tokens(content: str) -> tuple[_TypeScriptToken, ...]:
     tokens: list[_TypeScriptToken] = []
-    index = 0
-    while index < len(content):
-        character = content[index]
-        if character.isspace():
-            index += 1
-            continue
-        if content.startswith("//", index):
-            newline = content.find("\n", index + 2)
-            index = len(content) if newline < 0 else newline + 1
-            continue
-        if content.startswith("/*", index):
-            closing = content.find("*/", index + 2)
-            index = len(content) if closing < 0 else closing + 2
-            continue
-        if character in {"'", '"'}:
-            quote = character
-            value_start = index + 1
-            index += 1
-            while index < len(content):
-                if content[index] == "\\":
-                    index += 2
-                    continue
-                if content[index] == quote:
-                    tokens.append(("string", content[value_start:index]))
-                    index += 1
-                    break
-                index += 1
-            continue
-        if character == "`":
-            index += 1
-            while index < len(content):
-                if content[index] == "\\":
-                    index += 2
-                    continue
-                if content[index] == "`":
-                    index += 1
-                    break
-                index += 1
-            continue
-        if character.isalpha() or character in {"_", "$"}:
-            start = index
-            index += 1
-            while index < len(content) and (
-                content[index].isalnum() or content[index] in {"_", "$"}
-            ):
-                index += 1
-            tokens.append(("identifier", content[start:index]))
-            continue
-        tokens.append(("punctuation", character))
+
+    def scan_string(index: int, quote: str) -> int:
+        value_start = index + 1
         index += 1
+        while index < len(content):
+            if content[index] == "\\":
+                index += 2
+                continue
+            if content[index] == quote:
+                tokens.append(("string", content[value_start:index]))
+                return index + 1
+            index += 1
+        return index
+
+    def scan_template(index: int) -> int:
+        index += 1
+        while index < len(content):
+            if content[index] == "\\":
+                index += 2
+                continue
+            if content[index] == "`":
+                return index + 1
+            if content.startswith("${", index):
+                index = scan_code(index + 2, stop_at_closing_brace=True)
+                continue
+            index += 1
+        return index
+
+    def scan_code(index: int, *, stop_at_closing_brace: bool) -> int:
+        while index < len(content):
+            character = content[index]
+            if character.isspace():
+                index += 1
+                continue
+            if content.startswith("//", index):
+                newline = content.find("\n", index + 2)
+                index = len(content) if newline < 0 else newline + 1
+                continue
+            if content.startswith("/*", index):
+                closing = content.find("*/", index + 2)
+                index = len(content) if closing < 0 else closing + 2
+                continue
+            if character in {"'", '"'}:
+                index = scan_string(index, character)
+                continue
+            if character == "`":
+                index = scan_template(index)
+                continue
+            if character == "}" and stop_at_closing_brace:
+                tokens.append(("punctuation", character))
+                return index + 1
+            if character == "{":
+                tokens.append(("punctuation", character))
+                index = scan_code(index + 1, stop_at_closing_brace=True)
+                continue
+            if character.isalpha() or character in {"_", "$"}:
+                start = index
+                index += 1
+                while index < len(content) and (
+                    content[index].isalnum()
+                    or content[index] in {"_", "$"}
+                ):
+                    index += 1
+                tokens.append(("identifier", content[start:index]))
+                continue
+            tokens.append(("punctuation", character))
+            index += 1
+        return index
+
+    scan_code(0, stop_at_closing_brace=False)
     return tuple(tokens)
 
 
