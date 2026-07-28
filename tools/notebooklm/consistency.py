@@ -12,6 +12,25 @@ from .models import BuildError, ChapterSpec, CheckStatus
 _EVIDENCE_TYPES = {"code", "test", "doc"}
 _EVIDENCE_STATUSES = {status.value for status in CheckStatus}
 _EVIDENCE_HEADING = "## Arquivos e símbolos responsáveis"
+_APPROVED_CONFLICT_DOCUMENT = {
+    "version": 1,
+    "conflicts": [
+        {
+            "id": "root-readme-plugin-list",
+            "sources": [
+                "README.md",
+                "services/nexus-core/plugins/__init__.py",
+            ],
+            "decision": (
+                "O registro atual de plugins no código vence a lista resumida "
+                "do README da raiz."
+            ),
+            "evidence": "services/nexus-core/plugins/__init__.py:AVAILABLE_PLUGINS",
+            "status": "OPEN_DOCUMENTATION_DRIFT",
+            "reviewed_at": "2026-07-27",
+        }
+    ],
+}
 _EXPECTED_CONFLICT_SHAPES = {
     "root-readme-plugin-list": {
         "missing_from_readme": (
@@ -55,9 +74,64 @@ def _relative_path(value: str) -> str:
     return normalized
 
 
-def _symbol_present(content: str, symbol: str) -> bool:
+def _assignment_names(target: ast.expr) -> tuple[str, ...]:
+    if isinstance(target, ast.Name):
+        return (target.id,)
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return tuple(
+            name
+            for element in target.elts
+            for name in _assignment_names(element)
+        )
+    return ()
+
+
+def _python_declared_symbols(
+    content: str,
+    logical_path: str,
+) -> set[str]:
+    try:
+        module = ast.parse(content, filename=logical_path)
+    except SyntaxError as exc:
+        raise BuildError(f"Python inválido para símbolos: {logical_path}") from exc
+    symbols: set[str] = set()
+    for statement in module.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            symbols.add(statement.name)
+        elif isinstance(statement, ast.ClassDef):
+            symbols.add(statement.name)
+            for member in statement.body:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    symbols.add(f"{statement.name}.{member.name}")
+        elif isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                symbols.update(_assignment_names(target))
+        elif isinstance(statement, ast.AnnAssign):
+            symbols.update(_assignment_names(statement.target))
+    return symbols
+
+
+def _typescript_declares_symbol(content: str, symbol: str) -> bool:
+    if not re.fullmatch(r"[A-Za-z_$][\w$]*", symbol):
+        return False
+    _, code_view = _typescript_lexical_views(content)
+    declaration = re.compile(
+        rf"\b(?:export\s+(?:default\s+)?)?"
+        rf"(?:declare\s+)?(?:async\s+)?"
+        rf"(?:function|class|interface|type|const|let|var|enum)\s+"
+        rf"{re.escape(symbol)}\b"
+    )
+    return declaration.search(code_view) is not None
+
+
+def _symbol_present(content: str, symbol: str, logical_path: str) -> bool:
     if not symbol:
         return False
+    suffix = PurePosixPath(logical_path).suffix.lower()
+    if suffix == ".py":
+        return symbol in _python_declared_symbols(content, logical_path)
+    if suffix in {".ts", ".tsx"}:
+        return _typescript_declares_symbol(content, symbol)
     return (
         re.search(
             rf"(?<![A-Za-z0-9_]){re.escape(symbol)}(?![A-Za-z0-9_])",
@@ -78,7 +152,7 @@ def check_required_symbols(
             raise BuildError(f"Arquivo de símbolo inexistente: {normalized}")
         content = _read_utf8(path, normalized)
         for symbol in required_symbols[logical_path]:
-            if not _symbol_present(content, symbol):
+            if not _symbol_present(content, symbol, normalized):
                 raise BuildError(f"Símbolo ausente: {normalized}:{symbol}")
 
 
@@ -127,18 +201,36 @@ def extract_chapter_evidence(
         raise BuildError(
             f"Capítulo {chapter_id}: tabela de evidência ausente ou inválida"
         )
+    separator_index = header_index + 1
+    separator = (
+        _table_cells(section[separator_index])
+        if separator_index < len(section)
+        else ()
+    )
+    if len(separator) != 4 or not all(
+        re.fullmatch(r":?-{3,}:?", cell) for cell in separator
+    ):
+        raise BuildError(
+            f"Capítulo {chapter_id}: separador da tabela de evidência inválido"
+        )
 
     evidence: list[EvidenceRef] = []
-    for line in section[header_index + 1 :]:
+    for line in section[separator_index + 1 :]:
+        if not line.strip():
+            break
         cells = _table_cells(line)
+        if not cells:
+            break
         if len(cells) != 4:
-            continue
-        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-            continue
+            raise BuildError(
+                f"Capítulo {chapter_id}: linha da tabela de evidência inválida"
+            )
         path_match = re.fullmatch(r"`([^`\r\n]+)`", cells[0])
         symbol_match = re.fullmatch(r"`([^`\r\n]+)`", cells[1])
         if path_match is None or symbol_match is None:
-            continue
+            raise BuildError(
+                f"Capítulo {chapter_id}: path e símbolo exigem backticks"
+            )
         logical_path = _relative_path(path_match.group(1))
         symbol = symbol_match.group(1)
         evidence_type = cells[2]
@@ -196,7 +288,7 @@ def check_chapter_evidence(
                     f"{row.path}"
                 )
             source_content = _read_utf8(source, row.path)
-            if not _symbol_present(source_content, row.symbol):
+            if not _symbol_present(source_content, row.symbol, row.path):
                 raise BuildError(
                     f"Capítulo {spec.chapter_id}: Símbolo de evidência ausente: "
                     f"{row.path}:{row.symbol}"
@@ -225,6 +317,24 @@ def _literal_assignment(module: ast.Module, name: str) -> object:
             except (TypeError, ValueError):
                 return _UNRESOLVED
     return _UNRESOLVED
+
+
+def _defined_python_symbols(module: ast.Module) -> tuple[str, ...]:
+    symbols: list[str] = []
+    for statement in module.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            symbols.append(statement.name)
+        elif isinstance(statement, ast.Assign):
+            symbols.extend(
+                target.id
+                for target in statement.targets
+                if isinstance(target, ast.Name)
+            )
+        elif isinstance(statement, ast.AnnAssign) and isinstance(
+            statement.target, ast.Name
+        ):
+            symbols.append(statement.target.id)
+    return _sort_strings(symbols)
 
 
 def _method_node(class_node: ast.ClassDef, name: str) -> ast.FunctionDef | None:
@@ -277,11 +387,94 @@ def _plugin_class_index(
     return classes
 
 
-def _registered_plugin_classes(module: ast.Module) -> tuple[tuple[str, bool], ...]:
-    registrations: list[tuple[str, bool]] = []
+def _catches_import_error(handler: ast.ExceptHandler) -> bool:
+    if isinstance(handler.type, ast.Name):
+        return handler.type.id == "ImportError"
+    if isinstance(handler.type, ast.Tuple):
+        return any(
+            isinstance(item, ast.Name) and item.id == "ImportError"
+            for item in handler.type.elts
+        )
+    return False
 
-    def visit(statements: list[ast.stmt], conditional: bool) -> None:
+
+def _is_windows_platform_condition(node: ast.expr) -> bool:
+    if not isinstance(node, ast.Compare) or len(node.ops) != 1 or len(node.comparators) != 1:
+        return False
+    if not isinstance(node.ops[0], ast.Eq):
+        return False
+    left, right = node.left, node.comparators[0]
+
+    def platform_probe(value: ast.expr) -> tuple[str, str] | None:
+        if (
+            isinstance(value, ast.Attribute)
+            and isinstance(value.value, ast.Name)
+            and (value.value.id, value.attr) in {("sys", "platform"), ("os", "name")}
+        ):
+            return value.value.id, value.attr
+        if (
+            isinstance(value, ast.Call)
+            and not value.args
+            and not value.keywords
+            and isinstance(value.func, ast.Attribute)
+            and isinstance(value.func.value, ast.Name)
+            and value.func.value.id == "platform"
+            and value.func.attr == "system"
+        ):
+            return "platform", "system"
+        return None
+
+    for probe_node, literal_node in ((left, right), (right, left)):
+        probe = platform_probe(probe_node)
+        if (
+            probe is not None
+            and isinstance(literal_node, ast.Constant)
+            and isinstance(literal_node.value, str)
+        ):
+            expected = {
+                ("sys", "platform"): "win32",
+                ("os", "name"): "nt",
+                ("platform", "system"): "Windows",
+            }[probe]
+            return literal_node.value == expected
+    return False
+
+
+def _nested_registration(parent: str, child: str) -> str:
+    if parent == "windows_candidate" or child == "windows_candidate":
+        return "windows_candidate"
+    if parent == "conditional_candidate" or child == "conditional_candidate":
+        return "conditional_candidate"
+    if parent == "import_candidate" or child == "import_candidate":
+        return "import_candidate"
+    return "unconditional"
+
+
+def _merge_registration_paths(first: str, second: str) -> str:
+    if first == second:
+        return first
+    if "unconditional" in {first, second}:
+        return "unconditional"
+    if "conditional_candidate" in {first, second}:
+        return "conditional_candidate"
+    if {first, second} == {"windows_candidate", "import_candidate"}:
+        return "conditional_candidate"
+    return first
+
+
+def _registered_plugin_classes(module: ast.Module) -> tuple[tuple[str, str], ...]:
+    registrations: list[tuple[str, str]] = []
+
+    def visit(
+        statements: list[ast.stmt],
+        registration: str,
+        aliases: dict[str, str],
+    ) -> None:
         for statement in statements:
+            if isinstance(statement, ast.ImportFrom):
+                for imported in statement.names:
+                    aliases[imported.asname or imported.name] = imported.name
+                continue
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
                 targets = (
                     statement.targets
@@ -299,7 +492,9 @@ def _registered_plugin_classes(module: ast.Module) -> tuple[tuple[str, bool], ..
                 ):
                     for element in value.elts:
                         if isinstance(element, ast.Name):
-                            registrations.append((element.id, conditional))
+                            registrations.append(
+                                (aliases.get(element.id, element.id), registration)
+                            )
             if (
                 isinstance(statement, ast.Expr)
                 and isinstance(statement.value, ast.Call)
@@ -310,94 +505,184 @@ def _registered_plugin_classes(module: ast.Module) -> tuple[tuple[str, bool], ..
                 and len(statement.value.args) == 1
                 and isinstance(statement.value.args[0], ast.Name)
             ):
-                registrations.append((statement.value.args[0].id, conditional))
+                local_name = statement.value.args[0].id
+                registrations.append(
+                    (aliases.get(local_name, local_name), registration)
+                )
             if isinstance(statement, ast.If):
-                visit(statement.body, True)
-                visit(statement.orelse, True)
+                body_registration = (
+                    "windows_candidate"
+                    if _is_windows_platform_condition(statement.test)
+                    else "conditional_candidate"
+                )
+                visit(
+                    statement.body,
+                    _nested_registration(registration, body_registration),
+                    dict(aliases),
+                )
+                visit(
+                    statement.orelse,
+                    _nested_registration(registration, "conditional_candidate"),
+                    dict(aliases),
+                )
             elif isinstance(statement, ast.Try):
-                visit(statement.body, conditional)
+                catches_import = any(
+                    _catches_import_error(handler) for handler in statement.handlers
+                )
+                try_registration = (
+                    _nested_registration(registration, "import_candidate")
+                    if catches_import
+                    else registration
+                )
+                visit(statement.body, try_registration, dict(aliases))
                 for handler in statement.handlers:
-                    visit(handler.body, conditional)
-                visit(statement.orelse, conditional)
-                visit(statement.finalbody, conditional)
+                    visit(handler.body, registration, dict(aliases))
+                visit(statement.orelse, try_registration, dict(aliases))
+                visit(statement.finalbody, registration, dict(aliases))
 
-    visit(module.body, False)
-    deduplicated: dict[str, bool] = {}
-    for class_name, conditional in registrations:
-        deduplicated[class_name] = deduplicated.get(class_name, False) or conditional
+    visit(module.body, "unconditional", {})
+    deduplicated: dict[str, str] = {}
+    for class_name, registration in registrations:
+        if class_name in deduplicated:
+            deduplicated[class_name] = _merge_registration_paths(
+                deduplicated[class_name], registration
+            )
+        else:
+            deduplicated[class_name] = registration
     return tuple(deduplicated.items())
 
 
-def _strip_ts_comments(content: str) -> str:
-    output: list[str] = []
+def _typescript_lexical_views(content: str) -> tuple[str, str]:
+    parse_view = list(content)
+    code_view = list(content)
+
+    def mask(target: list[str], start: int, end: int) -> None:
+        for position in range(start, end):
+            if target[position] not in "\r\n":
+                target[position] = " "
+
     index = 0
-    quote: str | None = None
     while index < len(content):
         current = content[index]
         following = content[index + 1] if index + 1 < len(content) else ""
-        if quote is not None:
-            output.append(current)
-            if current == "\\" and following:
-                output.append(following)
-                index += 2
-                continue
-            if current == quote:
-                quote = None
-            index += 1
-            continue
-        if current in {"'", '"', "`"}:
-            quote = current
-            output.append(current)
-            index += 1
-            continue
         if current == "/" and following == "/":
+            start = index
             index += 2
             while index < len(content) and content[index] not in "\r\n":
                 index += 1
+            mask(parse_view, start, index)
+            mask(code_view, start, index)
             continue
         if current == "/" and following == "*":
             end = content.find("*/", index + 2)
             if end < 0:
-                return "".join(output)
-            index = end + 2
-            continue
-        output.append(current)
-        index += 1
-    return "".join(output)
-
-
-def _ts_object(content: str, name: str) -> str:
-    match = re.search(
-        rf"\b(?:export\s+)?const\s+{re.escape(name)}(?:\s*:[^=]+)?\s*=\s*\{{",
-        content,
-    )
-    if match is None:
-        raise BuildError(f"Constante TypeScript ausente: {name}")
-    start = match.end() - 1
-    depth = 0
-    quote: str | None = None
-    index = start
-    while index < len(content):
-        current = content[index]
-        following = content[index + 1] if index + 1 < len(content) else ""
-        if quote is not None:
-            if current == "\\" and following:
-                index += 2
-                continue
-            if current == quote:
-                quote = None
-            index += 1
+                end = len(content)
+            else:
+                end += 2
+            mask(parse_view, index, end)
+            mask(code_view, index, end)
+            index = end
             continue
         if current in {"'", '"', "`"}:
             quote = current
-        elif current == "{":
+            start = index
+            index += 1
+            while index < len(content):
+                if content[index] == "\\" and index + 1 < len(content):
+                    index += 2
+                    continue
+                if content[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            mask(code_view, start, index)
+            continue
+        index += 1
+    return "".join(parse_view), "".join(code_view)
+
+
+def _ts_declaration_assignment(
+    code_view: str,
+    name: str,
+    declaration_kind: str,
+) -> int | None:
+    match = re.search(
+        rf"\bexport\s+{declaration_kind}\s+{re.escape(name)}\b",
+        code_view,
+    )
+    if match is None:
+        return None
+    depths = {"(": 0, "[": 0, "{": 0, "<": 0}
+    closing = {")": "(", "]": "[", "}": "{", ">": "<"}
+    for index in range(match.end(), len(code_view)):
+        current = code_view[index]
+        if current in depths:
+            depths[current] += 1
+        elif current in closing and depths[closing[current]] > 0:
+            depths[closing[current]] -= 1
+        elif current == "=" and not any(depths.values()):
+            return index
+        elif current == ";" and not any(depths.values()):
+            return None
+    return None
+
+
+def _ts_object(
+    content: str,
+    code_view: str,
+    name: str,
+    unresolved: list[str],
+) -> str:
+    assignment = _ts_declaration_assignment(code_view, name, "const")
+    if assignment is None:
+        unresolved.append(name)
+        return ""
+    start = assignment + 1
+    while start < len(code_view) and code_view[start].isspace():
+        start += 1
+    if start >= len(code_view) or code_view[start] != "{":
+        unresolved.append(name)
+        return ""
+    depth = 0
+    for index in range(start, len(code_view)):
+        current = code_view[index]
+        if current == "{":
             depth += 1
         elif current == "}":
             depth -= 1
             if depth == 0:
                 return content[start + 1 : index]
+    unresolved.append(name)
+    return ""
+
+
+def _ts_declaration_end(code_view: str, start: int) -> int:
+    depths = {"(": 0, "[": 0, "{": 0, "<": 0}
+    closing = {")": "(", "]": "[", "}": "{", ">": "<"}
+    declaration_start = re.compile(
+        r"(?:export\s+(?:default\s+)?)?"
+        r"(?:declare\s+)?(?:async\s+)?"
+        r"(?:type|const|let|var|interface|class|function|enum)\b"
+    )
+    index = start
+    while index < len(code_view):
+        current = code_view[index]
+        if current in depths:
+            depths[current] += 1
+        elif current in closing and depths[closing[current]] > 0:
+            depths[closing[current]] -= 1
+        elif current == ";" and not any(depths.values()):
+            return index
+        elif current in "\r\n" and not any(depths.values()):
+            candidate = index + 1
+            if current == "\r" and candidate < len(code_view) and code_view[candidate] == "\n":
+                candidate += 1
+            while candidate < len(code_view) and code_view[candidate] in " \t":
+                candidate += 1
+            if declaration_start.match(code_view, candidate):
+                return index
         index += 1
-    raise BuildError(f"Constante TypeScript não fechada: {name}")
+    return len(code_view)
 
 
 def _ts_string_map(
@@ -454,15 +739,17 @@ def _ts_dimensions(
     return dict(sorted(result.items()))
 
 
-def _widget_types(content: str, unresolved: list[str]) -> tuple[str, ...]:
-    match = re.search(
-        r"\bexport\s+type\s+WidgetType\s*=\s*([^\r\n;]+)",
-        content,
-    )
-    if match is None:
+def _widget_types(
+    content: str,
+    code_view: str,
+    unresolved: list[str],
+) -> tuple[str, ...]:
+    assignment = _ts_declaration_assignment(code_view, "WidgetType", "type")
+    if assignment is None:
         unresolved.append("WidgetType")
         return ()
-    expression = match.group(1)
+    end = _ts_declaration_end(code_view, assignment + 1)
+    expression = content[assignment + 1 : end]
     values = tuple(re.findall(r"['\"]([^'\"]+)['\"]", expression))
     residue = re.sub(r"['\"][^'\"]+['\"]", "", expression)
     if re.sub(r"[\s|]", "", residue):
@@ -571,7 +858,7 @@ def extract_repository_facts(root: Path) -> dict[str, object]:
 
     plugins: list[dict[str, object]] = []
     commands: list[dict[str, object]] = []
-    for class_name, conditional in _registered_plugin_classes(plugin_init_module):
+    for class_name, registration in _registered_plugin_classes(plugin_init_module):
         indexed = classes.get(class_name)
         if indexed is None:
             unresolved.append(f"plugins.{class_name}")
@@ -588,10 +875,9 @@ def extract_repository_facts(root: Path) -> dict[str, object]:
                 unresolved.append(f"{class_name}.{property_name}")
                 value = None
             values[property_name] = value
-        registration = "windows_candidate" if conditional else "unconditional"
         runtime_status = (
             CheckStatus.NOT_VERIFIED_EXTERNAL.value
-            if conditional
+            if registration != "unconditional"
             else "DECLARED_STATIC"
         )
         plugins.append(
@@ -641,21 +927,36 @@ def extract_repository_facts(root: Path) -> dict[str, object]:
                 }
             )
 
-    shared_content = _strip_ts_comments(
+    shared_content, shared_code = _typescript_lexical_views(
         _read_utf8(resolved["shared_types"], paths["shared_types"])
     )
-    widget_types = _widget_types(shared_content, unresolved)
+    widget_types = _widget_types(shared_content, shared_code, unresolved)
     default_widget_size = _ts_string_map(
-        _ts_object(shared_content, "DEFAULT_WIDGET_SIZE"),
+        _ts_object(
+            shared_content,
+            shared_code,
+            "DEFAULT_WIDGET_SIZE",
+            unresolved,
+        ),
         "DEFAULT_WIDGET_SIZE",
         unresolved,
     )
     widget_size_dimensions = _ts_dimensions(
-        _ts_object(shared_content, "WIDGET_SIZE_DIMENSIONS"),
+        _ts_object(
+            shared_content,
+            shared_code,
+            "WIDGET_SIZE_DIMENSIONS",
+            unresolved,
+        ),
         unresolved,
     )
     grid_geometry = _ts_number_map(
-        _ts_object(shared_content, "GRID_GEOMETRY"),
+        _ts_object(
+            shared_content,
+            shared_code,
+            "GRID_GEOMETRY",
+            unresolved,
+        ),
         "GRID_GEOMETRY",
         unresolved,
     )
@@ -721,7 +1022,7 @@ def extract_repository_facts(root: Path) -> dict[str, object]:
     return {
         "plugins": plugin_facts,
         "conditional_plugins": tuple(
-            item for item in plugin_facts if item["registration"] == "windows_candidate"
+            item for item in plugin_facts if item["registration"] != "unconditional"
         ),
         "widget_types": widget_types,
         "default_widget_size": default_widget_size,
@@ -737,6 +1038,9 @@ def extract_repository_facts(root: Path) -> dict[str, object]:
         "readme_plugins": readme_plugins,
         "readme_plugin_files": readme_plugin_files,
         "source_paths": _sort_strings(paths.values()),
+        "source_symbols": {
+            paths["plugin_init"]: _defined_python_symbols(plugin_init_module),
+        },
         "unresolved": _sort_strings(unresolved),
     }
 
@@ -752,23 +1056,39 @@ def evaluate_known_conflicts(
     conflicts: dict[str, object],
     facts: dict[str, object],
 ) -> tuple[dict[str, object], ...]:
+    conflict_id = "root-readme-plugin-list"
+
+    def conflict_review_required() -> None:
+        raise BuildError(f"CONFLICT_REVIEW_REQUIRED: {conflict_id}")
+
     unresolved = _require_fact_tuple(facts, "unresolved")
     if unresolved:
         raise BuildError(
             f"Declaração estática não resolvida: {str(unresolved[0])}"
         )
+    if conflicts != _APPROVED_CONFLICT_DOCUMENT:
+        conflict_review_required()
     if facts.get("default_widget_size") != facts.get("backend_default_widget_sizes"):
         raise BuildError("Consistência de tamanhos divergente entre frontend e backend")
     models = facts.get("gemini_models")
     if not isinstance(models, dict) or facts.get("default_model") not in models:
         raise BuildError("Modelo padrão ausente de GEMINI_MODELS")
 
-    raw_conflicts = conflicts.get("conflicts")
-    if conflicts.get("version") != 1 or not isinstance(raw_conflicts, list):
-        raise BuildError("known_conflicts.json inválido")
-    source_paths = set(_require_fact_tuple(facts, "source_paths"))
-    plugins = _require_fact_tuple(facts, "plugins")
-    readme_plugins = set(_require_fact_tuple(facts, "readme_plugins"))
+    raw_conflicts = conflicts["conflicts"]
+    source_paths_value = facts.get("source_paths")
+    plugins_value = facts.get("plugins")
+    readme_plugins_value = facts.get("readme_plugins")
+    source_symbols = facts.get("source_symbols")
+    if (
+        not isinstance(source_paths_value, tuple)
+        or not isinstance(plugins_value, tuple)
+        or not isinstance(readme_plugins_value, tuple)
+        or not isinstance(source_symbols, dict)
+    ):
+        conflict_review_required()
+    source_paths = set(source_paths_value)
+    plugins = plugins_value
+    readme_plugins = set(readme_plugins_value)
     registry = {
         item.get("namespace")
         for item in plugins
@@ -779,24 +1099,28 @@ def evaluate_known_conflicts(
 
     evaluated: list[dict[str, object]] = []
     for raw in raw_conflicts:
-        if not isinstance(raw, dict):
-            raise BuildError("known_conflicts.json inválido")
-        conflict_id = raw.get("id")
         sources = raw.get("sources")
-        expected = (
-            _EXPECTED_CONFLICT_SHAPES.get(conflict_id)
-            if isinstance(conflict_id, str)
-            else None
+        evidence = raw.get("evidence")
+        expected = _EXPECTED_CONFLICT_SHAPES[conflict_id]
+        evidence_path, separator, evidence_symbol = (
+            evidence.rpartition(":") if isinstance(evidence, str) else ("", "", "")
         )
         if (
-            expected is None
-            or not isinstance(sources, list)
-            or not all(isinstance(source, str) for source in sources)
+            not isinstance(sources, list)
+            or tuple(sources)
+            != (
+                "README.md",
+                "services/nexus-core/plugins/__init__.py",
+            )
             or not set(sources).issubset(source_paths)
+            or separator != ":"
+            or evidence_path not in source_paths
+            or evidence_symbol
+            not in source_symbols.get(evidence_path, ())
             or missing != expected["missing_from_readme"]
             or extra != expected["extra_in_readme"]
         ):
-            raise BuildError(f"CONFLICT_REVIEW_REQUIRED: {conflict_id}")
+            conflict_review_required()
         result = dict(raw)
         result["missing_from_readme"] = missing
         result["extra_in_readme"] = extra

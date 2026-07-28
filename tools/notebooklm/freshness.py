@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -77,30 +78,93 @@ def _glob_search_root(root: Path, pattern: str) -> Path:
         literal_parts.append(part)
     if not literal_parts:
         return root
-    candidate = root.joinpath(*literal_parts)
-    if candidate.is_file():
-        return candidate.parent
-    return candidate
+    return root.joinpath(*literal_parts)
+
+
+def _validate_root(root: Path) -> Path:
+    absolute_root = Path(os.path.abspath(root))
+    current = Path(absolute_root.anchor)
+    try:
+        metadata = current.lstat()
+    except OSError as exc:
+        raise BuildError(f"Raiz de freshness inválida: {absolute_root}") from exc
+    if stat.S_ISLNK(metadata.st_mode):
+        raise BuildError(f"Raiz de freshness contém link simbólico: {current}")
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise BuildError(f"Raiz de freshness não é diretório: {absolute_root}")
+    for component in absolute_root.parts[1:]:
+        current /= component
+        try:
+            metadata = current.lstat()
+        except OSError as exc:
+            raise BuildError(f"Raiz de freshness inválida: {absolute_root}") from exc
+        if stat.S_ISLNK(metadata.st_mode):
+            raise BuildError(f"Raiz de freshness contém link simbólico: {current}")
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise BuildError(f"Raiz de freshness não é diretório: {absolute_root}")
+    return absolute_root
+
+
+def _validated_dependency_path(
+    root: Path,
+    logical_path: str,
+) -> tuple[Path, os.stat_result] | None:
+    current = root
+    parts = PurePosixPath(logical_path).parts
+    for index, component in enumerate(parts):
+        current /= component
+        try:
+            metadata = current.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(metadata.st_mode):
+            return None
+        if index < len(parts) - 1 and not stat.S_ISDIR(metadata.st_mode):
+            return None
+    return current, metadata
 
 
 def _relative_file_paths(root: Path, search_root: Path) -> tuple[str, ...]:
-    if not search_root.exists():
-        return ()
-    candidates = (search_root,) if search_root.is_file() else search_root.rglob("*")
-    files: list[str] = []
-    for candidate in candidates:
+    if search_root == root:
+        validated_search_root = (root, root.lstat())
+    else:
         try:
-            if candidate.is_symlink() or not candidate.is_file():
-                continue
-            relative = candidate.relative_to(root).as_posix()
-        except (OSError, ValueError) as exc:
+            logical_search_root = search_root.relative_to(root).as_posix()
+        except ValueError as exc:
+            raise BuildError("Glob fora da raiz de freshness") from exc
+        validated_search_root = _validated_dependency_path(root, logical_search_root)
+    if validated_search_root is None:
+        return ()
+    search_root, metadata = validated_search_root
+    if stat.S_ISREG(metadata.st_mode):
+        return (search_root.relative_to(root).as_posix(),)
+    if not stat.S_ISDIR(metadata.st_mode):
+        return ()
+
+    files: list[str] = []
+    pending = [search_root]
+    while pending:
+        directory = pending.pop()
+        try:
+            children = tuple(directory.iterdir())
+        except OSError as exc:
             raise BuildError("Falha ao enumerar dependências") from exc
-        files.append(relative)
+        for candidate in children:
+            try:
+                candidate_metadata = candidate.lstat()
+            except OSError as exc:
+                raise BuildError("Falha ao enumerar dependências") from exc
+            if stat.S_ISLNK(candidate_metadata.st_mode):
+                continue
+            if stat.S_ISDIR(candidate_metadata.st_mode):
+                pending.append(candidate)
+            elif stat.S_ISREG(candidate_metadata.st_mode):
+                files.append(candidate.relative_to(root).as_posix())
     return _sort_paths(files)
 
 
 def _resolve_dependencies(root: Path, dependencies: tuple[str, ...]) -> _DependencySet:
-    root = Path(os.path.abspath(root))
+    root = _validate_root(root)
     declarations = tuple(_logical_path(item) for item in dependencies)
     members: list[tuple[str, tuple[str, ...]]] = []
     missing: list[str] = []
@@ -116,8 +180,13 @@ def _resolve_dependencies(root: Path, dependencies: tuple[str, ...]) -> _Depende
             if not matches:
                 missing.append(declaration)
         else:
-            candidate = root.joinpath(*PurePosixPath(declaration).parts)
-            matches = (declaration,) if candidate.is_file() and not candidate.is_symlink() else ()
+            validated = _validated_dependency_path(root, declaration)
+            matches = (
+                (declaration,)
+                if validated is not None
+                and stat.S_ISREG(validated[1].st_mode)
+                else ()
+            )
             if not matches:
                 missing.append(declaration)
         members.append((declaration, matches))
@@ -131,7 +200,10 @@ def _resolve_dependencies(root: Path, dependencies: tuple[str, ...]) -> _Depende
 
 
 def _read_utf8_bytes(root: Path, logical_path: str) -> bytes:
-    path = root.joinpath(*PurePosixPath(logical_path).parts)
+    validated = _validated_dependency_path(root, logical_path)
+    if validated is None or not stat.S_ISREG(validated[1].st_mode):
+        raise BuildError(f"Dependência ausente: {logical_path}")
+    path = validated[0]
     try:
         raw = path.read_bytes()
         raw.decode("utf-8", errors="strict")
