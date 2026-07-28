@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "conflicts": [
+    {
+      "id": "root-readme-plugin-list",
+      "sources": [
+        "README.md",
+        "services/nexus-core/plugins/__init__.py"
+      ],
+      "decision": "O registro atual de plugins no código vence a lista resumida do README da raiz.",
+      "evidence": "services/nexus-core/plugins/__init__.py:AVAILABLE_PLUGINS",
+      "status": "OPEN_DOCUMENTATION_DRIFT",
+      "reviewed_at": "2026-07-27"
+    }
+  ]
+}
