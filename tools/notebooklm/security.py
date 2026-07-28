@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -30,20 +32,21 @@ _OTHER_PRIVATE_FILES = {"metrics.jsonl", "llm_trace.jsonl"}
 _SAFE_STATE_EXAMPLE = "system_actions.json.example"
 
 _ASSIGNMENT_RE = re.compile(
-    r"""(?ix)
-    (?<![\w])
+    r"""(?imx)
+    (?:^[ \t]*(?:export[ \t]+)?|[{,][ \t]*)
     (?P<quote>["']?)
     (?P<name>GEMINI_API_KEY|NEXUS_API_TOKEN)
     (?P=quote)
-    [ \t]*(?:=|:)[ \t]*
+    \s*(?:=|:)\s*
     (?P<value>
-        \$\{[^}\r\n]+\}
+        "(?:\\.|[^"])*"
         |
-        "(?:\\.|[^"\r\n])*"
+        '(?:\\.|[^'])*'
         |
-        '(?:\\.|[^'\r\n])*'
+        (?:os\.getenv|os\.environ\.get|environ\.get|getenv)
+        \s*\((?:\\.|[^)])*\)[^\r\n#;]*
         |
-        [^\s,;#}\r\n]+
+        [^\r\n#;]+
     )
     """
 )
@@ -59,24 +62,54 @@ _DISCORD_WEBHOOK_RE = re.compile(
     re.IGNORECASE,
 )
 _WINDOWS_USER_PATH_RE = re.compile(
-    r"(?<![\w])(?:[A-Z]:[\\/])Users[\\/][^\\/\s]+[\\/]",
+    r"(?<![\w])"
+    r"(?:[A-Z]:(?:/|\\{1,2}))"
+    r"Users(?:/|\\{1,2})"
+    r"[^\\/\r\n]+(?:/|\\{1,2})",
     re.IGNORECASE,
 )
 _POSIX_USER_PATH_RE = re.compile(
     r"(?<![\w])/(?:home|Users)/[^/\s]+/",
     re.IGNORECASE,
 )
-_THUMBNAIL_RE = re.compile(
-    r"""(?ix)
-    (?<![\w])
+_THUMBNAIL_FIELD_RE = re.compile(
+    r"""(?imx)
+    (?:^[ \t]*|[{,][ \t]*)
     ["']?thumbnail_b64["']?
-    [ \t]*(?:=|:)[ \t]*
-    ["'][A-Za-z0-9+/=]{257,}["']
+    \s*(?:=|:)\s*
+    (?P<value>
+        "(?:[A-Za-z0-9+/=]|\s)*"
+        |
+        '(?:[A-Za-z0-9+/=]|\s)*'
+        |
+        [A-Za-z0-9+/=]+
+        (?:[ \t]+[A-Za-z0-9+/=]+)*
+        (?:
+            [ \t]*\r?\n
+            [ \t]+[A-Za-z0-9+/=]+
+            (?=[ \t]*(?:\r?$))
+            [ \t]*
+        )*
+    )
     """
 )
 _ENV_LOOKUP_RE = re.compile(
-    r"(?:\bos\.getenv\s*\(|\bos\.environ\.get\s*\(|\benviron\.get\s*\(|\bgetenv\s*\()",
-    re.IGNORECASE,
+    r"""(?ix)
+    (?:os\.getenv|os\.environ\.get|environ\.get|getenv)
+    \(
+    \s*(?P<quote>["'])
+    (?P<name>GEMINI_API_KEY|NEXUS_API_TOKEN)
+    (?P=quote)\s*
+    (?:
+        ,\s*
+        (?P<fallback>
+            "(?:\\.|[^"])*"
+            |
+            '(?:\\.|[^'])*'
+        )
+    )?
+    \s*\)
+    """
 )
 
 
@@ -146,19 +179,8 @@ def _unquote(value: str) -> str:
     return value.strip()
 
 
-def _is_allowed_assignment(value: str) -> bool:
-    unquoted = _unquote(value)
-    if not unquoted:
-        return True
-    folded = unquoted.casefold()
-    if _ENV_LOOKUP_RE.search(unquoted):
-        return True
-    if (unquoted.startswith("<") and unquoted.endswith(">")) or (
-        unquoted.startswith("${") and unquoted.endswith("}")
-    ):
-        return True
-    if unquoted.startswith("%") and unquoted.endswith("%"):
-        return True
+def _is_placeholder(value: str) -> bool:
+    folded = value.casefold()
     compact = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
     return (
         compact in {
@@ -176,6 +198,38 @@ def _is_allowed_assignment(value: str) -> bool:
     )
 
 
+def _is_allowed_assignment(name: str, value: str) -> bool:
+    stripped = value.strip()
+    quoted = (
+        len(stripped) >= 2
+        and stripped[0] == stripped[-1]
+        and stripped[0] in {"'", '"'}
+    )
+    unquoted = _unquote(value)
+    if not unquoted:
+        return True
+    if unquoted.startswith("<") and unquoted.endswith(">"):
+        return True
+    if _is_placeholder(unquoted):
+        return True
+    folded_name = name.casefold()
+    if unquoted.casefold() in {
+        f"${{{folded_name}}}",
+        f"%{folded_name}%",
+    }:
+        return True
+    if quoted:
+        return False
+
+    lookup = _ENV_LOOKUP_RE.fullmatch(unquoted)
+    if lookup is None or lookup.group("name").casefold() != folded_name:
+        return False
+    fallback = lookup.group("fallback")
+    return fallback is None or not _unquote(fallback) or _is_placeholder(
+        _unquote(fallback)
+    )
+
+
 def _line_number(text: str, start: int) -> int:
     return text.count("\n", 0, start) + 1
 
@@ -186,7 +240,7 @@ def scan_text(source: str, text: str) -> tuple[SecurityFinding, ...]:
     sequence = 0
 
     for match in _ASSIGNMENT_RE.finditer(text):
-        if _is_allowed_assignment(match.group("value")):
+        if _is_allowed_assignment(match.group("name"), match.group("value")):
             continue
         name = match.group("name").casefold()
         rule = (
@@ -203,11 +257,16 @@ def scan_text(source: str, text: str) -> tuple[SecurityFinding, ...]:
         ("discord-webhook", _DISCORD_WEBHOOK_RE),
         ("absolute-user-path", _WINDOWS_USER_PATH_RE),
         ("absolute-user-path", _POSIX_USER_PATH_RE),
-        ("oversized-thumbnail", _THUMBNAIL_RE),
     )
     for rule, expression in rules:
         for match in expression.finditer(text):
             matches.append((match.start(), sequence, rule))
+            sequence += 1
+
+    for match in _THUMBNAIL_FIELD_RE.finditer(text):
+        compact_value = re.sub(r"\s+", "", _unquote(match.group("value")))
+        if len(compact_value) > 256:
+            matches.append((match.start(), sequence, "oversized-thumbnail"))
             sequence += 1
 
     matches.sort(key=lambda item: (item[0], item[1]))
@@ -241,27 +300,85 @@ def _report_finding(rule: str, source: str, line: int = 1) -> SecurityFinding:
     )
 
 
+def _has_symlink_component(path: Path) -> bool:
+    absolute = Path(os.path.abspath(path))
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current /= part
+        if stat.S_ISLNK(os.lstat(current).st_mode):
+            return True
+    return False
+
+
+def _report_candidates(
+    report_dir: Path,
+) -> tuple[tuple[str, Path, str], ...]:
+    pending = [report_dir]
+    candidates: list[tuple[str, Path, str]] = []
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as iterator:
+                entries = tuple(iterator)
+        except OSError:
+            continue
+        for entry in entries:
+            path = Path(entry.path)
+            relative = path.relative_to(report_dir).as_posix()
+            try:
+                mode = entry.stat(follow_symlinks=False).st_mode
+            except OSError:
+                if path.suffix.casefold() in {".md", ".json"}:
+                    candidates.append((relative, path, "unreadable"))
+                continue
+            if stat.S_ISLNK(mode):
+                candidates.append((relative, path, "symlink"))
+            elif stat.S_ISDIR(mode):
+                pending.append(path)
+            elif (
+                stat.S_ISREG(mode)
+                and path.suffix.casefold() in {".md", ".json"}
+            ):
+                candidates.append((relative, path, "file"))
+    return tuple(
+        sorted(
+            candidates,
+            key=lambda item: (item[0].casefold(), item[0]),
+        )
+    )
+
+
 def scan_report_files(report_dir: Path) -> tuple[SecurityFinding, ...]:
+    try:
+        if _has_symlink_component(report_dir):
+            return (
+                _report_finding(
+                    "symlink-report-path",
+                    "<report-root>",
+                ),
+            )
+    except OSError:
+        return ()
     if not report_dir.is_dir():
         return ()
 
-    candidates = tuple(
-        sorted(
-            (
-                path
-                for path in report_dir.rglob("*")
-                if path.is_file() and path.suffix.casefold() in {".md", ".json"}
-            ),
-            key=lambda path: (
-                path.relative_to(report_dir).as_posix().casefold(),
-                path.relative_to(report_dir).as_posix(),
-            ),
-        )
-    )
     findings: list[SecurityFinding] = []
-    for path in candidates:
-        relative = path.relative_to(report_dir).as_posix()
+    for relative, path, kind in _report_candidates(report_dir):
+        if kind == "symlink":
+            findings.append(_report_finding("symlink-report-path", relative))
+            continue
+        if kind == "unreadable":
+            findings.append(_report_finding("unreadable-report", relative))
+            continue
+        try:
+            if _has_symlink_component(path):
+                findings.append(_report_finding("symlink-report-path", relative))
+                continue
+        except OSError:
+            findings.append(_report_finding("unreadable-report", relative))
+            continue
         if is_forbidden_path(relative, ()):
+            findings.append(_report_finding("forbidden-report-path", relative))
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="strict")
