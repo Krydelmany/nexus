@@ -37,16 +37,34 @@ _ASSIGNMENT_RE = re.compile(
     (?P<quote>["']?)
     (?P<name>GEMINI_API_KEY|NEXUS_API_TOKEN)
     (?P=quote)
-    \s*(?:=|:)\s*
+    \s*(?:=|:)
     (?P<value>
-        "(?:\\.|[^"])*"
+        [ \t]*
+        (?:
+            "(?:\\.|[^"])*"
+            |
+            '(?:\\.|[^'])*'
+            |
+            (?:os\.getenv|os\.environ\.get|environ\.get|getenv)
+            \s*\((?:\\.|[^)])*\)[^\r\n#;]*
+            |
+            [^\s#;][^\r\n#;]*
+        )
         |
-        '(?:\\.|[^'])*'
-        |
-        (?:os\.getenv|os\.environ\.get|environ\.get|getenv)
-        \s*\((?:\\.|[^)])*\)[^\r\n#;]*
-        |
-        [^\r\n#;]+
+        [ \t]*\r?\n
+        (?:
+            [ \t]*
+            (?:
+                "(?:\\.|[^"])*"
+                |
+                '(?:\\.|[^'])*'
+                |
+                (?:os\.getenv|os\.environ\.get|environ\.get|getenv)
+                \s*\((?:\\.|[^)])*\)[^\r\n#;]*
+            )
+            |
+            [ \t]+[^\s#;][^\r\n#;]*
+        )
     )
     """
 )
@@ -174,9 +192,14 @@ def _sanitize_source(source: str) -> str:
 
 
 def _unquote(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-        return value[1:-1].strip()
-    return value.strip()
+    stripped = value.strip()
+    if (
+        len(stripped) >= 2
+        and stripped[0] == stripped[-1]
+        and stripped[0] in {"'", '"'}
+    ):
+        return stripped[1:-1].strip()
+    return stripped
 
 
 def _is_placeholder(value: str) -> bool:
