@@ -28,7 +28,8 @@ _H2_RE = re.compile(r"^ {0,3}##[ \t]+\S")
 _MARKDOWN_STRUCTURE_RE = re.compile(
     r"(?m)^ {0,3}(?:#{1,6}[ \t]+\S|`{3,})"
 )
-_PART_RE_TEMPLATE = r"^{stem}_PARTE_(\d{{2,}})\.md$"
+_PLAIN_FILE_BOUNDARY_RE = re.compile(r"(?m)^={80}\r?\n(?=ARQUIVO: )")
+_PART_RE_TEMPLATE = r"^{stem}_PARTE_(\d{{2,}}){suffix}$"
 _META_PREFIXES = {"00", "01", "02", "03"}
 _HARD_MAX_SOURCES = 45
 _HARD_MAX_WORDS = 450_000
@@ -200,12 +201,23 @@ def _decode_record(record: FileRecord, root: Path) -> str:
         raise BuildError(f"Falha ao ler arquivo classificado: {record.path}") from exc
 
 
-def _adaptive_fence(content: str) -> str:
-    longest_run = max(
-        (len(match.group(0)) for match in re.finditer(r"`+", content)),
-        default=0,
+def _numbered_plain_text(content: str) -> str:
+    """Expose every source line as searchable text without Markdown code fences."""
+    source_lines = content.splitlines()
+    if not source_lines:
+        return "CONTEUDO VAZIO\n"
+    width = max(6, len(str(len(source_lines))))
+    return "".join(
+        f"L{index:0{width}d} | {line}\n"
+        for index, line in enumerate(source_lines, start=1)
     )
-    return "`" * max(4, longest_run + 1)
+
+
+def _stem_and_suffix(name: str) -> tuple[str, str]:
+    suffix = Path(name).suffix
+    if suffix not in {".md", ".txt"}:
+        raise BuildError(f"Extensão de fonte não suportada: {name}")
+    return name[: -len(suffix)], suffix
 
 
 def render_dossier(
@@ -217,33 +229,34 @@ def render_dossier(
             key=lambda record: (record.path.casefold(), record.path),
         )
     )
+    if not spec.output.endswith(".txt"):
+        raise BuildError(f"Dossiê de código deve usar .txt: {spec.output}")
     lines = [
-        f"# Dossiê de código — {spec.subsystem}\n",
-        "\n",
-        f"- Fonte lógica: `{spec.output}`\n",
-        f"- Arquivos classificados: `{len(assigned)}`\n",
+        f"DOSSIE DE CODIGO: {spec.subsystem}\n",
+        f"FONTE LOGICA: {spec.output}\n",
+        f"ARQUIVOS CLASSIFICADOS: {len(assigned)}\n",
+        "FORMATO: texto simples com linhas numeradas; sem cercas Markdown geradas\n",
         "\n",
     ]
     for record in assigned:
         content = _decode_record(record, root)
-        fence = _adaptive_fence(content)
         lines.extend(
             (
-                f"## `{record.path}`\n",
+                "=" * 80 + "\n",
+                f"ARQUIVO: {record.path}\n",
+                f"SHA-256: {record.sha256}\n",
+                f"BYTES: {record.size_bytes}\n",
+                f"LINGUAGEM: {_language_for(record)}\n",
+                f"SUBSISTEMA: {record.subsystem}\n",
+                "SNAPSHOT: worktree atual\n",
+                "INICIO DO CONTEUDO\n",
+                _numbered_plain_text(content),
+                "FIM DO CONTEUDO\n",
+                f"FIM DO ARQUIVO: {record.path}\n",
+                "=" * 80 + "\n",
                 "\n",
-                f"- SHA-256: `{record.sha256}`\n",
-                f"- Bytes: `{record.size_bytes}`\n",
-                f"- Linguagem: `{_language_for(record)}`\n",
-                f"- Subsistema: `{record.subsystem}`\n",
-                "- Snapshot: worktree atual\n",
-                "\n",
-                f"{fence}{_language_for(record)}\n",
-                content,
             )
         )
-        if not content.endswith(("\n", "\r")):
-            lines.append("\n")
-        lines.extend((f"{fence}\n", "\n"))
     return _generated(spec.output, "".join(lines), source_ids=(spec.output,))
 
 
@@ -297,6 +310,19 @@ def _section_units(content: str) -> tuple[str, ...]:
     )
 
 
+def _plain_dossier_units(content: str) -> tuple[str, ...]:
+    """Keep each rendered source file atomic when a TXT dossier is split."""
+    starts = tuple(match.start() for match in _PLAIN_FILE_BOUNDARY_RE.finditer(content))
+    if not starts:
+        return _section_units(content)
+    boundaries = [0, *starts[1:], len(content)]
+    return tuple(
+        content[boundaries[index] : boundaries[index + 1]]
+        for index in range(len(boundaries) - 1)
+        if boundaries[index] != boundaries[index + 1]
+    )
+
+
 def _within_limits(content: str, max_words: int, max_bytes: int, name: str) -> bool:
     word_count, size_bytes = _metrics(content, source_name=name)
     return word_count <= max_words and size_bytes <= max_bytes
@@ -321,13 +347,21 @@ def split_source(
             f"Fonte de navegação {source.name} não pode ser dividida; excede o limite"
         )
 
+    is_plain_dossier = bool(
+        source.name.endswith(".txt")
+        and _PLAIN_FILE_BOUNDARY_RE.search(source.content)
+    )
     has_sections = bool(_MARKDOWN_STRUCTURE_RE.search(source.content))
-    units = _section_units(source.content)
+    units = (
+        _plain_dossier_units(source.content)
+        if is_plain_dossier
+        else _section_units(source.content)
+    )
     chunks: list[str] = []
     current = ""
     for unit in units:
         if not _within_limits(unit, max_words, max_bytes, source.name):
-            kind = "Seção" if has_sections else "Trecho"
+            kind = "Arquivo" if is_plain_dossier else "Seção" if has_sections else "Trecho"
             raise BuildError(
                 f"{kind} indivisível excede o limite em {source.name}"
             )
@@ -344,11 +378,11 @@ def split_source(
     if len(chunks) < 2:
         raise BuildError(f"Fonte excede o limite e não possui divisão segura: {source.name}")
 
-    stem = source.name[:-3] if source.name.endswith(".md") else source.name
+    stem, suffix = _stem_and_suffix(source.name)
     logical_ids = source.source_ids or (source.name,)
     return tuple(
         _generated(
-            f"{stem}_PARTE_{index:02d}.md",
+            f"{stem}_PARTE_{index:02d}{suffix}",
             chunk,
             source_ids=logical_ids,
         )
@@ -654,9 +688,11 @@ def _logical_for_source(
         logical = source.name
     if logical not in planned:
         raise BuildError(f"Fonte lógica desconhecida em source_ids: {logical}")
-    stem = re.escape(logical[:-3])
+    logical_stem, logical_suffix = _stem_and_suffix(logical)
+    stem = re.escape(logical_stem)
     is_part = re.match(
-        _PART_RE_TEMPLATE.format(stem=stem), source.name
+        _PART_RE_TEMPLATE.format(stem=stem, suffix=re.escape(logical_suffix)),
+        source.name,
     ) is not None
     if source.name != logical and not is_part:
         raise BuildError(
@@ -687,8 +723,8 @@ def validate_source_catalog(
     order_index = {name: index for index, name in enumerate(config.source_names)}
 
     for physical_index, item in enumerate(sources):
-        if not item.name.endswith(".md"):
-            raise BuildError(f"Fonte física deve terminar em .md: {item.name}")
+        if not item.name.endswith((".md", ".txt")):
+            raise BuildError(f"Fonte física deve terminar em .md ou .txt: {item.name}")
         word_count, size_bytes = _metrics(item.content, source_name=item.name)
         if word_count > word_limit:
             raise BuildError(
@@ -726,8 +762,12 @@ def validate_source_catalog(
             raise BuildError(
                 f"Fonte lógica sem conjunto completo de partes: {logical}"
             )
+        logical_stem, logical_suffix = _stem_and_suffix(logical)
         part_pattern = re.compile(
-            _PART_RE_TEMPLATE.format(stem=re.escape(logical[:-3]))
+            _PART_RE_TEMPLATE.format(
+                stem=re.escape(logical_stem),
+                suffix=re.escape(logical_suffix),
+            )
         )
         numbers = [
             int(part_pattern.match(entry[1].name).group(1))  # type: ignore[union-attr]

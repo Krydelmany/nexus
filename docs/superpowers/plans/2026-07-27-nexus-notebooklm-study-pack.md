@@ -1,5 +1,11 @@
 # Nexus NotebookLM Study Pack Implementation Plan
 
+> **Atualização de 2026-07-31:** este plano registra a implementação original.
+> Toda referência abaixo a dossiês `80`–`84` em `.md`, cercas Markdown ou partes
+> `.md` foi substituída pelo plano
+> `docs/superpowers/plans/2026-07-31-notebooklm-code-retrieval.md`: os dossiês
+> vigentes usam `.txt`, linhas numeradas e divisão somente entre arquivos.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Construir um gerador determinístico que transforme o worktree atual do Nexus em um pacote didático, versionado, verificável e seguro de aproximadamente 25 fontes Markdown para uma conta pessoal do NotebookLM.

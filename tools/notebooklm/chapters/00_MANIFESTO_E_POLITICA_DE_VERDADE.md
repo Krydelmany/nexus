@@ -31,7 +31,7 @@ A política cobre capítulos didáticos, dossiês de código e relatórios do ge
 
 ## Entrada → processamento → saída
 
-Entrada: snapshot Git e arquivos permitidos. Processamento: inventário, revisão de atualidade, consistência, testes e scanner de segurança. Saída: fontes Markdown reproduzíveis acompanhadas de manifestos e resultados; o fluxo está implementado em `tools/notebooklm/build.py:run_build`.
+Entrada: snapshot Git e arquivos permitidos. Processamento: inventário, revisão de atualidade, consistência, testes e scanner de segurança. Saída: capítulos Markdown e dossiês de código TXT reproduzíveis, acompanhados de manifestos e resultados; o fluxo está implementado em `tools/notebooklm/build.py:run_build`.
 
 ## Arquivos e símbolos responsáveis
 

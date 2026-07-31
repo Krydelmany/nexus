@@ -203,6 +203,8 @@ def _load_chapters(raw: Any, source_names: tuple[str, ...]) -> tuple[ChapterSpec
             raise BuildError(f"chapter id duplicado: {chapter_id}")
         ids.add(chapter_id)
         output = _non_empty_string(chapter["output"], "chapter.output")
+        if not output.endswith(".md"):
+            raise BuildError(f"chapter output deve ser .md: {output}")
         if output not in source_names:
             raise BuildError(f"chapter output ausente de source_names: {output}")
         chapters.append(
@@ -231,6 +233,8 @@ def _load_dossiers(raw: Any, source_names: tuple[str, ...]) -> tuple[DossierSpec
     for item in raw:
         dossier = _expect_exact_keys(item, _DOSSIER_KEYS, "dossier")
         output = _non_empty_string(dossier["output"], "dossier.output")
+        if not output.endswith(".txt"):
+            raise BuildError(f"dossier output deve ser .txt: {output}")
         if output not in source_names:
             raise BuildError(f"dossier output ausente de source_names: {output}")
         dossiers.append(
@@ -377,8 +381,8 @@ def load_pack_config(path: Path) -> PackConfig:
     source_names = _string_list(_required(raw, "source_names"), "source_names")
     if len(source_names) != len(set(source_names)):
         raise BuildError("source_names contém nomes duplicados")
-    if any(not name.endswith(".md") for name in source_names):
-        raise BuildError("source_names deve conter somente arquivos .md")
+    if any(not name.endswith((".md", ".txt")) for name in source_names):
+        raise BuildError("source_names deve conter somente arquivos .md ou .txt")
 
     limits_raw = _expect_exact_keys(_required(raw, "limits"), _LIMIT_KEYS, "limits")
     limits = BuildLimits(

@@ -2,6 +2,11 @@
 
 **Status:** desenho aprovado em 2026-07-27
 
+**Atualização de formato (2026-07-31):** os cinco dossiês de código `.md` e suas
+cercas Markdown foram substituídos por `.txt` com linhas `Lnnnnnn | ...`. O
+contrato vigente está em
+`docs/superpowers/specs/2026-07-31-notebooklm-code-retrieval-design.md`.
+
 **Prioridade:** compreender e manter o código; TCC e banca são uma camada secundária
 
 **Público:** estudante com conhecimento básico de React, TypeScript, Python e tecnologias relacionadas
@@ -12,8 +17,8 @@
 
 ## 1. Resumo
 
-O Nexus terá um pacote de fontes em Markdown criado especificamente para um único
-notebook chamado **Nexus — Código e Arquitetura**.
+O Nexus terá um pacote de capítulos Markdown e dossiês de código TXT criado
+especificamente para um único notebook chamado **Nexus — Código e Arquitetura**.
 
 O pacote não será uma cópia indiscriminada do repositório. Ele combinará:
 
@@ -243,11 +248,11 @@ Nexus — NotebookLM/
 │  │  ├─ 03_ESTADO_DE_VERIFICACAO.md
 │  │  ├─ 10_....md
 │  │  ├─ ...
-│  │  ├─ 80_CODIGO_BACKEND_CORE.md
-│  │  ├─ 81_CODIGO_LLM_PROMPTS_E_PLUGINS.md
-│  │  ├─ 82_CODIGO_DEVICE.md
-│  │  ├─ 83_CODIGO_DESKTOP_E_CONTRATOS.md
-│  │  ├─ 84_CODIGO_TESTES_E_AVALIACAO.md
+│  │  ├─ 80_CODIGO_BACKEND_CORE.txt
+│  │  ├─ 81_CODIGO_LLM_PROMPTS_E_PLUGINS.txt
+│  │  ├─ 82_CODIGO_DEVICE.txt
+│  │  ├─ 83_CODIGO_DESKTOP_E_CONTRATOS.txt
+│  │  ├─ 84_CODIGO_TESTES_E_AVALIACAO.txt
 │  │  ├─ 90_TCC_E_PERGUNTAS_DA_BANCA.md
 │  │  └─ 99_GLOSSARIO_LACUNAS_E_SOLUCAO_DE_PROBLEMAS.md
 │  └─ reports/
@@ -301,11 +306,11 @@ arquivo arquivado é removido automaticamente.
 
 ### 9.4 Evidência integral
 
-19. `80_CODIGO_BACKEND_CORE.md`
-20. `81_CODIGO_LLM_PROMPTS_E_PLUGINS.md`
-21. `82_CODIGO_DEVICE.md`
-22. `83_CODIGO_DESKTOP_E_CONTRATOS.md`
-23. `84_CODIGO_TESTES_E_AVALIACAO.md`
+19. `80_CODIGO_BACKEND_CORE.txt`
+20. `81_CODIGO_LLM_PROMPTS_E_PLUGINS.txt`
+21. `82_CODIGO_DEVICE.txt`
+22. `83_CODIGO_DESKTOP_E_CONTRATOS.txt`
+23. `84_CODIGO_TESTES_E_AVALIACAO.txt`
 
 ### 9.5 TCC e referência
 
@@ -415,19 +420,20 @@ verificações registradas.
 
 ## 14. Dossiês de evidência
 
-Os dossiês são Markdown gerado com seções por arquivo:
+Os dossiês são TXT gerado com registros por arquivo. Não usam cercas Markdown;
+cada linha do arquivo recebe um prefixo pesquisável e citável:
 
-````markdown
-## services/nexus-core/chat_service.py
-
-- SHA-256: `sha256-do-arquivo`
-- Subsistema: backend/chat
-- Incluído no snapshot: sim
-
-```python
-# conteúdo completo do arquivo no snapshot
+```text
+================================================================================
+ARQUIVO: services/nexus-core/chat_service.py
+SHA-256: sha256-do-arquivo
+SUBSISTEMA: backend/chat
+INICIO DO CONTEUDO
+L000001 | # conteúdo completo do arquivo no snapshot
+FIM DO CONTEUDO
+FIM DO ARQUIVO: services/nexus-core/chat_service.py
+================================================================================
 ```
-````
 
 O conteúdo é lido do worktree, não de uma versão remota. Assim, mudanças locais
 podem ser estudadas. O manifesto precisa registrar:
@@ -441,9 +447,9 @@ podem ser estudadas. O manifesto precisa registrar:
 Um snapshot `dirty` nunca será apresentado apenas pelo hash do commit. O título e
 o manifesto devem indicar que ele inclui alterações locais.
 
-Arquivos grandes serão divididos antes de alcançar os limites de segurança
-definidos na seção 3. A divisão preserva o cabeçalho do caminho e não corta um
-arquivo sem registrar a continuação.
+Dossiês grandes serão divididos antes de alcançar os limites de segurança
+definidos na seção 3. A divisão ocorre somente entre registros completos; um
+arquivo individual que exceda o limite falha o build em vez de ser cortado.
 
 ## 15. Pipeline do comando
 

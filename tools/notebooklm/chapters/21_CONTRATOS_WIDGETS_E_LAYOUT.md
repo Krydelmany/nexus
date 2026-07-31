@@ -10,7 +10,7 @@ O Nexus troca `Widget` e `DeviceLayout` entre TypeScript e Python, valida a fron
 
 ## Por que isso existe
 
-O contrato impede formatos divergentes. Tipagem estática ajuda o editor, mas **TypedDict não valida dados em runtime**: a fronteira HTTP/LLM ainda precisa de `validate_widget`.
+O contrato reduz formatos divergentes durante o desenvolvimento, mas não garante sozinho que produtores Python e consumidores TypeScript permaneçam idênticos. Tipagem estática ajuda o editor, mas **TypedDict não valida dados em runtime**: a fronteira HTTP/LLM ainda precisa de `validate_widget`.
 
 ## Onde aparece no Nexus
 
@@ -18,7 +18,9 @@ O contrato impede formatos divergentes. Tipagem estática ajuda o editor, mas **
 
 ## Entrada → processamento → saída
 
-Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend chama `validate_widget`, usa `build_occupied_grid` e `find_free_slot` para buscar espaço, `check_collision` para rejeitar sobreposição e `normalize_widget_positions` antes de operar. `apply_layout_operation` devolve um novo layout. O frontend recebe `ConfigUpdatePayload` e renderiza a união `Widget`.
+Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend chama `validate_widget`, usa `build_occupied_grid` e `find_free_slot` para buscar espaço, `check_collision` para rejeitar sobreposição e `normalize_widget_positions` antes de operar. `apply_layout_operation` devolve um novo layout. O frontend recebe um objeto com `layout` e renderiza a união `Widget`.
+
+Existe uma divergência atual: `packages/shared-types/src/index.ts:ConfigUpdatePayload` exige `version: string` e `layout: DeviceLayout`, mas `services/nexus-core/socket_handlers.py` e `services/nexus-core/api_routes.py` emitem `config_update` como `{'layout': themed}`, sem `version`. O fluxo funciona porque os hooks usam `payload.layout`, porém o tipo declarado e o payload real não coincidem completamente. Essa é uma inconsistência **IMPLEMENTADA e observada no código**, não uma garantia de paridade.
 
 ## Arquivos e símbolos responsáveis
 
@@ -29,6 +31,8 @@ Um plugin retorna `PluginResult` com `widget`/`widgets` ou `status`. O backend c
 | `services/nexus-core/widget_models.py` | `validate_widget` | code | PASS |
 | `services/nexus-core/layout_grid.py` | `compact_layout` | code | PASS |
 | `services/nexus-core/layout_ops.py` | `apply_layout_operation` | code | PASS |
+| `services/nexus-core/socket_handlers.py` | `register_socket_handlers` | code | PASS |
+| `services/nexus-core/api_routes.py` | `_apply_layout` | code | PASS |
 
 ## Chamado por / chama
 
@@ -44,11 +48,11 @@ Widgets levam posição, `size`, `_source_plugin` e `_style`. `apply_layout_oper
 
 ## Fronteiras de confiança
 
-LLM, HTTP e Socket.IO podem enviar dicionários arbitrários. `TypedDict` só documenta; `validate_widget`, limites da grade, Registry de comandos e handlers são verificações executáveis. HTML e ações de host exigem outras fronteiras.
+LLM, HTTP e Socket.IO podem enviar dicionários arbitrários. `TypedDict` e interfaces TypeScript só documentam; não comparam automaticamente as duas linguagens nem validam o tráfego. `validate_widget`, limites da grade, Registry de comandos e handlers são verificações executáveis. HTML e ações de host exigem outras fronteiras.
 
 ## Como modificar com segurança
 
-Ao criar campo/tipo, altere TypeScript, espelho Python, `validate_widget`, renderizadores e testes. Mantenha `WIDGET_SIZE_DIMENSIONS` coerente com `SIZE_DIMENSIONS` e não transforme `apply_layout_operation` em persistência implícita.
+Ao criar campo/tipo, altere TypeScript, espelho Python, produtores de payload, consumidores, `validate_widget`, renderizadores e testes. Para corrigir `ConfigUpdatePayload`, escolha explicitamente entre enviar `version` em todo `config_update` ou removê-la/torná-la opcional no contrato, e teste produtor e consumidor juntos. Mantenha `WIDGET_SIZE_DIMENSIONS` coerente com `SIZE_DIMENSIONS` e não transforme `apply_layout_operation` em persistência implícita.
 
 ## Como provar que funciona
 
@@ -56,7 +60,7 @@ Execute testes de `widget_models`, `layout_grid` e `layout_ops` com widget váli
 
 ## Limitações e partes não verificadas
 
-Os espelhos TS/Python são manuais e podem divergir. `TypedDict` não protege produção sozinho; `GRID_GEOMETRY` não prova a aparência em telas reais: **NÃO VERIFICADO EM RUNTIME**.
+Os espelhos TS/Python são manuais e podem divergir. Neste snapshot, `ConfigUpdatePayload.version` já diverge dos broadcasts `config_update`. `TypedDict` não protege produção sozinho; `GRID_GEOMETRY` não prova a aparência em telas reais: **NÃO VERIFICADO EM RUNTIME**.
 
 ## Perguntas de revisão
 
@@ -64,3 +68,4 @@ Os espelhos TS/Python são manuais e podem divergir. `TypedDict` não protege pr
 2. Onde `Widget` vira pixels no device?
 3. Que operação compacta lacunas sem persistir?
 4. O que deve mudar junto com um novo `WidgetType`?
+5. Qual campo declarado em `ConfigUpdatePayload` não aparece no broadcast atual?

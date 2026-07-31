@@ -4,7 +4,7 @@
 
 **Goal:** Gerar os cinco dossiês de código do Nexus como texto simples recuperável pelo NotebookLM, mantendo rastreabilidade e os gates existentes.
 
-**Architecture:** Capítulos didáticos continuam em Markdown. `render_dossier` passa a serializar conteúdo literal entre marcadores textuais, enquanto configuração, divisão e catálogo passam a aceitar `.txt` para dossiês e a preservar a extensão ao particionar.
+**Architecture:** Capítulos didáticos continuam em Markdown. `render_dossier` passa a serializar cada linha do código como `Lnnnnnn | conteúdo` entre marcadores textuais, enquanto configuração, divisão e catálogo passam a aceitar `.txt` para dossiês, preservar a extensão e particionar somente entre arquivos completos.
 
 **Tech Stack:** Python 3.10+, pytest, JSON, PowerShell, npm workspaces.
 
@@ -41,7 +41,7 @@ assert "ARQUIVO: services/nexus-core/main.py" in rendered.content
 assert "INICIO DO CONTEUDO" in rendered.content
 assert "FIM DO ARQUIVO: services/nexus-core/main.py" in rendered.content
 assert "```python" not in rendered.content
-assert source_text in rendered.content
+assert "L000001 | from fastapi import FastAPI" in rendered.content
 ```
 
 - [ ] **Step 2: Write failing config and split tests**
@@ -52,6 +52,9 @@ Require `.md` chapters, `.txt` dossiers, rejection of other suffixes, and:
 parts = split_source(source, max_words=20, max_bytes=10_000)
 assert all(part.name.endswith(".txt") for part in parts)
 ```
+
+Também exija que um dossiê com dois registros só possa ser dividido no marcador
+anterior a `ARQUIVO:`; nenhum chunk pode conter apenas parte de um arquivo.
 
 - [ ] **Step 3: Run RED tests**
 
@@ -65,9 +68,9 @@ Expected: failures caused by Markdown fences, `.txt` rejection, or `.md` part na
 
 - [ ] **Step 4: Implement minimal renderer and suffix handling**
 
-Replace adaptive fences with deterministic text markers. Preserve line endings and
-add a newline only when the source lacks one. Derive split names with
-`Path(source.name).suffix` and `Path(source.name).stem`.
+Replace adaptive fences with deterministic text markers and numbered source lines.
+Preserve the text after `Lnnnnnn | ` and derive split names from the logical
+suffix. Treat every complete `ARQUIVO` record as the minimum divisible unit.
 
 - [ ] **Step 5: Rename the five logical dossier outputs**
 

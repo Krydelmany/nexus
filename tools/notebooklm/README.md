@@ -1,6 +1,6 @@
 # Pacote de estudo do Nexus para NotebookLM
 
-Este diretório contém um gerador local, determinístico e auditável. Ele cria as fontes Markdown que o operador pode enviar manualmente ao NotebookLM; não abre navegador, não autentica em conta pessoal e não faz upload automático.
+Este diretório contém um gerador local, determinístico e auditável. Ele cria capítulos Markdown e dossiês de código TXT que o operador pode enviar manualmente ao NotebookLM; não abre navegador, não autentica em conta pessoal e não faz upload automático.
 
 ## Pré-requisitos
 
@@ -74,12 +74,14 @@ O notebook único deve se chamar **Nexus — Código e Arquitetura**. Para subst
 2. Abra `current/reports/RESUMO.md` e confirme todos os itens acima.
 3. Abra o notebook pessoal **Nexus — Código e Arquitetura**.
 4. Remova todas as fontes do pacote anterior.
-5. Envie todos, e somente, os arquivos `.md` de `current/upload/`.
+5. Envie todos, e somente, os arquivos `.md` e `.txt` de `current/upload/`.
 6. Reaplique os labels pela faixa numérica do nome da fonte.
 7. Selecione o modo **Learning Guide** e saída em PT-BR.
 8. Cole a instrução personalizada abaixo.
 9. Pergunte: “Qual commit e estado de verificação este notebook representa?”.
 10. Compare a resposta com `RESUMO.md` e execute a auditoria de 40 perguntas.
+
+Os cinco arquivos `80_...txt` contêm o código em texto simples com caminho e linhas numeradas. Esse formato é intencional: a auditoria manual de 2026-07-31 mostrou que o visualizador do NotebookLM encontrava código dentro de cercas Markdown, mas o chat omitia esses blocos; o mesmo conteúdo em linhas de texto foi recuperado e citado. Não converta os dossiês novamente para blocos cercados.
 
 Labels aprovados:
 
@@ -117,6 +119,7 @@ Instrução personalizada:
 - **`WORKTREE_CHANGED_DURING_BUILD`:** interrompa editores/processos que alteram arquivos, confirme `git status --short` e repita sobre um snapshot estável.
 - **Símbolo, evidência ou conflito inconsistente:** confira caminho e declaração reais; ajuste capítulo/configuração na fonte, reexecute o gate e renove apenas os reviews afetados.
 - **Fonte ausente, catálogo ou limite excedido:** confira `source_names`, partições, quantidade, palavras e bytes. Não remova conteúdo ou aumente limites sem revisar o contrato.
+- **Chat afirma que um símbolo não consta, mas o visualizador o encontra:** confirme que a fonte atual termina em `.txt`, selecione somente o dossiê do subsistema e mencione nome da fonte, caminho e símbolo. Se o arquivo ainda for um dossiê `.md` antigo, substitua o pacote inteiro; não misture snapshots.
 - **Scanner de segurança bloqueou upload/relatório:** examine somente a categoria e o arquivo informados; remova o dado sensível na origem. Nunca imprima nem copie o valor secreto para logs ou relatórios.
 - **Falha de publicação/arquivo:** confira permissões, symlinks/reparse points e se o destino está fora do repositório; use o candidato preservado em `failed/` apenas para diagnóstico, nunca para upload.
 - **Python ou npm não encontrado:** execute `Get-Command python,npm`, corrija o `PATH` da sessão e mantenha o script npm especificado; não substitua silenciosamente o runtime por outro comando.

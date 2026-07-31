@@ -1,7 +1,7 @@
 {
   "chapters": {
     "00": {
-      "fingerprint": "4564b06bbdf9217051ff1ad230ea0978f7977694bf0774a4f998915bc013f35e"
+      "fingerprint": "f5afc0025928493691c211bfc47e0836fc79cd272c4b1e1fb71c8b2686634b36"
     },
     "01": {
       "fingerprint": "5711c62dcacdfe007dbfab52d50c725e9e572192a4fac5ba61a16aad4f0e414c"
@@ -16,10 +16,10 @@
       "fingerprint": "381b1fc44bb4f9989d5ba719c00623f97bf24cbb33d231781549713e8217cb2a"
     },
     "20": {
-      "fingerprint": "fd26b7d0521fec29ce7a8a75566f7a72378af3d8b2e82188d282af0819448607"
+      "fingerprint": "b3f234011f83112f1726437a44b298489038cdd96bb6bca41a8bd633a07d4584"
     },
     "21": {
-      "fingerprint": "e35c03cc8ad140d42022f6f750e9c155214aeb537ca9c4d03f7b407ad7eea8ac"
+      "fingerprint": "63416a4ec4317e0c42a9d9b9703ca86a1263ade7e3c0a645459f66ff0ea7fd6e"
     },
     "22": {
       "fingerprint": "83ae06dd4e780ae190d40667acaa4c161f3f16fafa07d2ade744d459c65862f6"
@@ -52,7 +52,7 @@
       "fingerprint": "fa98b30c0c2af8638f12c276012b522a3ecadbad6fbb316f54538be330fa2902"
     },
     "99": {
-      "fingerprint": "e866d3caa3392da922a70d4ed90538cbe08701e8f1256dd5824439c873e108fc"
+      "fingerprint": "c95d5322ebb3712d4f9ac53f67c5359201af23af5d5fd2503fe0db92219da1dc"
     }
   },
   "version": 1

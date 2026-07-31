@@ -60,16 +60,20 @@ LINGUAGEM: typescript
 SUBSISTEMA: frontend/desktop-and-contracts
 SNAPSHOT: worktree atual
 INICIO DO CONTEUDO
-<conteúdo literal UTF-8>
+L000001 | export interface ConfigUpdatePayload {
+L000002 |     version: string
+L000003 |     layout: DeviceLayout
+L000004 | }
 FIM DO CONTEUDO
 FIM DO ARQUIVO: packages/shared-types/src/index.ts
 ================================================================================
 ```
 
 Os marcadores ficam em português sem acentos nos identificadores estruturais e
-incluem o caminho completo antes e depois do conteúdo. Isso melhora busca por
-caminho/símbolo, preserva o código literalmente e permite validar que nenhum
-arquivo foi cortado.
+incluem o caminho completo antes e depois do conteúdo. Cada linha original recebe
+somente o prefixo determinístico `Lnnnnnn | `; o texto depois do separador permanece
+inalterado. Isso melhora a busca por caminho/símbolo, impede que crases do próprio
+código iniciem uma cerca Markdown e permite citar uma linha sem ambiguidade.
 
 Não será adicionada dependência Repomix: o gerador atual já possui inventário,
 allowlist, denylist, hashes, divisão e publicação atômica. Apenas o formato de
@@ -83,7 +87,9 @@ serialização muda para o equivalente plain-text.
 - partes geradas mantêm a extensão lógica original.
 - nenhum dossiê `.txt` pode conter cercas Markdown geradas pelo empacotador.
 - cada registro classificado aparece exatamente uma vez, com marcadores de início
-  e fim e conteúdo literal.
+  e fim e conteúdo integral numerado.
+- se um dossiê exceder o limite, a divisão ocorre somente entre registros de
+  arquivos completos; um arquivo individual acima do limite interrompe o build.
 - o catálogo físico continua limitado a 45 fontes.
 - segurança, UTF-8, hashes, freshness e publicação continuam sendo gates.
 
