@@ -1,0 +1,408 @@
+# Nexus — Arquitetura Técnica
+
+> Fonte de referência para entender **como as partes do Nexus se conectam**.
+> Este documento descreve fluxos, responsabilidades e invariantes arquiteturais.
+> Para contratos exatos de tipos, endpoints e funções, o código é a fonte final.
+>
+> Última reorganização: 2026-08-07.
+
+---
+
+## 1. Visão geral
+
+O Nexus é uma interface IoT reconfigurável por linguagem natural. Um app desktop recebe a intenção do usuário, o backend Python usa um LLM para escolher operações/plugins, o layout resultante é persistido e distribuído em tempo real para um Raspberry Pi com touchscreen.
+
+As responsabilidades principais são separadas assim:
+
+| Camada | Responsabilidade | Localização |
+|---|---|---|
+| Device | Renderizar o layout no Raspberry Pi e capturar interações touch | `apps/device` |
+| Desktop | Chat, configuração, aprovação, galeria, perfis e métricas | `apps/desktop` |
+| Contratos compartilhados | Tipos e geometria usados pelos frontends | `packages/shared-types` |
+| Backend | Orquestração, plugins, persistência, runtime e segurança | `services/nexus-core` |
+| LLM | Interpretar intenção e produzir tool calls/briefings | `services/nexus-core/llm.py` + `prompts/` |
+
+Para a visão de produto/TCC e inventário funcional, ver [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md).
+
+---
+
+## 2. Estrutura lógica do backend
+
+Os arquivos centrais do backend têm responsabilidades distintas:
+
+| Arquivo / área | Papel |
+|---|---|
+| `main.py` | Inicialização FastAPI + Socket.IO, registro dos plugins e runtime |
+| `nexus_context.py` | Estado compartilhado do processo (`NexusContext`) |
+| `api_routes.py` | Superfície REST |
+| `socket_handlers.py` | Eventos Socket.IO e ações vindas do device |
+| `chat_service.py` | Orquestração da requisição de chat até a operação de layout |
+| `llm.py` | Integração com Gemini e schemas/meta-tools |
+| `prompts/` | Construção dos prompts do orquestrador e do gerador HTML |
+| `layout_ops.py` | Operações de alto nível sobre o layout |
+| `layout_grid.py` | Algoritmos puros de posicionamento/colisão/compactação |
+| `layout_store.py` | Persistência atômica e histórico do layout |
+| `widget_models.py` | Contratos/validação de widgets no backend |
+| `command_registry.py` | Registro de comandos reais que botões podem disparar |
+| `risk.py` | Classificação de risco e política de auto-approve |
+| `metrics.py` | Telemetria em JSON Lines |
+| `plugins/` | Capacidades extensíveis do Nexus |
+
+Segurança não é duplicada aqui. Threat model, sandbox, autenticação e tiers de confiança ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md) e, para o `ai_dynamic`, em [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md).
+
+---
+
+## 3. Fluxo principal: chat → layout → device
+
+O caminho normal de uma solicitação feita pelo desktop é:
+
+```text
+Desktop
+  POST /api/chat ou /api/chat/stream
+        ↓
+chat_service.py
+  monta contexto atual + perfil
+        ↓
+llm.py / prompts/
+  LLM retorna texto e/ou tool call
+        ↓
+plugin.execute(...) ou operação de layout
+        ↓
+layout_ops.py
+  valida/aplica a mudança em memória
+        ↓
+risk.py
+  determina auto_approve / revisão humana
+        ↓
+/api/update_config quando aprovado
+        ↓
+layout_store.py
+  persiste layout
+        ↓
+Socket.IO config_update
+        ↓
+Device + Desktop recebem o novo layout
+```
+
+Pontos importantes:
+
+- o LLM **não é a camada de persistência**;
+- plugins geram dados/capacidades, enquanto `layout_ops.py` centraliza mutações estruturais do layout;
+- mudanças de maior risco podem exigir aprovação antes de serem persistidas;
+- o device recebe o layout vigente por `config_update`, inclusive após reconexão.
+
+---
+
+## 4. Geração em dois estágios para HTML
+
+O Nexus separa decisão e geração visual para evitar inflar o prompt principal.
+
+### Estágio 1 — orquestrador
+
+`build_full_prompt()` reúne identidade, regras centrais e contextos dinâmicos. O modelo decide **o que fazer** e produz tool calls/briefings.
+
+Quando uma operação precisa de HTML, o orquestrador não escreve o documento HTML completo. Ele produz um briefing (`brief`, `change_brief` ou `skin_brief`).
+
+### Estágio 2 — gerador HTML
+
+`chat_service._expand_html_briefs` chama `llm.generate_widget_html()` com o prompt dedicado de geração. O HTML gerado é então reinserido nos argumentos antes da execução normal da operação/plugin.
+
+Isso mantém responsabilidades separadas:
+
+```text
+intenção do usuário
+      ↓
+orquestrador
+  "qual operação?"
+      ↓
+briefing visual
+      ↓
+gerador HTML
+  "como renderizar?"
+      ↓
+validação / sandbox / operação existente
+```
+
+`NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
+
+Mudanças de conteúdo dos prompts devem atualizar `PROMPT_VERSION`. O fluxo de avaliação está documentado em [`DEVELOPMENT.md`](DEVELOPMENT.md).
+
+---
+
+## 5. Sistema de plugins
+
+Plugins implementam capacidades do Nexus e derivam de `BasePlugin`.
+
+O contrato essencial inclui:
+
+- `namespace`: identificador do plugin;
+- `get_tool_schema()`: schema de criação exposto ao LLM, quando aplicável;
+- `execute(action, args)`: execução de uma ação;
+- `widget_type`: tipo de widget principal, quando houver;
+- `is_singleton`: se apenas uma instância pode existir;
+- `get_widget_sizes()`: tamanhos suportados;
+- `get_actions()`: comandos de controle que entram no Command Registry.
+
+Duas extensões são detectadas por convenção:
+
+- `on_tick(widget)` para atualização periódica;
+- `attach_runtime(ctx, sio)` para plugins que precisam acessar runtime/contexto/broadcast.
+
+Plugins são registrados em `plugins/__init__.py`. `WIDGET_TYPE_TO_PLUGIN` e `SINGLETON_NAMESPACES` são derivados no startup por `register_plugins()`; não devem ser mantidos manualmente como listas paralelas.
+
+O inventário de plugins existentes fica em [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md), evitando duplicar uma lista que muda com frequência.
+
+---
+
+## 6. Command Registry
+
+`command_registry.py` é a fonte central dos comandos que um botão/deck pode disparar.
+
+A distinção importante é:
+
+- **tools de criação**: expostas ao LLM por `get_tool_schema()`;
+- **ações de controle**: declaradas em `get_actions()` e agregadas no Command Registry.
+
+O registro é consumido pelo prompt, pelo plugin de controles e pelas validações de widgets dinâmicos. Isso impede que o LLM invente comandos `namespace.action` inexistentes.
+
+Ações `global` podem ser usadas diretamente em decks. Ações `instance` dependem de uma instância específica de widget e não são equivalentes a comandos globais.
+
+---
+
+## 7. Runtime e tick loop
+
+`runtime.py` mantém o ciclo periódico do backend. A cada tick, o runtime percorre widgets que possuem um plugin responsável e chama `on_tick()` quando disponível.
+
+Fluxo conceitual:
+
+```text
+layout atual
+   ↓
+resolve plugin por _source_plugin ou tipo
+   ↓
+plugin.on_tick(widget)
+   ↓
+estado mudou?
+   ├─ não → nenhuma transmissão
+   └─ sim → config_update para os clientes
+```
+
+Chamadas de plugin no tick são isoladas com timeout para impedir que uma integração lenta bloqueie indefinidamente o ciclo.
+
+---
+
+## 8. Ações vindas do device
+
+Interações no Raspberry Pi usam `button_press` via Socket.IO:
+
+```text
+touch no device
+   ↓
+button_press { command, args, source? }
+   ↓
+socket_handlers.py
+   ↓
+Command Registry / plugin responsável
+   ↓
+plugin.execute(...)
+   ↓
+widget_update, feedback global ou erro
+```
+
+Atualizações de widget podem gerar novo `config_update`. Ações globais sem widget usam `action_feedback` para devolver resultado ao cliente que iniciou a ação.
+
+---
+
+## 9. Layout e geometria
+
+A tela física do device é o canvas canônico de **800×480**.
+
+A geometria compartilhada do frontend deve partir de `GRID_GEOMETRY`, `SIZE_HEIGHT` e `calcWidgetWidth` em `packages/shared-types/src/index.ts`. O backend possui os valores necessários para informar o prompt de layout; mudanças de geometria precisam manter esses dois lados coerentes.
+
+Características atuais:
+
+- quatro linhas fixas no grid;
+- sem expansão/scroll normal do layout do device;
+- widgets são posicionados por coluna/linha e tamanho;
+- `GridFullError` representa uma tentativa de inserir algo que não cabe;
+- `compact_layout()` implementa a "gravidade" após operações que deixam lacunas.
+
+A compactação ocorre em operações estruturais como remoção, mudança de colunas ou redimensionamento. Movimentações puras e swaps preservam a intenção posicional do usuário.
+
+---
+
+## 10. Contratos compartilhados
+
+`packages/shared-types/src/index.ts` é a referência de tipos compartilhados entre os frontends, incluindo:
+
+- `WidgetType` e widgets concretos;
+- `WidgetSize`;
+- `DeviceLayout`;
+- payloads de ação/configuração;
+- geometria do device.
+
+O backend espelha os contratos necessários em `widget_models.py` e nas validações de layout. Quando um contrato frontend↔backend muda, os dois lados devem ser revisados juntos.
+
+Não mantenha cópias completas das interfaces TypeScript neste documento: os tipos reais mudam mais rápido que a explicação arquitetural.
+
+---
+
+## 11. Persistência e estado
+
+O Nexus mantém diferentes estados locais com responsabilidades separadas:
+
+| Estado | Responsável | Persistência típica |
+|---|---|---|
+| Layout | `layout_store.py` | `layout.json` + histórico |
+| Perfis | `user_profile_store.py` | `user_profile.json` |
+| Skins | `skins_store.py` | `skins.json` |
+| Ações Tier 2 | `system_actions_store.py` | `system_actions.json` |
+| Métricas | `metrics.py` | `logs/metrics.jsonl` |
+
+Arquivos de estado local/configuração sensível são ignorados pelo Git e não devem ser tratados como fonte de verdade do repositório.
+
+### Reconexão
+
+Ao registrar um novo cliente (`device` ou `desktop`), o backend envia o layout atual imediatamente. A persistência existe para que reiniciar o processo não signifique reconstruir o painel manualmente.
+
+---
+
+## 12. Perfis de usuário
+
+O perfil ativo é persistido pelo backend e incorporado ao contexto do LLM para novas solicitações.
+
+Troca de perfil:
+
+```text
+POST /api/user_profile/active
+       ↓
+user_profile_store.set_active()
+       ↓
+user_profile_changed
+       ↓
+próximas chamadas ao LLM usam o novo perfil
+```
+
+Widgets já existentes não são necessariamente regenerados apenas porque o perfil mudou. O tema derivado do perfil é tratado separadamente por `profile_theme.py`/`profile_events.py`.
+
+A descrição dos perfis demonstrativos e sua função no TCC fica em [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md).
+
+---
+
+## 13. Skins HTML
+
+`media_player` e `system_monitor` podem receber `_skin_html` para trocar a apresentação sem substituir a lógica do widget.
+
+Dados reais chegam ao HTML via `postMessage`. A biblioteca de skins é persistida por `skins_store.py`, e o LLM pode solicitar aplicação/remoção por operações de layout.
+
+A arquitetura mantém **estado/lógica do widget** separado de **tema visual HTML**, permitindo skins reaproveitáveis.
+
+---
+
+## 14. Frontend
+
+### Device
+
+O device é responsável por:
+
+- receber `config_update`;
+- renderizar o grid no palco 800×480;
+- renderizar o componente correspondente a cada widget;
+- enviar interações via Socket.IO;
+- apresentar feedback de ações.
+
+`useDeviceController.ts` concentra conexão/estado/dispatch do device. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
+
+### Desktop
+
+O desktop separa responsabilidades em hooks menores:
+
+- `useDesktopController.ts`: composição/orquestração;
+- `useSocketConnection.ts`: lifecycle da conexão;
+- `useChatService.ts`: chat, LLM e ações pendentes;
+- `useUserProfile.ts`: perfis.
+
+O desktop também contém galeria de widgets, previews, aprovação de conteúdo dinâmico, skins e métricas.
+
+O `SERVER_URL` é configurável por `VITE_BACKEND_URL`, com fallback local.
+
+---
+
+## 15. Superfície REST
+
+A definição exata vive em `services/nexus-core/api_routes.py`. Os grupos principais atualmente são:
+
+- chat síncrono e streaming (`/api/chat`, `/api/chat/stream`);
+- aplicação/consulta/histórico/rollback de layout;
+- quick actions e remoção direta de widget;
+- seleção de modelo;
+- perfis e preview de tema;
+- skins;
+- catálogo de apps quando suportado;
+- métricas/telemetria.
+
+Ao documentar ou consumir um payload específico, confirme o schema no código/Pydantic em vez de copiar exemplos antigos deste arquivo.
+
+---
+
+## 16. Eventos Socket.IO
+
+Os eventos centrais são definidos em `socket_handlers.py` e nos pontos de broadcast do backend. Os principais papéis são:
+
+| Evento | Papel |
+|---|---|
+| `register` | Identificar o cliente e receber estado inicial |
+| `config_update` | Distribuir layout/tema atualizados |
+| `button_press` | Enviar uma interação do device ao backend |
+| `action_feedback` | Resultado de uma ação global |
+| `widget_pending` | Sinalizar operação assíncrona em andamento |
+| `widget_pending_clear` | Limpar o estado pendente |
+| `user_profile_changed` | Propagar troca de perfil |
+
+Para payloads exatos, consulte o código e os tipos compartilhados.
+
+---
+
+## 17. Métricas e observabilidade
+
+`metrics.py` registra eventos JSON Lines sem ficar no caminho crítico da aplicação. Entre os eventos usados pelo sistema estão chamadas ao LLM, geração HTML, ações do usuário, ciclos de tick, saúde de APIs e mudanças de layout.
+
+A observabilidade serve para:
+
+- medir latência do LLM e dos plugins;
+- acompanhar tokens de entrada/saída;
+- comparar versões de prompt;
+- detectar plugins lentos;
+- produzir dados para avaliação do TCC.
+
+Ferramentas relacionadas:
+
+- `MetricsPanel.tsx`: dashboard no desktop;
+- `scripts/analyze_metrics.py`: análise por CLI;
+- `scripts/eval_prompt.py`: regressão de comportamento do prompt com LLM real.
+
+Nunca registre senhas, tokens ou outras credenciais nas métricas.
+
+---
+
+## 18. Limites de plataforma
+
+O plugin `media` depende das APIs de mídia do Windows (SMTC/WinRT) e de controle de volume. É esperado que ele não carregue como uma capacidade equivalente em Linux/Raspberry Pi.
+
+O isolamento e os limites de confiança de ações de sistema não devem ser inferidos apenas a partir desta diferença de plataforma; ver [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
+
+---
+
+## 19. Regra de manutenção
+
+Este documento deve explicar **relações e decisões arquiteturais**, não repetir o conteúdo de cada arquivo.
+
+Ao alterar o projeto:
+
+1. se mudou um contrato, atualize primeiro o código/tipos que são fonte de verdade;
+2. se mudou um fluxo ou responsabilidade entre módulos, atualize este documento;
+3. se mudou segurança, atualize `SECURITY_TIERS.md`/`DESIGN_AI_DYNAMIC.md`;
+4. se mudou setup, testes ou procedimento de desenvolvimento, atualize `DEVELOPMENT.md`;
+5. se mudou o que o produto/TCC é ou demonstra, atualize `TCC_OVERVIEW.md`.
+
+Esse particionamento evita que `AGENTS.md` e `CLAUDE.md` voltem a virar manuais completos carregados em toda sessão de IA.
