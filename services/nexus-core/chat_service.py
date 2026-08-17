@@ -1,11 +1,13 @@
 import copy
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 import json
 from llm import get_action_from_history, stream_llm_response
 from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget, GridFullError
+from layout_grid import SIZE_DIMENSIONS, get_widget_size
 from nexus_context import NexusContext
 from metrics import log_event
 from llm_trace import write_trace
@@ -78,6 +80,7 @@ def _record_llm_call(
     user_profile_id: str | None,
     widget_count: int,
     model: str | None = None,
+    tools_sent: list[str] | None = None,
 ) -> None:
     """
     Ponto ÚNICO de telemetria do pipeline LLM: trace legível (`llm_trace`) +
@@ -122,6 +125,8 @@ def _record_llm_call(
         widget_count=widget_count,
         model=model,
         prompt_version=PROMPT_VERSION,
+        tool_count=len(tools_sent or []),
+        tools_sent=tools_sent or [],
     )
 
 
@@ -135,6 +140,202 @@ _HTML_BRIEF_KEYS = {
 
 # Briefings de skin que significam "voltar ao tema nativo" (sem gerar nada).
 _SKIN_REMOVE_WORDS = {'remover', 'remove', 'nativo', 'padrão', 'padrao'}
+
+# Resize puramente geométrico para cima não deve disparar uma segunda chamada de LLM.
+# Reduções sem variante e mudanças semânticas, porém, precisam de recomposição. A
+# classificação é conservadora para preservar HTML/estado sempre que isso for seguro.
+_RESIZE_SIGNAL_RE = re.compile(
+    r'\b(?:tela cheia|fullscreen|todo o espaco|toda a tela|ocupe?\w*|preench\w*|'
+    r'aument\w*|expand\w*|maior|maximiz\w*|reduz\w*|diminu\w*|menor|compact\w*|'
+    r'[1-4]\s*[x×]\s*[1-4])\b'
+)
+_NON_GEOMETRY_CHANGE_RE = re.compile(
+    r'\b(?:cor|cores|tema|claro|escuro|fonte|texto|conteudo|botao|botoes|campo|campos|'
+    r'item|itens|modulo|modulos|secao|secoes|dado|dados|visual|estilo|interacao|'
+    r'funcao|funcionalidade|adic\w*|remov\w*|reorganiz\w*|redistribu\w*|detalh\w*|'
+    r'exempl\w*|complet\w*|simplific\w*|resum\w*|tutorial|passo a passo)\b'
+)
+# No texto cru, "remova" pode autorizar a retirada de OUTRO widget como pré-requisito
+# de fullscreen. O briefing do update continua tratando remoções internas como semânticas.
+_SEMANTIC_RESIZE_REQUEST_RE = re.compile(
+    r'\b(?:cor|cores|tema|claro|escuro|fonte|texto|conteudo|botao|botoes|campo|campos|'
+    r'item|itens|modulo|modulos|secao|secoes|dado|dados|visual|estilo|interacao|'
+    r'funcao|funcionalidade|adic\w*|reorganiz\w*|redistribu\w*|detalh\w*|'
+    r'exempl\w*|complet\w*|simplific\w*|resum\w*|tutorial|passo a passo)\b'
+)
+_EXACT_RESIZE_RE = re.compile(
+    r'(?:\b(?:so|somente|apenas)\b.{0,48}\b(?:redimension\w*|tamanho|aument\w*|'
+    r'diminu\w*|reduz\w*)\b|\bsem (?:mudar|alterar|mexer)\b.{0,36}\b(?:visual|'
+    r'conteudo|design|html|widget)\b|\bmant(?:em|enha)\b.{0,24}\b(?:igual|exatamente|'
+    r'o mesmo)\b)'
+)
+
+
+def _fold_text(value: str) -> str:
+    normalized = unicodedata.normalize('NFKD', value.casefold())
+    return ''.join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _is_geometry_only_request(user_prompt: str | None) -> bool:
+    """Reconhece pedidos conservadores de tamanho/ocupação, sem mudança semântica."""
+    text = _fold_text((user_prompt or '').strip())
+    return bool(
+        text
+        and _RESIZE_SIGNAL_RE.search(text)
+        and not _NON_GEOMETRY_CHANGE_RE.search(text)
+    )
+
+
+def _has_semantic_change_request(user_prompt: str | None) -> bool:
+    """Sinais explícitos de que o usuário quer mudar mais que a geometria."""
+    return bool(_SEMANTIC_RESIZE_REQUEST_RE.search(_fold_text((user_prompt or '').strip())))
+
+
+def _requests_exact_resize(user_prompt: str | None) -> bool:
+    """Usuário pediu explicitamente para preservar o documento e só mudar a caixa."""
+    return bool(_EXACT_RESIZE_RE.search(_fold_text((user_prompt or '').strip())))
+
+
+def _planned_resize_sizes(fc_list: list[dict]) -> dict[str, str]:
+    """Tamanho final planejado por widget no mesmo turno."""
+    return {
+        widget_id: size
+        for fc in fc_list
+        if fc.get('plugin') == 'layout'
+        and fc.get('action') == 'reorder_widget'
+        and (size := fc.get('args', {}).get('size')) in SIZE_DIMENSIONS
+        and (widget_id := fc.get('args', {}).get('widget_id'))
+    }
+
+
+def _is_constrained_resize(current_size: str, target_size: str) -> bool:
+    """Redução de área ou troca de proporção sem ganho de área exige recomposição."""
+    current_dims = SIZE_DIMENSIONS.get(current_size)
+    target_dims = SIZE_DIMENSIONS.get(target_size)
+    if not current_dims or not target_dims or current_dims == target_dims:
+        return False
+    current_area = current_dims[0] * current_dims[1]
+    target_area = target_dims[0] * target_dims[1]
+    return target_area <= current_area
+
+
+def _adaptive_resize_targets(
+    fc_list: list[dict],
+    layout: dict | None,
+    user_prompt: str | None,
+) -> set[str]:
+    """HTMLs que precisam de uma variante nova para caber no tamanho final."""
+    if _requests_exact_resize(user_prompt):
+        return set()
+    widgets_by_id = {
+        widget.get('id'): widget
+        for widget in (layout or {}).get('widgets', [])
+        if isinstance(widget, dict) and widget.get('id')
+    }
+    semantic_resize = _has_semantic_change_request(user_prompt)
+    targets: set[str] = set()
+    for widget_id, target_size in _planned_resize_sizes(fc_list).items():
+        widget = widgets_by_id.get(widget_id)
+        if not widget or widget.get('type') != 'html':
+            continue
+        current_size = get_widget_size(widget)
+        variants = widget.get('_html_variants')
+        has_cached_target = (
+            isinstance(variants, dict)
+            and isinstance(variants.get(target_size), str)
+            and bool(variants[target_size].strip())
+        )
+        if semantic_resize or (
+            _is_constrained_resize(current_size, target_size) and not has_cached_target
+        ):
+            targets.add(widget_id)
+    return targets
+
+
+def _ensure_adaptive_html_resize_calls(
+    fc_list: list[dict],
+    layout: dict | None,
+    user_prompt: str | None,
+) -> list[dict]:
+    """Garante que a adaptação rode antes do resize semântico ou restritivo."""
+    adaptive_targets = _adaptive_resize_targets(fc_list, layout, user_prompt)
+    if not adaptive_targets:
+        return fc_list
+
+    updates_by_target = {
+        fc.get('args', {}).get('widget_id'): fc
+        for fc in fc_list
+        if fc.get('plugin') == 'layout' and fc.get('action') == 'update_html_widget'
+        and fc.get('args', {}).get('widget_id') in adaptive_targets
+    }
+
+    expanded: list[dict] = []
+    emitted_updates: set[str] = set()
+    for fc in fc_list:
+        args = fc.get('args', {})
+        widget_id = args.get('widget_id')
+        is_adaptive_update = (
+            fc.get('plugin') == 'layout'
+            and fc.get('action') == 'update_html_widget'
+            and widget_id in adaptive_targets
+        )
+        if is_adaptive_update:
+            if widget_id not in emitted_updates:
+                expanded.append(fc)
+                emitted_updates.add(widget_id)
+            continue
+
+        if (
+            fc.get('plugin') == 'layout'
+            and fc.get('action') == 'reorder_widget'
+            and widget_id in adaptive_targets
+            and widget_id not in emitted_updates
+        ):
+            target_size = args.get('size')
+            update_call = updates_by_target.get(widget_id) or {
+                'plugin': 'layout',
+                'action': 'update_html_widget',
+                'args': {
+                    'widget_id': widget_id,
+                    'size': target_size,
+                    'change_brief': (
+                        f'Adapte a composição para o tamanho {target_size}: reorganize e '
+                        'simplifique conteúdo, controles e tipografia para caber sem corte, '
+                        'scroll ou escala global ilegível. Preserve finalidade, dados, '
+                        'interações e o contrato do estado persistente.'
+                    ),
+                },
+            }
+            expanded.append(update_call)
+            emitted_updates.add(widget_id)
+        expanded.append(fc)
+    return expanded
+
+
+def _is_redundant_resize_html_call(
+    fc: dict,
+    *,
+    geometry_only_request: bool,
+    semantic_change_request: bool,
+    planned_resize_sizes: dict[str, str],
+    adaptive_resize_targets: set[str],
+) -> bool:
+    """Indica update_html que apenas duplicaria um resize já planejado."""
+    args = fc.get('args', {})
+    if (
+        fc.get('plugin') != 'layout'
+        or fc.get('action') != 'update_html_widget'
+        or args.get('html')
+        or args.get('widget_id') not in planned_resize_sizes
+        or args.get('widget_id') in adaptive_resize_targets
+    ):
+        return False
+
+    geometry_only_brief = _is_geometry_only_request(args.get('change_brief'))
+    brief = _fold_text(str(args.get('change_brief') or ''))
+    if semantic_change_request or _NON_GEOMETRY_CHANGE_RE.search(brief):
+        return False
+    return bool(geometry_only_request or geometry_only_brief)
 
 
 def _compute_columns_override(fc_list: list[dict]) -> int | None:
@@ -191,7 +392,9 @@ def _build_update_request(user_msg: str, brief: str, target: dict, size: str) ->
         f"size: {size}\n\n"
         f"HTML ATUAL DO WIDGET:\n{current_html}\n\n"
         "Regenere o HTML COMPLETO aplicando as mudanças e preservando o que não foi "
-        "pedido para mudar. Responda SOMENTE com o HTML."
+        "pedido para mudar. Preserve também o contrato existente de configuração e "
+        "estado persistente (chaves, versão e significados), para que o mesmo _config/"
+        "_state continue válido entre versões de tamanho. Responda SOMENTE com o HTML."
     )
 
 
@@ -247,10 +450,20 @@ async def _execute_function_calls(
     """
     result = _FunctionCallResult(working_layout=working_layout)
     last_new_widgets: list = []
+    failed_adaptive_updates: set[str] = set()
 
     profile = get_active_profile(ctx.user_profile_state)
     user_msg = (user_prompt or '').strip()
+    fc_list = _ensure_adaptive_html_resize_calls(fc_list, result.working_layout, user_msg)
     columns_override = _compute_columns_override(fc_list)
+    geometry_only_request = _is_geometry_only_request(user_msg)
+    semantic_change_request = _has_semantic_change_request(user_msg)
+    planned_resize_sizes = _planned_resize_sizes(fc_list)
+    adaptive_resize_targets = _adaptive_resize_targets(
+        fc_list,
+        result.working_layout,
+        user_msg,
+    )
 
     def _find_in_working(widget_id: str | None) -> dict:
         """Widget pelo id no layout que reflete o estado do turno (inclui recém-criados)."""
@@ -304,12 +517,44 @@ async def _execute_function_calls(
                         ))
                         continue
 
+            if (
+                action == 'reorder_widget'
+                and args.get('widget_id') in failed_adaptive_updates
+            ):
+                result.ops_log.append(_ops_log_entry(
+                    action,
+                    args,
+                    'skipped',
+                    summary='resize cancelado porque a adaptação HTML falhou',
+                ))
+                continue
+
             # --- Estágio 2 (layout): gera HTML/skin do briefing com o widget-alvo
             # JÁ resolvido em working_layout — tipo/size/dados corretos vão ao gerador. ---
             if action == 'update_html_widget' and not args.get('html'):
+                if _is_redundant_resize_html_call(
+                    fc_data,
+                    geometry_only_request=geometry_only_request,
+                    semantic_change_request=semantic_change_request,
+                    planned_resize_sizes=planned_resize_sizes,
+                    adaptive_resize_targets=adaptive_resize_targets,
+                ):
+                    result.ops_log.append(_ops_log_entry(
+                        action,
+                        args,
+                        'skipped',
+                        summary='regeneração HTML redundante suprimida após resize puro',
+                    ))
+                    log_event(
+                        'html_generation_skipped',
+                        reason='geometry_only_resize',
+                        widget_id=args.get('widget_id'),
+                    )
+                    continue
                 brief = (args.get('change_brief') or '').strip()
                 target = _find_in_working(args.get('widget_id'))
-                size = args.get('size') or target.get('size') or 'large'
+                planned_size = planned_resize_sizes.get(args.get('widget_id'))
+                size = args.get('size') or planned_size or target.get('size') or 'large'
                 html = await _generate_html_from_brief(
                     request=_build_update_request(user_msg, brief, target, size),
                     brief_for_examples=f"{user_msg} {brief} {target.get('_dynamic_description') or ''}",
@@ -320,9 +565,19 @@ async def _execute_function_calls(
                 if not html:
                     result.text_additions.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
                     result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de HTML falhou'))
+                    if args.get('widget_id') in adaptive_resize_targets:
+                        failed_adaptive_updates.add(args['widget_id'])
                     continue
                 args = {k: v for k, v in args.items() if k != 'change_brief'}
                 args = {**args, 'html': html}
+                if planned_size:
+                    # O HTML é projetado para a geometria FINAL mesmo quando o
+                    # reorder vem depois (ou antes) na lista do modelo.
+                    args = {
+                        **args,
+                        'size': planned_size,
+                        '_preserve_variants': True,
+                    }
 
             elif action == 'apply_skin' and 'skin_html' not in args:
                 brief = (args.get('skin_brief') or '').strip()
@@ -358,6 +613,8 @@ async def _execute_function_calls(
             if op_result['status'] == 'error':
                 result.text_additions.append(f"{op_result['message']}")
                 result.ops_log.append(_ops_log_entry(action, args, 'error', error=op_result.get('message')))
+                if action == 'update_html_widget' and args.get('widget_id') in adaptive_resize_targets:
+                    failed_adaptive_updates.add(args['widget_id'])
             else:
                 new_layout = op_result['resulting_layout']['layout']
 
@@ -455,6 +712,11 @@ async def _execute_function_calls(
         new_widgets = plugin_result.get('widgets') or (
             [plugin_result['widget']] if plugin_result.get('widget') else []
         )
+        # Ações globais (ex: system.webhook, system.macro, app.open) não criam
+        # widget. Sem propagar a mensagem de sucesso, uma chamada de ferramenta
+        # sem texto do LLM deixa o chat visualmente vazio.
+        if plugin_result.get('message') and not new_widgets:
+            result.text_additions.append(str(plugin_result['message']))
         if new_widgets:
             # Valida estrutura mínima antes de adicionar ao layout.
             # Captura erros de plugin (ex: 'id' ou 'type' ausentes) com contexto claro
@@ -517,6 +779,21 @@ async def _execute_function_calls(
                 'generated_widget': plugin_result.get('widget'),
             })
 
+    # As operações seguintes podem ter redimensionado/movido um widget recém-criado.
+    # O payload de feedback deve apontar para o estado FINAL, não para o objeto que o
+    # plugin devolveu antes do reorder.
+    had_new_widgets = bool(result.all_new_widgets)
+    if had_new_widgets:
+        final_by_id = {
+            widget.get('id'): widget
+            for widget in result.working_layout.get('widgets', [])
+        }
+        result.all_new_widgets = [
+            copy.deepcopy(final_by_id[widget.get('id')])
+            for widget in result.all_new_widgets
+            if widget.get('id') in final_by_id
+        ]
+
     # Turno composto (2+ widgets criados em chamadas separadas, ex: "adicione mídia,
     # monitor e clima"): sem isto, extra_payload/last_summary só carregavam o ÚLTIMO
     # widget criado (sobrescrito a cada iteração acima) — o layout salvo tinha todos,
@@ -528,6 +805,15 @@ async def _execute_function_calls(
         result.last_summary = f"Adicionando {len(labels)} widgets: {', '.join(labels)}"
         result.extra_payload['generated_widgets'] = result.all_new_widgets
         result.extra_payload.pop('generated_widget', None)
+    elif result.all_new_widgets:
+        final_widget = result.all_new_widgets[0]
+        if result.extra_payload.get('generated_widgets') is not None:
+            result.extra_payload['generated_widgets'] = [final_widget]
+        else:
+            result.extra_payload['generated_widget'] = final_widget
+    elif had_new_widgets:
+        result.extra_payload.pop('generated_widget', None)
+        result.extra_payload.pop('generated_widgets', None)
 
     if result.changed_widget_ids:
         result.extra_payload['changed_widget_ids'] = result.changed_widget_ids
@@ -588,13 +874,27 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
             user_profile_id=user_profile_id,
             widget_count=len((ctx.current_layout or {}).get('widgets', [])),
             model=action_data.get('model'),
+            tools_sent=action_data.get('tools_sent'),
         )
         return {'status': 'success', 'text_response': text_response}
+
+    latest_user_prompt = _latest_user_prompt(history)
+    fc_list = _ensure_adaptive_html_resize_calls(
+        fc_list,
+        ctx.current_layout,
+        latest_user_prompt,
+    )
 
     # 2. Executa todos os function calls (o estágio 2 — geração de HTML/skin dos
     # briefings — roda DENTRO do loop, com __last_added__ já resolvido)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {'columns': 2, 'widgets': []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
+    exec_result = await _execute_function_calls(
+        fc_list,
+        ctx,
+        working_layout,
+        user_profile_id,
+        user_prompt=latest_user_prompt,
+    )
 
     # 3. Voz do assistente e avisos de sistema seguem SEPARADOS: text_response é só
     # o texto do LLM; warnings vão em campo próprio — o desktop renderiza como nota
@@ -649,6 +949,7 @@ async def process_chat_request(history: list[dict], ctx: NexusContext) -> dict:
         user_profile_id=user_profile_id,
         widget_count=len(exec_result.working_layout.get('widgets', [])),
         model=action_data.get('model'),
+        tools_sent=action_data.get('tools_sent'),
     )
 
     return result_payload
@@ -775,12 +1076,39 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
             user_profile_id=user_profile_id,
             widget_count=len((ctx.current_layout or {}).get("widgets", [])),
             model=action_data.get("model"),
+            tools_sent=action_data.get("tools_sent"),
         )
         yield _sse("complete", {"result": {"status": "success", "text_response": text_response}})
         return
 
-    # 2. Sinaliza quais plugins estão sendo executados (label = frase humana p/ a UI)
-    for fc in fc_list:
+    latest_user_prompt = _latest_user_prompt(history)
+    fc_list = _ensure_adaptive_html_resize_calls(
+        fc_list,
+        ctx.current_layout,
+        latest_user_prompt,
+    )
+    geometry_only_request = _is_geometry_only_request(latest_user_prompt)
+    semantic_change_request = _has_semantic_change_request(latest_user_prompt)
+    planned_resize_sizes = _planned_resize_sizes(fc_list)
+    adaptive_resize_targets = _adaptive_resize_targets(
+        fc_list,
+        ctx.current_layout,
+        latest_user_prompt,
+    )
+    effective_fc_list = [
+        fc for fc in fc_list
+        if not _is_redundant_resize_html_call(
+            fc,
+            geometry_only_request=geometry_only_request,
+            semantic_change_request=semantic_change_request,
+            planned_resize_sizes=planned_resize_sizes,
+            adaptive_resize_targets=adaptive_resize_targets,
+        )
+    ]
+
+    # 2. Sinaliza apenas os plugins que realmente serão executados
+    # (label = frase humana p/ a UI).
+    for fc in effective_fc_list:
         yield _sse("tool_call", {
             "plugin": fc["plugin"],
             "action": fc["action"],
@@ -789,12 +1117,18 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     # 2b. Se o turno gera HTML/skin, avisa a UI antes (a geração pode levar segundos
     # e roda dentro do loop de execução — o usuário não deve achar que travou).
-    if any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in fc_list):
+    if any((fc['plugin'], fc['action']) in _HTML_BRIEF_KEYS for fc in effective_fc_list):
         yield _sse("thinking", {"content": "Desenhando o widget..."})
 
     # 3. Executa os function calls (mesma lógica do process_chat_request)
     working_layout = copy.deepcopy(ctx.current_layout) if ctx.current_layout else {"columns": 2, "widgets": []}
-    exec_result = await _execute_function_calls(fc_list, ctx, working_layout, user_profile_id, user_prompt=_latest_user_prompt(history))
+    exec_result = await _execute_function_calls(
+        fc_list,
+        ctx,
+        working_layout,
+        user_profile_id,
+        user_prompt=latest_user_prompt,
+    )
 
     # 4. Monta o payload final — voz do LLM e avisos de sistema em campos separados
     # (o desktop renderiza warnings como nota discreta, fora da bolha do assistente)
@@ -802,7 +1136,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
 
     result_payload: dict = {
         "status": "success",
-        "text_response": (accumulated_text or "").strip() or None,
+        "text_response": (text_response or "").strip() or None,
         **exec_result.extra_payload,
     }
     if warnings:
@@ -846,6 +1180,7 @@ async def stream_chat_request(history: list[dict], ctx: NexusContext):
         user_profile_id=user_profile_id,
         widget_count=len(exec_result.working_layout.get("widgets", [])),
         model=action_data.get("model"),
+        tools_sent=action_data.get("tools_sent"),
     )
 
     yield _sse("complete", {"result": result_payload})

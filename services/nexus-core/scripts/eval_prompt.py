@@ -19,6 +19,8 @@ Critério de aprovação por caso:
     expected_tools == []  e sem expected_any_of → passa se NENHUMA tool foi chamada
     expected_tools != []                        → passa se TODAS estão presentes (extras não reprovam)
     expected_any_of presente                    → adicionalmente, pelo menos UMA delas presente
+    forbidden_tools presente                    → reprova se QUALQUER uma delas aparecer
+    expected_text_any_of presente               → adicionalmente, o texto contém pelo menos UM trecho
 """
 import argparse
 import asyncio
@@ -53,17 +55,26 @@ def load_golden_set(only_category: str | None, only_case: str | None) -> tuple[l
     return cases, layouts
 
 
-def check_case(case: dict, returned_tools: list[str]) -> bool:
+def check_case(case: dict, returned_tools: list[str], text: str = "") -> bool:
     expected: list[str] = case.get("expected_tools", [])
     any_of: list[str] = case.get("expected_any_of", [])
+    forbidden: list[str] = case.get("forbidden_tools", [])
+    text_any_of: list[str] = case.get("expected_text_any_of", [])
 
     if not expected and not any_of:
-        return len(returned_tools) == 0
+        tools_ok = len(returned_tools) == 0
+    else:
+        tools_ok = all(t in returned_tools for t in expected)
+        if any_of:
+            tools_ok = tools_ok and any(t in returned_tools for t in any_of)
+    if forbidden:
+        tools_ok = tools_ok and not any(t in returned_tools for t in forbidden)
 
-    ok = all(t in returned_tools for t in expected)
-    if any_of:
-        ok = ok and any(t in returned_tools for t in any_of)
-    return ok
+    if not text_any_of:
+        return tools_ok
+
+    normalized_text = text.casefold()
+    return tools_ok and any(fragment.casefold() in normalized_text for fragment in text_any_of)
 
 
 async def run_case(case: dict, layouts: dict) -> dict:
@@ -98,17 +109,20 @@ async def run_case(case: dict, layouts: dict) -> dict:
             "passed": None,
         }
 
-    passed = check_case(case, returned_tools)
+    passed = check_case(case, returned_tools, text)
 
     return {
         "id": case["id"],
         "category": case.get("category", "?"),
         "expected": case.get("expected_tools", []),
         "expected_any_of": case.get("expected_any_of", []),
+        "forbidden_tools": case.get("forbidden_tools", []),
+        "expected_text_any_of": case.get("expected_text_any_of", []),
         "returned": returned_tools,
         "passed": passed,
         "tokens_in": result.get("tokens_in", 0),
         "tokens_out": result.get("tokens_out", 0),
+        "tools_sent": result.get("tools_sent", []),
         "t_llm_ms": result.get("t_llm_ms", 0),
         "t_wall_ms": int((time.perf_counter() - t0) * 1000),
         "model": result.get("model"),
@@ -133,6 +147,7 @@ def summarize(all_runs: list[list[dict]]) -> dict:
     per_run_acc: list[float] = []
     tokens_in_all: list[int] = []
     latency_all: list[int] = []
+    tool_counts_all: list[int] = []
 
     for run in all_runs:
         scored = [r for r in run if r.get("passed") is not None]
@@ -145,6 +160,7 @@ def summarize(all_runs: list[list[dict]]) -> dict:
                 cat["passed"] += 1
             tokens_in_all.append(r["tokens_in"])
             latency_all.append(r["t_llm_ms"])
+            tool_counts_all.append(len(r.get("tools_sent", [])))
 
     n_errors = sum(1 for run in all_runs for r in run if r.get("passed") is None)
     return {
@@ -154,6 +170,7 @@ def summarize(all_runs: list[list[dict]]) -> dict:
             k: {"accuracy": v["passed"] / v["total"], **v} for k, v in sorted(per_category.items())
         },
         "tokens_in_mean": sum(tokens_in_all) / len(tokens_in_all) if tokens_in_all else 0,
+        "tools_sent_mean": sum(tool_counts_all) / len(tool_counts_all) if tool_counts_all else 0,
         "t_llm_ms_mean": sum(latency_all) / len(latency_all) if latency_all else 0,
         "errors": n_errors,
     }
@@ -201,6 +218,7 @@ async def main() -> None:
     for cat, s in summary["per_category"].items():
         print(f"    {cat:<15} {s['passed']}/{s['total']}  ({s['accuracy']:.0%})")
     print(f"  tokens_in médio: {summary['tokens_in_mean']:.0f}")
+    print(f"  tools por chamada: {summary['tools_sent_mean']:.1f}")
     print(f"  t_llm médio:     {summary['t_llm_ms_mean']:.0f}ms")
     if summary["errors"]:
         print(f"  ⚠ casos com erro de API (não pontuados): {summary['errors']}")

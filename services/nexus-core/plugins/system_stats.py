@@ -13,6 +13,11 @@ class SystemStatsPlugin(BasePlugin):
     @property
     def is_singleton(self) -> bool:
         return True
+
+    def should_persist_tick(self, widget: dict) -> bool:
+        # CPU/RAM/rede são amostras efêmeras; persistir a cada segundo não traz
+        # benefício no próximo boot.
+        return False
         
     def get_tool_schema(self) -> dict:
         return {

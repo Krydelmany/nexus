@@ -99,7 +99,7 @@ function CheckItem({ ok, label }: { ok: boolean; label: string }) {
         background: ok ? 'rgba(52,211,153,0.15)' : 'rgba(248,113,113,0.15)',
         border: `1px solid ${ok ? 'rgba(52,211,153,0.35)' : 'rgba(248,113,113,0.35)'}`,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 10, color: ok ? '#34d399' : '#f87171',
+        fontSize: 'calc(10px * var(--ui-scale, 1))', color: ok ? '#34d399' : '#f87171',
       }}>
         {ok ? '✓' : '✕'}
       </span>
@@ -203,7 +203,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
               borderRadius: 10,
               padding: '14px 16px',
               fontFamily: 'var(--font-mono, monospace)',
-              fontSize: 12.5,
+              fontSize: 'calc(12.5px * var(--ui-scale, 1))',
               lineHeight: 1.65,
               color: '#cdd6f4',
               overflowX: 'auto',
@@ -235,7 +235,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
                   background: 'rgba(52,211,153,0.15)',
                   border: '1px solid rgba(52,211,153,0.35)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 10, color: '#34d399',
+                  fontSize: 'calc(10px * var(--ui-scale, 1))', color: '#34d399',
                 }}>✓</span>
                 <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                   Executa em iframe sandboxado (sem acesso ao DOM pai, rede ou sistema de arquivos)
@@ -279,7 +279,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
                   borderRadius: 8,
                   padding: '8px 10px',
                   fontFamily: 'var(--font-sans)',
-                  fontSize: 13,
+                  fontSize: 'calc(13px * var(--ui-scale, 1))',
                   color: 'var(--text-primary)',
                   resize: 'vertical',
                   outline: 'none',

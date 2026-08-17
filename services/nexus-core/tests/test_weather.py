@@ -11,8 +11,15 @@ from plugins.weather import (
 )
 
 
+async def _inline_to_thread(func, /, *args, **kwargs):
+    # O sandbox de testes desta versão do Python não encerra o executor padrão
+    # após asyncio.to_thread. A unidade aqui valida o plugin, não ThreadPoolExecutor.
+    return func(*args, **kwargs)
+
+
 def _run(coro):
-    return asyncio.run(coro)
+    with patch('plugins.weather.asyncio.to_thread', new=_inline_to_thread):
+        return asyncio.run(coro)
 
 
 def _fake_response(json_data, status_code=200):
@@ -198,9 +205,12 @@ def _widget(interval=300, counter=0):
 def test_on_tick_below_interval_does_not_fetch():
     plugin = WeatherPlugin()
     w = _widget(interval=300, counter=5)
+    original = dict(w)
     with patch('plugins.weather.requests.get') as mock_get:
         result = _run(plugin.on_tick(w))
     mock_get.assert_not_called()
+    assert w == original  # contrato do runtime: plugin não muta o snapshot recebido
+    assert result is not w
     assert result['_tick_counter'] == 6
 
 

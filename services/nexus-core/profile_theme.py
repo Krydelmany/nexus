@@ -7,10 +7,10 @@ consistente. Aqui derivamos overrides de CSS custom properties que o device apli
 DIRETAMENTE — adaptação visual determinística, sem depender do LLM e sem regenerar
 widgets (basta sobrescrever o token; quem usa var(--x) muda junto).
 
-Escopo honesto: COR/CONTRASTE propaga via var() automaticamente (alto valor para baixa
-visão e alto contraste). Tamanho de fonte NÃO é forçado por token aqui — num painel de
-tamanho fixo, aumentar a fonte sem reduzir conteúdo causa overflow/clipping; densidade e
-fonte continuam guiadas pelo prompt do perfil, que co-ajusta a quantidade de conteúdo.
+Escopo honesto: COR/CONTRASTE e a escala solicitada propagam via var(). No canvas fixo,
+o device separa essa intenção em escala principal e escala de conteúdo por altura do
+card, além de usar composições compactas nos widgets densos. Assim baixa visão aumenta
+o que precisa ser lido sem voltar a causar overflow/clipping.
 
 with_profile_theme() injeta os tokens APENAS no payload emitido (config_update), nunca no
 layout persistido — o tema é estado derivado do perfil, não do layout.

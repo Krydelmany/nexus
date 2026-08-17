@@ -1,15 +1,11 @@
 import { useState } from 'react'
 import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
-import { THEMES } from '../../themes'
-import type { Theme, ThemeKey } from '../../themes'
-import { NexusLogo } from '../shared/NexusLogo'
 import { ProfileBadge } from '../profile/ProfileBadge'
 
 interface SidebarProps {
   active: NavPage
   setActive: (page: NavPage) => void
-  connected: boolean
   activeProfile: UserProfile | null
   onOpenProfile: () => void
 }
@@ -97,63 +93,6 @@ const NAV_ITEMS: NavItem[] = [
   },
 ]
 
-function ThemeButton({ themeKey: currentKey, themeId, theme, collapsed, onClick }: {
-  themeKey: string
-  themeId: ThemeKey
-  theme: Theme
-  collapsed: boolean
-  onClick: () => void
-}) {
-  const { T } = useTheme()
-  const [hovered, setHovered] = useState(false)
-  const on = currentKey === themeId
-  return (
-    <button
-      className="tactile-btn"
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        flex: 1,
-        padding: collapsed ? '10px 0' : '6px 0',
-        borderRadius: 7,
-        background: on ? T.violetG : hovered ? T.s4 : T.s3,
-        border: `1px solid ${on ? T.borderV : T.border}`,
-        cursor: 'pointer',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 4,
-        transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-        transform: hovered && !on ? 'translateY(-1px)' : 'none',
-      }}
-    >
-      <div style={{
-        width: 14,
-        height: 14,
-        borderRadius: '50%',
-        background: themeId.startsWith('dark')
-          ? `linear-gradient(135deg, #242423 40%, ${theme.violet2})`
-          : `linear-gradient(135deg, #FAF9F5 40%, ${theme.violet2})`,
-        border: themeId.startsWith('light') ? '1px solid #D8D6D2' : '1px solid #444442',
-        boxShadow: on ? `0 0 8px ${theme.violet2}` : hovered ? `0 0 4px ${theme.violet2}44` : 'none',
-        transition: 'box-shadow 0.2s',
-      }} />
-      {!collapsed && (
-        <span style={{
-          fontFamily: T.mono,
-          fontSize: 9,
-          color: on ? T.violet2 : hovered ? T.t3 : T.t4,
-          letterSpacing: '0.05em',
-          transition: 'color 0.2s',
-        }}>
-          {theme.name}
-        </span>
-      )}
-    </button>
-  )
-}
-
 interface NavButtonProps {
   item: NavItem
   active: NavPage
@@ -181,7 +120,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
         justifyContent: collapsed ? 'center' : 'flex-start',
         background: isActive ? T.violetG : hovered && !item.disabled ? 'rgba(255,255,255,0.06)' : 'transparent',
         border: `1px solid ${isActive ? T.borderV : 'transparent'}`,
-        color: isActive ? T.t1 : item.disabled ? T.t4 : hovered ? T.t1 : T.t3,
+        color: isActive ? T.t1 : item.disabled ? T.t4 : T.t1,
         cursor: item.disabled ? 'not-allowed' : 'pointer',
         width: '100%',
         textAlign: 'left',
@@ -209,7 +148,7 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
       {!collapsed && (
         <span style={{
           fontFamily: T.sans,
-          fontSize: 13,
+          fontSize: 'calc(13px * var(--ui-scale, 1))',
           fontWeight: isActive ? 600 : 400,
           letterSpacing: '0.01em',
           whiteSpace: 'nowrap',
@@ -233,17 +172,12 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
   )
 }
 
-// iOS em destaque; Mono disponível mas recolhido (não polui a Sidebar).
-const PRIMARY_THEME_KEYS: ThemeKey[] = ['dark-ios', 'light-ios']
-const ALT_THEME_KEYS: ThemeKey[] = ['dark-mono', 'light-mono']
-
-export function Sidebar({ active, setActive, connected, activeProfile, onOpenProfile }: SidebarProps) {
-  const { T, themeKey, setThemeKey } = useTheme()
+export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: SidebarProps) {
+  const { T } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [collapseHovered, setCollapseHovered] = useState(false)
   const [footerHovered, setFooterHovered] = useState<string | null>(null)
-  // Começa aberto só se o tema ativo for um dos alternativos (não esconder a seleção atual)
-  const [showAltThemes, setShowAltThemes] = useState<boolean>(() => ALT_THEME_KEYS.includes(themeKey))
+  const [settingsHovered, setSettingsHovered] = useState(false)
 
   return (
     <div style={{
@@ -271,7 +205,7 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
           <div>
             <div style={{
               fontFamily: T.sans,
-              fontSize: 22,
+              fontSize: 'calc(22px * var(--ui-scale, 1))',
               fontWeight: 600,
               color: T.t1,
               letterSpacing: '-0.02em',
@@ -281,8 +215,8 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
               Nexus
             </div>
             <div style={{
-              fontFamily: T.mono,
-              fontSize: 11,
+              fontFamily: T.sans,
+              fontSize: 'calc(11px * var(--ui-scale, 1))',
               color: T.t4,
               letterSpacing: '0.08em',
               whiteSpace: 'nowrap',
@@ -378,83 +312,43 @@ export function Sidebar({ active, setActive, connected, activeProfile, onOpenPro
             }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" style={{ flexShrink: 0 }}>{icon}</svg>
-            {!collapsed && <span style={{ fontFamily: T.sans, fontSize: 13, whiteSpace: 'nowrap' }}>{label}</span>}
+            {!collapsed && <span style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', whiteSpace: 'nowrap' }}>{label}</span>}
           </button>
         ))}
 
-        {/* Perfil de usuário ativo */}
-        <div style={{ marginTop: 4 }}>
+        {/* Perfil de usuário + configurações */}
+        <div style={{ marginTop: 4, display: 'flex', alignItems: 'stretch', gap: 4 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
           <ProfileBadge
             className="tactile-btn"
             activeProfile={activeProfile}
             collapsed={collapsed}
             onClick={onOpenProfile}
           />
-        </div>
-
-
-        {/* Theme switcher — iOS é o padrão em destaque; Mono fica recolhido
-            atrás do toggle "alternativos" para não poluir a Sidebar */}
-        <div style={{ padding: collapsed ? '12px 0 4px' : '12px 8px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          {!collapsed && (
-            <div style={{
-              width: '100%',
-              fontFamily: T.mono,
-              fontSize: 7,
-              color: T.t4,
-              letterSpacing: '0.15em',
-              textTransform: 'uppercase',
-              marginBottom: 6,
-              paddingLeft: 2,
-            }}>
-              Tema
-            </div>
-          )}
-          <div style={{ display: 'grid', gridTemplateColumns: collapsed ? '1fr' : '1fr 1fr', gap: 4, width: '100%' }}>
-            {PRIMARY_THEME_KEYS.map(key => (
-              <ThemeButton
-                key={key}
-                themeKey={themeKey}
-                themeId={key}
-                theme={THEMES[key]}
-                collapsed={collapsed}
-                onClick={() => setThemeKey(key)}
-              />
-            ))}
           </div>
-          {!collapsed && (
-            <button
-              onClick={() => setShowAltThemes(v => !v)}
-              style={{
-                marginTop: 4,
-                padding: '2px 4px',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: T.mono,
-                fontSize: 8,
-                color: T.t4,
-                letterSpacing: '0.08em',
-                alignSelf: 'flex-start',
-              }}
-            >
-              {showAltThemes ? '− alternativos' : '+ alternativos'}
-            </button>
-          )}
-          {showAltThemes && (
-            <div style={{ display: 'grid', gridTemplateColumns: collapsed ? '1fr' : '1fr 1fr', gap: 4, width: '100%', marginTop: collapsed ? 4 : 2 }}>
-              {ALT_THEME_KEYS.map(key => (
-                <ThemeButton
-                  key={key}
-                  themeKey={themeKey}
-                  themeId={key}
-                  theme={THEMES[key]}
-                  collapsed={collapsed}
-                  onClick={() => setThemeKey(key)}
-                />
-              ))}
-            </div>
-          )}
+          <button
+            className="tactile-btn"
+            onClick={() => setActive('settings')}
+            onMouseEnter={() => setSettingsHovered(true)}
+            onMouseLeave={() => setSettingsHovered(false)}
+            title="Configurações"
+            aria-label="Abrir configurações"
+            style={{
+              width: 34, flexShrink: 0, borderRadius: 8,
+              background: settingsHovered ? T.s2 : 'transparent', border: `1px solid ${settingsHovered ? T.border : 'transparent'}`,
+              color: settingsHovered ? T.t1 : T.t2, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+              <circle cx="9" cy="6" r="2" fill={T.s2} />
+              <circle cx="15" cy="12" r="2" fill={T.s2} />
+              <circle cx="11" cy="18" r="2" fill={T.s2} />
+            </svg>
+          </button>
         </div>
       </div>
     </div>

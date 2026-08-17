@@ -1,16 +1,12 @@
-import React, { Fragment, useRef, useMemo, useState } from 'react'
+import React, { Fragment, Suspense, lazy, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeRaw from 'rehype-raw'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
-import type { ChatMessage, PendingWidget, QuickAction, WidgetData, UserProfile } from '../../types/desktop'
+import type { ChatMessage, PendingWidget, QuickAction, QuickActionResult, WidgetData, UserProfile } from '../../types/desktop'
 import { SUGGESTIONS } from '../../types/desktop'
 import { GridPreviewVisual } from './GridPreviewVisual'
 import { EmptyStateGreeting } from './EmptyStateGreeting'
+import { ChatModelPicker } from './ChatModelPicker'
 import { buildDisplayMessages } from '../../utils/chatMessageFlow'
 import { formatChatMessageTime } from '../../utils/chatSession'
 
@@ -24,9 +20,9 @@ type ChatPanelProps = {
   handleStop: () => void
   clearChatHistory: () => void
   chatEndRef: RefObject<HTMLDivElement | null>
-  handleQuickAction: (qa: QuickAction, label?: string) => Promise<void>
+  handleQuickAction: (qa: QuickAction, label?: string) => Promise<QuickActionResult>
   pendingActions: PendingWidget[]
-  approveAction: (id: string, approved: boolean) => Promise<void>
+  approveAction: (id: string, approved: boolean) => Promise<boolean>
   deviceWidgets: WidgetData[]
   thinkingStep: string | null
   streamingContent: string | null
@@ -90,42 +86,25 @@ const SUGGESTION_NAMESPACE: Record<string, string> = {
   'Pomodoro completo': 'pomodoro',
 }
 
-function CodeBlock({ children, className, match, ...props }: any) {
-  const { T, themeKey } = useTheme()
-  const [copied, setCopied] = useState(false)
-  const language = match ? match[1] : 'text'
-  
-  const handleCopy = () => {
-    navigator.clipboard.writeText(String(children).replace(/\n$/, ''))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
+function DeferredMarkdownMessage({
+  content,
+  animateText = false,
+}: {
+  content: string
+  animateText?: boolean
+}) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', margin: '16px 0', borderRadius: 8, overflow: 'hidden', border: `1px solid ${T.border}`, background: themeKey.startsWith('dark') ? '#0d1117' : '#f6f8fa' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 12px', borderBottom: `1px solid ${T.border}`, background: themeKey.startsWith('dark') ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' }}>
-        <span style={{ fontFamily: T.mono, fontSize: 11, color: T.t3, textTransform: 'lowercase' }}>{language}</span>
-        <button onClick={handleCopy} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', color: copied ? T.green : T.t3, cursor: 'pointer', fontSize: 11, fontFamily: T.sans, transition: 'color 0.2s', padding: 0 }}>
-          {copied ? (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-          )}
-          {copied ? 'Copiado' : 'Copiar'}
-        </button>
-      </div>
-      <div style={{ padding: '12px 16px', overflowX: 'auto' }}>
-        <SyntaxHighlighter
-          style={vscDarkPlus as any}
-          language={language}
-          PreTag="div"
-          customStyle={{ margin: 0, padding: 0, background: 'transparent', fontSize: 13, fontFamily: T.mono }}
-          {...props}
-        >
-          {String(children).replace(/\n$/, '')}
-        </SyntaxHighlighter>
-      </div>
-    </div>
+    <Suspense
+      fallback={(
+        <span data-markdown-loading="true" style={{ whiteSpace: 'pre-wrap' }}>
+          {content}
+        </span>
+      )}
+    >
+      <MarkdownMessage content={content} animateText={animateText} />
+    </Suspense>
   )
 }
 
@@ -151,135 +130,13 @@ export function ChatPanel({
   const { T, themeKey } = useTheme()
   const inputRef = useRef<HTMLInputElement>(null)
   const [showScrollDown, setShowScrollDown] = useState(false)
-
-  const activeNamespaces = new Set(deviceWidgets.map(w => w._source_plugin ?? w.type))
+  const [clearChatConfirm, setClearChatConfirm] = useState(false)
+  const [widgetMenuOpen, setWidgetMenuOpen] = useState(false)
+  const activeNamespaces = new Set(deviceWidgets.map(widget => widget._source_plugin ?? widget.type))
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
-
-  // Memoize markdown components so they don't remount on every stream frame
-  const mdComponents = useMemo(() => ({
-    p: ({ children }: any) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}>{children}</p>,
-    strong: ({ children }: any) => <strong style={{ color: T.t1, fontWeight: 600 }}>{children}</strong>,
-    ul: ({ className, children }: any) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
-    ol: ({ children }: any) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
-    li: ({ className, children, ...props }: any) => {
-      const isTask = className?.includes('task-list-item')
-      let isChecked = false
-      if (isTask && Array.isArray(children)) {
-        const checkbox = children.find((c: any) => c?.props?.type === 'checkbox')
-        if (checkbox && checkbox.props.checked) isChecked = true
-      }
-      return (
-        <li className={className} style={{ 
-          color: isChecked ? T.t4 : T.t2, 
-          lineHeight: 1.6, 
-          marginBottom: 6,
-          textDecoration: isChecked ? 'line-through' : 'none',
-          listStyleType: isTask ? 'none' : 'inherit',
-          display: isTask ? 'flex' : 'list-item',
-          alignItems: isTask ? 'center' : 'initial',
-          gap: isTask ? 8 : 0
-        }} {...props}>
-          {children}
-        </li>
-      )
-    },
-    input: ({ type, checked, ...props }: any) => {
-      if (type === 'checkbox') {
-        const { disabled, ...rest } = props
-        return <input type="checkbox" readOnly checked={checked} onClick={e => e.preventDefault()} style={{ margin: 0, width: 16, height: 16, accentColor: 'var(--accent, #3b82f6)', cursor: 'default' }} {...rest} />
-      }
-      return <input type={type} {...props} />
-    },
-    code: ({ node, className, children, ...props }: any) => {
-      const isBlock = /language-(\w+)/.test(className || '') || (typeof children === 'string' && children.includes('\n')) || (Array.isArray(children) && children.some(c => typeof c === 'string' && c.includes('\n')))
-      const match = /language-(\w+)/.exec(className || '')
-      if (isBlock) {
-        return <CodeBlock className={className} match={match} {...props}>{children}</CodeBlock>
-      }
-      return <code style={{ fontFamily: T.mono, fontSize: 12, color: T.cyan, background: `${T.cyan}14`, borderRadius: 4, padding: '2px 6px' }} {...props}>{children}</code>
-    },
-    pre: ({ children }: any) => <>{children}</>,
-    h1: ({ children }: any) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>{children}</h1>,
-    h2: ({ children }: any) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}>{children}</h2>,
-    h3: ({ children }: any) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}>{children}</h3>,
-    h4: ({ children }: any) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}>{children}</h4>,
-    h5: ({ children }: any) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}>{children}</h5>,
-    h6: ({ children }: any) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{children}</h6>,
-    hr: () => <div style={{ height: 1, background: `linear-gradient(90deg, ${T.t4}, transparent)`, margin: '24px 0', opacity: 0.4 }} />,
-    blockquote: ({ children }: any) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}>{children}</blockquote>,
-    a: ({ children, href }: any) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}>{children}</a>,
-    table: ({ children }: any) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
-    thead: ({ children }: any) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
-    tbody: ({ children }: any) => <tbody>{children}</tbody>,
-    tr: ({ children }: any) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
-    th: ({ children }: any) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}>{children}</th>,
-    td: ({ children }: any) => <td style={{ padding: '10px 12px', color: T.t2 }}>{children}</td>,
-  }), [T])
-
-  const mdStreamingComponents = useMemo(() => ({
-    p: ({ children }: any) => <p style={{ margin: '0 0 14px', lineHeight: 1.6, color: T.t2 }}><FlowText>{children}</FlowText></p>,
-    strong: ({ children }: any) => <strong style={{ color: T.t1, fontWeight: 600 }}><FlowText>{children}</FlowText></strong>,
-    ul: ({ className, children }: any) => <ul className={className} style={{ margin: '0 0 14px', paddingLeft: className?.includes('contains-task-list') ? 0 : 24, listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc' }}>{children}</ul>,
-    ol: ({ children }: any) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
-    li: ({ className, children, ...props }: any) => {
-      const isTask = className?.includes('task-list-item')
-      let isChecked = false
-      if (isTask && Array.isArray(children)) {
-        const checkbox = children.find((c: any) => c?.props?.type === 'checkbox')
-        if (checkbox && checkbox.props.checked) isChecked = true
-      }
-      return (
-        <li className={className} style={{ 
-          color: isChecked ? T.t4 : T.t2, 
-          lineHeight: 1.6, 
-          marginBottom: 6,
-          textDecoration: isChecked ? 'line-through' : 'none',
-          listStyleType: isTask ? 'none' : 'inherit',
-          display: isTask ? 'flex' : 'list-item',
-          alignItems: isTask ? 'center' : 'initial',
-          gap: isTask ? 8 : 0
-        }} {...props}>
-          <FlowText>{children}</FlowText>
-        </li>
-      )
-    },
-    input: ({ type, checked, ...props }: any) => {
-      if (type === 'checkbox') {
-        const { disabled, ...rest } = props
-        return <input type="checkbox" readOnly checked={checked} onClick={e => e.preventDefault()} style={{ margin: 0, width: 16, height: 16, accentColor: 'var(--accent, #3b82f6)', cursor: 'default' }} {...rest} />
-      }
-      return <input type={type} {...props} />
-    },
-    code: ({ node, className, children, ...props }: any) => {
-      const isBlock = /language-(\w+)/.test(className || '') || (typeof children === 'string' && children.includes('\n')) || (Array.isArray(children) && children.some(c => typeof c === 'string' && c.includes('\n')))
-      const match = /language-(\w+)/.exec(className || '')
-      if (isBlock) {
-        return <CodeBlock className={className} match={match} {...props}>{children}</CodeBlock>
-      }
-      return <code style={{ fontFamily: T.mono, fontSize: 12, color: T.cyan, background: `${T.cyan}14`, borderRadius: 4, padding: '2px 6px' }} {...props}><FlowText>{children}</FlowText></code>
-    },
-    pre: ({ children }: any) => <>{children}</>,
-    h1: ({ children }: any) => <h1 style={{ fontWeight: 700, fontSize: 22, color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}><FlowText>{children}</FlowText></h1>,
-    h2: ({ children }: any) => <h2 style={{ fontWeight: 600, fontSize: 18, color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}><FlowText>{children}</FlowText></h2>,
-    h3: ({ children }: any) => <h3 style={{ fontWeight: 600, fontSize: 15, color: T.t1, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h3>,
-    h4: ({ children }: any) => <h4 style={{ fontWeight: 600, fontSize: 14, color: T.t2, margin: '16px 0 8px' }}><FlowText>{children}</FlowText></h4>,
-    h5: ({ children }: any) => <h5 style={{ fontWeight: 600, fontSize: 13, color: T.t2, margin: '14px 0 6px' }}><FlowText>{children}</FlowText></h5>,
-    h6: ({ children }: any) => <h6 style={{ fontWeight: 600, fontSize: 12, color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}><FlowText>{children}</FlowText></h6>,
-    hr: () => <div style={{ height: 1, background: `linear-gradient(90deg, ${T.t4}, transparent)`, margin: '24px 0', opacity: 0.4 }} />,
-    blockquote: ({ children }: any) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 14px', padding: '2px 0 2px 16px', color: T.t3, fontStyle: 'italic' }}><FlowText>{children}</FlowText></blockquote>,
-    a: ({ children, href }: any) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={e => e.currentTarget.style.textDecoration='underline'} onMouseLeave={e => e.currentTarget.style.textDecoration='none'}><FlowText>{children}</FlowText></a>,
-    table: ({ children }: any) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, border: `1px solid ${T.border}` }}>{children}</table></div>,
-    thead: ({ children }: any) => <thead style={{ background: T.s2, borderBottom: `1px solid ${T.border}` }}>{children}</thead>,
-    tbody: ({ children }: any) => <tbody>{children}</tbody>,
-    tr: ({ children }: any) => <tr style={{ borderBottom: `1px solid ${T.border}` }}>{children}</tr>,
-    th: ({ children }: any) => <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: 600, color: T.t1 }}><FlowText>{children}</FlowText></th>,
-    td: ({ children }: any) => <td style={{ padding: '10px 12px', color: T.t2 }}><FlowText>{children}</FlowText></td>,
-  }), [T])
-
-
-  const visibleSuggestions = SUGGESTIONS.filter(s => {
-    const ns = SUGGESTION_NAMESPACE[s.text]
-    return !ns || !activeNamespaces.has(ns)
+  const visibleSuggestions = SUGGESTIONS.filter(suggestion => {
+    const namespace = SUGGESTION_NAMESPACE[suggestion.text]
+    return !namespace || !activeNamespaces.has(namespace)
   })
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -309,35 +166,44 @@ export function ChatPanel({
           }} />
           <div style={{ position: 'absolute', top: 16, right: 24, display: 'flex' }}>
             <button
-            className="tactile-btn"
-            onClick={clearChatHistory}
-            title="Limpar Histórico"
-            style={{
-              pointerEvents: 'auto',
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              background: themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)',
-              border: `1px solid ${T.spec}`, 
-              color: T.t4,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              flexShrink: 0,
-              backdropFilter: 'blur(32px)',
-              WebkitBackdropFilter: 'blur(32px)',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05)',
-              transition: 'all 0.2s',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.color = '#FFFFFF'; e.currentTarget.style.background = T.rose; e.currentTarget.style.borderColor = T.rose; e.currentTarget.style.boxShadow = `0 4px 20px ${T.rose}40` }}
-            onMouseLeave={e => { e.currentTarget.style.color = T.t4; e.currentTarget.style.background = themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)'; e.currentTarget.style.borderColor = T.spec; e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05)' }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 6h18" />
-              <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
-            </svg>
-          </button>
+              className="tactile-btn"
+              onClick={() => {
+                if (clearChatConfirm) {
+                  clearChatHistory()
+                  setClearChatConfirm(false)
+                  return
+                }
+                setClearChatConfirm(true)
+              }}
+              title={clearChatConfirm ? 'Clique novamente para apagar a conversa' : 'Limpar conversa'}
+              style={{
+                pointerEvents: 'auto',
+                minHeight: 34,
+                padding: '0 11px',
+                borderRadius: 8,
+                background: clearChatConfirm ? 'rgba(239,68,68,0.14)' : (themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)'),
+                border: `1px solid ${clearChatConfirm ? 'rgba(248,113,113,0.55)' : T.border}`,
+                color: clearChatConfirm ? '#fecaca' : T.t2,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                cursor: 'pointer',
+                flexShrink: 0,
+                fontFamily: T.sans,
+                fontSize: 'calc(12px * var(--ui-scale, 1))',
+                fontWeight: 600,
+                backdropFilter: 'blur(32px)',
+                WebkitBackdropFilter: 'blur(32px)',
+                boxShadow: '0 4px 20px rgba(0,0,0,0.26), 0 0 0 1px rgba(255,255,255,0.05)',
+                transition: 'all 0.2s',
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 6h18" />
+                <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+              </svg>
+              {clearChatConfirm ? 'Confirmar limpeza' : 'Limpar conversa'}
+            </button>
           </div>
         </div>
       )}
@@ -360,12 +226,19 @@ export function ChatPanel({
           />
         )}
 
-        {displayMessages.map((m, i) => (
+        {displayMessages.map((m, i) => {
+          const pendingAction = m.pendingId ? pendingActions.find(action => action.id === m.pendingId) : undefined
+          const canApplyDynamicAction = Boolean(
+            pendingAction?.dynamicHtml
+            || (pendingAction?.astAnalysis?.ast_precheck && pendingAction.astAnalysis.restricted_python),
+          )
+
+          return (
           <Fragment key={m.id ?? `history-${i}`}>
             {m.sessionBoundary && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, transparent, ${T.border})` }} />
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.14em', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.14em', whiteSpace: 'nowrap' }}>
                   SESSÃO ANTERIOR
                 </span>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, ${T.border}, transparent)` }} />
@@ -377,24 +250,32 @@ export function ChatPanel({
               flexDirection: 'column',
               gap: 6,
               alignItems: m.role === 'user' ? 'flex-end' : 'flex-start',
-              maxWidth: '82%',
-              alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+              width: '100%',
+              maxWidth: 760,
+              alignSelf: 'center',
               animation: 'msgInSpring 0.5s cubic-bezier(0.16,1,0.3,1) both',
               animationDelay: `${i * 0.03}s`,
             }}
           >
             {/* Sender label */}
             {m.role === 'model' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, marginBottom: 2 }}>
-                <NexusLogo size={12} color={T.violet2} thinking={m.isStreaming} />
-                <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t3, letterSpacing: '0.14em' }}>NEXUS</span>
+              <div
+                title="Nexus"
+                aria-label="Resposta do Nexus"
+                style={{
+                  width: 24, height: 24, marginLeft: 1, marginBottom: 2,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  borderRadius: '50%', background: T.s2, border: `1px solid ${T.border}`,
+                }}
+              >
+                <NexusLogo size={14} color={T.violet2} thinking={m.isStreaming} />
               </div>
             )}
             {m.role === 'user' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 2, marginBottom: 2 }}>
-                <span style={{ fontFamily: T.mono, fontSize: 10, color: T.t4, letterSpacing: '0.14em', textTransform: 'uppercase' }}>{activeProfile ? activeProfile.name : 'USER // ROOT'}</span>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2, letterSpacing: '0.04em', fontWeight: 600 }}>{activeProfile ? activeProfile.name : 'Você'}</span>
                 {formatChatMessageTime(m.timestamp) && (
-                  <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, opacity: 0.5 }}>
+                  <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, opacity: 0.5 }}>
                     {formatChatMessageTime(m.timestamp)}
                   </span>
                 )}
@@ -404,98 +285,118 @@ export function ChatPanel({
             {/* Message body */}
             {m.role === 'user' ? (
               <div style={{
-                padding: '10px 14px',
+                padding: '11px 15px',
                 borderRadius: '18px 18px 4px 18px',
                 background: T.violet,
                 border: 'none',
                 fontFamily: T.sans,
-                fontSize: 13,
+                fontSize: 'calc(15px * var(--ui-scale, 1))',
                 color: T.violetT,
-                lineHeight: 1.5,
+                lineHeight: 1.6,
                 boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
               }}>
                 {m.content}
               </div>
 
             ) : m.isStreaming ? (
-              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 13, color: T.t2, lineHeight: 1.6 }}>
-                <ReactMarkdown components={mdStreamingComponents} remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
-                  {m.content}
-                </ReactMarkdown>
+              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+                <DeferredMarkdownMessage content={m.content} animateText />
               </div>
 
             ) : m.isError ? (
-              <div style={{ fontFamily: T.sans, fontSize: 14, color: T.rose, lineHeight: 1.6 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.rose, lineHeight: 1.7 }}>
                 {m.content}
                 {m.gridPreview && <div style={{ marginTop: 8 }}><GridPreviewVisual gridPreview={m.gridPreview} T={T} /></div>}
               </div>
 
-            ) : m.type === 'widget' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                ) : m.type === 'widget' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {m.content && m.content.trim() !== m.widgetName?.trim() && (
-                  <div style={{ fontFamily: T.sans, fontSize: 13, color: T.t1, lineHeight: 1.6 }}>
+                  <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
                     {m.content}
                   </div>
                 )}
-                {m.pendingId && pendingActions.some(p => p.id === m.pendingId) ? (
-                  // Pending approval card — violet shimmer
+                {pendingAction ? (
                   <div style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 10,
-                    background: T.violetG,
-                    border: `1px solid ${T.borderV}`,
-                    borderLeft: `3px solid ${T.violet2}`,
-                    borderRadius: '4px 8px 8px 4px',
+                    gap: 9,
+                    background: T.s2,
+                    border: `1px solid ${T.border}`,
+                    borderRadius: 10,
                     padding: '12px 14px',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div style={{
-                        width: 6, height: 6, borderRadius: '50%',
-                        background: T.amber,
-                        boxShadow: `0 0 6px ${T.amber}`,
-                        animation: 'pulseA 1.5s ease-in-out infinite',
-                        flexShrink: 0,
-                      }} />
+                        width: 28, height: 28, borderRadius: 8,
+                        background: T.s3, border: `1px solid ${T.border}`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        color: T.t2, flexShrink: 0,
+                      }}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                      </div>
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.15em', marginBottom: 2 }}>
-                          AGUARDANDO APROVAÇÃO
+                        <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, fontWeight: 600, marginBottom: 2 }}>
+                          {pendingAction.isDynamic ? 'Widget pronto para aplicar' : 'Posso aplicar esta alteração?'}
                         </div>
-                        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.t1, fontWeight: 600 }}>
+                        <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
                           {m.widgetName || m.content}
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        onClick={() => approveAction(m.pendingId!, true)}
-                        style={{
-                          flex: 1, padding: '7px', borderRadius: 7,
-                          background: T.greenG, border: `1px solid ${T.green}33`,
-                          color: T.green, fontFamily: T.sans, fontSize: 12, fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✓ Aprovar
-                      </button>
-                      <button
-                        onClick={() => approveAction(m.pendingId!, false)}
-                        style={{
-                          padding: '7px 12px', borderRadius: 7,
-                          background: 'transparent', border: `1px solid ${T.border}`,
-                          color: T.t3, fontFamily: T.sans, fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </div>
+                    {pendingAction.isDynamic ? (
+                      <>
+                        <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.5 }}>
+                          A análise automática foi concluída. Se quiser, você pode revisar o código no painel lateral.
+                        </div>
+                        <button
+                          onClick={() => approveAction(m.pendingId!, true)}
+                          disabled={!canApplyDynamicAction}
+                          style={{
+                            width: '100%', padding: '8px 10px', borderRadius: 7,
+                            background: T.s3, border: `1px solid ${T.border}`,
+                            color: T.t1, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
+                            cursor: canApplyDynamicAction ? 'pointer' : 'not-allowed',
+                            opacity: canApplyDynamicAction ? 1 : 0.45,
+                          }}
+                        >
+                          Aplicar widget
+                        </button>
+                      </>
+                    ) : (
+                      <div style={{ display: 'flex', gap: 7 }}>
+                        <button
+                          onClick={() => approveAction(m.pendingId!, true)}
+                          style={{
+                            flex: 1, padding: '8px 10px', borderRadius: 7,
+                            background: T.s3, border: `1px solid ${T.border}`,
+                            color: T.t1, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Aplicar alteração
+                        </button>
+                        <button
+                          onClick={() => approveAction(m.pendingId!, false)}
+                          style={{
+                            padding: '8px 10px', borderRadius: 7,
+                            background: 'transparent', border: `1px solid transparent`,
+                            color: T.t3, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Agora não
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   // Resolvido ou auto-aprovado (sem pendingId) — mesmo estado visual
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: 0.6 }}>
-                      <div style={{ fontFamily: T.sans, fontSize: 13, color: T.t2 }}>✓ {m.widgetName}</div>
+                      <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t2 }}>✓ {m.widgetName}</div>
                     </div>
                     {m.gridPreview && <GridPreviewVisual gridPreview={m.gridPreview} T={T} />}
                   </div>
@@ -506,8 +407,8 @@ export function ChatPanel({
               <div style={{
                 padding: '4px 12px',
                 borderLeft: `2px solid ${T.border}`,
-                fontFamily: T.mono,
-                fontSize: 10,
+                fontFamily: T.sans,
+                fontSize: 'calc(10px * var(--ui-scale, 1))',
                 color: T.t3,
                 lineHeight: 1.6,
               }}>
@@ -541,7 +442,7 @@ export function ChatPanel({
                   </svg>
                 )}
                 <span style={{
-                  fontFamily: T.sans, fontSize: 13, lineHeight: 1.5,
+                  fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', lineHeight: 1.5,
                   color: m.variant === 'success' ? T.t3 : m.variant === 'error' ? T.amber : m.variant === 'warning' ? T.t3 : m.variant === 'muted' ? T.t4 : T.t4,
                 }}>
                   {m.content}
@@ -549,26 +450,24 @@ export function ChatPanel({
               </span>
             ) : (
               // Standard AI text response — render with Markdown
-              <div style={{ fontFamily: T.sans, fontSize: 13, color: T.t2, lineHeight: 1.6 }}>
-                <ReactMarkdown components={mdComponents} remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
-                  {m.content}
-                </ReactMarkdown>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+                <DeferredMarkdownMessage content={m.content} />
               </div>
             )}
           </div>
           </Fragment>
-        ))}
+        )})}
 
         {/* Loading state — só aparece quando não há texto em streaming */}
         {isGenerating && !streamingContent && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 2, alignSelf: 'flex-start', animation: 'msgInSpring 0.4s ease both' }}>
+          <div style={{ display: 'flex', width: '100%', maxWidth: 760, alignItems: 'center', gap: 6, marginLeft: 2, alignSelf: 'center', animation: 'msgInSpring 0.4s ease both' }}>
             <NexusLogo size={12} color={T.violet2} thinking />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span style={{ fontFamily: T.mono, fontSize: 10, color: T.violet2, letterSpacing: '0.14em', animation: 'thinkingLabel 1.4s ease-in-out infinite' }}>
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.violet2, letterSpacing: '0.14em', animation: 'thinkingLabel 1.4s ease-in-out infinite' }}>
                 PROCESSANDO
               </span>
               {thinkingStep && (
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.1em' }}>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.1em' }}>
                   {thinkingStep}
                 </span>
               )}
@@ -614,7 +513,7 @@ export function ChatPanel({
               zIndex: 100,
               transition: 'all 0.2s',
             }}
-            onMouseEnter={e => { e.currentTarget.style.color = T.blue; e.currentTarget.style.transform = 'scale(1.05)' }}
+            onMouseEnter={e => { e.currentTarget.style.color = T.violet; e.currentTarget.style.transform = 'scale(1.05)' }}
             onMouseLeave={e => { e.currentTarget.style.color = T.t1; e.currentTarget.style.transform = 'none' }}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -622,63 +521,6 @@ export function ChatPanel({
             </svg>
           </button>
         )}
-        {/* Quick action chips */}
-        {chatHistory.length > 0 && (
-          <div style={{ paddingBottom: 10, flexShrink: 0 }}>
-          <div className="nscroll" style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2 }}>
-          {visibleSuggestions.map(s => (
-            <button
-              key={s.text}
-              onClick={() => handleQuickAction(s.quickAction, s.text)}
-              disabled={isGenerating}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '5px 11px',
-                borderRadius: 20,
-                background: themeKey.startsWith('dark') ? 'rgba(20, 20, 22, 0.85)' : 'rgba(255, 255, 255, 0.9)',
-                backdropFilter: 'blur(24px)',
-                WebkitBackdropFilter: 'blur(24px)',
-                border: `1px solid ${T.border}`,
-                boxShadow: `0 4px 12px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.05)`,
-                color: T.t3,
-                cursor: isGenerating ? 'not-allowed' : 'pointer',
-                whiteSpace: 'nowrap',
-                fontFamily: T.sans,
-                fontSize: 11,
-                opacity: isGenerating ? 0.5 : 1,
-                transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
-              onMouseEnter={e => {
-                if (!isGenerating) {
-                  e.currentTarget.style.color = T.t1;
-                  e.currentTarget.style.borderColor = T.spec;
-                  e.currentTarget.style.background = themeKey.startsWith('dark') ? 'rgba(40, 40, 44, 0.95)' : 'rgba(255,255,255,1)';
-                  const ic = e.currentTarget.querySelector('.chip-ic') as HTMLElement | null;
-                  if (ic) ic.style.color = T.cyan;
-                }
-              }}
-              onMouseLeave={e => {
-                if (!isGenerating) {
-                  e.currentTarget.style.color = T.t3;
-                  e.currentTarget.style.borderColor = T.border;
-                  e.currentTarget.style.background = themeKey.startsWith('dark') ? 'rgba(20, 20, 22, 0.85)' : 'rgba(255, 255, 255, 0.9)';
-                  const ic = e.currentTarget.querySelector('.chip-ic') as HTMLElement | null;
-                  if (ic) ic.style.color = T.t3;
-                }
-              }}
-            >
-              <span className="chip-ic" style={{ display: 'flex', alignItems: 'center', color: T.t3, transition: 'color 0.2s' }}>
-                {SUGGESTION_ICONS[s.icon] ?? s.icon}
-              </span>
-              {s.text}
-            </button>
-          ))}
-          </div>
-          </div>
-        )}
-
         {/* Input */}
       <div style={{ flexShrink: 0 }}>
         <div
@@ -691,11 +533,61 @@ export function ChatPanel({
             backdropFilter: 'blur(12px)',
             border: `1px solid ${T.border}`,
             borderRadius: 16,
-            padding: '6px 10px 6px 16px',
+            padding: '6px 10px 6px 8px',
             transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
             boxShadow: `0 4px 24px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.05)`,
           }}
         >
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <button
+              className="tactile-btn"
+              onClick={() => setWidgetMenuOpen(open => !open)}
+              disabled={isGenerating || !connected}
+              aria-label="Adicionar widget"
+              aria-expanded={widgetMenuOpen}
+              title="Adicionar widget"
+              style={{
+                width: 36, height: 36, borderRadius: 9,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: widgetMenuOpen ? T.s3 : 'transparent', border: `1px solid ${widgetMenuOpen ? T.border : 'transparent'}`,
+                color: T.t2, cursor: isGenerating || !connected ? 'not-allowed' : 'pointer',
+                opacity: isGenerating || !connected ? 0.5 : 1,
+                transition: 'all 0.2s',
+              }}
+              onMouseEnter={event => { if (!widgetMenuOpen) event.currentTarget.style.background = T.s3 }}
+              onMouseLeave={event => { if (!widgetMenuOpen) event.currentTarget.style.background = 'transparent' }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            {widgetMenuOpen && (
+              <div className="nscroll" role="menu" style={{
+                position: 'absolute', left: 0, bottom: 'calc(100% + 10px)', zIndex: 30,
+                width: 228, maxHeight: 280, overflowY: 'auto', padding: 6,
+                background: themeKey.startsWith('dark') ? 'rgba(24,24,28,0.98)' : 'rgba(255,255,255,0.98)',
+                border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: T.shadow,
+                backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
+              }}>
+                <div style={{ padding: '6px 8px 7px', fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.08em' }}>
+                  ADICIONAR WIDGET
+                </div>
+                {visibleSuggestions.map(suggestion => (
+                  <button
+                    key={suggestion.text}
+                    role="menuitem"
+                    onClick={() => { setWidgetMenuOpen(false); handleQuickAction(suggestion.quickAction, suggestion.text) }}
+                    style={{ width: '100%', padding: '8px', borderRadius: 7, display: 'flex', alignItems: 'center', gap: 8, background: 'transparent', border: 'none', color: T.t2, cursor: 'pointer', fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', textAlign: 'left' }}
+                    onMouseEnter={event => { event.currentTarget.style.background = T.s3; event.currentTarget.style.color = T.t1 }}
+                    onMouseLeave={event => { event.currentTarget.style.background = 'transparent'; event.currentTarget.style.color = T.t2 }}
+                  >
+                    <span style={{ display: 'flex', color: T.t3 }}>{SUGGESTION_ICONS[suggestion.icon] ?? suggestion.icon}</span>
+                    {suggestion.text}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <input
             ref={inputRef}
             className="chat-input"
@@ -717,13 +609,14 @@ export function ChatPanel({
               border: 'none',
               outline: 'none',
               fontFamily: T.sans,
-              fontSize: 14,
+              fontSize: 'calc(14px * var(--ui-scale, 1))',
               color: T.t1,
               padding: '9px 0',
               cursor: connected ? (isGenerating ? 'default' : 'text') : 'not-allowed',
               transition: 'color 0.2s',
             }}
           />
+          <ChatModelPicker />
           {isGenerating ? (
             <button
               className="tactile-btn"
@@ -781,19 +674,4 @@ export function ChatPanel({
       </div>
     </div>
   )
-}
-
-// Subcomponent para animar tokens (estilo FlowToken)
-function FlowText({ children }: { children: React.ReactNode }): React.ReactNode {
-  if (typeof children === 'string') {
-    return children.split(/(\s+)/).map((word, i) => {
-      if (!word) return null
-      if (!word.trim()) return <span key={i}>{word}</span>
-      return <span key={i} className="flow-token">{word}</span>
-    })
-  }
-  if (Array.isArray(children)) {
-    return children.map((child, i) => <React.Fragment key={i}><FlowText>{child}</FlowText></React.Fragment>)
-  }
-  return children
 }

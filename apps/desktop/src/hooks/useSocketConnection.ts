@@ -46,6 +46,17 @@ export function useSocketConnection(
       }
     })
 
+    // Estado interativo de HTML não é uma operação estrutural de layout, mas o
+    // desktop precisa do snapshot para não sobrescrevê-lo numa edição posterior.
+    s.on('html_widget_state_update', (data: ConfigUpdatePayload) => {
+      if (data?.layout?.widgets) {
+        onLayoutUpdateRef.current({
+          widgets: data.layout.widgets as WidgetData[],
+          columns: data.layout.columns ?? 2,
+        })
+      }
+    })
+
     s.on('user_profile_changed', (data: UserProfileSocketPayload) => {
       if (data?.state) onProfileUpdateRef.current?.(data)
     })

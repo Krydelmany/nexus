@@ -59,6 +59,11 @@ class AiDynamicPlugin(BasePlugin):
         # Múltiplos widgets dinâmicos podem coexistir.
         return False
 
+    def should_tick(self, widget: dict) -> bool:
+        # HTML é estático no backend; somente widgets Python com refresh precisam
+        # acordar o sandbox periodicamente.
+        return bool(widget.get('_dynamic_code')) and widget.get('_refresh_interval', 0) > 0
+
     def get_extra_schemas(self) -> list[dict]:
         """Schema adicional para criação de widgets HTML — exposto via llm.py."""
         return [self._html_tool_schema()]
@@ -359,6 +364,9 @@ class AiDynamicPlugin(BasePlugin):
             '_source_plugin': 'ai_dynamic',
             '_dynamic_html': html,
             '_dynamic_description': description,
+            # Variantes responsivas são preenchidas sob demanda em mudanças de size.
+            '_html_variants': {size: html},
+            '_html_variant_active': size,
         }
 
         config_schema = args.get('config_schema') or []

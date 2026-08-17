@@ -89,13 +89,27 @@ export interface ConfigField {
     max?: number;
     step?: number;
 }
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonValue[] | {
+    [key: string]: JsonValue;
+};
+export type HtmlWidgetState = {
+    [key: string]: JsonValue;
+};
+export interface HtmlWidgetStateSavePayload {
+    widget_id: string;
+    state: HtmlWidgetState;
+}
 export interface HtmlWidget extends BaseWidget {
     type: 'html';
     html: string;
     _config_schema?: ConfigField[];
     _config?: Record<string, string | number | boolean>;
+    _state?: HtmlWidgetState;
     _dynamic_html?: string;
     _dynamic_description?: string;
+    _html_variants?: Partial<Record<WidgetSize, string>>;
+    _html_variant_active?: WidgetSize;
 }
 export type PomodoroPhase = 'focus' | 'short_break' | 'long_break';
 export interface PomodoroWidget extends BaseWidget {
@@ -169,6 +183,20 @@ export declare const SIZE_HEIGHT: Record<WidgetSize, number>;
 export declare const SIZE_COL_SPAN: Record<WidgetSize, number>;
 export declare function calcWidgetWidth(colSpan: number, layoutColumns: number): number;
 export declare const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize>;
+export interface WidgetLayoutMetrics {
+    size: WidgetSize;
+    rows: number;
+    effectiveCols: number;
+    width: number;
+    height: number;
+    requestedScale: number;
+    contentScale: number;
+    primaryScale: number;
+    isScaled: boolean;
+    compactForScale: boolean;
+}
+export declare function getEffectiveWidgetCols(widget: Widget, layoutColumns: number): number;
+export declare function getWidgetLayoutMetrics(widget: Widget, layoutColumns: number, uiScaleOrTheme?: number | Record<string, string>): WidgetLayoutMetrics;
 export interface DeviceLayout {
     widgets: Widget[];
     columns: 2 | 3 | 4;

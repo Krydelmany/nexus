@@ -203,8 +203,10 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
         new_state['_tick_counter'] = tick_counter
 
         if tick_counter < interval and new_state.get('value', '--') != '--':
-            # Not time to fetch yet, and we already have a value
-            return widget_state  # Return SAME object to signal no change
+            # O runtime aplica bookkeeping interno sem transmitir ao device. Antes
+            # retornávamos o objeto original e o contador nunca avançava, então o
+            # monitor podia deixar de atualizar para sempre após o pre-flight.
+            return new_state
 
         # Reset counter
         new_state['_tick_counter'] = 0

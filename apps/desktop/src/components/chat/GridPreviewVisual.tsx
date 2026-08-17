@@ -102,8 +102,8 @@ export function GridPreviewVisual({ gridPreview, T }: Props) {
       {singleGreen && (
         <span
           style={{
-            fontFamily: T.mono,
-            fontSize: 10,
+            fontFamily: T.sans,
+            fontSize: 'calc(10px * var(--ui-scale, 1))',
             padding: '2px 7px',
             borderRadius: 5,
             flexShrink: 0,

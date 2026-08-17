@@ -1,50 +1,99 @@
 # Documentação do Nexus — Índice
 
-> Este índice é o mapa dos documentos do projeto. Ele separa o que é **fonte de verdade**
-> (mantido em sincronia com o código) do que é **ideia/exploração** (brainstorms que
-> **não** refletem o estado atual nem decisões batidas).
+> Este índice é o mapa da documentação do projeto. Ele separa fontes de verdade técnicas e de produto de materiais exploratórios/históricos.
 >
-> Regra de ouro: se um doc de ideias conflitar com o código ou com a fonte de verdade,
-> **o código e a fonte de verdade vencem**.
+> Regra de ouro: **código e contratos executáveis vencem documentação desatualizada**. Se um documento divergir do comportamento atual, corrija o documento junto com a mudança.
 
 ---
 
-## ✅ Fonte de verdade (mantida em sincronia com o código)
+## Comece por aqui
 
-Atualizar **junto** com mudanças de código.
+Escolha o documento de acordo com a dúvida:
 
-| Documento | O que é | Última verificação |
-|---|---|---|
-| [`../CLAUDE.md`](../CLAUDE.md) | Instruções do codebase para devs e agentes — stack, fluxo de dados, plugins, convenções, pitfalls. | 2026-07-06 |
-| [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) | O que o sistema **é e faz** hoje — visão geral para a dupla (camadas, plugins, segurança, estado atual). | 2026-07-06 |
-| [`guia-tcc-2026.md`](guia-tcc-2026.md) | Guia estratégico de defesa — capacidades, FAQ da banca, referências. Mantido; partes prospectivas descrevem metas, não estado atual. | 2026-06-14 |
-| [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) | Estado real das issues (regenerado de `gh issue list`) + divergências tracker × código. | 2026-07-06 (conferido contra `gh issue list --state all` — sem mudanças desde 06-14) |
-| [`SECURITY_TIERS.md`](SECURITY_TIERS.md) | Threat model + modelo de dois tiers de confiança (sandbox vs. ações whitelisted). | 2026-07-06 |
-| [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) | Escopo congelado da tese — cockpit pessoal como domínio primário, acessibilidade como eixo de adaptação (reescrito 2026-07-06). | 2026-07-06 |
-| [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) | Reavaliação que motivou o reposicionamento acima — pontos fortes/fracos do projeto e roadmap priorizado (features §6, rotas §8). | 2026-07-06 |
-| [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) | Design técnico do AiDynamicPlugin (sandbox em camadas, subprocesso, fluxo). | 2026-06-14 |
-
----
-
-## 💡 Ideias / exploração (NÃO seguir como verdade)
-
-Brainstorms gerados em sessões de exploração (2026-03-24). Banco de ideias para consulta
-ou implementação futura — **não** são roadmap ativo nem decisões finais. Cada um tem um
-banner de aviso no topo.
-
-| Documento | O que é |
+| Preciso entender... | Leia |
 |---|---|
-| [`ideas/tcc.md`](ideas/tcc.md) | Brainstorm de 12 ideias de diferenciação (AiDynamic, contexto ambiental, RAG, MCP Bridge, LLM local, anomalias, ticker…). |
-| [`ideas/roadmap.md`](ideas/roadmap.md) | Sprint plan explorado em uma sessão — **não está sendo seguido**. |
-| [`ideas/debate-orientadores.md`](ideas/debate-orientadores.md) | Debate exploratório de 3 perspectivas + "decisões" daquela sessão (Opção B no Pi, MCP, etc.). |
+| O que é o Nexus e o que ele demonstra no TCC | [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) |
+| Como backend, frontend, plugins, layout e LLM se conectam | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
+| Segurança, sandbox, autenticação e Tier 1/Tier 2 | [`SECURITY_TIERS.md`](SECURITY_TIERS.md) |
+| Internals profundos do `ai_dynamic` | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) |
+| Escopo/direção congelada da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
+| Estado das issues e divergências tracker × código | [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) |
+| Estratégia de apresentação/defesa | [`guia-tcc-2026.md`](guia-tcc-2026.md) |
+| Avaliação e rotas estratégicas | [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) |
+
+`AGENTS.md` e `CLAUDE.md` **não são documentação arquitetural**. Eles existem para orientar agentes de IA com contexto mínimo e devem permanecer pequenos.
 
 ---
 
-## Como manter este índice
+## Fonte de verdade
 
-- **Mudou o código?** Atualize o doc de fonte de verdade correspondente e a data de
-  "Última verificação".
-- **Teve uma ideia nova / sessão de brainstorm?** Salve em `docs/ideas/` com o banner de
-  aviso no topo — nunca misture com a fonte de verdade.
-- **Uma ideia virou realidade?** Mova o conteúdo relevante para a fonte de verdade
-  (TCC_OVERVIEW / CLAUDE / DESIGN) e feche/atualize a issue correspondente.
+### Técnica
+
+| Documento | Papel |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Fluxos e responsabilidades entre módulos/camadas |
+| [`DEVELOPMENT.md`](DEVELOPMENT.md) | Setup, testes, debugging, convenções e manutenção |
+| [`SECURITY_TIERS.md`](SECURITY_TIERS.md) | Threat model e modelo de confiança |
+| [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) | Design técnico detalhado do sandbox/`ai_dynamic` |
+
+### Produto / TCC
+
+| Documento | Papel |
+|---|---|
+| [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) | Estado funcional e visão geral do sistema |
+| [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) | Escopo/direção da tese |
+| [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) | Avaliação e decisões estratégicas |
+| [`guia-tcc-2026.md`](guia-tcc-2026.md) | Material estratégico de defesa |
+| [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) | Snapshot/documentação do tracker |
+
+---
+
+## Ideias / exploração — NÃO usar como estado atual
+
+Documentos em `docs/ideas/` são brainstorms e explorações. Eles podem conter ideias úteis, mas não representam necessariamente decisões atuais.
+
+| Documento | Conteúdo |
+|---|---|
+| [`ideas/tcc.md`](ideas/tcc.md) | Ideias de diferenciação e extensões possíveis |
+| [`ideas/roadmap.md`](ideas/roadmap.md) | Planejamento exploratório antigo |
+| [`ideas/debate-orientadores.md`](ideas/debate-orientadores.md) | Debate exploratório de direções do projeto |
+
+Se uma ideia virar decisão real, mova a informação relevante para a fonte de verdade adequada em vez de fazer o agente depender do documento exploratório.
+
+---
+
+## Planos e specs históricos
+
+`docs/superpowers/` contém planos/specs de sessões anteriores. Esses arquivos preservam raciocínio e histórico de implementação, mas **não devem ser usados como fonte primária do estado atual**.
+
+Use-os para entender contexto histórico de uma decisão quando necessário; confirme o estado real no código e nos documentos de fonte de verdade.
+
+---
+
+## Como manter a documentação
+
+Ao mudar o projeto, atualize apenas o documento que possui aquela responsabilidade:
+
+| Tipo de mudança | Atualizar |
+|---|---|
+| Fluxo entre serviços, plugins, layout, eventos ou persistência | `ARCHITECTURE.md` |
+| Setup, comandos, testes, troubleshooting ou convenções | `DEVELOPMENT.md` |
+| Threat model, autenticação, sandbox, permissões ou ações reais | `SECURITY_TIERS.md` / `DESIGN_AI_DYNAMIC.md` |
+| Capacidade demonstrável/estado funcional do Nexus | `TCC_OVERVIEW.md` |
+| Escopo e argumento central da tese | `TCC_NORTH_STAR.md` |
+| Nova ideia ainda não aprovada | `docs/ideas/` |
+
+Evite copiar a mesma lista, schema ou explicação para vários documentos. Quando o detalhe puder ser descoberto diretamente do código (por exemplo, lista completa de endpoints ou interfaces TypeScript), prefira documentar **o papel e o fluxo** e apontar para a fonte executável.
+
+---
+
+## Documentação para agentes de IA
+
+Na raiz do repositório:
+
+- `AGENTS.md`: instruções compartilhadas e mínimas para coding agents;
+- `CLAUDE.md`: instruções específicas do Claude, idealmente reutilizando `AGENTS.md`;
+- `docs/README.md`: ponto de entrada para contexto técnico adicional sob demanda.
+
+A intenção é progressive disclosure: agentes começam com pouco contexto e só carregam documentos especializados quando a tarefa exige.

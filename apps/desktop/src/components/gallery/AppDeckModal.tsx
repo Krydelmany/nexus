@@ -122,7 +122,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
   const inputStyle = {
     background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8,
-    padding: '7px 10px', fontSize: 12, color: T.t1, outline: 'none', width: '100%',
+    padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, outline: 'none', width: '100%',
   } as const
 
   return (
@@ -144,7 +144,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
       >
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: T.t1 }}>
+          <h3 style={{ margin: 0, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
             Deck de Programas
           </h3>
           <button onClick={onClose} className="nav-btn" style={{ background: 'none', border: 'none', color: T.t3, cursor: 'pointer', padding: 4 }}>
@@ -153,25 +153,25 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
             </svg>
           </button>
         </div>
-        <p style={{ margin: 0, fontSize: 11, color: T.t3, lineHeight: 1.45 }}>
+        <p style={{ margin: 0, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>
           Escolha até {MAX_APPS} programas instalados — cada um vira um botão que abre o app direto do device.
         </p>
 
         {/* Nome + tamanho */}
         <div style={{ display: 'flex', gap: 10 }}>
           <div style={{ flex: 1 }}>
-            <label style={{ fontSize: 10, color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
+            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
             <input value={deckLabel} onChange={e => setDeckLabel(e.target.value)} maxLength={24} style={inputStyle} />
           </div>
           <div>
-            <label style={{ fontSize: 10, color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</label>
+            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</label>
             <div style={{ display: 'flex', gap: 5 }}>
               {(['large', 'screen'] as WidgetSize[]).map(s => (
                 <button
                   key={s}
                   onClick={() => { sizeTouched.current = true; setSize(s) }}
                   style={{
-                    fontSize: 10, fontFamily: T.mono, padding: '7px 10px', borderRadius: 8,
+                    fontSize: 'calc(10px * var(--ui-scale, 1))', fontFamily: T.sans, padding: '7px 10px', borderRadius: 8,
                     background: size === s ? T.violetG : T.s2,
                     color: size === s ? T.violet2 : T.t3,
                     border: `1px solid ${size === s ? T.borderV : T.border}`,
@@ -199,13 +199,13 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           gap: 2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 6, background: T.s1,
         }}>
           {catalog.phase === 'loading' && (
-            <span style={{ fontSize: 11, color: T.t3, padding: 10 }}>Carregando catálogo de apps…</span>
+            <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, padding: 10 }}>Carregando catálogo de apps…</span>
           )}
           {catalog.phase === 'error' && (
             <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 11, color: ERROR_RED }}>Falha ao carregar o catálogo: {catalog.message}</span>
+              <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: ERROR_RED }}>Falha ao carregar o catálogo: {catalog.message}</span>
               <button onClick={loadCatalog} className="nav-btn" style={{
-                alignSelf: 'flex-start', fontSize: 11, padding: '5px 10px', borderRadius: 7,
+                alignSelf: 'flex-start', fontSize: 'calc(11px * var(--ui-scale, 1))', padding: '5px 10px', borderRadius: 7,
                 background: T.s2, color: T.t2, border: `1px solid ${T.border}`, cursor: 'pointer',
               }}>
                 Tentar de novo
@@ -213,7 +213,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
             </div>
           )}
           {catalog.phase === 'ready' && filtered.length === 0 && (
-            <span style={{ fontSize: 11, color: T.t3, padding: 10 }}>
+            <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, padding: 10 }}>
               {catalog.apps.length === 0
                 ? 'Nenhum app no catálogo — a descoberta de apps é Windows-only.'
                 : 'Nenhum programa bate com a busca.'}
@@ -229,7 +229,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
                 disabled={atCap}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
-                  padding: '6px 8px', borderRadius: 7, fontSize: 12,
+                  padding: '6px 8px', borderRadius: 7, fontSize: 'calc(12px * var(--ui-scale, 1))',
                   background: isSelected ? T.violetG : 'transparent',
                   color: isSelected ? T.violet2 : T.t2,
                   border: `1px solid ${isSelected ? T.borderV : 'transparent'}`,
@@ -239,16 +239,16 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
               >
                 <span style={{ width: 18, textAlign: 'center' }}>{emojiFor(name)}</span>
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                {isSelected && <span style={{ fontSize: 11 }}>✓</span>}
+                {isSelected && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))' }}>✓</span>}
               </button>
             )
           })}
         </div>
 
         {/* Rodapé */}
-        {error && <span style={{ fontSize: 11, color: ERROR_RED }}>✗ {error}</span>}
+        {error && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: ERROR_RED }}>✗ {error}</span>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 10.5, color: T.t3, flex: 1 }}>
+          <span style={{ fontSize: 'calc(10.5px * var(--ui-scale, 1))', color: T.t3, flex: 1 }}>
             {selected.length}/{MAX_APPS} selecionados{selected.length > 4 ? ' — decks com 5+ botões ficam melhores em screen' : ''}
           </span>
           <button
@@ -256,7 +256,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
             disabled={busy || isGenerating || selected.length === 0}
             className="nav-btn"
             style={{
-              padding: '8px 16px', borderRadius: 9, fontSize: 12, fontWeight: 600,
+              padding: '8px 16px', borderRadius: 9, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
               background: T.violetG, color: T.violet2, border: `1px solid ${T.borderV}`,
               cursor: busy || isGenerating || selected.length === 0 ? 'not-allowed' : 'pointer',
               opacity: busy || isGenerating || selected.length === 0 ? 0.5 : 1,

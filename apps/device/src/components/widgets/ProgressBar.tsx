@@ -10,6 +10,7 @@ type ProgressBarProps = {
   trackColor?: string
   fillColor?: string
   height?: string
+  compact?: boolean
 }
 
 function fmtTime(s: number): string {
@@ -25,7 +26,7 @@ function fmtTime(s: number): string {
 // atualizado via rAF sem passar por setState/re-render do React.
 // O pai chama progressBarRef.current.setProgress(...) a cada frame.
 export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
-  ({ onSeek, onSeekEnd, trackColor, fillColor, height }, ref) => {
+  ({ onSeek, onSeekEnd, trackColor, fillColor, height, compact = false }, ref) => {
     const barRef = useRef<HTMLDivElement>(null)
     const fillRef = useRef<HTMLDivElement>(null)
     const knobRef = useRef<HTMLDivElement>(null)
@@ -38,6 +39,7 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
     const track = trackColor ?? 'rgba(255,255,255,0.12)'
     const fill = fillColor ?? 'rgba(255,255,255,0.9)'
     const h = height ?? '5px'
+    const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 
     // Handle imperativo — o rAF do pai chama isso diretamente, sem setState
     useImperativeHandle(ref, () => ({
@@ -67,10 +69,11 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
     }
 
     return (
-      <div className="px-4 pt-1">
+      <div style={{ padding: compact ? '0 14px' : '4px 16px 0' }}>
         <div
           ref={barRef}
-          className="relative h-6 flex items-center touch-none select-none cursor-pointer"
+          className="relative flex items-center touch-none select-none cursor-pointer"
+          style={{ height: compact ? 20 : 24 }}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             draggingRef.current = true
@@ -112,18 +115,21 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
             }}
           />
         </div>
-        <div className="flex justify-between mt-0.5 mb-1">
+        <div
+          className="flex justify-between"
+          style={{ marginTop: 2, marginBottom: compact ? 2 : 4 }}
+        >
           <span
             ref={timeCurrentRef}
-            className="text-[10.5px] font-medium"
-            style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
+            className="font-medium"
+            style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
           >
             0:00
           </span>
           <span
             ref={timeDurationRef}
-            className="text-[10.5px] font-medium"
-            style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
+            className="font-medium"
+            style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
           >
             0:00
           </span>

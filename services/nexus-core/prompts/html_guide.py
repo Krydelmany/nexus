@@ -40,7 +40,8 @@ HTML_HARD_CONSTRAINTS = f"""\
 # HTML GERADO — RESTRIÇÕES INEGOCIÁVEIS (widgets e skins)
 
 - Iframe sandbox SEM rede: PROIBIDO fetch(), XMLHttpRequest, localStorage,
-  sessionStorage e <img> com URL externa. Google Fonts via <link> é permitido.
+  sessionStorage e <img> com URL externa. Para estado persistente use exclusivamente
+  a ponte `nexus_state_save`/`nexus_state_restore`. Google Fonts via <link> é permitido.
 - Painel de toque FIXO, sem rolagem: PROIBIDO overflow:auto/scroll em QUALQUER
   container. Se o conteúdo não cabe → size maior ou menos itens, nunca scroll.
 - Sempre: body {{ margin:0; width:var(--widget-width); height:var(--widget-height);
@@ -94,6 +95,19 @@ reais do size estão em ACTUAL WIDGET DIMENSIONS):
   direita (~55%): status, controles, placar — nunca abaixo
 - screen: flex-direction: column — header compacto (40–50px) + área principal com
   flex:1. Ideal para kanban, dashboards multi-seção, apps de produtividade.
+
+## Adaptação entre tamanhos
+Quando o pedido contém HTML ATUAL + novo size, crie uma composição específica para o
+size FINAL — não apenas aumente/reduza o mesmo CSS nem aplique `transform:scale()` no
+documento inteiro.
+- Ao ganhar espaço e o usuário pedir conteúdo adicional, use-o para exemplos, contexto,
+  módulos e controles que ajudem de verdade; não deixe um card pequeno perdido no meio.
+- Ao perder espaço, preserve a finalidade e as ações essenciais. Priorize, resuma e use
+  abas, passos ou paginação por toque (sem scroll) para conteúdo secundário; mantenha
+  fontes e alvos de toque legíveis.
+- Preserve as chaves/versão e o significado do estado `nexus_state_save`/
+  `nexus_state_restore`, além das chaves de `cfg`. Variantes de tamanho compartilham o
+  mesmo `_state` e `_config`, então progresso e preferências devem sobreviver à troca.
 
 ## Template base
 body com margin:0, padding:8px, as dimensões via CSS vars, overflow:hidden,
@@ -181,7 +195,8 @@ tracker, hábito, beber, tomar, verificar, check, todo, nota, registrar, contar.
 ## Jogos e desafios interativos — obrigatório
 1. Três estados: inicial, em jogo, fim de jogo.
 2. Botão "Reiniciar"/"Novo jogo" visível após o game over — nunca deixe travado.
-3. Placar de sessão persistente em memória (só zera ao recarregar).
+3. Placar/progresso que deve sobreviver a recarga usa a ponte de estado persistente;
+   o estado efêmero da rodada atual pode continuar apenas em memória.
 4. Canvas games (snake, pong): requestAnimationFrame (NÃO setInterval) +
    cancelAnimationFrame no game over e no restart.
 5. Jogos de tabuleiro: detecte vitória E empate separadamente; resultado claro +
@@ -214,6 +229,35 @@ No HTML, receba via postMessage (o device envia ao carregar):
 Se declarou config_schema: NÃO implemente overlay de edição no HTML (o desktop já tem
 modal) — diga ao usuário "Clique em ⚙️ no preview do desktop para configurar". NUNCA
 invente dado real como default (use genéricos).
+
+## Estado interativo persistente — somente quando o usuário produz dados
+Use para checklist marcado, cartões de kanban, progresso, placar ou traços de desenho
+que precisam sobreviver a reload/restart. NÃO use em widget estático, relógio, animação
+efêmera ou para substituir `config_schema`: configuração escolhida no modal é `cfg`;
+estado produzido pela interação dentro do iframe é `state`.
+
+Contrato (objeto JSON na raiz, máximo 128 KiB):
+  let state = { version: 1, items: [] }; // defaults úteis; sem Date/Map/Blob/DOM
+  function saveState() {
+    window.parent.postMessage({ type: 'nexus_state_save', state }, '*');
+  }
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || e.data?.type !== 'nexus_state_restore') return;
+    const saved = e.data.state;
+    if (saved?.version === 1) state = { ...state, ...saved };
+    render();
+  });
+  render(); // o restore chega depois do carregamento do iframe
+
+Regras:
+- Salve em mudanças semânticas (`change`, adicionar/remover, `pointerup`), NUNCA em
+  cada `pointermove`/frame/tick. O device ainda aplica debounce como proteção.
+- Ao restaurar, renderize sem reenviar o mesmo estado; evite ciclos save→restore→save.
+- Canvas/lousa: salve traços vetoriais com coordenadas normalizadas e amostradas,
+  limitando a quantidade de pontos. NUNCA salve PNG/base64 do canvas.
+- O estado é por widget. Não inclua `widget_id`, segredos, HTML ou dados de outros widgets.
+- Formulário fullscreen devolve os dados via `nexus_return`; o widget de origem atualiza
+  `state`, chama `saveState()` e renderiza.
 
 ## Overlay editável (edição inline SEM config_schema)
 position:absolute funciona (o body recebe position:relative automaticamente):

@@ -5,7 +5,7 @@ Testes de _execute_function_calls — validação de fronteira também em EDIÇ�
 import asyncio
 import logging
 
-from chat_service import _execute_function_calls
+from chat_service import _execute_function_calls, _is_geometry_only_request
 from nexus_context import NexusContext
 from command_registry import build_command_registry
 
@@ -43,6 +43,12 @@ class _FakeCreatePlugin:
         }}
 
 
+class _FakeGlobalPlugin:
+    """Plugin fake para ações que retornam mensagem, mas nenhum widget."""
+    async def execute(self, action, args):
+        return {'status': 'success', 'message': 'Ação global executada ✓'}
+
+
 def _ctx():
     plugins = {'app': _FakePlugin('app', [{'action': 'open', 'label': 'Abrir', 'scope': 'global'}])}
     build_command_registry(plugins)
@@ -58,6 +64,16 @@ def _deck_layout():
             'buttons': [{'label': 'Abrir X', 'action': {'command': 'app.open', 'args': {'app': 'X'}}}],
         }],
     }
+
+
+def test_global_action_message_is_visible_in_chat():
+    plugin = _FakeGlobalPlugin()
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={'system': plugin})
+    fc_list = [{'plugin': 'system', 'action': 'webhook', 'args': {'name': 'teste-nexus'}}]
+
+    result = asyncio.run(_execute_function_calls(fc_list, ctx, {'columns': 2, 'widgets': []}))
+
+    assert result.text_additions == ['Ação global executada ✓']
 
 
 def test_update_widget_rejects_patch_with_button_missing_action_wrapper():
@@ -179,3 +195,35 @@ def test_single_add_still_uses_singular_generated_widget():
     assert result.extra_payload['generated_widget']['label'] == 'Temp Birigui, Brasil'
     assert 'generated_widgets' not in result.extra_payload or result.extra_payload.get('generated_widgets') is None
     assert result.last_summary == "Adicionando 'Temp Birigui, Brasil'"
+
+
+def test_generated_widget_payload_uses_final_size_after_same_turn_resize():
+    plugins = {'weather': _FakeCreatePlugin('weather', 'weather', 'Temp Birigui, Brasil')}
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+    fc_list = [
+        {'plugin': 'weather', 'action': 'get', 'args': {'city': 'Birigui'}},
+        {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+            'widget_id': '__last_added__', 'size': 'screen',
+            'gridColumn': 0, 'gridRow': 0,
+        }},
+    ]
+
+    result = asyncio.run(_execute_function_calls(
+        fc_list, ctx, {'columns': 4, 'widgets': []},
+        user_prompt='crie o clima em tela cheia',
+    ))
+
+    assert result.working_layout['widgets'][0]['size'] == 'screen'
+    assert result.all_new_widgets[0]['size'] == 'screen'
+    assert result.extra_payload['generated_widget']['size'] == 'screen'
+
+
+def test_geometry_only_classifier_is_conservative():
+    assert _is_geometry_only_request('mas que ocupe toda a tela') is True
+    assert _is_geometry_only_request('aumenta ela para ocupar todo o espaço') is True
+    assert _is_geometry_only_request('deixe em 2×2') is True
+    assert _is_geometry_only_request('deixe em tela cheia e no modo claro') is False
+    assert _is_geometry_only_request('aumenta a fonte do título') is False
+    assert _is_geometry_only_request(
+        'crie uma versão maior que ocupe toda a tela e me dê exemplos, tudo'
+    ) is False

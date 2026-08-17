@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useState } from 'react'
 import type { StatWidget as StatWidgetData } from 'shared-types'
 
 const HISTORY_LENGTH = 20
@@ -15,20 +15,15 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
 
   // Helper de escala para fontes/alvos guiados pelo perfil ativo (acessibilidade nativa)
   const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
   // ── History tracking (in-memory) ──
-  const historyRef = useRef<number[]>([])
-
-  useEffect(() => {
-    const num = parseFloat(widget.value)
-    if (!isNaN(num)) {
-      const h = historyRef.current
-      h.push(num)
-      if (h.length > HISTORY_LENGTH) h.shift()
-    }
-  }, [widget.value])
-
-  const history = historyRef.current
+  const numericValue = parseFloat(widget.value)
+  const [history, setHistory] = useState<number[]>([])
+  const lastSample = history[history.length - 1]
+  if (!isNaN(numericValue) && numericValue !== lastSample) {
+    setHistory([...history, numericValue].slice(-HISTORY_LENGTH))
+  }
 
   // ── Sparkline SVG ──
   const sparkW = 100
@@ -94,7 +89,7 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
           title={widget.value}
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: S(40),
+            fontSize: P(40),
             fontWeight: 600,
             color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',

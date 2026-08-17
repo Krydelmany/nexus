@@ -37,7 +37,19 @@ from .core_rules import CORE_RULES
 # 3.4.0 = canvas canônico 800×480: alturas 100/210/430 (era 120/248/504), gap 10 e
 # grade FIXA de 4 linhas sem scroll — add em grade cheia agora falha com erro honesto.
 # 3.4.1 = default do timer: small → large (2×2) — padronização visual dos widgets.
-PROMPT_VERSION = "3.4.1"
+# 3.5.0 = esclarecimento em uma rodada para widgets personalizados subespecificados +
+# feedback obrigatório com finalidade, tamanho e suposições após criar/alterar.
+# 3.6.0 = resize puro preserva HTML/estado; regeneração fica restrita a mudanças de
+# conteúdo, interação ou composição visual.
+# 3.7.0 = schemas de tools passam por seleção conservadora por intenção; pedidos
+# desconhecidos mantêm o conjunto completo como fallback, sem truncar histórico.
+# 3.8.0 = widgets HTML interativos podem salvar/restaurar estado JSON por uma ponte
+# postMessage limitada, sem liberar storage, rede ou same-origin no sandbox.
+# 3.8.1 = confirmações de remoção necessárias para criar um novo widget em tela cheia
+# preservam a intenção original e executam remoção + criação + posicionamento juntas.
+# 3.9.0 = resize semântico de HTML gera para o tamanho final; reduções recompõem o
+# conteúdo e variantes por size preservam a versão anterior, estado e configuração.
+PROMPT_VERSION = "3.9.0"
 
 
 # ---------------------------------------------------------------------------

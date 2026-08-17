@@ -5,6 +5,7 @@ import type { ConfigUpdatePayload, Widget } from 'shared-types'
 import { SERVER_URL } from '../config'
 import { widgetRect } from '../utils/gridPreview'
 import { keepCompletedTurns, prepareStoredMessages } from '../utils/chatSession'
+import { buildWidgetFeedback, buildWidgetUpdateFeedback, settlePendingFeedback } from '../utils/widgetFeedback'
 const CHAT_HISTORY_LIMIT = 20
 
 // --- Persistência de sessão ---
@@ -29,7 +30,9 @@ function saveSession(messages: ChatMessage[], operationLog: OperationLogEntry[])
       operationLog: operationLog.slice(-MAX_STORED_OPERATIONS),
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
-  } catch {}
+  } catch {
+    // O chat continua funcional quando o navegador bloqueia o localStorage.
+  }
 }
 
 function loadSession(): StoredSession | null {
@@ -43,7 +46,11 @@ function loadSession(): StoredSession | null {
 }
 
 function clearSession() {
-  try { localStorage.removeItem(STORAGE_KEY) } catch {}
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Limpar o histórico em memória ainda é suficiente sem acesso ao localStorage.
+  }
 }
 
 function formatTimeAgo(isoString: string): string {
@@ -94,24 +101,6 @@ interface ChatResponseData {
   operation_summary?: string
   auto_approve?: boolean
   changed_widget_ids?: string[]
-}
-
-function buildWidgetAutoMsg(data: ChatResponseData, allWidgets: Widget[]): string {
-  if (data.generated_widgets) {
-    return `${allWidgets.length} widgets adicionados: ${allWidgets.map(w => w.label || w.type).join(', ')}`
-  }
-  const w = allWidgets[0]
-  if (w.type === 'timer') return `Timer criado: ${w.label} (${w.duration}s, modo ${w.mode})`
-  if (w.type === 'text' && data.plugin_namespace === 'system_stats') return 'Monitor de sistema gerado.'
-  if (w.type === 'slider') return `Controle gerado: ${w.label}`
-  if (w.type === 'stat') {
-    const statWidget = w as Widget & { _source_plugin?: string; interval?: number }
-    if (data.plugin_namespace === 'weather' || statWidget._source_plugin === 'weather') {
-      return `Widget de clima criado: ${w.label}`
-    }
-    return `Monitor HTTP criado: ${w.label} (atualiza a cada ${statWidget.interval}s)`
-  }
-  return `Widget gerado: ${w.label || w.type}`
 }
 
 function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null): string {
@@ -298,37 +287,30 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     }
 
     if (data.auto_approve) {
-      // Exatamente UMA mensagem por turno: texto do LLM > resumo de widgets criados >
-      // resumo genérico da operação (fallback pra ops de layout puras, sem widget novo).
-      // Antes, o segundo e o terceiro podiam disparar juntos num turno composto (vários
-      // add_widget numa mensagem só), duplicando a bolha no chat.
-      let messageShown = false
-      if (data.text_response && !textAlreadyShown) {
-        pushUniqueModelMsg(data.text_response, { type: 'widget', widgetName: summary, gridPreview })
-        messageShown = true
-      } else if (allWidgets && allWidgets.length > 0 && !textAlreadyShown) {
-        pushUniqueModelMsg(buildWidgetAutoMsg(data, allWidgets), { type: 'widget', widgetName: summary, gridPreview })
-        messageShown = true
-      }
       try {
         const updateRes = await fetch(`${SERVER_URL}/api/update_config`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(computedLayout)
         })
-        if (updateRes.ok) {
-          onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
-          if (!messageShown && data.operation_summary && !textAlreadyShown) {
-            pushUniqueModelMsg(data.operation_summary, { variant: 'success' as const, type: 'widget', widgetName: summary, gridPreview })
-          }
-          addOperation({
-            operation: data.operation ?? 'add_widget',
-            summary,
-            timestamp: new Date().toISOString(),
-          })
-        }
-      } catch (e) {
-        console.error('Auto-approve failed', e)
+        if (!updateRes.ok) throw new Error(`servidor respondeu ${updateRes.status}`)
+
+        onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
+        const feedback = allWidgets && allWidgets.length > 0
+          ? buildWidgetFeedback(allWidgets)
+          : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary)
+        pushUniqueModelMsg(feedback, { type: 'widget', widgetName: summary, gridPreview })
+        addOperation({
+          operation: data.operation ?? 'add_widget',
+          summary,
+          timestamp: new Date().toISOString(),
+        })
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'erro desconhecido'
+        pushUniqueModelMsg(
+          `Não consegui aplicar “${summary}”: ${reason}. A alteração não foi marcada como concluída.`,
+          { isError: true, variant: 'error' as const },
+        )
       }
     } else {
       type DynWidget = Widget & {
@@ -343,8 +325,15 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
       const actionId = String(Date.now())
 
+      const feedback = allWidgets && allWidgets.length > 0
+        ? buildWidgetFeedback(allWidgets, 'pending')
+        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'pending')
+      const successMessage = allWidgets && allWidgets.length > 0
+        ? buildWidgetFeedback(allWidgets)
+        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary)
+
       pushUniqueModelMsg(
-        data.text_response || (allWidgets && allWidgets.length > 0 ? buildWidgetAutoMsg(data, allWidgets) : summary),
+        feedback,
         {
           type: 'widget' as const,
           widgetName: summary,
@@ -358,6 +347,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       setPendingActions(prev => [{
         id: actionId,
         actionName: summary,
+        successMessage,
         layoutUpdate: computedLayout,
         timestamp: new Date().toISOString(),
         operation: data.operation as PendingWidget['operation'],
@@ -518,8 +508,12 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     abortControllerRef.current?.abort()
   }
 
-  const removePendingAction = (id: string) => {
+  const settlePendingAction = (
+    id: string,
+    outcome: { status: 'approved'; message: string } | { status: 'rejected'; actionName: string },
+  ) => {
     setPendingActions(prev => prev.filter(a => a.id !== id))
+    setChatHistory(prev => settlePendingFeedback(prev, id, outcome))
   }
 
   const addMessage = (msg: ChatMessage) => {
@@ -545,7 +539,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     handleSend,
     handleStop,
     clearChatHistory,
-    removePendingAction,
+    settlePendingAction,
     addMessage,
     addOperation,
   }

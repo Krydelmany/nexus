@@ -7,6 +7,8 @@ import { TouchSlider } from './TouchSlider'
  * sits front-and-center. Min/Max bounds are shown as subtle ticks.
  */
 export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, onAction: (a: ActionPayload) => void }) {
+  const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
   const pct = widget.max > widget.min
     ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100
     : 0
@@ -35,7 +37,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
           style={{
             color: 'var(--text-tertiary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: 11,
+            fontSize: S(11),
             fontWeight: 500,
             flex: 1,
           }}
@@ -49,7 +51,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: 36,
+            fontSize: P(36),
             fontWeight: 600,
             color: 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',
@@ -63,7 +65,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
 
       {/* Slider track — thicker for touch */}
       <div className="flex items-center gap-3 mt-auto">
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'var(--text-disabled)' }}>
           {widget.min}
         </span>
         <div className="flex-1">
@@ -77,7 +79,7 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
             onChangeEnd={handleChangeEnd}
           />
         </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'var(--text-disabled)' }}>
           {widget.max}
         </span>
       </div>

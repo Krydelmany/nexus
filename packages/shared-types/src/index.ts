@@ -125,13 +125,29 @@ export interface ConfigField {
     step?: number
 }
 
+export type JsonPrimitive = string | number | boolean | null
+export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
+export type HtmlWidgetState = { [key: string]: JsonValue }
+
+export interface HtmlWidgetStateSavePayload {
+    widget_id: string
+    state: HtmlWidgetState
+}
+
 export interface HtmlWidget extends BaseWidget {
     type: 'html'
     html: string          // HTML completo gerado pelo LLM (inclui <style> e <script>)
     _config_schema?: ConfigField[]                       // schema declarado pelo LLM
     _config?: Record<string, string | number | boolean>  // valores atuais (persistidos em layout.json)
+    // Estado de interação produzido dentro do iframe (checklist, traços, cartões etc.).
+    // Configuração editável continua separada em _config.
+    _state?: HtmlWidgetState
     _dynamic_html?: string
     _dynamic_description?: string
+    // Documentos adaptados por tamanho. O ativo pode continuar sendo de outro size
+    // após um redimensionamento geométrico deliberado, por isso a chave é explícita.
+    _html_variants?: Partial<Record<WidgetSize, string>>
+    _html_variant_active?: WidgetSize
 }
 
 export type PomodoroPhase = 'focus' | 'short_break' | 'long_break'
@@ -280,6 +296,84 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     pomodoro: 'large',
     reminder: 'large',
     weather: 'large',
+}
+
+// Escala adaptativa compartilhada pelo device e por seus previews no desktop.
+// O perfil pode pedir 1.3×, mas a altura física dos cards continua 100/210px:
+// detalhes usam um teto por número de linhas e o dado principal recebe orçamento
+// próprio. HTML fica fora do teto porque possui auto-fit dentro do iframe.
+export interface WidgetLayoutMetrics {
+    size: WidgetSize
+    rows: number
+    effectiveCols: number
+    width: number
+    height: number
+    requestedScale: number
+    contentScale: number
+    primaryScale: number
+    isScaled: boolean
+    compactForScale: boolean
+}
+
+const CONTENT_SCALE_CAP_BY_ROWS: Record<number, number> = {
+    1: 1.08,
+    2: 1.15,
+    3: 1.22,
+    4: 1.3,
+}
+
+const PRIMARY_SCALE_CAP_BY_ROWS: Record<number, number> = {
+    1: 1.15,
+    2: 1.25,
+    3: 1.3,
+    4: 1.3,
+}
+
+function parseUiScale(value: string | undefined): number {
+    const parsed = Number.parseFloat(value ?? '1')
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1
+}
+
+export function getEffectiveWidgetCols(widget: Widget, layoutColumns: number): number {
+    const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type]
+    const { cols } = WIDGET_SIZE_DIMENSIONS[size]
+    const startCol = widget.gridColumn ?? 0
+    const maxSpan = layoutColumns - startCol
+    return Math.min(cols, maxSpan > 0 ? maxSpan : layoutColumns)
+}
+
+export function getWidgetLayoutMetrics(
+    widget: Widget,
+    layoutColumns: number,
+    uiScaleOrTheme: number | Record<string, string> = 1,
+): WidgetLayoutMetrics {
+    const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type]
+    const { rows } = WIDGET_SIZE_DIMENSIONS[size]
+    const effectiveCols = getEffectiveWidgetCols(widget, layoutColumns)
+    const requestedScale = typeof uiScaleOrTheme === 'number'
+        ? Math.max(1, uiScaleOrTheme)
+        : parseUiScale(uiScaleOrTheme['--ui-scale'])
+    const rowKey = Math.max(1, Math.min(rows, 4))
+
+    const contentScale = widget.type === 'html'
+        ? requestedScale
+        : Math.min(requestedScale, CONTENT_SCALE_CAP_BY_ROWS[rowKey])
+    const primaryScale = widget.type === 'html'
+        ? requestedScale
+        : Math.min(requestedScale, PRIMARY_SCALE_CAP_BY_ROWS[rowKey])
+
+    return {
+        size,
+        rows,
+        effectiveCols,
+        width: calcWidgetWidth(effectiveCols, layoutColumns),
+        height: SIZE_HEIGHT[size],
+        requestedScale,
+        contentScale,
+        primaryScale,
+        isScaled: requestedScale > 1.01,
+        compactForScale: requestedScale > 1.01 && rows <= 2,
+    }
 }
 
 export interface DeviceLayout {

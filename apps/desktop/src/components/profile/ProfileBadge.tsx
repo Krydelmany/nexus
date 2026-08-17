@@ -9,50 +9,19 @@ interface ProfileBadgeProps {
   className?: string
 }
 
-const AGE_ICON: Record<UserProfile['age_range'], React.ReactNode> = {
-  child: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M12 14v4" />
-      <path d="M10 16h4" />
-    </svg>
-  ),
-  teen: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M14.5 4.5l1-1" />
-      <path d="M17 7l1-1" />
-    </svg>
-  ),
-  adult: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  ),
-  elderly: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M8 11h8" />
-    </svg>
-  ),
-}
-
 export function ProfileBadge({ activeProfile, collapsed, onClick, className }: ProfileBadgeProps) {
   const { T } = useTheme()
   const [hovered, setHovered] = useState(false)
 
-  const icon = activeProfile ? AGE_ICON[activeProfile.age_range] : (
+  const icon = (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="9" r="3" />
+      <path d="M6.5 19c.8-2.5 2.8-4 5.5-4s4.7 1.5 5.5 4" />
     </svg>
   )
   const name = activeProfile?.name ?? 'Sem perfil'
-  const isAdaptive = activeProfile && activeProfile.id !== 'default'
+  const profileLabel = activeProfile ? 'Perfil ativo' : 'Configurar perfil'
 
   return (
     <button
@@ -60,16 +29,17 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      aria-label={activeProfile ? `Abrir perfil de ${activeProfile.name}` : 'Configurar perfil de usuário'}
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: collapsed ? 'center' : 'flex-start',
-        gap: 9,
-        padding: collapsed ? '8px 0' : '8px 10px',
+        gap: 6,
+        padding: collapsed ? '8px 0' : '8px 7px',
         borderRadius: 8,
-        background: hovered ? T.violetG : 'transparent',
-        border: `1px solid ${hovered ? T.borderV : 'transparent'}`,
-        color: isAdaptive ? T.violet2 : T.t3,
+        background: hovered ? T.s2 : 'transparent',
+        border: `1px solid ${hovered ? T.border : 'transparent'}`,
+        color: T.t1,
         cursor: 'pointer',
         width: '100%',
         textAlign: 'left',
@@ -79,27 +49,27 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
     >
       <span style={{
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        width: 24, height: 24,
+        width: 26, height: 26,
         flexShrink: 0,
-        color: isAdaptive ? T.violet2 : T.t3,
+        color: T.t2,
       }}>
         {icon}
       </span>
       {!collapsed && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: 1 }}>
           <span style={{
-            fontFamily: T.mono,
-            fontSize: 8,
-            color: T.t4,
-            letterSpacing: '0.12em',
-            textTransform: 'uppercase',
+            fontFamily: T.sans,
+            fontSize: 'calc(10px * var(--ui-scale, 1))',
+            color: T.t3,
+            letterSpacing: '0.01em',
             lineHeight: 1,
+            whiteSpace: 'nowrap',
           }}>
-            Perfil
+            {profileLabel}
           </span>
           <span style={{
             fontFamily: T.sans,
-            fontSize: 12,
+            fontSize: 'calc(13px * var(--ui-scale, 1))',
             fontWeight: 500,
             whiteSpace: 'nowrap',
             overflow: 'hidden',
@@ -110,7 +80,6 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
           </span>
         </div>
       )}
-
     </button>
   )
 }

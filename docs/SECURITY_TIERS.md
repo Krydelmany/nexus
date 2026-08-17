@@ -51,9 +51,13 @@ como antes. Para proteger em rede, define-se o token no backend e o MESMO valor 
 ### Tier 1 — Código/HTML gerado pelo LLM (NÃO confiável)
 - **Enforcement técnico:** sandbox AST + RestrictedPython + subprocesso morto no timeout
   (`ast_sandbox.py`, `sandbox_child.py`) + limite de memória; iframe `allow-scripts` sem
-  `allow-same-origin`; validação de comandos do HTML contra o registro.
+  `allow-same-origin`; validação de comandos do HTML contra o registro. Estado interativo
+  cruza a fronteira somente como objeto JSON via `postMessage`: o device confere o iframe
+  de origem e o backend revalida tipo, profundidade e limite de 128 KiB.
 - **Governança:** Risk Engine marca `ai_dynamic` como HIGH → **aprovação humana obrigatória**.
-- **Capacidades:** computação pura, visual. SEM rede, SEM filesystem, SEM shell.
+- **Capacidades:** computação/visual e estado JSON mediado pelo Nexus. SEM rede, SEM acesso
+  direto a storage/filesystem e SEM shell. Apenas uma conexão registrada como `device`
+  pode solicitar a gravação, e somente para um widget HTML existente.
 
 **Superfície correlata — `notes` do perfil no prompt:** as observações de perfil
 (`user_profile.notes`) são injetadas no system prompt e constituem uma superfície de

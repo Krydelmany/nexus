@@ -16,17 +16,36 @@ const FS_CSS_VARS = `
 `
 
 function buildFsSrcDoc(html: string): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+  return `<!DOCTYPE html><html><head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:;">
+    <style>
     :root { ${FS_CSS_VARS} }
     *, *::before, *::after { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; position: relative; background: var(--bg); }
   </style></head><body>${html}</body></html>`
 }
 
+function isManagedIframeSource(source: MessageEventSource | null): source is Window {
+  if (!source) return false
+  return Array.from(document.querySelectorAll('iframe'))
+    .some(frame => frame.contentWindow === source)
+}
+
 export default function App() {
-  const { layout, connected, feedback, pendingWidget, handleAction, updateWidgetConfig } = useDeviceController()
+  const {
+    layout,
+    connected,
+    feedback,
+    pendingWidget,
+    handleAction,
+    updateWidgetConfig,
+    saveHtmlWidgetState,
+  } = useDeviceController()
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
   const [fsHtml, setFsHtml] = useState<string | null>(null)
+  const fullscreenIframeRef = useRef<HTMLIFrameElement>(null)
+  const fullscreenOpenerRef = useRef<Window | null>(null)
 
   // Ref garante acesso ao handleAction mais recente sem re-registrar o listener
   const handleActionRef = useRef(handleAction)
@@ -38,24 +57,27 @@ export default function App() {
 
       // Widget abre modal fullscreen (formulário, detalhes, etc.)
       if (e.data.type === 'nexus_fullscreen_open' && typeof e.data.html === 'string') {
+        if (!isManagedIframeSource(e.source)) return
+        fullscreenOpenerRef.current = e.source
         setFsHtml(e.data.html)
         return
       }
 
       // Modal fullscreen fecha e retorna dados ao widget de origem
       if (e.data.type === 'nexus_fullscreen_close') {
+        if (e.source !== fullscreenIframeRef.current?.contentWindow) return
         setFsHtml(null)
         if (e.data.data !== undefined) {
-          // Broadcast para todos os iframes — cada widget filtra pelo que é relevante
-          document.querySelectorAll('iframe').forEach(f => {
-            f.contentWindow?.postMessage({ type: 'nexus_return', data: e.data.data }, '*')
-          })
+          fullscreenOpenerRef.current?.postMessage(
+            { type: 'nexus_return', data: e.data.data }, '*'
+          )
         }
+        fullscreenOpenerRef.current = null
         return
       }
 
-      // Skin de media_player envia comandos de controle (play, next, seek, etc.)
-      if (typeof e.data.command === 'string') {
+      // Somente iframes montados pelo Nexus podem encaminhar comandos ao backend.
+      if (typeof e.data.command === 'string' && isManagedIframeSource(e.source)) {
         handleActionRef.current({ command: e.data.command, args: e.data.args ?? {} })
       }
     }
@@ -74,6 +96,7 @@ export default function App() {
         pendingWidget={pendingWidget}
         onAction={handleAction}
         onConfigEdit={setConfigWidget}
+        onHtmlStateSave={saveHtmlWidgetState}
       />
       {configWidget && (
         <DeviceConfigModal
@@ -85,6 +108,7 @@ export default function App() {
       {fsHtml && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: '#0c0c0e' }}>
           <iframe
+            ref={fullscreenIframeRef}
             srcDoc={buildFsSrcDoc(fsHtml)}
             sandbox="allow-scripts"
             style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}

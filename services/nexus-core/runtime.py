@@ -1,11 +1,51 @@
 import asyncio
+import copy
 import time
 from contextlib import asynccontextmanager
-from layout_store import load_layout
+from dataclasses import dataclass, field
+
+from layout_store import load_layout, save_layout
 from user_profile_store import load_profile_state, get_active_profile
 from metrics import log_event, start_writer as start_metrics_writer
 from llm_trace import start_writer as start_trace_writer
 from profile_theme import with_profile_theme
+
+
+_TICK_INTERVAL_S = 1.0
+_TICK_PERSIST_INTERVAL_S = 10.0
+_TICK_METRIC_INTERVAL_S = 60.0
+
+# Campos que mantêm o agendamento interno do plugin, mas não alteram o que o
+# usuário vê. Eles precisam voltar ao current_layout sem causar broadcast/I/O.
+_TICK_BOOKKEEPING_FIELDS = frozenset({'_tick_counter'})
+
+
+@dataclass
+class _TickLoopState:
+  """Estado operacional do loop, separado para permitir testes determinísticos."""
+
+  last_persist_at: float = field(default_factory=time.monotonic)
+  persist_dirty: bool = False
+  metric_started_at: float = field(default_factory=time.monotonic)
+  metric_durations_ms: list[int] = field(default_factory=list)
+  metric_updated_widgets: int = 0
+  metric_error_cycles: int = 0
+  metric_errors: set[str] = field(default_factory=set)
+  metric_slowest_plugin: str | None = None
+  metric_slowest_ms: int = 0
+  metric_widget_count: int = 0
+
+
+def _observable_widget(widget: dict) -> dict:
+  return {
+    key: value
+    for key, value in widget.items()
+    if key not in _TICK_BOOKKEEPING_FIELDS
+  }
+
+
+def _has_observable_change(before: dict, after: dict) -> bool:
+  return _observable_widget(before) != _observable_widget(after)
 
 
 async def _tick_widget(plugin, widget):
@@ -13,75 +53,239 @@ async def _tick_widget(plugin, widget):
   return await asyncio.wait_for(plugin.on_tick(widget), timeout=3.0)
 
 
-async def tick_loop(ctx, sio):
-  while True:
-    await asyncio.sleep(1)
+async def _timed_tick_widget(plugin, widget):
+  started_at = time.perf_counter()
+  result = await _tick_widget(plugin, widget)
+  return result, int((time.perf_counter() - started_at) * 1000)
 
-    # Snapshot protegido — evita race condition com update_config ou chat_service
-    async with ctx.layout_lock:
-      if not (ctx.current_layout and 'widgets' in ctx.current_layout):
+
+async def _persist_tick_state(ctx, state: _TickLoopState, *, force: bool = False) -> bool:
+  """Persiste mudanças duráveis no máximo uma vez por janela, ou no shutdown."""
+  if not state.persist_dirty:
+    return False
+
+  now = time.monotonic()
+  if not force and now - state.last_persist_at < _TICK_PERSIST_INTERVAL_S:
+    return False
+
+  saved = False
+  async with ctx.layout_lock:
+    if ctx.current_layout:
+      # Cópia estável e save sob o mesmo lock usado pelos outros escritores. Isso
+      # evita duas coroutines disputarem layout.json.tmp.
+      saved = save_layout(copy.deepcopy(ctx.current_layout), _skip_history=True)
+
+  if saved:
+    state.persist_dirty = False
+    state.last_persist_at = now
+  return saved
+
+
+def _accumulate_tick_metrics(
+  state: _TickLoopState,
+  *,
+  duration_ms: int,
+  widget_count: int,
+  updated_widgets: int,
+  errors: list[str],
+  slowest_plugin: str | None,
+  slowest_ms: int,
+) -> None:
+  state.metric_durations_ms.append(duration_ms)
+  state.metric_widget_count = widget_count
+  state.metric_updated_widgets += updated_widgets
+  if errors:
+    state.metric_error_cycles += 1
+    state.metric_errors.update(errors)
+  if slowest_plugin and slowest_ms >= state.metric_slowest_ms:
+    state.metric_slowest_plugin = slowest_plugin
+    state.metric_slowest_ms = slowest_ms
+
+
+def _flush_tick_metrics(state: _TickLoopState, *, force: bool = False) -> bool:
+  """Emite uma amostra agregada por minuto; erros são emitidos imediatamente."""
+  if not state.metric_durations_ms:
+    return False
+
+  now = time.monotonic()
+  due = now - state.metric_started_at >= _TICK_METRIC_INTERVAL_S
+  if not force and not due and not state.metric_errors:
+    return False
+
+  durations = state.metric_durations_ms
+  log_event(
+    'tick_cycle',
+    cycles=len(durations),
+    durations_ms=durations,
+    t_tick_ms=round(sum(durations) / len(durations)),
+    t_tick_max_ms=max(durations),
+    widget_count=state.metric_widget_count,
+    updated_widget_count=state.metric_updated_widgets,
+    slowest_plugin=state.metric_slowest_plugin,
+    slowest_ms=state.metric_slowest_ms,
+    error_cycles=state.metric_error_cycles,
+    errors=sorted(state.metric_errors) if state.metric_errors else None,
+  )
+
+  state.metric_started_at = now
+  state.metric_durations_ms = []
+  state.metric_updated_widgets = 0
+  state.metric_error_cycles = 0
+  state.metric_errors = set()
+  state.metric_slowest_plugin = None
+  state.metric_slowest_ms = 0
+  return True
+
+
+async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
+  """Executa uma iteração; mudanças visíveis são emitidas, bookkeeping não."""
+  await _persist_tick_state(ctx, state)
+  _flush_tick_metrics(state)
+
+  async with ctx.layout_lock:
+    if not (ctx.current_layout and 'widgets' in ctx.current_layout):
+      return {'active_widgets': 0, 'updated_widgets': 0, 'errors': []}
+    # Plugins recebem snapshots isolados: até mutações acidentais em estruturas
+    # aninhadas ficam fora de current_layout até a fase validada de aplicação.
+    widgets_snapshot = copy.deepcopy(ctx.current_layout['widgets'])
+
+  tasks = []
+  task_meta = []  # (widget_id, namespace, plugin, estado antes do tick)
+  selection_errors: list[str] = []
+  for widget in widgets_snapshot:
+    plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget.get('type'))
+    plugin = ctx.plugins.get(plugin_namespace) if plugin_namespace else None
+    if not plugin or not callable(getattr(plugin, 'on_tick', None)):
+      continue
+    try:
+      should_tick = getattr(plugin, 'should_tick', None)
+      if callable(should_tick) and not should_tick(widget):
         continue
-      # Copia rasa da lista — os dicts de widget são imutáveis durante on_tick
-      widgets_snapshot = list(ctx.current_layout['widgets'])
-
-    t_tick_start = time.perf_counter()
-
-    # Monta tarefas apenas para widgets que têm plugin com on_tick
-    tasks = []
-    task_meta = []  # (widget_id, plugin_namespace)
-    for widget in widgets_snapshot:
-      plugin_namespace = widget.get('_source_plugin') or ctx.widget_type_to_plugin.get(widget.get('type'))
-      plugin = ctx.plugins.get(plugin_namespace) if plugin_namespace else None
-      if plugin and hasattr(plugin, 'on_tick'):
-        tasks.append(_tick_widget(plugin, widget))
-        task_meta.append((widget.get('id'), plugin_namespace))
-
-    if not tasks:
+    except Exception as exc:
+      ctx.logger.error(f'Error in should_tick for {plugin_namespace}: {exc}')
+      selection_errors.append(plugin_namespace)
       continue
 
-    # Executa todos os on_tick em paralelo — um plugin lento não bloqueia os outros
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    before = copy.deepcopy(widget)
+    tasks.append(_timed_tick_widget(plugin, copy.deepcopy(widget)))
+    task_meta.append((widget.get('id'), plugin_namespace, plugin, before))
 
-    t_tick_ms = int((time.perf_counter() - t_tick_start) * 1000)
+  if not tasks:
+    if selection_errors:
+      _accumulate_tick_metrics(
+        state,
+        duration_ms=0,
+        widget_count=len(widgets_snapshot),
+        updated_widgets=0,
+        errors=selection_errors,
+        slowest_plugin=None,
+        slowest_ms=0,
+      )
+      _flush_tick_metrics(state)
+    return {'active_widgets': 0, 'updated_widgets': 0, 'errors': selection_errors}
 
-    errors: list[str] = []
-    updates: dict[str, dict] = {}  # widget_id → novo dict
+  tick_started_at = time.perf_counter()
+  outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+  tick_duration_ms = int((time.perf_counter() - tick_started_at) * 1000)
 
-    for result, (widget_id, plugin_namespace) in zip(results, task_meta):
-      if isinstance(result, Exception):
-        ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {result}')
-        errors.append(plugin_namespace)
-        continue
-      # Compara por identidade e conteúdo — se mudou, agenda atualização
-      original = next((w for w in widgets_snapshot if w.get('id') == widget_id), None)
-      if original is not None and result is not original:
-        updates[widget_id] = result
+  errors = list(selection_errors)
+  updates: dict[str, tuple[dict, dict, object, str]] = {}
+  slowest_plugin: str | None = None
+  slowest_ms = 0
 
-    changed = False
-    if updates:
-      # Aplica os resultados no layout atual protegido pelo lock
-      # Busca por ID para não corromper caso o layout tenha sido substituído durante o gather
-      async with ctx.layout_lock:
-        if ctx.current_layout:
-          for j, w in enumerate(ctx.current_layout['widgets']):
-            wid = w.get('id')
-            if wid in updates:
-              ctx.current_layout['widgets'][j] = updates[wid]
-              changed = True
+  for outcome, (widget_id, plugin_namespace, plugin, before) in zip(outcomes, task_meta):
+    if isinstance(outcome, Exception):
+      ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {outcome}')
+      errors.append(plugin_namespace)
+      continue
 
-    slowest_plugin = task_meta[0][1] if len(task_meta) == 1 else None
-    log_event('tick_cycle',
-              t_tick_ms=t_tick_ms,
-              widget_count=len(widgets_snapshot),
-              slowest_plugin=slowest_plugin,
-              slowest_ms=0,
-              errors=errors if errors else None)
+    result, duration_ms = outcome
+    if duration_ms >= slowest_ms:
+      slowest_plugin = plugin_namespace
+      slowest_ms = duration_ms
+    if not isinstance(result, dict) or result.get('id') != widget_id:
+      ctx.logger.error(f'on_tick de {plugin_namespace} retornou widget inválido para {widget_id}')
+      errors.append(plugin_namespace)
+      continue
+    if result != before:
+      updates[widget_id] = (before, result, plugin, plugin_namespace)
 
-    if changed:
-      async with ctx.layout_lock:
-        layout_to_emit = ctx.current_layout
-      themed = with_profile_theme(layout_to_emit, get_active_profile(ctx.user_profile_state))
-      await sio.emit('config_update', {'layout': themed})
+  visible_updates = 0
+  persist_required = False
+  if updates:
+    async with ctx.layout_lock:
+      if ctx.current_layout:
+        for index, current in enumerate(ctx.current_layout['widgets']):
+          update = updates.get(current.get('id'))
+          if not update:
+            continue
+          before, result, plugin, plugin_namespace = update
+          # Não sobrescreve uma ação do usuário/layout aplicada durante o gather.
+          if current != before:
+            ctx.logger.debug(f'Tick obsoleto ignorado para {current.get("id")} ({plugin_namespace})')
+            continue
+
+          ctx.current_layout['widgets'][index] = result
+          if not _has_observable_change(before, result):
+            continue
+
+          visible_updates += 1
+          try:
+            should_persist_tick = getattr(plugin, 'should_persist_tick', None)
+            if not callable(should_persist_tick) or should_persist_tick(result):
+              persist_required = True
+          except Exception as exc:
+            ctx.logger.error(f'Error in should_persist_tick for {plugin_namespace}: {exc}')
+            persist_required = True
+
+        if persist_required:
+          # Marcar antes do await garante flush no shutdown mesmo se o envio for
+          # cancelado no meio da finalização do servidor.
+          state.persist_dirty = True
+
+        if visible_updates:
+          # Emite sob o mesmo lock da aplicação para que um layout novo nunca
+          # seja sucedido, no cliente, por um snapshot de tick mais antigo.
+          try:
+            themed = with_profile_theme(
+              copy.deepcopy(ctx.current_layout),
+              get_active_profile(ctx.user_profile_state),
+            )
+            await sio.emit('config_update', {'layout': themed})
+          except Exception as exc:
+            ctx.logger.error(f'Error broadcasting tick update: {exc}')
+            errors.append('runtime.broadcast')
+
+  _accumulate_tick_metrics(
+    state,
+    duration_ms=tick_duration_ms,
+    widget_count=len(widgets_snapshot),
+    updated_widgets=visible_updates,
+    errors=errors,
+    slowest_plugin=slowest_plugin,
+    slowest_ms=slowest_ms,
+  )
+  _flush_tick_metrics(state)
+  await _persist_tick_state(ctx, state)
+
+  return {
+    'active_widgets': len(tasks),
+    'updated_widgets': visible_updates,
+    'errors': errors,
+  }
+
+
+async def tick_loop(ctx, sio):
+  state = _TickLoopState()
+  try:
+    while True:
+      await asyncio.sleep(_TICK_INTERVAL_S)
+      await _run_tick_cycle(ctx, sio, state)
+  finally:
+    # Uma contagem regressiva não deve voltar vários segundos após um shutdown
+    # limpo só porque ainda estava dentro da janela de debounce.
+    await _persist_tick_state(ctx, state, force=True)
+    _flush_tick_metrics(state, force=True)
 
 
 def create_lifespan(sio, ctx):
@@ -107,9 +311,13 @@ def create_lifespan(sio, ctx):
 
     ctx.logger.info('Starting background tick loop...')
     tick_task = asyncio.create_task(tick_loop(ctx, sio))
-    yield
-    tick_task.cancel()
-    metrics_task.cancel()
-    trace_task.cancel()
+    try:
+      yield
+    finally:
+      tick_task.cancel()
+      await asyncio.gather(tick_task, return_exceptions=True)
+      metrics_task.cancel()
+      trace_task.cancel()
+      await asyncio.gather(metrics_task, trace_task, return_exceptions=True)
 
   return lifespan

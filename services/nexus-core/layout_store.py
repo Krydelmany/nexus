@@ -25,6 +25,7 @@ logger = setup_logger()
 LAYOUT_FILE = os.path.join(os.path.dirname(__file__), "layout.json")
 LAYOUT_BACKUP = LAYOUT_FILE + ".bak"
 LAYOUT_HISTORY_FILE = os.path.join(os.path.dirname(__file__), "layout_history.json")
+LAYOUT_REDO_FILE = os.path.join(os.path.dirname(__file__), "layout_redo.json")
 
 MAX_HISTORY_ENTRIES = 20
 _history_seq = 0   # contador monotônico em memória (reinicia a cada restart, mas seq persiste no arquivo)
@@ -77,6 +78,14 @@ def load_history() -> list[Dict[str, Any]]:
     ]
 
 
+def redo_count() -> int:
+    return len(_load_redo_raw())
+
+
+def clear_redo_history() -> None:
+    _write_redo([])
+
+
 def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
     """
     Desfaz as últimas `steps` operações restaurando o snapshot correspondente.
@@ -99,6 +108,19 @@ def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
         target_entry = entries[-steps]
         restored_layout = target_entry['layout']
 
+        current_layout = _load_from_file(LAYOUT_FILE)
+        if current_layout is None:
+            return None
+
+        # O último estado desfeito deve ser o primeiro a ser refeito.
+        redo_entries = _load_redo_raw()
+        intermediate_states = entries[-steps + 1:] if steps > 1 else []
+        redo_entries.extend(
+            [{'layout': current_layout}]
+            + [{'layout': entry['layout']} for entry in reversed(intermediate_states)]
+        )
+        _write_redo(redo_entries[-MAX_HISTORY_ENTRIES:])
+
         # Remove as entradas mais recentes (as que estamos desfazendo)
         trimmed = entries[:-steps]
         _write_history(trimmed)
@@ -108,6 +130,25 @@ def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
 
     except Exception as e:
         logger.error(f"Erro no rollback: {e}")
+        return None
+
+
+def redo_layout() -> Optional[Dict[str, Any]]:
+    """Restaura o estado mais recente desfeito, preservando o caminho de undo."""
+    try:
+        entries = _load_redo_raw()
+        if not entries:
+            return None
+        current_layout = _load_from_file(LAYOUT_FILE)
+        if current_layout is None:
+            return None
+
+        target = entries.pop()['layout']
+        _write_redo(entries)
+        push_history(current_layout, summary='Operação refeita', operation='redo')
+        return target
+    except Exception as e:
+        logger.error(f"Erro no redo: {e}")
         return None
 
 
@@ -131,6 +172,24 @@ def _write_history(entries: list) -> None:
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, LAYOUT_HISTORY_FILE)
+
+
+def _load_redo_raw() -> list[Dict[str, Any]]:
+    if not os.path.exists(LAYOUT_REDO_FILE):
+        return []
+    try:
+        with open(LAYOUT_REDO_FILE, 'r', encoding='utf-8') as f:
+            return json.load(f).get('entries', [])
+    except Exception as e:
+        logger.error(f"Erro ao ler redo: {e}")
+        return []
+
+
+def _write_redo(entries: list[Dict[str, Any]]) -> None:
+    tmp = LAYOUT_REDO_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'version': '1.0', 'entries': entries}, f, ensure_ascii=False)
+    os.replace(tmp, LAYOUT_REDO_FILE)
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +226,7 @@ def save_layout(layout: Dict[str, Any], summary: str = '', operation: str = '', 
         if not _skip_history and os.path.exists(LAYOUT_FILE):
             current = _load_from_file(LAYOUT_FILE)
             if current is not None:
+                clear_redo_history()
                 push_history(current, summary=summary, operation=operation)
 
         # Cria backup do layout anterior (se existir)

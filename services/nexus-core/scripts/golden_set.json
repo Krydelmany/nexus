@@ -77,6 +77,56 @@
           "ram_total_mb": 16384
         }
       ]
+    },
+    "single_html": {
+      "columns": 4,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "html_study123",
+          "type": "html",
+          "label": "Estudos Data Science",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "html": "<div>trilha de estudos</div>",
+          "_source_plugin": "ai_dynamic",
+          "_dynamic_description": "Trilha interativa de estudos em ciência de dados"
+        }
+      ]
+    },
+    "single_html_screen": {
+      "columns": 4,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "html_study123",
+          "type": "html",
+          "label": "Estudos Data Science",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "screen",
+          "html": "<div>trilha de estudos em tela cheia</div>",
+          "_source_plugin": "ai_dynamic",
+          "_dynamic_description": "Trilha interativa de estudos em ciência de dados"
+        }
+      ]
+    },
+    "reminder_only": {
+      "columns": 4,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "reminder_19303a27",
+          "type": "reminder",
+          "label": "Beber água",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "title": "Beber água",
+          "time": "15:00"
+        }
+      ]
     }
   },
   "cases": [
@@ -228,7 +278,12 @@
         { "role": "user", "content": "pode sim, remove eles" }
       ],
       "layout": "cockpit",
-      "expected_tools": ["layout_update_html_widget"]
+      "expected_tools": [
+        "layout_remove_widget",
+        "layout_change_columns",
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": ["layout_update_html_widget"]
     },
     {
       "id": "layout-renomear-timer",
@@ -292,6 +347,72 @@
       "history": [{ "role": "user", "content": "cria um timer" }],
       "layout": null,
       "expected_tools": []
+    },
+    {
+      "id": "ambiguo-widget-estudos-data-science",
+      "category": "ambiguo",
+      "_comment": "Widget personalizado sem conteúdo, interação ou tamanho definidos: deve esclarecer antes de gerar.",
+      "history": [{ "role": "user", "content": "Gere um widget para eu estudar Programação para ciência de dados" }],
+      "layout": null,
+      "expected_tools": [],
+      "expected_text_any_of": ["?", "prefere", "você quer", "como quer"]
+    },
+    {
+      "id": "ambiguo-widget-estudos-apos-resposta",
+      "category": "ambiguo",
+      "_comment": "Após uma única rodada de esclarecimento, deve executar sem perguntar novamente.",
+      "history": [
+        { "role": "user", "content": "Gere um widget para eu estudar Programação para ciência de dados" },
+        { "role": "model", "content": "Você prefere checklist, trilha ou consulta rápida? E quer compacto, 2×2 ou tela cheia?" },
+        { "role": "user", "content": "Quero um checklist interativo com progresso, em 2×2" }
+      ],
+      "layout": null,
+      "expected_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "criacao-fullscreen-apos-confirmar-remocao",
+      "category": "ambiguo",
+      "_comment": "Reprodução do log: a autorização para remover o lembrete deve concluir também a criação pendente.",
+      "history": [
+        { "role": "user", "content": "Consegue me dar um código em TS para estudar e coloque um widget para me ensinar?" },
+        { "role": "model", "content": "Você prefere trilha, checklist ou consulta rápida? E qual tamanho?" },
+        { "role": "user", "content": "Escolha o melhor para TDAH e dislexia, e quero que seja tela cheia." },
+        { "role": "model", "content": "Recomendo microaprendizado. Posso remover o lembrete 'Beber água' para liberar a tela?" },
+        { "role": "user", "content": "sim, remova" }
+      ],
+      "layout": "reminder_only",
+      "expected_tools": [
+        "layout_remove_widget",
+        "ai_dynamic_html_create",
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": ["reminder_create"]
+    },
+    {
+      "id": "resize-html-tela-cheia-sem-regenerar",
+      "category": "layout",
+      "_comment": "Resize puro preserva o HTML e usa somente a operação geométrica.",
+      "history": [{ "role": "user", "content": "aumenta ele para ocupar todo o espaço" }],
+      "layout": "single_html",
+      "expected_tools": ["layout_reorder_widget"],
+      "forbidden_tools": ["layout_update_html_widget"]
+    },
+    {
+      "id": "resize-html-rico-para-tela-cheia",
+      "category": "layout",
+      "_comment": "Reprodução do log: uma versão maior com exemplos precisa regenerar para screen, não apenas esticar nem criar outro widget.",
+      "history": [{ "role": "user", "content": "crie uma versão maior que ocupe toda a tela e me ajude a estudar, me dê exemplos, tudo" }],
+      "layout": "single_html",
+      "expected_tools": ["layout_update_html_widget", "layout_reorder_widget"],
+      "forbidden_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "resize-html-reducao-adaptativa",
+      "category": "layout",
+      "_comment": "Ao reduzir um HTML sem variante compacta, recompõe o conteúdo antes de redimensionar.",
+      "history": [{ "role": "user", "content": "diminua ele para ficar 2x2" }],
+      "layout": "single_html_screen",
+      "expected_tools": ["layout_update_html_widget", "layout_reorder_widget"]
     }
   ]
 }

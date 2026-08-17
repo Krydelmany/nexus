@@ -116,6 +116,15 @@ O LLM adapta os widgets gerados ao perfil do usuário ativo. Quatro perfis seed 
 **Sistema de Skins HTML**  
 Widgets de media player e monitor do sistema suportam temas visuais completamente customizados em HTML/CSS/JS. O LLM pode gerar e aplicar skins por linguagem natural. Uma biblioteca de skins salvas pode ser reaplicada depois.
 
+**Estado Interativo de Widgets HTML**
+Checklists, kanbans, placares e traços vetoriais podem salvar JSON por uma ponte `postMessage` limitada e restaurá-lo após recarga ou reinício. O iframe continua sem `localStorage`, rede ou acesso ao sistema.
+
+**Redimensionamento Adaptativo de Widgets HTML**
+O sistema separa mudança geométrica de mudança semântica. Um aumento simples preserva o
+HTML; pedidos por mais conteúdo e reduções de espaço recompõem o widget para o tamanho
+final. Versões por tamanho são guardadas e reutilizadas, compartilhando progresso e
+configuração, para que alternar entre 2×2 e tela cheia não destrua a versão preferida.
+
 **Histórico de Layout com Rollback**  
 Cada operação de layout é registrada com metadados. É possível desfazer as últimas N operações via `/api/layout/rollback`.
 
@@ -249,7 +258,7 @@ O código JS não roda no servidor — roda no browser do device. A proteção v
 | Sem `allow-same-origin` | O iframe não pode ler dados da página que o contém |
 | Schema do LLM proíbe `fetch()` e `XMLHttpRequest` | Sem acesso à rede (reforçado por instrução no prompt) |
 | CSS variables obrigatórias | Garante coerência visual com o design system |
-| `postMessage` como único canal | Comunicação com o device é controlada e tipada |
+| `postMessage` como único canal | Comandos, configuração e estado passam por contratos validados pelo device/backend |
 
 O widget HTML também é enviado para aprovação humana no desktop antes de aparecer no Pi.
 
@@ -265,6 +274,7 @@ O widget HTML também é enviado para aprovação humana no desktop antes de apa
 | Acesso à rede | Bloqueado (whitelist de imports) | Bloqueado (instrução no schema) |
 | Acesso ao sistema | Bloqueado (AST + runtime guards) | Não aplicável (browser) |
 | Atualização automática | Sim — re-executa `generate()` a cada N segundos | Não (HTML estático, JS interno faz setInterval) |
+| Estado interativo | Campos do widget persistidos pelo backend | JSON por widget, validado e limitado a 128 KiB |
 
 ---
 
@@ -308,6 +318,8 @@ Acessos:
 | Perfis de usuário adaptativos | ✅ Implementado |
 | Tema nativo derivado do perfil (acessibilidade determinística) | ✅ Implementado |
 | Widgets HTML gerados pelo LLM | ✅ Implementado |
+| Persistência de estado interativo em widgets HTML | ✅ Implementado |
+| Variantes adaptativas de HTML por tamanho | ✅ Implementado |
 | Deck de botões nativos (estilo Stream Deck) | ✅ Implementado |
 | Ações de sistema reais — Tier 2 (open_app/webhook/set_profile/macro) | ✅ Implementado |
 | Autenticação por token + CORS configurável | ✅ Implementado |
@@ -321,4 +333,4 @@ Acessos:
 
 ---
 
-*Última atualização: julho 2026*
+*Última atualização: agosto 2026*

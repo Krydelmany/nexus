@@ -138,12 +138,12 @@ function SkinDetailModal({ skin, html, T, onClose }: {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: accent, boxShadow: `0 0 7px ${accent}`, flexShrink: 0 }} />
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skin.name}</h2>
-              <span style={{ fontSize: 9, fontFamily: T.mono, padding: '2px 7px', borderRadius: 5, background: `${accent}18`, color: accent, border: `1px solid ${accent}30`, flexShrink: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 'calc(16px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skin.name}</h2>
+              <span style={{ fontSize: 'calc(9px * var(--ui-scale, 1))', fontFamily: T.sans, padding: '2px 7px', borderRadius: 5, background: `${accent}18`, color: accent, border: `1px solid ${accent}30`, flexShrink: 0 }}>
                 {TYPE_LABEL[skin.widget_type] ?? skin.widget_type}
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: T.t3, fontFamily: T.mono }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, fontFamily: T.sans }}>
               <span>{fmtDate(skin.created_at)}</span>
               <span style={{ color: T.t4 }}>·</span>
               <span>{(skin.html_length / 1024).toFixed(1)} KB</span>
@@ -152,7 +152,7 @@ function SkinDetailModal({ skin, html, T, onClose }: {
           <button
             onClick={onClose}
             title="Fechar (ESC)"
-            style={{ width: 30, height: 30, borderRadius: 8, background: T.s2, border: `1px solid ${T.border}`, color: T.t3, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 14 }}
+            style={{ width: 30, height: 30, borderRadius: 8, background: T.s2, border: `1px solid ${T.border}`, color: T.t3, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 'calc(14px * var(--ui-scale, 1))' }}
           >
             ✕
           </button>
@@ -162,21 +162,21 @@ function SkinDetailModal({ skin, html, T, onClose }: {
         <div style={{ display: 'flex', justifyContent: 'center' }}>
           {html
             ? <SkinPreviewLarge html={html} widgetType={skin.widget_type} />
-            : <div style={{ padding: 40, color: T.t4, fontSize: 12 }}>carregando preview…</div>}
+            : <div style={{ padding: 40, color: T.t4, fontSize: 'calc(12px * var(--ui-scale, 1))' }}>carregando preview…</div>}
         </div>
 
         {/* Prompt da criação */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={{ fontSize: 10, color: T.t3, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Prompt da criação</span>
+          <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Prompt da criação</span>
           {skin.description
             ? <p style={{
-                margin: 0, fontSize: 12, color: T.t2, lineHeight: 1.6, whiteSpace: 'pre-wrap',
+                margin: 0, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, lineHeight: 1.6, whiteSpace: 'pre-wrap',
                 background: T.s2, border: `1px solid ${T.border}`, borderLeft: `3px solid ${accent}`,
-                borderRadius: 10, padding: '12px 14px', fontFamily: T.mono,
+                borderRadius: 10, padding: '12px 14px', fontFamily: T.sans,
               }}>
                 "{skin.description}"
               </p>
-            : <p style={{ margin: 0, fontSize: 11, color: T.t4, fontStyle: 'italic' }}>
+            : <p style={{ margin: 0, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t4, fontStyle: 'italic' }}>
                 Sem prompt registrado para esta skin (skins salvas antes desta versão não capturaram a origem).
               </p>}
         </div>
@@ -219,19 +219,19 @@ function SkinCard({ skin, html, target, onApply, onDelete, onSelect, T, delay }:
       }}>
       {html
         ? <SkinPreview html={html} widgetType={skin.widget_type} />
-        : <div style={{ height: previewHeight(skin.widget_type), borderRadius: 10, background: T.s3, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.t4, fontSize: 11 }}>carregando preview…</div>}
+        : <div style={{ height: previewHeight(skin.widget_type), borderRadius: 10, background: T.s3, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.t4, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>carregando preview…</div>}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skin.name}</span>
+        <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skin.name}</span>
         <span style={{
-          fontSize: 9, fontFamily: T.mono, padding: '2px 7px', borderRadius: 5, flexShrink: 0,
+          fontSize: 'calc(9px * var(--ui-scale, 1))', fontFamily: T.sans, padding: '2px 7px', borderRadius: 5, flexShrink: 0,
           background: `${accent}18`, color: accent, border: `1px solid ${accent}30`,
         }}>
           {TYPE_LABEL[skin.widget_type] ?? skin.widget_type}
         </span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: T.t3, fontFamily: T.mono }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, fontFamily: T.sans }}>
         <span>{fmtDate(skin.created_at)}</span>
         <span style={{ color: T.t4 }}>·</span>
         <span>{(skin.html_length / 1024).toFixed(1)} KB</span>
@@ -243,7 +243,7 @@ function SkinCard({ skin, html, target, onApply, onDelete, onSelect, T, delay }:
           disabled={!target || applied}
           title={target ? `Aplicar em "${target.label ?? target.id}"` : `Nenhum widget de ${TYPE_LABEL[skin.widget_type] ?? skin.widget_type} no layout`}
           style={{
-            flex: 1, padding: '7px 10px', borderRadius: 8, fontSize: 11, fontWeight: 600,
+            flex: 1, padding: '7px 10px', borderRadius: 8, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600,
             background: applied ? T.greenG : target ? T.violetG : T.s2,
             border: `1px solid ${applied ? T.green : target ? T.borderV : T.border}`,
             color: applied ? T.green : target ? T.violet2 : T.t4,
@@ -257,7 +257,7 @@ function SkinCard({ skin, html, target, onApply, onDelete, onSelect, T, delay }:
           onClick={() => { if (confirmDel) { onDelete(skin); setConfirmDel(false) } else { setConfirmDel(true); setTimeout(() => setConfirmDel(false), 2500) } }}
           title="Excluir skin"
           style={{
-            padding: '7px 10px', borderRadius: 8, fontSize: 11, fontWeight: 600,
+            padding: '7px 10px', borderRadius: 8, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600,
             background: confirmDel ? `${T.rose}18` : T.s2,
             border: `1px solid ${confirmDel ? T.rose : T.border}`,
             color: confirmDel ? T.rose : T.t3,
@@ -359,11 +359,11 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', animation: 'msgIn 460ms cubic-bezier(0.16,1,0.3,1) both' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: T.violet2, boxShadow: `0 0 7px ${T.violet2}` }} />
             Galeria de Skins
           </h2>
-          <p style={{ margin: '4px 0 0 14px', fontSize: 11, color: T.t3 }}>
+          <p style={{ margin: '4px 0 0 14px', fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3 }}>
             Temas visuais para widgets de mídia, monitor e decks — preview ao vivo, aplique no device.
           </p>
         </div>
@@ -376,7 +376,7 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
                 onClick={() => setFilter(f.key)}
                 className="nav-btn"
                 style={{
-                  padding: '5px 11px', borderRadius: 8, fontSize: 11, fontWeight: on ? 600 : 400,
+                  padding: '5px 11px', borderRadius: 8, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: on ? 600 : 400,
                   background: on ? T.violetG : T.s2, color: on ? T.violet2 : T.t3,
                   border: `1px solid ${on ? T.borderV : T.border}`, cursor: 'pointer',
                 }}
@@ -395,7 +395,7 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
           display: 'flex', flexDirection: 'column', gap: 10,
           animation: 'msgIn 460ms cubic-bezier(0.16,1,0.3,1) both', animationDelay: '40ms',
         }}>
-          <span style={{ fontSize: 10, color: T.t3, letterSpacing: '0.06em', textTransform: 'uppercase' }}>No layout</span>
+          <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.06em', textTransform: 'uppercase' }}>No layout</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             {skinnable.map(w => {
               const hasSkin = Boolean((w as { _skin_html?: string })._skin_html)
@@ -406,15 +406,15 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
                   borderRadius: 9, background: T.s2, border: `1px solid ${T.border}`,
                 }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', background: hasSkin ? accent : T.t4, boxShadow: hasSkin ? `0 0 6px ${accent}` : 'none', flexShrink: 0 }} />
-                  <span style={{ fontSize: 12, color: T.t2 }}>{w.label ?? TYPE_LABEL[w.type] ?? w.type}</span>
-                  <span style={{ fontSize: 10, fontFamily: T.mono, color: hasSkin ? accent : T.t4 }}>{hasSkin ? 'skin ativa' : 'nativo'}</span>
+                  <span style={{ fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2 }}>{w.label ?? TYPE_LABEL[w.type] ?? w.type}</span>
+                  <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', fontFamily: T.sans, color: hasSkin ? accent : T.t4 }}>{hasSkin ? 'skin ativa' : 'nativo'}</span>
                   <button
                     onClick={() => clearSkin(w.id)}
                     disabled={!hasSkin}
                     title={hasSkin ? 'Voltar ao tema nativo do componente' : 'Já está no tema nativo'}
                     className="nav-btn"
                     style={{
-                      marginLeft: 2, padding: '4px 9px', borderRadius: 7, fontSize: 10, fontWeight: 600,
+                      marginLeft: 2, padding: '4px 9px', borderRadius: 7, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600,
                       background: hasSkin ? T.s4 : 'transparent',
                       border: `1px solid ${hasSkin ? T.border : 'transparent'}`,
                       color: hasSkin ? T.t2 : T.t4, cursor: hasSkin ? 'pointer' : 'not-allowed',
@@ -434,13 +434,13 @@ export function SkinsGallery({ deviceWidgets }: { deviceWidgets: Widget[] }) {
       {loading ? (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, color: T.t3 }}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: T.violet2, boxShadow: `0 0 8px ${T.violet2}`, animation: 'pulseA 1.5s infinite' }} />
-          <span style={{ fontSize: 13 }}>Carregando skins…</span>
+          <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))' }}>Carregando skins…</span>
         </div>
       ) : visible.length === 0 ? (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: T.t3, animation: 'msgIn 400ms ease both' }}>
-          <span style={{ fontSize: 13 }}>{skins.length === 0 ? 'Nenhuma skin salva ainda.' : 'Nenhuma skin neste filtro.'}</span>
+          <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))' }}>{skins.length === 0 ? 'Nenhuma skin salva ainda.' : 'Nenhuma skin neste filtro.'}</span>
           {skins.length === 0 && (
-            <span style={{ fontSize: 11, color: T.t4 }}>Peça ao Nexus no chat: <span style={{ fontFamily: T.mono, color: T.t3 }}>"crie uma skin neon pro player"</span> e salve-a aqui.</span>
+            <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t4 }}>Peça ao Nexus no chat: <span style={{ fontFamily: T.sans, color: T.t3 }}>"crie uma skin neon pro player"</span> e salve-a aqui.</span>
           )}
         </div>
       ) : (

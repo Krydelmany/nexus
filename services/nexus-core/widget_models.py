@@ -121,8 +121,11 @@ class HtmlWidget(BaseWidget, total=False):
     html: str                   # obrigatório — HTML gerado pelo LLM
     _config_schema: list        # schema de campos configuráveis
     _config: dict               # valores atuais (persistidos em layout.json)
+    _state: dict                # estado interativo persistido do iframe sandboxed
     _dynamic_html: str
     _dynamic_description: str
+    _html_variants: dict[WidgetSize, str]
+    _html_variant_active: WidgetSize
 
 
 class PomodoroWidget(BaseWidget, total=False):

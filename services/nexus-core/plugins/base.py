@@ -91,3 +91,22 @@ class BasePlugin(abc.ABC):
             ]
         """
         return []
+
+    def should_tick(self, widget: dict) -> bool:
+        """
+        Indica se ``on_tick`` precisa rodar para esta instância.
+
+        O default preserva plugins legados que implementam ``on_tick``. Plugins
+        cujo tipo pode ser estático (como HTML gerado) devem sobrescrever este
+        método para não acordar o runtime sem necessidade.
+        """
+        return True
+
+    def should_persist_tick(self, widget: dict) -> bool:
+        """
+        Indica se mudanças visíveis produzidas por ``on_tick`` são duráveis.
+
+        Telemetria ao vivo (CPU, mídia) deve sobrescrever com ``False``: ela ainda
+        é transmitida imediatamente, mas não precisa desgastar o disco do device.
+        """
+        return True

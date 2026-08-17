@@ -88,6 +88,39 @@ def _compute_trend(yesterday_max: float | None, today_max: float | None) -> str:
     return 'same'
 
 
+def _rank_locations(results: list[dict]) -> list[dict]:
+    """Prioriza capitais/cidades grandes e depois população, preservando o fallback."""
+    major_cities = [
+        result for result in results
+        if result.get('population', 0) > 100000 or result.get('feature_code') == 'PPLC'
+    ]
+    candidates = major_cities or results
+    return sorted(candidates, key=lambda result: result.get('population', 0), reverse=True)
+
+
+def _fetch_weather_payload(city: str) -> tuple[dict, dict | None, str | None]:
+    """Executa geocoding + previsão no mesmo worker de I/O."""
+    geocode_url = (
+        'https://geocoding-api.open-meteo.com/v1/search?'
+        f'name={urllib.parse.quote(city)}&count=10&language=pt&format=json'
+    )
+    geo_response = requests.get(geocode_url, timeout=5)
+    geo_response.raise_for_status()
+    geo_data = geo_response.json()
+    if not geo_data.get('results'):
+        return geo_data, None, None
+
+    selected = _rank_locations(geo_data['results'])[0]
+    weather_url = (
+        f"https://api.open-meteo.com/v1/forecast?latitude={selected['latitude']}"
+        f"&longitude={selected['longitude']}&current_weather=true"
+        '&daily=temperature_2m_max&timezone=auto&forecast_days=4&past_days=1'
+    )
+    weather_response = requests.get(weather_url, timeout=5)
+    weather_response.raise_for_status()
+    return geo_data, weather_response.json(), weather_url
+
+
 class WeatherPlugin(BasePlugin):
     """
     Plugin dedicado para clima que usa Open-Meteo com geocoding automático.
@@ -146,10 +179,9 @@ class WeatherPlugin(BasePlugin):
             try:
                 # 1. Geocoding: cidade → coordenadas
                 self.logger.info(f"Buscando coordenadas de '{city}'...")
-                geocode_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city)}&count=10&language=pt&format=json"
-                geo_response = await asyncio.to_thread(requests.get, geocode_url, timeout=5)
-                geo_response.raise_for_status()
-                geo_data = geo_response.json()
+                geo_data, weather_data, weather_url = await asyncio.to_thread(
+                    _fetch_weather_payload, city,
+                )
 
                 if not geo_data.get('results'):
                     return {
@@ -157,21 +189,8 @@ class WeatherPlugin(BasePlugin):
                         "message": f"Cidade '{city}' não encontrada. Verifique o nome e tente novamente."
                     }
 
-                # BUGFIX: Filtrar e priorizar corretamente
-                # 1. Prefere cidades grandes (pop > 100k) ou capitais (feature_code == PPLC)
-                # 2. Se nenhuma grande, pega a com maior população
                 results = geo_data['results']
-
-                # Separa cidades grandes/capitais
-                major_cities = [r for r in results if r.get('population', 0) > 100000 or r.get('feature_code') == 'PPLC']
-
-                if major_cities:
-                    # Ordena cidades grandes por população
-                    results_sorted = sorted(major_cities, key=lambda x: x.get('population', 0), reverse=True)
-                else:
-                    # Fallback: ordena todas por população
-                    results_sorted = sorted(results, key=lambda x: x.get('population', 0), reverse=True)
-
+                results_sorted = _rank_locations(results)
                 result = results_sorted[0]
 
                 lat = result['latitude']
@@ -190,16 +209,6 @@ class WeatherPlugin(BasePlugin):
                         alt_pop = alt.get('population', 0)
                         alt_feat = alt.get('feature_code', 'N/A')
                         self.logger.debug(f"  • {alt['name']}, {alt.get('country')} - Pop: {alt_pop:,} [{alt_feat}]")
-
-                # 2. Weather: coordenadas → clima atual + ontem + previsão de 3 dias
-                weather_url = (
-                    f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-                    f"&current_weather=true&daily=temperature_2m_max&timezone=auto"
-                    f"&forecast_days=4&past_days=1"
-                )
-                weather_response = await asyncio.to_thread(requests.get, weather_url, timeout=5)
-                weather_response.raise_for_status()
-                weather_data = weather_response.json()
 
                 current = weather_data['current_weather']
                 temp = current['temperature']
@@ -254,19 +263,20 @@ class WeatherPlugin(BasePlugin):
         """
         Atualiza temperatura, condição e previsão a cada intervalo configurado.
         """
-        widget['_tick_counter'] = widget.get('_tick_counter', 0) + 1
-        interval = widget.get('interval', 300)
+        new_widget = dict(widget)
+        new_widget['_tick_counter'] = widget.get('_tick_counter', 0) + 1
+        interval = new_widget.get('interval', 300)
 
         # Só atualiza no intervalo correto
-        if widget['_tick_counter'] < interval:
-            return widget
+        if new_widget['_tick_counter'] < interval:
+            return new_widget
 
         # Reseta contador
-        widget['_tick_counter'] = 0
+        new_widget['_tick_counter'] = 0
 
-        url = widget.get('_url')
+        url = new_widget.get('_url')
         if not url:
-            return widget
+            return new_widget
 
         try:
             _t0 = time.perf_counter()
@@ -288,23 +298,22 @@ class WeatherPlugin(BasePlugin):
             new_trend = _compute_trend(yesterday_max, today_max)
 
             changed = (
-                new_value != widget.get('value')
-                or new_condition != widget.get('condition')
-                or new_is_day != widget.get('is_day')
-                or new_trend != widget.get('temp_trend')
-                or new_forecast != widget.get('forecast')
+                new_value != new_widget.get('value')
+                or new_condition != new_widget.get('condition')
+                or new_is_day != new_widget.get('is_day')
+                or new_trend != new_widget.get('temp_trend')
+                or new_forecast != new_widget.get('forecast')
             )
             if changed:
-                widget['value'] = new_value
-                widget['condition'] = new_condition
-                widget['is_day'] = new_is_day
-                widget['temp_trend'] = new_trend
-                widget['forecast'] = new_forecast
-                widget['last_updated'] = datetime.now().strftime('%H:%M:%S')
-                self.logger.info(f"Weather widget {widget['id']} updated: {new_value}°C ({new_condition})")
-                return widget  # Sinaliza mudança
+                new_widget['value'] = new_value
+                new_widget['condition'] = new_condition
+                new_widget['is_day'] = new_is_day
+                new_widget['temp_trend'] = new_trend
+                new_widget['forecast'] = new_forecast
+                new_widget['last_updated'] = datetime.now().strftime('%H:%M:%S')
+                self.logger.info(f"Weather widget {new_widget['id']} updated: {new_value}°C ({new_condition})")
         except Exception as e:
             self.logger.warning(f"Falha ao atualizar weather widget: {str(e)}")
             log_event('api_health', url=url or 'unknown', t_response_ms=0, success=False, error=str(e)[:80])
 
-        return widget  # Sem mudança (retorna mesmo objeto)
+        return new_widget

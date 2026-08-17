@@ -8,15 +8,17 @@ import { buildSkinSrcDoc } from '../../utils/skinUtils'
 
 // Escala de fontes/alvos de toque guiada pelo perfil ativo (acessibilidade nativa)
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
 // ---------------------------------------------------------------------------
 // MediaSkin — renderiza iframe de tema visual com dados reais de mídia
 // ---------------------------------------------------------------------------
 
-function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
+function MediaSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
   widget: MediaPlayerWidgetData
   effectiveCols?: number
   layoutColumns?: number
+  theme?: Record<string, string>
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
   const h = SIZE_HEIGHT[size]
@@ -52,7 +54,7 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
     <div style={{ width: '100%', height: h, borderRadius: 12, overflow: 'hidden', flexShrink: 0 }}>
       <iframe
         ref={iframeRef}
-        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h)}
+        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h, theme)}
         onLoad={() => { setReady(true); sendMediaState() }}
         sandbox="allow-scripts"
         width={w}
@@ -68,20 +70,37 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2 }: {
 // MediaPlayerWidget — widget nativo com dados reais; renderiza skin se _skin_html
 // ---------------------------------------------------------------------------
 
-export function MediaPlayerWidget({ widget, onAction, effectiveCols, layoutColumns = 2 }: {
+export function MediaPlayerWidget({
+  widget,
+  onAction,
+  effectiveCols,
+  layoutColumns = 2,
+  compactForScale = false,
+  theme,
+}: {
   widget: MediaPlayerWidgetData
   onAction: (a: ActionPayload) => void
   effectiveCols?: number
   layoutColumns?: number
+  compactForScale?: boolean
+  theme?: Record<string, string>
 }) {
   if (widget._skin_html) {
-    return <MediaSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} />
+    return <MediaSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} theme={theme} />
   }
 
-  return <MediaPlayerNative widget={widget} onAction={onAction} />
+  return <MediaPlayerNative widget={widget} onAction={onAction} compactForScale={compactForScale} />
 }
 
-function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
+function MediaPlayerNative({
+  widget,
+  onAction,
+  compactForScale,
+}: {
+  widget: MediaPlayerWidgetData
+  onAction: (a: ActionPayload) => void
+  compactForScale: boolean
+}) {
   const [localVolume, setLocalVolume] = useState<number | null>(null)
   const volumeResetRef = useRef<number>(0)
 
@@ -90,7 +109,10 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
   const displayVolume = localVolume ?? (widget.volume ?? 50)
 
   return (
-    <div className="media-player overflow-hidden relative h-full">
+    <div
+      className="media-player overflow-hidden relative h-full"
+      data-layout={compactForScale ? 'scaled-compact' : 'standard'}
+    >
       {/* Background blur from album art */}
       {displayThumb && (
         <div className="absolute inset-0 pointer-events-none" style={{
@@ -110,10 +132,18 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
       <div className="relative z-10 flex flex-col h-full">
         {/* Art + Info — orçamento da célula 'large' (210px): arte 90 + coluna de
             info ≤ 99 (3 linhas + controles de 44) p/ sobrar espaço a progresso+volume */}
-        <div className="flex gap-4 p-4 pb-2">
+        <div
+          className="flex"
+          style={{
+            gap: compactForScale ? 12 : 16,
+            padding: compactForScale ? '10px 14px 4px' : '16px 16px 8px',
+          }}
+        >
           {/* Album art — rounded-[14px] with strong shadow */}
-          <div className="w-[90px] h-[90px] rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center relative"
+          <div className="rounded-[14px] shrink-0 overflow-hidden flex items-center justify-center relative"
             style={{
+              width: compactForScale ? 78 : 90,
+              height: compactForScale ? 78 : 90,
               background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
               boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
               border: '1px solid rgba(255,255,255,0.06)',
@@ -149,31 +179,36 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
             <div className="flex flex-col gap-0.5">
               <span
                 className="font-semibold truncate"
-                style={{ fontSize: S(15), color: '#fff', lineHeight: 1.3, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)' }}
+                style={{ fontSize: P(15), color: '#fff', lineHeight: 1.2, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)' }}
               >
                 {widget.title || 'Nenhuma mídia'}
               </span>
               {widget.artist && (
-                <span className="truncate" style={{ fontSize: S(12), color: 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
+                <span className="truncate" style={{ fontSize: S(12), lineHeight: 1.15, color: 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
               )}
               {widget.album && (
-                <span className="truncate" style={{ fontSize: S(11), color: 'rgba(255,255,255,0.28)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
+                <span className="truncate" style={{ fontSize: S(11), lineHeight: 1.15, color: 'rgba(255,255,255,0.28)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
               )}
             </div>
 
             {/* Controls — larger touch targets */}
-            <div className="flex items-center gap-5 mt-1">
+            <div
+              className="flex items-center"
+              style={{ gap: compactForScale ? 12 : 20, marginTop: compactForScale ? 2 : 4 }}
+            >
               <button
                 onClick={() => onAction(widget.actions?.previous)}
                 className="media-skip media-skip-prev flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: S(40), height: S(40) }}>
+                aria-label="Faixa anterior"
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(compactForScale ? 34 : 40), height: S(compactForScale ? 34 : 40) }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
               </button>
               <button
                 onClick={() => onAction(widget.actions?.play_pause)}
                 className="media-play rounded-full flex items-center justify-center"
+                aria-label={widget.playing ? 'Pausar mídia' : 'Reproduzir mídia'}
                 style={{
-                  width: S(44), height: S(44),
+                  width: S(compactForScale ? 40 : 44), height: S(compactForScale ? 40 : 44),
                   background: 'rgba(255,255,255,0.15)',
                   backdropFilter: 'blur(12px)',
                   border: '1px solid rgba(255,255,255,0.1)',
@@ -188,17 +223,24 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
               <button
                 onClick={() => onAction(widget.actions?.next)}
                 className="media-skip media-skip-next flex items-center justify-center"
-                style={{ color: 'rgba(255,255,255,0.65)', width: S(40), height: S(40) }}>
+                aria-label="Próxima faixa"
+                style={{ color: 'rgba(255,255,255,0.65)', width: S(compactForScale ? 34 : 40), height: S(compactForScale ? 34 : 40) }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
               </button>
             </div>
           </div>
         </div>
 
-        <MediaProgressSlider widget={widget} onAction={onAction} />
+        <MediaProgressSlider widget={widget} onAction={onAction} compact={compactForScale} />
 
         {/* Volume bar — slightly thicker */}
-        <div className="flex items-center gap-2.5 px-4 pb-3">
+        <div
+          className="flex items-center"
+          style={{
+            gap: compactForScale ? 8 : 10,
+            padding: compactForScale ? '0 14px 8px' : '0 16px 12px',
+          }}
+        >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>
@@ -220,7 +262,7 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </svg>
-          <span className="text-[10px] min-w-[28px] text-right" style={{ fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{ minWidth: 28, textAlign: 'right', fontSize: S(10), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
             {displayVolume}%
           </span>
         </div>
@@ -229,7 +271,15 @@ function MediaPlayerNative({ widget, onAction }: { widget: MediaPlayerWidgetData
   )
 }
 
-function MediaProgressSlider({ widget, onAction }: { widget: MediaPlayerWidgetData, onAction: (a: ActionPayload) => void }) {
+function MediaProgressSlider({
+  widget,
+  onAction,
+  compact,
+}: {
+  widget: MediaPlayerWidgetData
+  onAction: (a: ActionPayload) => void
+  compact: boolean
+}) {
   const progressBarRef = useRef<ProgressBarHandle>(null)
 
   // Âncora: última posição recebida do servidor + timestamp de quando chegou
@@ -305,7 +355,7 @@ function MediaProgressSlider({ widget, onAction }: { widget: MediaPlayerWidgetDa
       trackColor="rgba(255,255,255,0.12)"
       fillColor="rgba(255,255,255,0.9)"
       height="5px"
+      compact={compact}
     />
   )
 }
-

@@ -1,6 +1,6 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
-export type NavPage = 'dashboard' | 'metrics' | 'skins' | 'widgets'
+export type NavPage = 'dashboard' | 'metrics' | 'skins' | 'widgets' | 'settings'
 
 export type AstAnalysis = {
   ast_precheck: boolean
@@ -10,6 +10,7 @@ export type AstAnalysis = {
 export type PendingWidget = {
   id: string
   actionName: string
+  successMessage: string
   layoutUpdate: ConfigUpdatePayload
   timestamp: string
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
