@@ -13,6 +13,12 @@ interface MetricsData {
     risk_distribution?: { low: number; medium: number; high: number; critical: number }
     latency_mean_ms: number; latency_p95_ms: number; gemini_mean_ms: number
     tokens_in_mean: number; tokens_out_mean: number
+    tool_count_mean?: number | null; instrumented_count?: number
+    cohorts?: {
+      model: string; prompt_version: string; total: number; errors: number
+      tool_count_mean: number | null; instrumented_count: number
+      tokens_in_mean: number; gemini_mean_ms: number; last_seen: string
+    }[]
     top_plugins: { plugin: string; count: number }[]
   }
   fast_path?: {
@@ -86,11 +92,11 @@ function StatCard({ label, value, format, sub, accent, T }: {
       overflow: 'hidden',
     }}>
       <span style={{ position: 'absolute', top: 0, left: 0, width: 3, height: '100%', background: accent, opacity: 0.7 }} />
-      <span style={{ fontSize: 10, color: T.t3, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</span>
-      <span style={{ fontSize: 23, fontWeight: 600, color: accent, fontFamily: T.mono, lineHeight: 1.1 }}>
+      <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</span>
+      <span style={{ fontSize: 'calc(23px * var(--ui-scale, 1))', fontWeight: 600, color: accent, fontFamily: T.sans, lineHeight: 1.1 }}>
         <CountUp value={value} format={format} />
       </span>
-      {sub && <span style={{ fontSize: 11, color: T.t3 }}>{sub}</span>}
+      {sub && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3 }}>{sub}</span>}
     </div>
   )
 }
@@ -99,7 +105,7 @@ function Section({ title, accent, children, T }: { title: string; accent?: strin
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <h3 style={{
-        fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.12em',
+        fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.12em',
         color: T.t3, margin: 0, display: 'flex', alignItems: 'center', gap: 7,
       }}>
         {accent && <span style={{ width: 5, height: 5, borderRadius: '50%', background: accent, boxShadow: `0 0 6px ${accent}` }} />}
@@ -122,7 +128,7 @@ function BarRow({ label, value, max, unit = 'ms', color, T }: {
   }, [pct])
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <span style={{ fontSize: 11, width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{label}</span>
+      <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{label}</span>
       <div style={{ flex: 1, height: 5, borderRadius: 3, background: T.s3, overflow: 'hidden' }}>
         <div style={{
           height: '100%', borderRadius: 3, width: `${w}%`,
@@ -131,7 +137,7 @@ function BarRow({ label, value, max, unit = 'ms', color, T }: {
           transition: 'width 700ms cubic-bezier(0.16,1,0.3,1)',
         }} />
       </div>
-      <span style={{ fontSize: 11, width: 56, textAlign: 'right', fontFamily: T.mono, color: T.t2 }}>{value}{unit}</span>
+      <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', width: 56, textAlign: 'right', fontFamily: T.sans, color: T.t2 }}>{value}{unit}</span>
     </div>
   )
 }
@@ -152,7 +158,7 @@ function RiskDistribution({ dist, T }: {
   useEffect(() => { const r = requestAnimationFrame(() => setGrown(true)); return () => cancelAnimationFrame(r) }, [])
   return (
     <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
-      <span style={{ fontSize: 10, color: T.t3 }}>Distribuição de risco · governança ({total} ações)</span>
+      <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Distribuição de risco · governança ({total} ações)</span>
       <div style={{ display: 'flex', height: 9, borderRadius: 5, overflow: 'hidden', background: T.s3 }}>
         {total > 0 && RISK_LEVELS.map(l => {
           const v = dist[l.key] || 0
@@ -173,9 +179,9 @@ function RiskDistribution({ dist, T }: {
           const c = T[l.color] as string
           const v = dist[l.key] || 0
           return (
-            <span key={l.key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: v > 0 ? T.t2 : T.t4 }}>
+            <span key={l.key} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'calc(11px * var(--ui-scale, 1))', color: v > 0 ? T.t2 : T.t4 }}>
               <span style={{ width: 8, height: 8, borderRadius: 2, background: c, boxShadow: v > 0 ? `0 0 6px ${c}` : 'none', flexShrink: 0, opacity: v > 0 ? 1 : 0.4 }} />
-              {l.label} <span style={{ fontFamily: T.mono, color: v > 0 ? T.t1 : T.t4 }}>{v}</span>
+              {l.label} <span style={{ fontFamily: T.sans, color: v > 0 ? T.t1 : T.t4 }}>{v}</span>
             </span>
           )
         })}
@@ -201,7 +207,7 @@ function EventBadge({ type, T }: { type: string; T: Theme }) {
   const color = key ? (T[key] as string) : T.t3
   return (
     <span style={{
-      fontSize: 10, padding: '2px 6px', borderRadius: 4, fontFamily: T.mono,
+      fontSize: 'calc(10px * var(--ui-scale, 1))', padding: '2px 6px', borderRadius: 4, fontFamily: T.sans,
       background: `${color}18`, color, border: `1px solid ${color}30`, flexShrink: 0,
     }}>
       {type}
@@ -255,7 +261,7 @@ export function MetricsPanel() {
     return (
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, color: T.t3 }}>
         <span style={{ width: 7, height: 7, borderRadius: '50%', background: T.violet2, boxShadow: `0 0 8px ${T.violet2}`, animation: 'pulseA 1.5s infinite' }} />
-        <span style={{ fontSize: 13 }}>Carregando métricas...</span>
+        <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))' }}>Carregando métricas...</span>
       </div>
     )
   }
@@ -263,8 +269,8 @@ export function MetricsPanel() {
   if (!data || data.empty) {
     return (
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: T.t3, animation: 'msgIn 400ms ease both' }}>
-        <span style={{ fontSize: 13 }}>Nenhuma métrica ainda.</span>
-        <span style={{ fontSize: 11 }}>Use o sistema normalmente — os dados aparecem aqui automaticamente.</span>
+        <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))' }}>Nenhuma métrica ainda.</span>
+        <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))' }}>Use o sistema normalmente — os dados aparecem aqui automaticamente.</span>
       </div>
     )
   }
@@ -312,25 +318,25 @@ export function MetricsPanel() {
       {/* Header */}
       <Reveal style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: T.green, boxShadow: `0 0 7px ${T.green}`, animation: 'pulseA 2s infinite' }} />
             Métricas do Sistema
           </h2>
           {period && (
-            <p style={{ margin: '4px 0 0 14px', fontSize: 11, color: T.t3 }}>
+            <p style={{ margin: '4px 0 0 14px', fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3 }}>
               {period.event_count} eventos · {fmtTime(period.first)} → {fmtTime(period.last)}
             </p>
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 11, color: T.t3, fontFamily: T.mono }}>{countdown}s</span>
+          <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, fontFamily: T.sans }}>{countdown}s</span>
           <button
             onClick={fetchMetrics}
             className="nav-btn"
             onMouseEnter={e => { e.currentTarget.style.borderColor = T.borderV; e.currentTarget.style.color = T.t1 }}
             onMouseLeave={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.color = T.t2 }}
             style={{
-              padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 500,
+              padding: '5px 12px', borderRadius: 8, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500,
               background: T.s2, color: T.t2, border: `1px solid ${T.border}`, cursor: 'pointer',
             }}
           >
@@ -362,22 +368,57 @@ export function MetricsPanel() {
                     { label: 'Gemini puro', value: `${llm.gemini_mean_ms}ms` },
                   ].map(({ label, value }) => (
                     <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span style={{ fontSize: 10, color: T.t3 }}>{label}</span>
-                      <span style={{ fontSize: 13, fontFamily: T.mono, fontWeight: 500, color: T.t1 }}>{value}</span>
+                      <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>{label}</span>
+                      <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontFamily: T.sans, fontWeight: 500, color: T.t1 }}>{value}</span>
                     </div>
                   ))}
                 </div>
                 <div style={dividerStyle}>
-                  <span style={{ fontSize: 10, color: T.t3 }}>Tokens médios</span>
+                  <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Tokens médios</span>
                   <div style={{ display: 'flex', gap: 16 }}>
-                    <span style={{ fontSize: 11, color: T.t2 }}>Entrada: <span style={{ fontFamily: T.mono, color: T.t1 }}>{llm.tokens_in_mean}</span></span>
-                    <span style={{ fontSize: 11, color: T.t2 }}>Saída: <span style={{ fontFamily: T.mono, color: T.t1 }}>{llm.tokens_out_mean}</span></span>
+                    <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2 }}>Entrada: <span style={{ fontFamily: T.sans, color: T.t1 }}>{llm.tokens_in_mean}</span></span>
+                    <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2 }}>Saída: <span style={{ fontFamily: T.sans, color: T.t1 }}>{llm.tokens_out_mean}</span></span>
                   </div>
                 </div>
+                {llm.tool_count_mean !== null && llm.tool_count_mean !== undefined && (
+                  <div style={dividerStyle}>
+                    <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Contexto de ferramentas</span>
+                    <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2 }}>
+                      <span style={{ fontFamily: T.sans, color: T.t1 }}>{llm.tool_count_mean.toFixed(1)}</span> schemas por chamada
+                      {' · '}{llm.instrumented_count ?? 0}/{llm.total} chamadas instrumentadas
+                    </span>
+                  </div>
+                )}
+                {llm.cohorts && llm.cohorts.length > 0 && (
+                  <div style={dividerStyle}>
+                    <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Comparativo de modelo e prompt</span>
+                    <div style={{
+                      display: 'grid', gridTemplateColumns: 'minmax(120px, 1.6fr) 42px 62px 62px 70px', gap: 7,
+                      fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3,
+                    }}>
+                      <span>Coorte</span><span style={{ textAlign: 'right' }}>Chamadas</span><span style={{ textAlign: 'right' }}>Schemas</span><span style={{ textAlign: 'right' }}>Tokens</span><span style={{ textAlign: 'right' }}>Gemini</span>
+                      {llm.cohorts.map(cohort => (
+                        <div key={`${cohort.model}-${cohort.prompt_version}`} style={{ display: 'contents' }}>
+                          <span title={`Última chamada: ${cohort.last_seen}`} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>
+                            {cohort.model} · v{cohort.prompt_version}
+                          </span>
+                          <span style={{ textAlign: 'right', fontFamily: T.sans, color: cohort.errors > 0 ? T.rose : T.t1 }}>
+                            {cohort.total}{cohort.errors > 0 ? `/${cohort.errors} erro(s)` : ''}
+                          </span>
+                          <span title={`${cohort.instrumented_count}/${cohort.total} chamadas instrumentadas`} style={{ textAlign: 'right', fontFamily: T.sans, color: T.t1 }}>
+                            {cohort.tool_count_mean === null ? '—' : cohort.tool_count_mean.toFixed(1)}
+                          </span>
+                          <span style={{ textAlign: 'right', fontFamily: T.sans, color: T.t1 }}>{cohort.tokens_in_mean}</span>
+                          <span style={{ textAlign: 'right', fontFamily: T.sans, color: T.t1 }}>{cohort.gemini_mean_ms}ms</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {llm.risk_distribution && <RiskDistribution T={T} dist={llm.risk_distribution} />}
                 {llm.top_plugins.length > 0 && (
                   <div style={dividerStyle}>
-                    <span style={{ fontSize: 10, color: T.t3 }}>Plugins mais usados</span>
+                    <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Plugins mais usados</span>
                     {llm.top_plugins.map(({ plugin, count }) => (
                       <BarRow key={plugin} T={T} label={plugin} value={count} max={maxPluginCount} unit="x" color={T.violet2} />
                     ))}
@@ -396,14 +437,14 @@ export function MetricsPanel() {
                     { label: 'p95', value: `${fast_path.latency_p95_ms}ms` },
                   ].map(({ label, value }) => (
                     <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span style={{ fontSize: 10, color: T.t3 }}>{label}</span>
-                      <span style={{ fontSize: 13, fontFamily: T.mono, fontWeight: 500, color: T.t1 }}>{value}</span>
+                      <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>{label}</span>
+                      <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontFamily: T.sans, fontWeight: 500, color: T.t1 }}>{value}</span>
                     </div>
                   ))}
                 </div>
                 {fast_path.top_commands.length > 0 && (
                   <div style={dividerStyle}>
-                    <span style={{ fontSize: 10, color: T.t3 }}>Comandos mais usados</span>
+                    <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Comandos mais usados</span>
                     {fast_path.top_commands.map(({ command, count }) => (
                       <BarRow key={command} T={T} label={command} value={count} max={maxCmdCount} unit="x" color={T.cyan} />
                     ))}
@@ -411,12 +452,12 @@ export function MetricsPanel() {
                 )}
                 {tick && (
                   <div style={dividerStyle}>
-                    <span style={{ fontSize: 10, color: T.t3 }}>Tick loop ({tick.total} ciclos)</span>
+                    <span style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3 }}>Tick loop ({tick.total} ciclos)</span>
                     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 11, color: T.t2 }}>avg <span style={{ fontFamily: T.mono, color: T.t1 }}>{tick.duration_mean_ms}ms</span></span>
-                      <span style={{ fontSize: 11, color: T.t2 }}>p95 <span style={{ fontFamily: T.mono, color: T.t1 }}>{tick.duration_p95_ms}ms</span></span>
+                      <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2 }}>avg <span style={{ fontFamily: T.sans, color: T.t1 }}>{tick.duration_mean_ms}ms</span></span>
+                      <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2 }}>p95 <span style={{ fontFamily: T.sans, color: T.t1 }}>{tick.duration_p95_ms}ms</span></span>
                       {tick.error_rate > 0 && (
-                        <span style={{ fontSize: 11, color: T.rose }}>{fmtPctN(tick.error_rate)} com erro</span>
+                        <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.rose }}>{fmtPctN(tick.error_rate)} com erro</span>
                       )}
                     </div>
                   </div>
@@ -434,7 +475,7 @@ export function MetricsPanel() {
             <div className="widget-card" style={{ ...cardStyle, gap: 8 }}>
               <div style={{
                 display: 'grid', gridTemplateColumns: '1fr 48px 48px 1fr', gap: 8,
-                paddingBottom: 8, borderBottom: `1px solid ${T.border}`, fontSize: 10, color: T.t3,
+                paddingBottom: 8, borderBottom: `1px solid ${T.border}`, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3,
               }}>
                 <span>Domínio</span>
                 <span style={{ textAlign: 'right' }}>OK</span>
@@ -443,9 +484,9 @@ export function MetricsPanel() {
               </div>
               {api_health.by_domain.map(({ domain, ok, fail, avg_ms }) => (
                 <div key={domain} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 48px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{domain}</span>
-                  <span style={{ fontSize: 11, textAlign: 'right', fontFamily: T.mono, color: T.green }}>{ok}</span>
-                  <span style={{ fontSize: 11, textAlign: 'right', fontFamily: T.mono, color: fail > 0 ? T.rose : T.t3 }}>{fail}</span>
+                  <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: T.t2 }}>{domain}</span>
+                  <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', textAlign: 'right', fontFamily: T.sans, color: T.green }}>{ok}</span>
+                  <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', textAlign: 'right', fontFamily: T.sans, color: fail > 0 ? T.rose : T.t3 }}>{fail}</span>
                   <BarRow T={T} label="" value={avg_ms} max={maxDomainMs} unit="ms" color={T.cyan} />
                 </div>
               ))}
@@ -472,7 +513,7 @@ export function MetricsPanel() {
                     style={{
                       display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px',
                       borderBottom: i < recent_events.length - 1 ? `1px solid ${T.border}` : undefined,
-                      fontSize: 11, fontFamily: T.mono, color: T.t3,
+                      fontSize: 'calc(11px * var(--ui-scale, 1))', fontFamily: T.sans, color: T.t3,
                     }}
                   >
                     <span style={{ flexShrink: 0, width: 76, textAlign: 'right' }}>{fmtTime(ts)}</span>

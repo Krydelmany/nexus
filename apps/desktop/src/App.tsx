@@ -1,20 +1,83 @@
-import { useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react'
 import './index.css'
 import { ThemeProvider, useTheme } from './contexts/ThemeContext'
 import { ChatPanel } from './components/chat/ChatPanel'
 import { Sidebar } from './components/layout/Sidebar'
 import { RightPanel } from './components/layout/RightPanel'
-import { MetricsPanel } from './components/metrics/MetricsPanel'
-import { SkinsGallery } from './components/skins/SkinsGallery'
-import { WidgetGallery } from './components/gallery/WidgetGallery'
-import { UserProfileModal } from './components/profile/UserProfileModal'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
+
+const MetricsPanel = lazy(() => import('./components/metrics/MetricsPanel').then(module => ({
+  default: module.MetricsPanel,
+})))
+const SkinsGallery = lazy(() => import('./components/skins/SkinsGallery').then(module => ({
+  default: module.SkinsGallery,
+})))
+const WidgetGallery = lazy(() => import('./components/gallery/WidgetGallery').then(module => ({
+  default: module.WidgetGallery,
+})))
+const UserProfileModal = lazy(() => import('./components/profile/UserProfileModal').then(module => ({
+  default: module.UserProfileModal,
+})))
+const SettingsPanel = lazy(() => import('./components/settings/SettingsPanel').then(module => ({
+  default: module.SettingsPanel,
+})))
+
+function PageLoading() {
+  const { T } = useTheme()
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        flex: 1,
+        display: 'grid',
+        placeItems: 'center',
+        color: T.t3,
+        fontFamily: T.sans,
+        fontSize: 'calc(13px * var(--ui-scale, 1))',
+      }}
+    >
+      Carregando…
+    </div>
+  )
+}
+
+function ModalLoading() {
+  const { T } = useTheme()
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 50,
+        display: 'grid',
+        placeItems: 'center',
+        color: T.t2,
+        background: 'rgba(0, 0, 0, 0.35)',
+        backdropFilter: 'blur(8px)',
+        fontFamily: T.sans,
+        fontSize: 'calc(13px * var(--ui-scale, 1))',
+      }}
+    >
+      Carregando perfil…
+    </div>
+  )
+}
 
 function ThemedApp() {
   const { T, themeKey } = useTheme()
   const [activePage, setActivePage] = useState<NavPage>('dashboard')
   const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const [showPreviewGrid, setShowPreviewGrid] = useState(() => localStorage.getItem('nexus.showPreviewGrid') === 'true')
+
+  useEffect(() => {
+    localStorage.setItem('nexus.showPreviewGrid', String(showPreviewGrid))
+  }, [showPreviewGrid])
 
   const {
     connected,
@@ -41,6 +104,27 @@ function ThemedApp() {
     streamingMessageId,
     userProfile,
   } = useDesktopController()
+
+  // Calcula escala de acessibilidade baseada no perfil ativo
+  const activeProfile = userProfile.activeProfile
+  const uiScale = activeProfile?.visual_needs === 'low_vision'
+    ? 1.3
+    : activeProfile?.visual_needs === 'high_contrast'
+    ? 1.15
+    : activeProfile?.age_range === 'elderly'
+    ? 1.2
+    : activeProfile?.age_range === 'child'
+    ? 1.15
+    : 1
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.style.setProperty('--ui-scale', String(uiScale))
+
+    return () => {
+      root.style.removeProperty('--ui-scale')
+    }
+  }, [uiScale])
 
   return (
     <div style={{
@@ -74,7 +158,6 @@ function ThemedApp() {
         <Sidebar
           active={activePage}
           setActive={setActivePage}
-          connected={connected}
           activeProfile={userProfile.activeProfile}
           onOpenProfile={() => setProfileModalOpen(true)}
         />
@@ -88,24 +171,7 @@ function ThemedApp() {
             animation: 'themeIn 0.3s ease',
           }}
         >
-        {activePage === 'metrics' ? (
-          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
-            <MetricsPanel />
-          </div>
-        ) : activePage === 'skins' ? (
-          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
-            <SkinsGallery deviceWidgets={deviceWidgets} />
-          </div>
-        ) : activePage === 'widgets' ? (
-          <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
-            <WidgetGallery
-              handleQuickAction={handleQuickAction}
-              removeWidget={removeWidget}
-              deviceWidgets={deviceWidgets}
-              isGenerating={isGenerating}
-            />
-          </div>
-        ) : (
+        {activePage === 'dashboard' ? (
           <>
             <ChatPanel
               connected={connected}
@@ -132,26 +198,58 @@ function ThemedApp() {
               approveAction={approveAction}
               deviceWidgets={deviceWidgets}
               currentColumns={currentColumns}
+              uiScale={uiScale}
               clearAllWidgets={clearAllWidgets}
               clearConfirm={clearConfirm}
               connected={connected}
               onRegenerate={handleRegenerate}
               updateWidgetConfig={updateWidgetConfig}
+              showPreviewGrid={showPreviewGrid}
             />
           </>
+        ) : (
+          <Suspense fallback={<PageLoading />}>
+            {activePage === 'metrics' ? (
+              <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
+                <MetricsPanel />
+              </div>
+            ) : activePage === 'skins' ? (
+              <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
+                <SkinsGallery deviceWidgets={deviceWidgets} />
+              </div>
+            ) : activePage === 'settings' ? (
+              <SettingsPanel
+                showPreviewGrid={showPreviewGrid}
+                onShowPreviewGridChange={setShowPreviewGrid}
+              />
+            ) : (
+              <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
+                <WidgetGallery
+                  handleQuickAction={handleQuickAction}
+                  removeWidget={removeWidget}
+                  deviceWidgets={deviceWidgets}
+                  isGenerating={isGenerating}
+                />
+              </div>
+            )}
+          </Suspense>
         )}
       </div>
       </div>
 
-      <UserProfileModal
-        open={profileModalOpen}
-        onClose={() => setProfileModalOpen(false)}
-        profiles={userProfile.profiles}
-        activeProfileId={userProfile.activeProfile?.id ?? null}
-        onSetActive={userProfile.setActive}
-        onUpsert={userProfile.upsert}
-        onRemove={userProfile.remove}
-      />
+      {profileModalOpen && (
+        <Suspense fallback={<ModalLoading />}>
+          <UserProfileModal
+            open
+            onClose={() => setProfileModalOpen(false)}
+            profiles={userProfile.profiles}
+            activeProfileId={userProfile.activeProfile?.id ?? null}
+            onSetActive={userProfile.setActive}
+            onUpsert={userProfile.upsert}
+            onRemove={userProfile.remove}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

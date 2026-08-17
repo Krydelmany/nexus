@@ -30,52 +30,30 @@ const AGE_OPTIONS: RadioOption<AgeRange>[] = [
 
 const VISUAL_OPTIONS: RadioOption<VisualNeeds>[] = [
   { value: 'standard', label: 'Padrão' },
-  { value: 'low_vision', label: 'Baixa visão' },
+  { value: 'low_vision', label: 'Letras maiores' },
   { value: 'high_contrast', label: 'Alto contraste' },
 ]
 
 const TECH_OPTIONS: RadioOption<TechFamiliarity>[] = [
-  { value: 'low', label: 'Baixa' },
-  { value: 'medium', label: 'Média' },
-  { value: 'high', label: 'Alta' },
+  { value: 'low', label: 'Pouca experiência' },
+  { value: 'medium', label: 'Intermediária' },
+  { value: 'high', label: 'Muita experiência' },
 ]
 
 const STYLE_OPTIONS: RadioOption<InteractionStyle>[] = [
-  { value: 'playful', label: 'Divertido' },
+  { value: 'playful', label: 'Mais visual' },
   { value: 'balanced', label: 'Equilibrado' },
-  { value: 'minimal', label: 'Minimalista' },
+  { value: 'minimal', label: 'Mais simples' },
 ]
 
-const AGE_ICON: Record<AgeRange, React.ReactNode> = {
-  child: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M12 14v4" />
-      <path d="M10 16h4" />
+function ProfileIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="9" r="3" />
+      <path d="M6.5 19c.8-2.5 2.8-4 5.5-4s4.7 1.5 5.5 4" />
     </svg>
-  ),
-  teen: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M14.5 4.5l1-1" />
-      <path d="M17 7l1-1" />
-    </svg>
-  ),
-  adult: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  ),
-  elderly: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-      <path d="M8 11h8" />
-    </svg>
-  ),
+  )
 }
 
 function emptyProfile(): UserProfile {
@@ -243,6 +221,9 @@ export function UserProfileModal({
     >
       <div
         onClick={e => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profile-modal-title"
         style={{
           width: '100%', maxWidth: 880,
           background: themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)',
@@ -264,33 +245,33 @@ export function UserProfileModal({
         }}>
           <div style={{
             width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-            background: T.violetG,
-            border: `1px solid ${T.borderV}`,
+            background: T.s3,
+            border: `1px solid ${T.border}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: T.violet2,
+            color: T.t2,
           }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
+            <ProfileIcon size={16} />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.t1 }}>
+            <div id="profile-modal-title" style={{ fontFamily: T.sans, fontSize: 'calc(17px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
               Perfis de usuário
             </div>
-            <div style={{ fontFamily: T.mono, fontSize: 10, color: T.t4, letterSpacing: '0.04em' }}>
-              Adapta o tema do device na hora e guia os widgets gerados pela IA
+            <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, marginTop: 2 }}>
+              Personalize o device para cada pessoa que vai usá-lo.
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label="Fechar perfis"
             style={{
-              padding: '4px 8px', borderRadius: 6,
-              background: 'transparent', border: 'none',
-              color: T.t3, cursor: 'pointer', fontSize: 16,
+              width: 32, height: 32, borderRadius: 8,
+              background: T.s2, border: `1px solid ${T.border}`,
+              color: T.t2, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
           >
-            ✕
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
 
@@ -326,19 +307,19 @@ export function UserProfileModal({
                     }}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, flexShrink: 0, color: selected ? T.violet2 : T.t3 }}>
-                      {AGE_ICON[p.age_range]}
+                      <ProfileIcon />
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{
-                        fontFamily: T.sans, fontSize: 13, fontWeight: 500,
+                        fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500,
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}>
                         {p.name}
                       </div>
                       {active && (
                         <div style={{
-                          fontFamily: T.mono, fontSize: 8, color: T.violet2,
-                          letterSpacing: '0.12em', marginTop: 2,
+                          fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, color: T.violet2,
+                          letterSpacing: '0.04em', marginTop: 2,
                         }}>
                           ATIVO
                         </div>
@@ -359,11 +340,11 @@ export function UserProfileModal({
                   border: `1px dashed ${isNew ? T.borderV : T.border}`,
                   color: isNew ? T.violet2 : T.t2,
                   cursor: 'pointer',
-                  fontFamily: T.sans, fontSize: 12, fontWeight: 500,
+                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 500,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
                 }}
               >
-                <span style={{ fontSize: 14 }}>+</span> Novo perfil
+                <span style={{ fontSize: 'calc(14px * var(--ui-scale, 1))' }}>+</span> Novo perfil
               </button>
             </div>
           </div>
@@ -373,7 +354,7 @@ export function UserProfileModal({
             {!showForm ? (
               <div style={{
                 height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: T.t3, fontFamily: T.sans, fontSize: 13,
+                color: T.t3, fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))',
               }}>
                 Selecione um perfil ou crie um novo.
               </div>
@@ -399,7 +380,7 @@ export function UserProfileModal({
                 />
 
                 <RadioGroup
-                  label="Necessidades visuais"
+                  label="Preferências visuais"
                   options={VISUAL_OPTIONS}
                   value={draft.visual_needs}
                   onChange={v => handleField('visual_needs', v)}
@@ -407,7 +388,7 @@ export function UserProfileModal({
                 />
 
                 <RadioGroup
-                  label="Familiaridade técnica"
+                  label="Experiência com tecnologia"
                   options={TECH_OPTIONS}
                   value={draft.tech_familiarity}
                   onChange={v => handleField('tech_familiarity', v)}
@@ -448,7 +429,7 @@ export function UserProfileModal({
                     border: `1px solid ${T.rose}`,
                     borderRadius: 8,
                     color: T.rose,
-                    fontFamily: T.sans, fontSize: 12,
+                    fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
                   }}>
                     {error}
                   </div>
@@ -475,7 +456,7 @@ export function UserProfileModal({
                 border: `1px solid ${isActive || isNew ? T.border : 'rgba(248,113,113,0.3)'}`,
                 color: isActive || isNew ? T.t4 : T.rose,
                 cursor: busy || isNew || isActive ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 12,
+                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
                 opacity: busy || isNew || isActive ? 0.5 : 1,
               }}
               title={isActive ? 'Troque o perfil ativo antes de excluir' : ''}
@@ -493,7 +474,7 @@ export function UserProfileModal({
                 border: `1px solid ${T.border}`,
                 color: T.t2,
                 cursor: 'pointer',
-                fontFamily: T.sans, fontSize: 12,
+                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
               }}
             >
               Fechar
@@ -508,7 +489,7 @@ export function UserProfileModal({
                 border: `1px solid ${T.borderV}`,
                 color: T.violet2,
                 cursor: busy || isNew || isActive || !selectedProfile ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 12, fontWeight: 500,
+                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 500,
                 opacity: busy || isNew || isActive || !selectedProfile ? 0.4 : 1,
               }}
             >
@@ -524,7 +505,7 @@ export function UserProfileModal({
                 border: `1px solid ${T.borderV}`,
                 color: T.violet2,
                 cursor: busy || !draft.name.trim() ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 12, fontWeight: 600,
+                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
                 opacity: busy || !draft.name.trim() ? 0.5 : 1,
               }}
             >
@@ -552,7 +533,7 @@ function inputStyle(T: ThemeT): React.CSSProperties {
     borderRadius: 8,
     color: T.t1,
     fontFamily: T.sans,
-    fontSize: 13,
+    fontSize: 'calc(14px * var(--ui-scale, 1))',
     outline: 'none',
   }
 }
@@ -561,9 +542,9 @@ function Field({ label, children, T }: { label: string; children: React.ReactNod
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <label style={{
-        fontFamily: T.mono,
-        fontSize: 9,
-        color: T.t3,
+        fontFamily: T.sans,
+        fontSize: 'calc(10px * var(--ui-scale, 1))',
+        color: T.t2,
         letterSpacing: '0.1em',
         textTransform: 'uppercase',
       }}>
@@ -624,7 +605,7 @@ function DeviceThemePreview({ tokens, T }: { tokens: Record<string, string>; T: 
               transition: 'all 300ms ease',
             }} />
             <span style={{
-              fontFamily: T.mono, fontSize: s(18), fontWeight: 600,
+              fontFamily: T.sans, fontSize: s(18), fontWeight: 600,
               color: tk('--text-primary'), letterSpacing: '-0.03em',
             }}>
               12:34
@@ -664,17 +645,17 @@ function DeviceThemePreview({ tokens, T }: { tokens: Record<string, string>; T: 
             {['--accent', '--bg', '--text-primary'].filter(n => tokens[n]).map(n => (
               <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 3, background: tokens[n], border: `1px solid ${T.border}` }} />
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>{n.slice(2)}</span>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4 }}>{n.slice(2)}</span>
               </span>
             ))}
             {tokens['--ui-scale'] && (
-              <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t3, fontWeight: 600 }}>
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t3, fontWeight: 600 }}>
                 escala ×{tokens['--ui-scale']}
               </span>
             )}
           </>
         ) : (
-          <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
+          <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4 }}>
             perfil neutro — device fica no tema padrão
           </span>
         )}
@@ -702,6 +683,7 @@ function RadioGroup<T extends string>({
               key={opt.value}
               type="button"
               onClick={() => onChange(opt.value)}
+              aria-pressed={selected}
               style={{
                 padding: '7px 12px',
                 borderRadius: 7,
@@ -710,7 +692,7 @@ function RadioGroup<T extends string>({
                 color: selected ? theme.violet2 : theme.t2,
                 cursor: 'pointer',
                 fontFamily: theme.sans,
-                fontSize: 12,
+                fontSize: 'calc(12px * var(--ui-scale, 1))',
                 fontWeight: selected ? 600 : 400,
                 transition: 'all 0.15s',
               }}

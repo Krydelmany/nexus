@@ -115,6 +115,12 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
         <circle cx="6" cy="1.5" r="1" fill={color}/>
       </svg>
     ),
+    weather: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <circle cx="4" cy="4" r="2" stroke={color} strokeWidth="1"/>
+        <path d="M3 9.5H9A2 2 0 0 0 9 5.5C8.7 5.5 8.4 5.6 8.2 5.7A3 3 0 0 0 2.5 7C1.7 7.2 1 7.7 1 8.5C1 9.1 1.9 9.5 3 9.5Z" fill={color}/>
+      </svg>
+    ),
   }
   return <>{p[type]}</>
 }
@@ -208,13 +214,13 @@ function PluginItem({ plugin }: { plugin: PluginDef }) {
           ))}
         </div>
       )}
-      <span style={{ fontFamily: T.sans, fontSize: 11, fontWeight: 500, color: hovered ? T.t1 : T.t2, flex: 1, transition: 'color 0.2s' }}>
+      <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, color: hovered ? T.t1 : T.t2, flex: 1, transition: 'color 0.2s' }}>
         {plugin.label}
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <span style={{ width: 4, height: 4, borderRadius: '50%', background: hovered ? T.t2 : T.t4, transition: 'background 0.2s' }} />
         <span style={{
-          fontFamily: T.mono, fontSize: 9, fontWeight: 500,
+          fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', fontWeight: 500,
           color: hovered ? T.t2 : T.t4,
           letterSpacing: '0.04em',
           transition: 'color 0.2s',
@@ -237,32 +243,35 @@ interface LogEntry {
 // ── RightPanel ────────────────────────────────────────────────
 type RightPanelProps = {
   pendingActions: PendingWidget[]
-  approveAction: (id: string, approved: boolean) => Promise<void>
+  approveAction: (id: string, approved: boolean) => Promise<boolean>
   deviceWidgets: WidgetData[]
   currentColumns: number
+  uiScale: number
   clearAllWidgets: () => Promise<void>
   clearConfirm: boolean
   connected: boolean
   onRegenerate: (feedback: string) => void
   updateWidgetConfig: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
+  showPreviewGrid: boolean
 }
 
 const MIN_WIDTH = 290
 const MAX_WIDTH = 640
-const EXPANDED_WIDTH = 520
 
 export function RightPanel({
   pendingActions,
   approveAction,
   deviceWidgets,
   currentColumns,
+  uiScale,
   clearAllWidgets,
   clearConfirm,
   connected,
   onRegenerate,
   updateWidgetConfig,
+  showPreviewGrid,
 }: RightPanelProps) {
-  const { T, themeKey } = useTheme()
+  const { T } = useTheme()
   const now = useNow()
   const [panelWidth, setPanelWidth] = useState(MIN_WIDTH)
   const [dragging, setDragging] = useState(false)
@@ -270,12 +279,10 @@ export function RightPanel({
   const [handleHovered, setHandleHovered] = useState(false)
   const [modalActionId, setModalActionId] = useState<string | null>(null)
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
-  const [currentModel, setCurrentModel] = useState<{ id: string; label: string } | null>(null)
-  const [availableModels, setAvailableModels] = useState<{ id: string; label: string }[]>([])
-  const [modelPickerOpen, setModelPickerOpen] = useState(false)
-  const [modelSwitching, setModelSwitching] = useState(false)
   const [historyCount, setHistoryCount] = useState(0)
   const [undoLoading, setUndoLoading] = useState(false)
+  const [redoCount, setRedoCount] = useState(0)
+  const [redoLoading, setRedoLoading] = useState(false)
   const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null)
   const [skinNameInput, setSkinNameInput] = useState('')
   const [skinSaving, setSkinSaving] = useState(false)
@@ -314,24 +321,19 @@ export function RightPanel({
     }
   }, [])
 
-  useEffect(() => {
-    fetch(`${SERVER_URL}/api/model`)
-      .then(r => r.json())
-      .then(d => {
-        setCurrentModel({ id: d.current_model, label: d.current_label })
-        setAvailableModels(d.available)
-      })
-      .catch(() => {})
-  }, [])
-
   const refreshHistoryCount = useCallback(() => {
     fetch(`${SERVER_URL}/api/layout/history`)
       .then(r => r.json())
-      .then(d => setHistoryCount(d.count ?? 0))
-      .catch(() => {})
+      .then(d => {
+        setHistoryCount(d.count ?? 0)
+        setRedoCount(d.redo_count ?? 0)
+      })
+      .catch(error => {
+        console.warn('[RightPanel] Não foi possível carregar o histórico do layout.', error)
+      })
   }, [])
 
-  useEffect(() => { refreshHistoryCount() }, [refreshHistoryCount])
+  useEffect(() => { refreshHistoryCount() }, [refreshHistoryCount, deviceWidgets])
 
   const hasSkin = (w: WidgetData) => !!(w as unknown as Record<string, unknown>)._skin_html
 
@@ -368,7 +370,9 @@ export function RightPanel({
             return next
           })
         })
-        .catch(() => {})
+        .catch(error => {
+          console.warn(`[RightPanel] Não foi possível consultar a skin do widget ${widgetId}.`, error)
+        })
     }
 
     for (const widgetId of Object.keys(checkedSkinHtmlRef.current)) {
@@ -431,33 +435,54 @@ export function RightPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ steps: 1 }),
       })
-      const d = await res.json()
-      if (d.status === 'ok') {
-        setLog(prev => [{
-          text: 'Última operação desfeita',
-          time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-          accent: T.violet2,
-        }, ...prev.slice(0, 4)])
-        setHistoryCount(c => Math.max(0, c - 1))
+      const d = await res.json() as { status?: string; message?: string }
+      if (!res.ok || d.status !== 'ok') {
+        throw new Error(d.message || 'O servidor não conseguiu desfazer a última operação.')
       }
-    } catch {}
-    setUndoLoading(false)
-  }, [undoLoading, historyCount, now, T.violet2])
+      setLog(prev => [{
+        text: 'Última operação desfeita',
+        time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        accent: T.violet2,
+      }, ...prev.slice(0, 4)])
+      setHistoryCount(c => Math.max(0, c - 1))
+      setRedoCount(c => c + 1)
+    } catch (error) {
+      setLog(prev => [{
+        text: error instanceof Error ? error.message : 'Não foi possível desfazer a última operação.',
+        time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        accent: T.rose,
+      }, ...prev.slice(0, 4)])
+    } finally {
+      setUndoLoading(false)
+    }
+  }, [undoLoading, historyCount, now, T.rose, T.violet2])
 
-  const switchModel = useCallback(async (modelId: string) => {
-    setModelSwitching(true)
-    setModelPickerOpen(false)
+  const handleRedo = useCallback(async () => {
+    if (redoLoading || redoCount === 0) return
+    setRedoLoading(true)
     try {
-      const res = await fetch(`${SERVER_URL}/api/model`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model_id: modelId }),
-      })
-      const d = await res.json()
-      if (d.status === 'ok') setCurrentModel({ id: d.current_model, label: d.label })
-    } catch {}
-    setModelSwitching(false)
-  }, [])
+      const res = await fetch(`${SERVER_URL}/api/layout/redo`, { method: 'POST' })
+      const d = await res.json() as { status?: string; message?: string }
+      if (!res.ok || d.status !== 'ok') {
+        throw new Error(d.message || 'O servidor não conseguiu refazer a última operação.')
+      }
+      setLog(prev => [{
+        text: 'Última operação refeita',
+        time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        accent: T.green,
+      }, ...prev.slice(0, 4)])
+      setRedoCount(c => Math.max(0, c - 1))
+      setHistoryCount(c => c + 1)
+    } catch (error) {
+      setLog(prev => [{
+        text: error instanceof Error ? error.message : 'Não foi possível refazer a última operação.',
+        time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        accent: T.rose,
+      }, ...prev.slice(0, 4)])
+    } finally {
+      setRedoLoading(false)
+    }
+  }, [redoLoading, redoCount, now, T.green, T.rose])
 
   const handleDragStart = (e: React.MouseEvent) => {
     isDragging.current = true
@@ -469,19 +494,19 @@ export function RightPanel({
 
   const handleApprove = async (id: string, approved: boolean) => {
     const action = pendingActions.find(a => a.id === id)
+    const succeeded = await approveAction(id, approved)
     if (action) {
       setLog(prev => [{
-        text: `${action.actionName} ${approved ? 'aprovado e enviado' : 'rejeitado'}`,
+        text: `${action.actionName} ${approved ? (succeeded ? 'aprovado e enviado' : 'falhou ao enviar') : 'rejeitado'}`,
         time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-        accent: approved ? T.green : T.rose,
+        accent: approved && succeeded ? T.green : T.rose,
       }, ...prev.slice(0, 4)])
     }
-    await approveAction(id, approved)
-    if (approved) refreshHistoryCount()
+    if (approved && succeeded) refreshHistoryCount()
   }
 
   const toggleExpand = () => {
-    setPanelWidth(isExpanded ? MIN_WIDTH : EXPANDED_WIDTH)
+    setPanelWidth(isExpanded ? MIN_WIDTH : MAX_WIDTH)
   }
 
   return (
@@ -534,39 +559,13 @@ export function RightPanel({
         {/* DISPOSITIVO header */}
         <div style={{ padding: '16px 16px 12px', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <span style={{ fontFamily: T.mono, fontSize: 11, color: T.t3, letterSpacing: '0.14em' }}>DISPOSITIVO</span>
+            <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.14em' }}>DISPOSITIVO</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ width: 5, height: 5, borderRadius: '50%', background: connected ? T.green : T.rose, boxShadow: `0 0 5px ${connected ? T.green : T.rose}` }} />
-                <span style={{ fontFamily: T.mono, fontSize: 10, color: connected ? T.green : T.rose }}>
-                  {connected ? 'CONECTADO' : 'OFFLINE'}
-                </span>
-              </div>
-              <button
-                onClick={handleUndo}
-                disabled={historyCount === 0 || undoLoading}
-                title={historyCount > 0 ? `Desfazer (${historyCount} passo${historyCount !== 1 ? 's' : ''} disponíve${historyCount !== 1 ? 'is' : 'l'})` : 'Sem histórico para desfazer'}
-                style={{
-                  width: 22, height: 22, borderRadius: 6,
-                  background: T.s3,
-                  border: `1px solid ${historyCount > 0 ? T.borderV : T.border}`,
-                  color: historyCount > 0 ? T.violet2 : T.t3,
-                  cursor: historyCount > 0 ? 'pointer' : 'not-allowed',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  transition: 'all 0.2s',
-                  opacity: undoLoading ? 0.5 : 1,
-                }}
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 7v6h6" />
-                  <path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13" />
-                </svg>
-              </button>
               <button
                 onClick={toggleExpand}
                 title={isExpanded ? 'Recolher' : 'Expandir layout'}
                 style={{
-                  width: 22, height: 22, borderRadius: 6,
+                  width: 28, height: 28, borderRadius: 8,
                   background: T.s3,
                   border: `1px solid ${isExpanded ? T.borderV : T.border}`,
                   color: isExpanded ? T.violet2 : T.t3,
@@ -576,7 +575,7 @@ export function RightPanel({
                 }}
               >
                 <svg
-                  width="10" height="10" viewBox="0 0 24 24"
+                  width="14" height="14" viewBox="0 0 24 24"
                   fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
                   style={{
                     transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
@@ -593,12 +592,12 @@ export function RightPanel({
           {isExpanded ? (
             <div>
               <div style={{
-                background: '#070709',
+                background: '#111116',
                 borderRadius: 10,
                 padding: 8,
-                border: '1px solid rgba(255,255,255,0.07)',
+                border: '1px solid rgba(255,255,255,0.18)',
                 position: 'relative',
-                boxShadow: '0 8px 40px rgba(0,0,0,0.5)',
+                boxShadow: '0 10px 36px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
               }}>
                 <div style={{
                   position: 'absolute',
@@ -614,19 +613,20 @@ export function RightPanel({
                 {deviceWidgets.length === 0 ? (
                   <div style={{
                     borderRadius: 12,
-                    background: '#050507',
-                    border: '1px solid rgba(255,255,255,0.04)',
+                    background: '#09090d',
+                    border: '1px solid rgba(255,255,255,0.1)',
                     aspectRatio: '800 / 450',
                     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10,
                   }}>
                     <NexusLogo size={32} color={T.t4} />
-                    <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, letterSpacing: '0.14em' }}>NENHUM WIDGET ATIVO</span>
-                    <span style={{ fontFamily: T.sans, fontSize: 12, color: T.t4 }}>Use o chat para adicionar widgets</span>
+                    <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.14em' }}>NENHUM WIDGET ATIVO</span>
+                    <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t4 }}>Use o chat para adicionar widgets</span>
                   </div>
                 ) : (
                   <DeviceMiniature
                     widgets={deviceWidgets}
                     columns={currentColumns}
+                    uiScale={uiScale}
                     onEditConfig={setConfigWidget}
                   />
                 )}
@@ -635,12 +635,26 @@ export function RightPanel({
           ) : (
             <div
               onClick={toggleExpand}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'; e.currentTarget.style.boxShadow = 'none' }}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  toggleExpand()
+                }
+              }}
+              onMouseEnter={e => {
+                e.currentTarget.style.borderColor = T.borderV
+                e.currentTarget.style.boxShadow = `0 8px 24px ${T.violetG}`
+              }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)'; e.currentTarget.style.boxShadow = 'none' }}
+              role="button"
+              tabIndex={0}
+              aria-label="Expandir visualização do dispositivo"
+              title="Expandir visualização do dispositivo"
               style={{
-                background: '#070709',
+                background: '#111116',
                 borderRadius: 10,
                 padding: 6,
-                border: `1px solid rgba(255,255,255,0.07)`,
+                border: `1px solid rgba(255,255,255,0.18)`,
                 cursor: 'pointer',
                 position: 'relative',
                 transition: 'all 0.22s ease',
@@ -655,8 +669,8 @@ export function RightPanel({
                 animation: 'led 3.5s ease-in-out infinite',
               }} />
               <div style={{
-                borderRadius: 6, background: '#050507',
-                border: '1px solid rgba(255,255,255,0.04)',
+                borderRadius: 6, background: '#09090d',
+                border: '1px solid rgba(255,255,255,0.1)',
                 padding: 6, minHeight: 90, maxHeight: 180, overflowY: 'auto', overflowX: 'hidden',
                 transition: 'all 0.3s cubic-bezier(0.32, 0.72, 0, 1)'
               }}
@@ -664,7 +678,7 @@ export function RightPanel({
               >
                 {deviceWidgets.length === 0 ? (
                   <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>vazio</span>
+                    <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4 }}>vazio</span>
                   </div>
                 ) : (() => {
                   // Minimapa abstrato: mesma lógica espacial do GridPreviewVisual do chat
@@ -679,6 +693,11 @@ export function RightPanel({
                       gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
                       gridAutoRows: `${CELL}px`,
                       gap: 4,
+                      padding: 3,
+                      borderRadius: 5,
+                      backgroundImage: showPreviewGrid ? `linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)` : undefined,
+                      backgroundSize: showPreviewGrid ? `calc(100% / ${cols}) ${CELL + 4}px` : undefined,
+                      backgroundPosition: showPreviewGrid ? '3px 3px' : undefined,
                     }}>
                       {deviceWidgets.map((w, i) => {
                         const accentKey = WIDGET_ACCENT[w.type] ?? 'violet2'
@@ -704,28 +723,88 @@ export function RightPanel({
                   )
                 })()}
               </div>
-              <div style={{ textAlign: 'center', marginTop: 5 }}>
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4 }}>
-                  clique para expandir · {deviceWidgets.length} widget{deviceWidgets.length !== 1 ? 's' : ''}
-                </span>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.12)',
+                color: T.t2, fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600,
+              }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7" />
+                </svg>
+                Ver dispositivo em tamanho completo
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
               </div>
             </div>
           )}
 
+          {(historyCount > 0 || redoCount > 0) && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
+              <button
+                onClick={handleUndo}
+                disabled={historyCount === 0 || undoLoading}
+                title={historyCount > 0 ? `Desfazer (${historyCount} passo${historyCount !== 1 ? 's' : ''} disponível${historyCount !== 1 ? 'is' : ''})` : 'Sem histórico para desfazer'}
+                style={{
+                  minHeight: 40, padding: '8px 10px', borderRadius: 9,
+                  background: historyCount > 0 ? T.s3 : T.s2,
+                  border: `1px solid ${T.border}`,
+                  color: historyCount > 0 ? T.t1 : T.t3,
+                  cursor: historyCount > 0 ? 'pointer' : 'not-allowed',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
+                  transition: 'all 0.2s', opacity: undoLoading ? 0.5 : 1,
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 14-5-5 5-5" />
+                  <path d="M20 20v-7a4 4 0 00-4-4H4" />
+                </svg>
+                Desfazer
+              </button>
+              <button
+                onClick={handleRedo}
+                disabled={redoCount === 0 || redoLoading}
+                title={redoCount > 0 ? `Refazer (${redoCount} passo${redoCount !== 1 ? 's' : ''} disponível${redoCount !== 1 ? 'is' : ''})` : 'Sem operação para refazer'}
+                style={{
+                  minHeight: 40, padding: '8px 10px', borderRadius: 9,
+                  background: redoCount > 0 ? T.s3 : T.s2,
+                  border: `1px solid ${T.border}`,
+                  color: redoCount > 0 ? T.t1 : T.t3,
+                  cursor: redoCount > 0 ? 'pointer' : 'not-allowed',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
+                  transition: 'all 0.2s', opacity: redoLoading ? 0.5 : 1,
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 14 5-5-5-5" />
+                  <path d="M4 20v-7a4 4 0 014-4h12" />
+                </svg>
+                Refazer
+              </button>
+            </div>
+          )}
+
           {deviceWidgets.length > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+            <div style={{ display: 'flex', marginTop: 10 }}>
               <button
                 onClick={clearAllWidgets}
                 style={{
-                  padding: '5px 12px', borderRadius: 7,
-                  background: clearConfirm ? 'rgba(239,68,68,0.15)' : 'transparent',
-                  border: `1px solid ${clearConfirm ? 'rgba(239,68,68,0.4)' : T.border}`,
-                  color: clearConfirm ? '#f87171' : T.t4,
-                  fontFamily: T.mono, fontSize: 9, cursor: 'pointer',
-                  letterSpacing: '0.05em', transition: 'all 0.2s',
+                  width: '100%', padding: '10px 14px', borderRadius: 9,
+                  background: clearConfirm ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.05)',
+                  border: `1px solid ${clearConfirm ? 'rgba(239,68,68,0.48)' : 'rgba(239,68,68,0.2)'}`,
+                  color: clearConfirm ? '#fecaca' : T.t2,
+                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                  transition: 'all 0.2s',
                 }}
               >
-                {clearConfirm ? 'CONFIRMAR LIMPEZA' : 'LIMPAR TUDO'}
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2M19 6l-1 14H6L5 6" />
+                </svg>
+                {clearConfirm ? 'Confirmar limpeza' : 'Limpar todos os widgets'}
               </button>
             </div>
           )}
@@ -741,7 +820,7 @@ export function RightPanel({
               <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
               <div style={{ padding: '12px 16px 0', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-                  <span style={{ fontFamily: T.mono, fontSize: 10, fontWeight: 600, color: T.t3, letterSpacing: '0.14em' }}>SALVAR SKIN</span>
+                  <span style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, color: T.t3, letterSpacing: '0.14em' }}>SALVAR SKIN</span>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -761,10 +840,10 @@ export function RightPanel({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
                           <WidgetTypeIcon type={w.type} color={accent} />
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontFamily: T.sans, fontSize: 10, fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {w.label || w.type}
                             </div>
-                            <div style={{ fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.04em' }}>SKIN ATIVA</div>
+                            <div style={{ fontFamily: T.sans, fontSize: 'calc(8px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.04em' }}>SKIN ATIVA</div>
                           </div>
                           <div style={{ width: 6, height: 6, borderRadius: '50%', background: accent, boxShadow: `0 0 5px ${accent}`, flexShrink: 0 }} />
                         </div>
@@ -777,18 +856,18 @@ export function RightPanel({
                               onChange={e => setSkinNameInput(e.target.value)}
                               onKeyDown={e => { if (e.key === 'Enter') handleSaveSkin(); if (e.key === 'Escape') setSavingWidgetId(null) }}
                               placeholder="Nome da skin..."
-                              style={{ flex: 1, padding: '4px 7px', background: T.s3, border: `1px solid ${T.borderV}`, borderRadius: 6, color: T.t1, fontFamily: T.mono, fontSize: 9, outline: 'none' }}
+                              style={{ flex: 1, padding: '4px 7px', background: T.s3, border: `1px solid ${T.borderV}`, borderRadius: 6, color: T.t1, fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', outline: 'none' }}
                             />
                             <button
                               onClick={handleSaveSkin}
                               disabled={!skinNameInput.trim() || skinSaving}
-                              style={{ padding: '4px 9px', borderRadius: 6, background: `${accent}20`, border: `1px solid ${accent}44`, color: accent, fontFamily: T.mono, fontSize: 9, fontWeight: 600, cursor: 'pointer', opacity: skinSaving ? 0.5 : 1, flexShrink: 0 }}
+                              style={{ padding: '4px 9px', borderRadius: 6, background: `${accent}20`, border: `1px solid ${accent}44`, color: accent, fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', fontWeight: 600, cursor: 'pointer', opacity: skinSaving ? 0.5 : 1, flexShrink: 0 }}
                             >
                               OK
                             </button>
                             <button
                               onClick={() => setSavingWidgetId(null)}
-                              style={{ background: 'none', border: 'none', color: T.t4, cursor: 'pointer', padding: '0 2px', fontSize: 12 }}
+                              style={{ background: 'none', border: 'none', color: T.t4, cursor: 'pointer', padding: '0 2px', fontSize: 'calc(12px * var(--ui-scale, 1))' }}
                             >
                               ✕
                             </button>
@@ -808,7 +887,7 @@ export function RightPanel({
                               background: savedSkin ? `${accent}12` : 'transparent',
                               border: `1px ${savedSkin ? 'solid' : 'dashed'} ${savedSkin ? `${accent}44` : T.border}`,
                               color: savedSkin ? accent : T.t3,
-                              fontFamily: T.mono, fontSize: 9,
+                              fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))',
                               cursor: savePresentation.disabled ? 'not-allowed' : 'pointer',
                               letterSpacing: '0.03em', opacity: savePresentation.disabled && !savedSkin ? 0.5 : 1,
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -826,7 +905,7 @@ export function RightPanel({
                               background: feedback.kind === 'error' ? 'rgba(239,68,68,0.1)' : `${accent}10`,
                               border: `1px solid ${feedback.kind === 'error' ? 'rgba(239,68,68,0.25)' : `${accent}28`}`,
                               color: feedback.kind === 'error' ? '#f87171' : accent,
-                              fontFamily: T.mono, fontSize: 8, lineHeight: 1.4,
+                              fontFamily: T.sans, fontSize: 'calc(8px * var(--ui-scale, 1))', lineHeight: 1.4,
                             }}
                           >
                             {feedback.kind === 'error' ? '⚠ ' : '✓ '}{feedback.message}
@@ -837,7 +916,7 @@ export function RightPanel({
                   })}
                 </div>
 
-                <div style={{ marginTop: 8, fontFamily: T.mono, fontSize: 8, color: T.t4, letterSpacing: '0.04em' }}>
+                <div style={{ marginTop: 8, fontFamily: T.sans, fontSize: 'calc(8px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.04em' }}>
                   Gerencie e aplique skins na aba <span style={{ color: T.t3 }}>Skins</span>.
                 </div>
               </div>
@@ -848,176 +927,51 @@ export function RightPanel({
         {/* Divider */}
         <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
 
-        {/* Pending approvals */}
-        {pendingActions.length > 0 && (
+        {/* Dynamic widgets need a code review; ordinary approvals stay in the chat. */}
+        {pendingActions.some(action => action.isDynamic) && (
           <div style={{ padding: '12px 16px', flexShrink: 0 }}>
-            <div style={{ fontFamily: T.mono, fontSize: 10, fontWeight: 600, color: T.t3, letterSpacing: '0.18em', marginBottom: 8 }}>
-              AGUARDANDO APROVAÇÃO
+            <div style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, color: T.t3, letterSpacing: '0.18em', marginBottom: 8 }}>
+              REVISÃO DE CÓDIGO
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {pendingActions.map(p => {
-                if (p.isDynamic) {
-                  return (
-                    <div key={p.id} style={{
-                      background: T.s2,
-                      border: `1px solid rgba(139,92,246,0.2)`,
-                      borderRadius: 10,
-                      padding: '10px 12px',
-                      boxShadow: T.shadow,
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
-                        <span style={{ width: 5, height: 5, borderRadius: '50%', background: T.violet2, flexShrink: 0, animation: 'pulseA 1.5s infinite' }} />
-                        <span style={{ fontFamily: T.sans, fontSize: 11, color: T.t2, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {p.actionName}
-                        </span>
-                      </div>
-                      <div style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, marginBottom: 8 }}>Requer revisão de código</div>
-                      <div style={{ display: 'flex', gap: 5 }}>
-                        <button
-                          onClick={() => setModalActionId(p.id)}
-                          style={{
-                            flex: 1, padding: '6px', borderRadius: 7,
-                            background: 'rgba(139,92,246,0.15)', border: '1px solid rgba(139,92,246,0.3)',
-                            color: '#a78bfa', fontFamily: T.sans, fontSize: 11, fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Ver código →
-                        </button>
-                        <button
-                          onClick={() => handleApprove(p.id, false)}
-                          style={{
-                            padding: '6px 10px', borderRadius: 7,
-                            background: 'transparent', border: `1px solid ${T.border}`,
-                            color: T.t3, fontFamily: T.sans, fontSize: 11,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  )
-                }
-                return (
-                  <div key={p.id} style={{
-                    background: T.s2,
-                    border: `1px solid rgba(224,144,64,0.2)`,
-                    borderRadius: 10,
-                    padding: '10px 12px',
-                    boxShadow: T.shadow,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
-                      <span style={{ width: 5, height: 5, borderRadius: '50%', background: T.amber, flexShrink: 0, animation: 'pulseA 1.5s infinite' }} />
-                      <span style={{ fontFamily: T.sans, fontSize: 11, color: T.t2, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.actionName}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 5 }}>
-                      <button
-                        onClick={() => handleApprove(p.id, true)}
-                        style={{
-                          flex: 1, padding: '6px', borderRadius: 7,
-                          background: T.greenG, border: `1px solid ${T.green}33`,
-                          color: T.green, fontFamily: T.sans, fontSize: 11, fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✓ Aprovar
-                      </button>
-                      <button
-                        onClick={() => handleApprove(p.id, false)}
-                        style={{
-                          padding: '6px 10px', borderRadius: 7,
-                          background: 'transparent', border: `1px solid ${T.border}`,
-                          color: T.t3, fontFamily: T.sans, fontSize: 11,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </div>
+              {pendingActions.filter(action => action.isDynamic).map(p => (
+                <div key={p.id} style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: '10px 12px', boxShadow: T.shadow }}>
+                  <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2, marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.actionName}
                   </div>
-                )
-              })}
+                  <button
+                    onClick={() => setModalActionId(p.id)}
+                    style={{ width: '100%', padding: '7px', borderRadius: 7, background: T.s3, border: `1px solid ${T.border}`, color: T.t1, fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    Revisar código
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
 
-        {pendingActions.length > 0 && (
+        {pendingActions.some(action => action.isDynamic) && (
           <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
         )}
 
         {/* STATUS section */}
         <div style={{ padding: '12px 16px', flexShrink: 0 }}>
-          <div style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, color: T.t3, letterSpacing: '0.14em', marginBottom: 10 }}>STATUS</div>
+          <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 10 }}>VISÃO GERAL</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-            <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12, gridColumn: 'span 2', position: 'relative' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ fontFamily: T.mono, fontSize: 9, fontWeight: 600, color: T.t3, letterSpacing: '0.08em', marginBottom: 5 }}>LLM - Modelo</div>
-                  <button
-                    onClick={() => setModelPickerOpen(o => !o)}
-                    disabled={modelSwitching}
-                    style={{
-                      background: 'none', border: 'none', padding: 0, cursor: modelSwitching ? 'wait' : 'pointer',
-                      display: 'flex', alignItems: 'center', gap: 5,
-                    }}
-                  >
-                    <span style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: modelSwitching ? T.t3 : T.t1 }}>
-                      {modelSwitching ? 'Trocando...' : (currentModel?.label ?? '—')}
-                    </span>
-                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                      <path d={modelPickerOpen ? 'M2 7l3-4 3 4' : 'M2 3l3 4 3-4'} stroke={T.t3} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 5, height: 5, borderRadius: '50%', background: connected ? T.green : T.rose, boxShadow: `0 0 6px ${connected ? T.green : T.rose}` }} />
-                  <span style={{ fontFamily: T.mono, fontSize: 10, color: connected ? T.green : T.rose }}>
-                    {connected ? 'ATIVO' : 'OFFLINE'}
-                  </span>
-                </div>
+            <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 10 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2, marginBottom: 5 }}>Dispositivo</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: connected ? T.green : T.rose, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor', boxShadow: `0 0 6px ${connected ? T.green : T.rose}` }} />
+                {connected ? 'Conectado' : 'Offline'}
               </div>
-              {modelPickerOpen && (
-                <div style={{
-                  position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4,
-                  background: themeKey.startsWith('dark') ? 'rgba(20, 20, 22, 0.85)' : 'rgba(255, 255, 255, 0.9)',
-                  backdropFilter: 'blur(24px)',
-                  WebkitBackdropFilter: 'blur(24px)',
-                  border: `1px solid ${T.border}`, borderRadius: 8,
-                  zIndex: 100, overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05)',
-                }}>
-                  {availableModels.map(m => (
-                    <button
-                      key={m.id}
-                      onClick={() => switchModel(m.id)}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        width: '100%', padding: '9px 14px', background: 'none', border: 'none',
-                        cursor: 'pointer', textAlign: 'left',
-                        borderBottom: `1px solid ${T.border}`,
-                      }}
-                      onMouseEnter={e => (e.currentTarget.style.background = T.s2)}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'none')}
-                    >
-                      {currentModel?.id === m.id && (
-                        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                          <path d="M2 5l2.5 2.5L8 3" stroke={T.violet2} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      )}
-                      {currentModel?.id !== m.id && <span style={{ width: 10 }} />}
-                      <span style={{ fontFamily: T.sans, fontSize: 12, color: currentModel?.id === m.id ? T.violet2 : T.t2, fontWeight: currentModel?.id === m.id ? 600 : 400 }}>
-                        {m.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
-
-
-
+            <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 10 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2, marginBottom: 5 }}>No layout</div>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
+                {deviceWidgets.length} widget{deviceWidgets.length === 1 ? '' : 's'}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1027,9 +981,9 @@ export function RightPanel({
 
         {/* HISTÓRICO */}
         <div style={{ padding: '12px 16px 20px', flexShrink: 0 }}>
-          <div style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, color: T.t3, letterSpacing: '0.14em', marginBottom: 8 }}>HISTÓRICO</div>
+          <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t3, letterSpacing: '0.14em', marginBottom: 8 }}>HISTÓRICO</div>
           {log.length === 0 ? (
-            <div style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 500, color: T.t4 }}>Nenhuma ação registrada</div>
+            <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, color: T.t4 }}>Nenhuma ação registrada</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {log.map((l, i) => (
@@ -1039,8 +993,8 @@ export function RightPanel({
                   borderBottom: `1px solid ${T.border}`,
                 }}>
                   <span style={{ width: 4, height: 4, borderRadius: '50%', background: l.accent, flexShrink: 0 }} />
-                  <span style={{ fontFamily: T.sans, fontSize: 11, color: T.t3, flex: 1, lineHeight: 1.3 }}>{l.text}</span>
-                  <span style={{ fontFamily: T.mono, fontSize: 9, color: T.t4, flexShrink: 0 }}>{l.time}</span>
+                  <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, flex: 1, lineHeight: 1.3 }}>{l.text}</span>
+                  <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, flexShrink: 0 }}>{l.time}</span>
                 </div>
               ))}
             </div>

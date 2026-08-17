@@ -68,7 +68,7 @@ export function HtmlConfigModal({ widget, onSave, onClose }: Props) {
                   max={field.max}
                   onChange={e => set(field.key, Number(e.target.value))}
                   className="rounded-lg px-3 py-1.5 text-sm outline-none border focus:border-[var(--accent)]"
-                  style={{ background: 'var(--surface-2)', borderColor: 'rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}
+                  style={{ background: 'var(--surface-2)', borderColor: 'rgba(255,255,255,0.08)', color: 'var(--text-primary)', fontFamily: 'var(--font-sans)' }}
                 />
               )}
               {field.type === 'range' && (
@@ -83,7 +83,7 @@ export function HtmlConfigModal({ widget, onSave, onClose }: Props) {
                     className="flex-1"
                     style={{ accentColor: 'var(--accent)' }}
                   />
-                  <span className="text-xs w-8 text-right" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                  <span className="text-xs w-8 text-right" style={{ fontFamily: 'var(--font-sans)', color: 'var(--text-secondary)' }}>
                     {Number(values[field.key] ?? 0)}
                   </span>
                 </div>

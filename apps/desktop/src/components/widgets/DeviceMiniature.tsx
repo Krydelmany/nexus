@@ -19,7 +19,8 @@ import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
  * - `DeviceMiniature`: o palco completo (RightPanel) — grid idêntico ao
  *   DeviceScreen do device (padding/gap 10, 4 linhas fixas, sem scroll).
  * - `WidgetMiniature`: um widget solto (galeria) — dimensões reais do tamanho
- *   escolhido, escalado para caber no box do card.
+ *   escolhido, escalado para caber no box do card. O palco recebe a escala do
+ *   perfil ativo; a galeria permanece em 1× para comparação consistente.
  */
 
 // Palco sem a status bar (30px) — em miniatura ela é só ruído.
@@ -69,9 +70,10 @@ function gridPlacement(widget: Widget, layoutCols: number): React.CSSProperties 
   return style
 }
 
-export function DeviceMiniature({ widgets, columns, onEditConfig }: {
+export function DeviceMiniature({ widgets, columns, uiScale = 1, onEditConfig }: {
   widgets: Widget[]
   columns: number
+  uiScale?: number
   onEditConfig?: (widget: HtmlWidget) => void
 }) {
   const { ref, scale } = useFitScale(STAGE_W, STAGE_H, 'width')
@@ -106,7 +108,12 @@ export function DeviceMiniature({ widgets, columns, onEditConfig }: {
         >
           {widgets.map(w => (
             <div key={w.id} style={{ ...gridPlacement(w, cols), minWidth: 0, minHeight: 0 }}>
-              <DeviceWidget widget={w} currentColumns={cols} onEditConfig={onEditConfig} />
+              <DeviceWidget
+                widget={w}
+                currentColumns={cols}
+                uiScale={uiScale}
+                onEditConfig={onEditConfig}
+              />
             </div>
           ))}
         </div>

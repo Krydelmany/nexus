@@ -268,7 +268,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
   })
 
   const actionButtonStyle = (disabled: boolean, danger = false) => ({
-    padding: '8px 12px', borderRadius: 9, fontSize: 12, fontWeight: 600,
+    padding: '8px 12px', borderRadius: 9, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
     background: danger ? 'rgba(255, 69, 58, 0.10)' : T.violetG,
     color: danger ? ERROR_RED : T.violet2,
     border: `1px solid ${danger ? 'rgba(255, 69, 58, 0.35)' : T.borderV}`,
@@ -281,11 +281,11 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
 
       {/* Header */}
       <div style={{ animation: 'msgIn 460ms cubic-bezier(0.16,1,0.3,1) both' }}>
-        <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: T.violet2, boxShadow: `0 0 7px ${T.violet2}` }} />
           Galeria de Widgets
         </h2>
-        <p style={{ margin: '4px 0 0 14px', fontSize: 11, color: T.t3 }}>
+        <p style={{ margin: '4px 0 0 14px', fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3 }}>
           Widgets pré-prontos, sem passar pelo LLM — escolha o tamanho e adicione. O que já está no device pode ser removido daqui.
           Para variações (cidade, duração, conteúdo), peça no chat.
         </p>
@@ -313,10 +313,10 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
               <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: T.t1, flex: 1 }}>{item.name}</span>
+                    <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, flex: 1 }}>{item.name}</span>
                     {installed && (
                       <span style={{
-                        fontSize: 9.5, fontWeight: 600, color: T.green, letterSpacing: '0.04em',
+                        fontSize: 'calc(9.5px * var(--ui-scale, 1))', fontWeight: 600, color: T.green, letterSpacing: '0.04em',
                         display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap',
                       }}>
                         <span style={{ width: 5, height: 5, borderRadius: '50%', background: T.green, boxShadow: `0 0 6px ${T.green}` }} />
@@ -324,7 +324,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: '3px 0 0', fontSize: 11, color: T.t3, lineHeight: 1.45 }}>{item.description}</p>
+                  <p style={{ margin: '3px 0 0', fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>{item.description}</p>
                 </div>
 
                 {/* Tamanhos selecionáveis (o padrão vem marcado) */}
@@ -339,7 +339,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
                         aria-pressed={isSelected}
                         title={isDefault ? 'Tamanho padrão' : 'Adicionar neste tamanho'}
                         style={{
-                          fontSize: 9.5, fontFamily: T.mono, letterSpacing: '0.03em',
+                          fontSize: 'calc(9.5px * var(--ui-scale, 1))', fontFamily: T.sans, letterSpacing: '0.03em',
                           padding: '3px 8px', borderRadius: 6, cursor: 'pointer',
                           background: isSelected ? T.violetG : T.s2,
                           color: isSelected ? T.violet2 : T.t3,
@@ -358,7 +358,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
                     {instances.map(w => (
                       <span key={w.id} style={{
                         display: 'inline-flex', alignItems: 'center', gap: 5,
-                        fontSize: 10, color: T.t2, padding: '3px 4px 3px 9px', borderRadius: 7,
+                        fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t2, padding: '3px 4px 3px 9px', borderRadius: 7,
                         background: T.s2, border: `1px solid ${T.border}`,
                         maxWidth: 160,
                       }}>
@@ -372,7 +372,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
                           style={{
                             width: 16, height: 16, borderRadius: 5, border: 'none', cursor: disabled || isBusy ? 'not-allowed' : 'pointer',
                             background: 'rgba(255, 69, 58, 0.12)', color: ERROR_RED,
-                            fontSize: 11, lineHeight: '15px', padding: 0,
+                            fontSize: 'calc(11px * var(--ui-scale, 1))', lineHeight: '15px', padding: 0,
                           }}
                         >
                           ×
@@ -405,7 +405,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
                   )}
 
                   {/* Feedback in-place — altura reservada p/ não pular o layout */}
-                  <span aria-live="polite" style={{ fontSize: 10.5, minHeight: 14, color: fb ? feedbackColor(fb) : 'transparent' }}>
+                  <span aria-live="polite" style={{ fontSize: 'calc(10.5px * var(--ui-scale, 1))', minHeight: 14, color: fb ? feedbackColor(fb) : 'transparent' }}>
                     {fb ? (fb.kind === 'error' ? `✗ ${fb.text}` : fb.text) : '•'}
                   </span>
                 </div>
@@ -421,8 +421,8 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
           </div>
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
             <div>
-              <span style={{ fontSize: 13, fontWeight: 600, color: T.t1 }}>Deck de Programas</span>
-              <p style={{ margin: '3px 0 0', fontSize: 11, color: T.t3, lineHeight: 1.45 }}>
+              <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>Deck de Programas</span>
+              <p style={{ margin: '3px 0 0', fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>
                 Monte um deck com os programas instalados no PC — cada botão abre o app de verdade
                 (catálogo curado do Windows, sem comando inventado). O deck criado aparece em "Deck de Botões".
               </p>
@@ -436,7 +436,7 @@ export function WidgetGallery({ handleQuickAction, removeWidget, deviceWidgets, 
               >
                 Escolher programas…
               </button>
-              <span aria-live="polite" style={{ fontSize: 10.5, minHeight: 14, color: feedback[APP_DECK_KEY] ? feedbackColor(feedback[APP_DECK_KEY]) : 'transparent' }}>
+              <span aria-live="polite" style={{ fontSize: 'calc(10.5px * var(--ui-scale, 1))', minHeight: 14, color: feedback[APP_DECK_KEY] ? feedbackColor(feedback[APP_DECK_KEY]) : 'transparent' }}>
                 {feedback[APP_DECK_KEY]?.text ?? '•'}
               </span>
             </div>

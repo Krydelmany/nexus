@@ -31,7 +31,7 @@ export function useDesktopController() {
     handleSend,
     handleStop,
     clearChatHistory,
-    removePendingAction,
+    settlePendingAction,
     addMessage,
     addOperation,
     thinkingStep,
@@ -159,9 +159,7 @@ export function useDesktopController() {
 
   const approveAction = async (id: string, approved: boolean) => {
     const action = pendingActions.find(a => a.id === id)
-    removePendingAction(id)
-
-    if (!action) return
+    if (!action) return false
 
     if (approved) {
       try {
@@ -170,29 +168,39 @@ export function useDesktopController() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(action.layoutUpdate)
         })
-        if (res.ok) {
-          setDeviceWidgets(action.layoutUpdate.layout.widgets)
-          addOperation({
-            operation: action.operation ?? 'add_widget',
-            summary: action.actionName,
-            timestamp: new Date().toISOString(),
-          })
-          fetch(`${SERVER_URL}/api/telemetry`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'widget_approved', data: { action: action.actionName, operation: action.operation ?? 'add_widget' } }),
-          }).catch(() => {})
-        }
-      } catch (e) {
-        console.error('Failed to push update', e)
+        if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
+
+        setDeviceWidgets(action.layoutUpdate.layout.widgets)
+        settlePendingAction(id, { status: 'approved', message: action.successMessage })
+        addOperation({
+          operation: action.operation ?? 'add_widget',
+          summary: action.actionName,
+          timestamp: new Date().toISOString(),
+        })
+        fetch(`${SERVER_URL}/api/telemetry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'widget_approved', data: { action: action.actionName, operation: action.operation ?? 'add_widget' } }),
+        }).catch(() => {})
+        return true
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'Erro desconhecido'
+        addMessage({
+          role: 'model',
+          content: `Não consegui aplicar “${action.actionName}”: ${reason}. Você pode tentar aprovar novamente.`,
+          isError: true,
+          variant: 'error',
+        })
+        return false
       }
     } else {
-      addMessage({ role: 'model', content: `Ação cancelada: ${action.actionName}`, variant: 'muted' })
+      settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
       fetch(`${SERVER_URL}/api/telemetry`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'widget_rejected', data: { action: action.actionName } }),
       }).catch(() => {})
+      return true
     }
   }
 

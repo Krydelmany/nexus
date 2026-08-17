@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 
 /**
  * Espelhos visuais dos widgets do device — cópias ESTÁTICAS 1:1 dos componentes
  * de apps/device/src/components/widgets/, nos PX REAIS do palco 800×480 (células
  * de 100/210px, fontes 36–50px). Quem reduz é o DeviceMiniature/WidgetMiniature
- * via transform: scale — aqui nada é "adaptado" para caber.
+ * via transform: scale. Quando um perfil amplia a interface, o espelho recebe
+ * os mesmos limites locais de escala e composições compactas do device, sem
+ * estourar a altura física dos cards.
  *
  * Gramática (memória feedback-device-visual-grammar + device real): cantos 26px,
  * fundo neutro var(--surface-1), borda hairline 0.07, sem ícone de header, dado
@@ -15,37 +17,76 @@ import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '.
  * atualizar o espelho correspondente aqui.
  */
 
-export function DeviceWidget({ widget, onEditConfig, currentColumns = 2 }: { widget: Widget, onEditConfig?: (widget: HtmlWidget) => void, currentColumns?: number }) {
+export function DeviceWidget({
+  widget,
+  onEditConfig,
+  currentColumns = 2,
+  uiScale = 1,
+}: {
+  widget: Widget
+  onEditConfig?: (widget: HtmlWidget) => void
+  currentColumns?: number
+  uiScale?: number
+}) {
+  const metrics = getWidgetLayoutMetrics(widget, currentColumns, uiScale)
+  let content: React.ReactNode
+
   switch (widget.type) {
     case 'timer':
-      return <TimerWidgetPreview widget={widget} />
+      content = <TimerWidgetPreview widget={widget} />
+      break
     case 'pomodoro':
-      return <PomodoroWidgetPreview widget={widget} />
+      content = <PomodoroWidgetPreview widget={widget} compactForScale={metrics.compactForScale} />
+      break
     case 'stat':
-      return <StatWidgetPreview widget={widget} />
+      content = <StatWidgetPreview widget={widget} />
+      break
     case 'weather':
-      return <WeatherPreview widget={widget} />
+      content = <WeatherPreview widget={widget} compactForScale={metrics.compactForScale} />
+      break
     case 'text':
-      return <TextWidgetPreview widget={widget} />
+      content = <TextWidgetPreview widget={widget} />
+      break
     case 'slider':
-      return <SliderWidgetPreview widget={widget} />
+      content = <SliderWidgetPreview widget={widget} />
+      break
     case 'media_player':
-      return <MediaPlayerPreview widget={widget} />
+      content = <MediaPlayerPreview widget={widget} compactForScale={metrics.compactForScale} />
+      break
     case 'button_grid':
-      return <ButtonGridPreview widget={widget} />
+      content = <ButtonGridPreview widget={widget} />
+      break
     case 'reminder':
-      return <ReminderPreview widget={widget} />
+      content = <ReminderPreview widget={widget} />
+      break
     case 'html':
-      return <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} currentColumns={currentColumns} />
+      content = <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} currentColumns={currentColumns} />
+      break
     case 'system_monitor':
-      return <SystemMonitorPreview widget={widget} />
+      content = <SystemMonitorPreview widget={widget} />
+      break
     default:
-      return (
+      content = (
         <div style={{ ...CARD, padding: '10px 14px' }}>
-          <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{widget.label || widget.type}</span>
+          <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-tertiary)' }}>{widget.label || widget.type}</span>
         </div>
       )
   }
+
+  return (
+    <div
+      style={{
+        '--profile-ui-scale': String(metrics.requestedScale),
+        '--primary-ui-scale': String(metrics.primaryScale),
+        '--ui-scale': String(metrics.contentScale),
+        height: '100%',
+      } as React.CSSProperties}
+      data-widget-size={metrics.size}
+      data-profile-scaled={metrics.isScaled ? 'true' : 'false'}
+    >
+      {content}
+    </div>
+  )
 }
 
 // ── Base compartilhada ──────────────────────────────────────────────────────
@@ -90,41 +131,59 @@ function fakeHistory(seed: number, n: number): number[] {
 function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
   const buttons = widget.buttons ?? []
   const columns = widget.columns ?? (buttons.length <= 4 ? 2 : buttons.length <= 9 ? 3 : 4)
+  const rows = Math.max(1, Math.ceil(buttons.length / columns))
+  const density = rows >= 4 ? 'dense' : rows === 3 ? 'compact' : 'comfortable'
+  const horizontal = density !== 'comfortable'
+  const gap = rows >= 4 ? 4 : rows === 3 ? 6 : 10
+  const chipSize = density === 'dense' ? 24 : density === 'compact' ? 30 : 34
+  const iconSize = density === 'dense' ? 15 : density === 'compact' ? 17 : 19
+
   return (
     <div style={{
       width: '100%', height: '100%',
-      display: 'grid', gap: 10,
+      display: 'grid', gap,
       gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-      gridAutoRows: 'minmax(0, 1fr)',
-    }}>
+      gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+    }} data-density={density}>
       {buttons.map((b, i) => {
         const accentColor = b.accent || 'var(--accent)'
         return (
-          <div key={i} style={{
+          <div key={i} data-density={density} style={{
             ...CARD,
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            gap: 6, padding: '10px 12px', minWidth: 0, minHeight: 0, textAlign: 'center',
+            display: 'flex', flexDirection: horizontal ? 'row' : 'column', alignItems: 'center', justifyContent: 'center',
+            gap: density === 'dense' ? 5 : density === 'compact' ? 7 : 5,
+            padding: density === 'dense' ? '4px 6px' : density === 'compact' ? '6px 8px' : '8px 10px',
+            minWidth: 0, minHeight: 0, textAlign: horizontal ? 'left' : 'center',
           }}>
             {b.icon && (
               <span style={{
-                width: 38, height: 38, borderRadius: 12, flexShrink: 0,
+                width: `calc(${chipSize}px * var(--ui-scale, 1))`,
+                height: `calc(${chipSize}px * var(--ui-scale, 1))`,
+                borderRadius: density === 'dense' ? 8 : 10, flexShrink: 0,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 background: `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`,
               }}>
-                <span style={{ fontSize: 20, lineHeight: 1 }}>{b.icon}</span>
+                <span style={{ fontSize: `calc(${iconSize}px * var(--ui-scale, 1))`, lineHeight: 1 }}>{b.icon}</span>
               </span>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
+            <div style={{
+              display: 'flex', flexDirection: 'column', alignItems: horizontal ? 'flex-start' : 'center',
+              gap: density === 'dense' ? 0 : 2, width: horizontal ? 'auto' : '100%',
+              flex: horizontal ? 1 : undefined, minWidth: 0,
+            }}>
               <span style={{
-                color: 'var(--text-primary)', fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 700,
-                letterSpacing: '0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
+                color: 'var(--text-primary)', fontFamily: 'var(--font-sans)',
+                fontSize: `calc(${density === 'dense' ? 11 : density === 'compact' ? 12 : 13}px * var(--ui-scale, 1))`,
+                fontWeight: 700, lineHeight: 1.1, letterSpacing: '0.01em',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
               }}>
                 {b.label}
               </span>
               {b.sublabel && (
                 <span style={{
-                  color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)', fontSize: 9, fontWeight: 500,
-                  textTransform: 'uppercase', letterSpacing: '0.06em',
+                  color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)',
+                  fontSize: `calc(${density === 'dense' ? 7.5 : density === 'compact' ? 8 : 9}px * var(--ui-scale, 1))`,
+                  fontWeight: 500, lineHeight: 1.1, textTransform: 'uppercase', letterSpacing: '0.06em',
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
                 }}>
                   {b.sublabel}
@@ -151,13 +210,14 @@ function ReminderPreview({ widget }: { widget: ReminderWidget }) {
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
         <span style={{
-          fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, lineHeight: 1.1,
+          fontFamily: 'var(--font-sans)', fontWeight: 700,
+          fontSize: 'calc(22px * var(--primary-ui-scale, var(--ui-scale, 1)))', lineHeight: 1.1,
           color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>
           {widget.title}
         </span>
         <span style={{
-          fontFamily: 'var(--font-mono)', fontSize: 14, letterSpacing: '0.06em',
+          fontFamily: 'var(--font-sans)', fontSize: 'calc(14px * var(--ui-scale, 1))', letterSpacing: '0.06em',
           textTransform: 'uppercase', color: accent, fontWeight: 600,
         }}>
           {state}
@@ -166,7 +226,7 @@ function ReminderPreview({ widget }: { widget: ReminderWidget }) {
       <div style={{
         width: '100%', minHeight: 54, marginTop: 12, borderRadius: 12,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 15, letterSpacing: '0.01em',
+        fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 'calc(15px * var(--ui-scale, 1))', letterSpacing: '0.01em',
         background: widget.done ? 'transparent' : accent,
         color: widget.done ? 'var(--text-tertiary)' : '#0c0c0e',
         border: widget.done ? '1px solid var(--border)' : 'none',
@@ -209,9 +269,14 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
       ...CARD,
       display: 'flex', alignItems: 'center',
       padding: isLarge ? '16px 20px' : '10px 14px',
-      gap: isLarge ? 20 : 12,
+      gap: `calc(${isLarge ? 20 : 12}px * var(--ui-scale, 1))`,
     }}>
-      <div style={{ position: 'relative', width: ringSize, height: ringSize, flexShrink: 0 }}>
+      <div style={{
+        position: 'relative',
+        width: `calc(${ringSize}px * var(--ui-scale, 1))`,
+        height: `calc(${ringSize}px * var(--ui-scale, 1))`,
+        flexShrink: 0,
+      }}>
         <svg className="timer-ring" viewBox="0 0 104 104" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
           {TIMER_TICKS.map((t, i) => (
             <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
@@ -230,7 +295,8 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0, gap: isLarge ? 6 : 2 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{
-            color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: isLarge ? 13 : 11, fontWeight: 500,
+            color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)',
+            fontSize: `calc(${isLarge ? 13 : 11}px * var(--ui-scale, 1))`, fontWeight: 500,
             letterSpacing: '0.02em', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>
             {widget.label || 'Timer'}
@@ -238,7 +304,8 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
           {widget.running && <LiveDot color={orange} />}
         </div>
         <span style={{
-          fontFamily: 'var(--font-mono)', fontSize: isLarge ? 48 : 26, fontWeight: 600,
+          fontFamily: 'var(--font-sans)',
+          fontSize: `calc(${isLarge ? 48 : 26}px * var(--primary-ui-scale, var(--ui-scale, 1)))`, fontWeight: 600,
           color: widget.running ? 'var(--text-primary)' : 'var(--text-tertiary)',
           fontFeatureSettings: '"tnum"', letterSpacing: '-0.03em', lineHeight: 1,
         }}>
@@ -247,7 +314,8 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
           {String(secs).padStart(2, '0')}
         </span>
         <span style={{
-          fontFamily: 'var(--font-sans)', fontSize: isLarge ? 10 : 9, fontWeight: 600,
+          fontFamily: 'var(--font-sans)',
+          fontSize: `calc(${isLarge ? 10 : 9}px * var(--ui-scale, 1))`, fontWeight: 600,
           letterSpacing: '0.1em', textTransform: 'uppercase',
           color: widget.running ? orange : 'var(--text-disabled)',
         }}>
@@ -261,7 +329,13 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
 // ── Pomodoro — proporções do device (anel 96 viewBox 136, tabs de fase, play 44).
 // Anel NÃO espelhado: o PomodoroWidget do device ainda não espelha (refactor futuro). ──
 
-function PomodoroWidgetPreview({ widget }: { widget: PomodoroWidget }) {
+function PomodoroWidgetPreview({
+  widget,
+  compactForScale = false,
+}: {
+  widget: PomodoroWidget
+  compactForScale?: boolean
+}) {
   const PHASE_COLOR: Record<string, string> = {
     focus: 'var(--timer-orange)', short_break: 'var(--success)', long_break: 'var(--stat-cyan)',
   }
@@ -281,60 +355,100 @@ function PomodoroWidgetPreview({ widget }: { widget: PomodoroWidget }) {
   const cap = Math.min(widget.total_sessions, 8)
 
   return (
-    <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column' }}>
+    <div
+      className="widget-card"
+      data-layout={compactForScale ? 'scaled-compact' : 'standard'}
+      style={{ ...CARD, display: 'flex', flexDirection: 'column' }}
+    >
       {/* Header: label + dots de sessão */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px 0' }}>
-        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)' }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: compactForScale ? '8px 12px 0' : '10px 14px 0',
+      }}>
+        <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)' }}>
           {widget.label || 'Pomodoro'}
         </span>
-        <div style={{ display: 'flex', gap: 3 }}>
-          {Array.from({ length: cap }, (_, i) => (
-            <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: i < widget.sessions_completed ? color : 'var(--surface-3)' }} />
-          ))}
-        </div>
+        {compactForScale ? (
+          <span style={{
+            fontFamily: 'var(--font-sans)', fontSize: 'calc(10px * var(--ui-scale, 1))',
+            fontWeight: 600, color: 'var(--text-secondary)',
+          }}>
+            Sessão {Math.min(widget.sessions_completed + 1, widget.total_sessions)}/{widget.total_sessions}
+          </span>
+        ) : (
+          <div style={{ display: 'flex', gap: 3 }}>
+            {Array.from({ length: cap }, (_, i) => (
+              <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: i < widget.sessions_completed ? color : 'var(--surface-3)' }} />
+            ))}
+          </div>
+        )}
       </div>
       {/* Tabs de fase */}
-      <div style={{ display: 'flex', gap: 4, padding: '6px 14px 0' }}>
+      {!compactForScale && <div style={{ display: 'flex', gap: 4, padding: '6px 14px 0' }}>
         {(['focus', 'short_break', 'long_break'] as const).map(phase => {
           const active = widget.phase === phase
           return (
             <span key={phase} style={{
-              padding: '3px 8px', borderRadius: 6, fontSize: 8, fontWeight: 600,
+              padding: '3px 8px', borderRadius: 6, fontSize: 'calc(9px * var(--ui-scale, 1))', fontWeight: 600,
               letterSpacing: '0.08em', textTransform: 'uppercase', fontFamily: 'var(--font-sans)',
-              background: active ? `color-mix(in srgb, ${PHASE_COLOR[phase]} 18%, var(--surface-1))` : 'var(--surface-2)',
+              background: active ? `color-mix(in srgb, ${PHASE_COLOR[phase]} 15%, transparent)` : 'transparent',
+              border: `1px solid ${active ? `color-mix(in srgb, ${PHASE_COLOR[phase]} 30%, transparent)` : 'transparent'}`,
               color: active ? PHASE_COLOR[phase] : 'var(--text-disabled)',
             }}>
               {PHASE_LABEL[phase]}
             </span>
           )
         })}
-      </div>
+      </div>}
       {/* Anel + tempo */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 0 }}>
-        <div style={{ position: 'relative', width: 96, height: 96, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{
+        flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 0,
+        padding: compactForScale ? '0 12px' : '0 16px',
+      }}>
+        <div style={{
+          position: 'relative',
+          width: `calc(${compactForScale ? 86 : 96}px * var(--ui-scale, 1))`,
+          height: `calc(${compactForScale ? 86 : 96}px * var(--ui-scale, 1))`,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        }}>
           <svg className="timer-ring" viewBox="0 0 136 136" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
             <circle cx="68" cy="68" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="5.5" />
             <circle className="timer-arc" cx="68" cy="68" r={R} fill="none" stroke={color} strokeWidth="6"
               strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset} transform="rotate(-90 68 68)" />
           </svg>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{
+            position: 'relative', fontFamily: 'var(--font-sans)',
+            fontSize: 'calc(22px * var(--primary-ui-scale, var(--ui-scale, 1)))',
+            fontWeight: 600, lineHeight: 1, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"',
+          }}>
             {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+          </span>
+          <span style={{
+            position: 'relative', marginTop: 2, fontFamily: 'var(--font-sans)',
+            fontSize: `calc(${compactForScale ? 10 : 8}px * var(--ui-scale, 1))`,
+            fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color,
+          }}>
+            {PHASE_LABEL[widget.phase]}
           </span>
         </div>
       </div>
       {/* Controles estáticos */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, paddingBottom: 12 }}>
-        <div style={{ width: 30, height: 30, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        gap: compactForScale ? 10 : 12,
+        padding: compactForScale ? '2px 12px 8px' : '4px 16px 10px',
+      }}>
+        <div style={{ width: `calc(${compactForScale ? 28 : 30}px * var(--ui-scale, 1))`, height: `calc(${compactForScale ? 28 : 30}px * var(--ui-scale, 1))`, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--text-tertiary)"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
         </div>
-        <div style={{ width: 44, height: 44, borderRadius: '50%', background: `color-mix(in srgb, ${color} 22%, var(--surface-1))`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: `calc(${compactForScale ? 40 : 44}px * var(--ui-scale, 1))`, height: `calc(${compactForScale ? 40 : 44}px * var(--ui-scale, 1))`, borderRadius: '50%', background: `color-mix(in srgb, ${color} 22%, var(--surface-1))`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           {widget.running ? (
             <svg width="16" height="16" viewBox="0 0 24 24" fill={color}><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
           ) : (
             <svg width="16" height="16" viewBox="0 0 24 24" fill={color}><polygon points="8 4 20 12 8 20" /></svg>
           )}
         </div>
-        <div style={{ width: 30, height: 30, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: `calc(${compactForScale ? 28 : 30}px * var(--ui-scale, 1))`, height: `calc(${compactForScale ? 28 : 30}px * var(--ui-scale, 1))`, borderRadius: 10, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
         </div>
       </div>
@@ -367,14 +481,14 @@ function StatWidgetPreview({ widget }: { widget: StatWidget }) {
   return (
     <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'auto' }}>
-        <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, letterSpacing: '0.02em' }}>
+        <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, letterSpacing: '0.02em' }}>
           {widget.label}
         </span>
         <LiveDot color={accent} />
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 'auto', minWidth: 0 }}>
         <span className={isLoading ? 'animate-pulse' : ''} style={{
-          fontFamily: 'var(--font-mono)', fontSize: 40, fontWeight: 600,
+          fontFamily: 'var(--font-sans)', fontSize: 'calc(40px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 600,
           color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)',
           fontFeatureSettings: '"tnum"', letterSpacing: '-0.04em', lineHeight: 1,
           minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -382,7 +496,7 @@ function StatWidgetPreview({ widget }: { widget: StatWidget }) {
           {widget.value}
         </span>
         {widget.unit && !isLoading && (
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: accent, opacity: 0.7, letterSpacing: '0.02em', flexShrink: 0 }}>
+          <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: accent, opacity: 0.7, letterSpacing: '0.02em', flexShrink: 0 }}>
             {widget.unit}
           </span>
         )}
@@ -395,7 +509,7 @@ function StatWidgetPreview({ widget }: { widget: StatWidget }) {
           </svg>
         </div>
       ) : widget.last_updated ? (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)', marginTop: 2, letterSpacing: '0.03em' }}>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(9px * var(--ui-scale, 1))', color: 'var(--text-disabled)', marginTop: 2, letterSpacing: '0.03em' }}>
           {widget.last_updated}
         </span>
       ) : null}
@@ -499,34 +613,40 @@ const WEATHER_TREND_TEXT: Record<WeatherWidget['temp_trend'], string> = {
   same: 'Hoje a temperatura fica parecida com a de ontem',
 }
 
-function WeatherPreview({ widget }: { widget: WeatherWidget }) {
+function WeatherPreview({
+  widget,
+  compactForScale = false,
+}: {
+  widget: WeatherWidget
+  compactForScale?: boolean
+}) {
   const isLoading = widget.value === '--'
   const isDay = widget.is_day ?? true
   const displayTemp = isLoading ? '--' : Math.round(parseFloat(widget.value))
 
   return (
-    <div className="widget-card" style={{
+    <div className="widget-card" data-layout={compactForScale ? 'scaled-compact' : 'standard'} style={{
       height: '100%', position: 'relative', overflow: 'hidden',
       display: 'flex', flexDirection: 'column',
       borderRadius: 26,
-      padding: '18px 20px 16px',
+      padding: compactForScale ? '14px 16px 12px' : '18px 20px 16px',
       background: weatherGradient(widget.condition, isDay),
       boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04)',
     }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <span className={isLoading ? 'animate-pulse' : ''} style={{
-            fontFamily: 'var(--font-mono)', fontSize: 46, fontWeight: 700, color: '#fff',
+            fontFamily: 'var(--font-sans)', fontSize: 'calc(46px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 700, color: '#fff',
             lineHeight: 1, letterSpacing: '-0.02em', fontFeatureSettings: '"tnum"',
           }}>
             {displayTemp}°
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
             </svg>
             <span style={{
-              fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 500, color: 'rgba(255,255,255,0.75)',
+              fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>
               {widget.city || widget.label}
@@ -536,19 +656,24 @@ function WeatherPreview({ widget }: { widget: WeatherWidget }) {
         {!isLoading && <div style={{ flexShrink: 0 }}><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
       </div>
       {!isLoading && (
-        <span style={{ marginTop: 'auto', paddingTop: 14, fontSize: 12, color: 'rgba(255,255,255,0.65)', lineHeight: 1.35, maxWidth: '75%', fontFamily: 'var(--font-sans)' }}>
+        <span style={{
+          marginTop: 'auto', paddingTop: compactForScale ? 8 : 14,
+          fontSize: 'calc(12px * var(--ui-scale, 1))', color: 'rgba(255,255,255,0.65)',
+          lineHeight: 1.35, maxWidth: compactForScale ? '100%' : '75%', fontFamily: 'var(--font-sans)',
+        }}>
           {WEATHER_TREND_TEXT[widget.temp_trend ?? 'same']}
         </span>
       )}
       {widget.forecast && widget.forecast.length > 0 && (
-        <div style={{ display: 'flex', gap: 6, marginTop: 10, minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: 6, marginTop: compactForScale ? 6 : 10, minWidth: 0 }}>
           {widget.forecast.map(day => (
             <div key={day.label} style={{
               flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
-              borderRadius: 10, background: 'rgba(255,255,255,0.1)', padding: '6px 2px', minWidth: 0,
+              borderRadius: 10, background: 'rgba(255,255,255,0.1)',
+              padding: compactForScale ? '4px 2px' : '6px 2px', minWidth: 0,
             }}>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8, color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>{day.label}</span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>{day.temp}°</span>
+              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(8px * var(--ui-scale, 1))', color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>{day.label}</span>
+              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>{day.temp}°</span>
             </div>
           ))}
         </div>
@@ -576,13 +701,13 @@ function TextWidgetPreview({ widget }: { widget: TextWidget }) {
     const dateStr = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })
     const blue = 'var(--text-accent, var(--cpu-blue))'
     const digit: React.CSSProperties = {
-      fontFamily: 'var(--font-mono)', fontSize: 48, fontWeight: 600, color: 'var(--text-primary)',
+      fontFamily: 'var(--font-sans)', fontSize: 'calc(48px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 600, color: 'var(--text-primary)',
       fontFeatureSettings: '"tnum"', letterSpacing: '-0.05em', lineHeight: 1,
     }
     return (
       <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
         <span style={{
-          color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 10, fontWeight: 500,
+          color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 500,
           letterSpacing: '0.08em', textTransform: 'uppercase',
         }}>
           {label || 'Horário'}
@@ -590,12 +715,12 @@ function TextWidgetPreview({ widget }: { widget: TextWidget }) {
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'baseline' }}>
             <span style={digit}>{hh}</span>
-            <span className="colon-blink" style={{ fontFamily: 'var(--font-mono)', fontSize: 42, fontWeight: 300, color: blue, lineHeight: 1, margin: '0 1px' }}>:</span>
+            <span className="colon-blink" style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(42px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 300, color: blue, lineHeight: 1, margin: '0 1px' }}>:</span>
             <span style={digit}>{mm}</span>
           </div>
         </div>
         <span style={{
-          textAlign: 'center', fontFamily: 'var(--font-sans)', fontSize: 11,
+          textAlign: 'center', fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))',
           color: 'var(--text-disabled)', letterSpacing: '0.02em', textTransform: 'capitalize',
         }}>
           {dateStr}
@@ -606,12 +731,12 @@ function TextWidgetPreview({ widget }: { widget: TextWidget }) {
 
   return (
     <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '14px 16px' }}>
-      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, marginBottom: 10 }}>
+      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, marginBottom: 10 }}>
         {label}
       </span>
       <pre style={{
         flex: 1, margin: 0, overflow: 'hidden', whiteSpace: 'pre-wrap',
-        fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.6, color: 'var(--text-secondary)',
+        fontFamily: 'var(--font-sans)', fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.6, color: 'var(--text-secondary)',
       }}>
         {widget.content}
       </pre>
@@ -627,23 +752,23 @@ function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
 
   return (
     <div className="widget-card" style={{ ...CARD, display: 'flex', flexDirection: 'column', padding: '10px 14px' }}>
-      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 11, fontWeight: 500, marginBottom: 4 }}>
+      <span style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, marginBottom: 4 }}>
         {widget.label}
       </span>
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <span style={{
-          fontFamily: 'var(--font-mono)', fontSize: 36, fontWeight: 600, color: 'var(--text-primary)',
+          fontFamily: 'var(--font-sans)', fontSize: 'calc(36px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 600, color: 'var(--text-primary)',
           fontFeatureSettings: '"tnum"', letterSpacing: '-0.04em', lineHeight: 1,
         }}>
           {widget.value}
         </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 'auto' }}>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>{widget.min}</span>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(9px * var(--ui-scale, 1))', color: 'var(--text-disabled)' }}>{widget.min}</span>
         <div style={{ flex: 1, height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--surface-3)' }}>
           <div style={{ height: '100%', borderRadius: 4, width: `${pct}%`, background: green }} />
         </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--text-disabled)' }}>{widget.max}</span>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(9px * var(--ui-scale, 1))', color: 'var(--text-disabled)' }}>{widget.max}</span>
       </div>
     </div>
   )
@@ -653,7 +778,7 @@ function SliderWidgetPreview({ widget }: { widget: SliderWidget }) {
 // por carga; variantes completa (large/tall) e compacta (medium) ──
 
 const SYSMON_CAPS: React.CSSProperties = {
-  fontFamily: 'var(--font-sans)', fontSize: 10, fontWeight: 600,
+  fontFamily: 'var(--font-sans)', fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600,
   letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
 }
 
@@ -704,12 +829,13 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
     <div style={{ flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 2 }}>
         <span style={{
-          fontFamily: 'var(--font-mono)', fontSize: isTall ? 50 : 34, fontWeight: 600,
+          fontFamily: 'var(--font-sans)',
+          fontSize: `calc(${isTall ? 50 : 34}px * var(--primary-ui-scale, var(--ui-scale, 1)))`, fontWeight: 600,
           color: 'var(--text-primary)', fontFeatureSettings: '"tnum"', letterSpacing: '-0.03em', lineHeight: 0.95,
         }}>
           {cpuPct.toFixed(1)}
         </span>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: isTall ? 20 : 14, fontWeight: 500, color: accent }}>%</span>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: `calc(${isTall ? 20 : 14}px * var(--ui-scale, 1))`, fontWeight: 500, color: accent }}>%</span>
       </div>
       <span style={{ ...SYSMON_CAPS, color: accent, display: 'inline-block', marginTop: 4 }}>CPU</span>
     </div>
@@ -750,11 +876,11 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
         {bigNumber}
         {hasDetailed && (
           <div style={{ textAlign: 'right', paddingBottom: 4 }}>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
+            <div style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
               NET <span style={{ color: 'var(--text-secondary)' }}>↑{widget.net_sent_mb} ↓{widget.net_recv_mb}</span> MB
             </div>
             {widget.disk_used_gb !== undefined && (
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
+              <div style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"', marginTop: 3 }}>
                 DSK <span style={{ color: 'var(--text-secondary)' }}>{widget.disk_used_gb}/{widget.disk_total_gb}G</span>
               </div>
             )}
@@ -770,7 +896,7 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
             background: 'linear-gradient(90deg, var(--ios-blue), var(--ios-blue-light))',
           }} />
         </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-secondary)', fontFeatureSettings: '"tnum"', flexShrink: 0 }}>
           {ramUsedGb}<span style={{ color: 'var(--text-disabled)' }}>/{ramTotalGb}G</span>
         </span>
       </div>
@@ -812,6 +938,14 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
     }
   }, [ready, widget._config])
 
+  useEffect(() => {
+    if (ready) {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'nexus_state_restore', state: widget._state ?? {} }, '*'
+      )
+    }
+  }, [ready, widget._state])
+
   return (
     <div className="widget-card" style={CARD}>
       {hasConfig && onEdit && (
@@ -846,7 +980,13 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
 // ── Media Player — device MediaPlayerWidget.tsx (.media-player do index.css):
 // vidro escuro, arte 90 r14, play 44 glass, progresso branco, linha de volume ──
 
-function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
+function MediaPlayerPreview({
+  widget,
+  compactForScale = false,
+}: {
+  widget: MediaPlayerWidget
+  compactForScale?: boolean
+}) {
   const fmtTime = (s: number) => {
     if (!s || s < 0) return '0:00'
     const h = Math.floor(s / 3600)
@@ -858,10 +998,15 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
 
   const progressPct = widget.duration_s > 0 ? Math.min((widget.position_s / widget.duration_s) * 100, 100) : 0
   const volumePct = widget.volume ?? 50
-  const timeStyle: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 10.5, fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }
+  const scaled = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+  const primary = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
+  const timeStyle: React.CSSProperties = {
+    fontFamily: 'var(--font-sans)', fontSize: scaled(compactForScale ? 9.5 : 10.5),
+    fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"',
+  }
 
   return (
-    <div style={{
+    <div data-layout={compactForScale ? 'scaled-compact' : 'standard'} style={{
       height: '100%', position: 'relative', overflow: 'hidden',
       borderRadius: 26,
       background: 'linear-gradient(180deg, rgba(28,28,34,0.88) 0%, rgba(16,16,20,0.94) 100%)',
@@ -883,9 +1028,13 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
 
       <div style={{ position: 'relative', zIndex: 10, display: 'flex', flexDirection: 'column', height: '100%' }}>
         {/* Arte + info + controles */}
-        <div style={{ display: 'flex', gap: 16, padding: '16px 16px 8px' }}>
+        <div style={{
+          display: 'flex', gap: compactForScale ? 12 : 16,
+          padding: compactForScale ? '10px 14px 4px' : '16px 16px 8px',
+        }}>
           <div style={{
-            width: 90, height: 90, borderRadius: 14, flexShrink: 0, overflow: 'hidden',
+            width: compactForScale ? 78 : 90, height: compactForScale ? 78 : 90,
+            borderRadius: 14, flexShrink: 0, overflow: 'hidden',
             display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
             boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
@@ -909,30 +1058,30 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '2px 0' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
               <span style={{
-                fontFamily: 'var(--font-sans)', fontSize: 15, fontWeight: 600, color: '#fff',
-                lineHeight: 1.3, letterSpacing: '-0.01em',
+                fontFamily: 'var(--font-sans)', fontSize: primary(15), fontWeight: 600, color: '#fff',
+                lineHeight: 1.2, letterSpacing: '-0.01em',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>
                 {widget.title || 'Nenhuma mídia'}
               </span>
               {widget.artist && (
-                <span style={{ fontFamily: 'var(--font-sans)', fontSize: 12, color: 'rgba(255,255,255,0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(12), lineHeight: 1.15, color: 'rgba(255,255,255,0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {widget.artist}
                 </span>
               )}
               {widget.album && (
-                <span style={{ fontFamily: 'var(--font-sans)', fontSize: 11, color: 'rgba(255,255,255,0.28)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(11), lineHeight: 1.15, color: 'rgba(255,255,255,0.28)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {widget.album}
                 </span>
               )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginTop: 4 }}>
-              <span style={{ color: 'rgba(255,255,255,0.65)', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: compactForScale ? 12 : 20, marginTop: compactForScale ? 2 : 4 }}>
+              <span style={{ color: 'rgba(255,255,255,0.65)', width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
               </span>
               <span style={{
-                width: 44, height: 44, borderRadius: '50%',
+                width: scaled(compactForScale ? 40 : 44), height: scaled(compactForScale ? 40 : 44), borderRadius: '50%',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff',
               }}>
@@ -942,7 +1091,7 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
                 )}
               </span>
-              <span style={{ color: 'rgba(255,255,255,0.65)', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span style={{ color: 'rgba(255,255,255,0.65)', width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
               </span>
             </div>
@@ -950,20 +1099,23 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
         </div>
 
         {/* Barra de progresso + tempos */}
-        <div style={{ padding: '4px 16px 0' }}>
-          <div style={{ height: 24, display: 'flex', alignItems: 'center' }}>
+        <div style={{ padding: compactForScale ? '0 14px' : '4px 16px 0' }}>
+          <div style={{ height: compactForScale ? 20 : 24, display: 'flex', alignItems: 'center' }}>
             <div style={{ width: '100%', height: 5, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.12)' }}>
               <div style={{ height: '100%', borderRadius: 3, width: `${progressPct}%`, background: 'rgba(255,255,255,0.9)' }} />
             </div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, marginBottom: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, marginBottom: compactForScale ? 2 : 4 }}>
             <span style={timeStyle}>{fmtTime(widget.position_s)}</span>
             <span style={timeStyle}>{fmtTime(widget.duration_s)}</span>
           </div>
         </div>
 
         {/* Linha de volume */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px 12px' }}>
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: compactForScale ? 8 : 10,
+          padding: compactForScale ? '0 14px 8px' : '0 16px 12px',
+        }}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>
@@ -973,7 +1125,7 @@ function MediaPlayerPreview({ widget }: { widget: MediaPlayerWidget }) {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </svg>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, minWidth: 28, textAlign: 'right', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(10), minWidth: 28, textAlign: 'right', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
             {volumePct}%
           </span>
         </div>

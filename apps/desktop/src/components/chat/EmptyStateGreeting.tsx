@@ -187,8 +187,8 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
 
       {/* Eyebrow — relógio real, o dado que dirige a tela */}
       <div style={{
-        fontFamily: T.mono,
-        fontSize: 10,
+        fontFamily: T.sans,
+        fontSize: 'calc(10px * var(--ui-scale, 1))',
         color: T.t4,
         letterSpacing: '0.22em',
         marginBottom: 26,
@@ -213,7 +213,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
           key={phraseIdx}
           style={{
             fontFamily: T.sans,
-            fontSize: 32,
+            fontSize: 'calc(32px * var(--ui-scale, 1))',
             fontWeight: 400,
             color: T.t1,
             letterSpacing: '-0.02em',
@@ -251,15 +251,15 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
                   ? (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)')
                   : (isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)'),
                 border: `1px solid ${active ? `${T.cyan}40` : T.border}`,
-                color: active ? T.t1 : T.t3,
+                color: active ? T.t1 : T.t2,
                 fontFamily: T.sans,
-                fontSize: 12.5,
+                fontSize: 'calc(12.5px * var(--ui-scale, 1))',
                 fontWeight: 500,
                 cursor: 'pointer',
                 transition: `all 0.25s ${SPRING}`,
               }}
               onMouseEnter={e => { if (!active) { e.currentTarget.style.color = T.t1; e.currentTarget.style.borderColor = T.borderV } }}
-              onMouseLeave={e => { if (!active) { e.currentTarget.style.color = T.t3; e.currentTarget.style.borderColor = T.border } }}
+              onMouseLeave={e => { if (!active) { e.currentTarget.style.color = T.t2; e.currentTarget.style.borderColor = T.border } }}
             >
               <span style={{ display: 'flex', color: active ? T.cyan : 'inherit', transition: 'color 0.25s' }}>
                 {CATEGORY_ICONS[cat.key]}
@@ -268,7 +268,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
               <svg
                 width="11" height="11" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                style={{ transform: active ? 'rotate(180deg)' : 'none', transition: `transform 0.3s ${SPRING}`, opacity: 0.6 }}
+                style={{ transform: active ? 'rotate(180deg)' : 'none', transition: `transform 0.3s ${SPRING}`, opacity: 0.75 }}
               >
                 <path d="M6 9l6 6 6-6" />
               </svg>
@@ -306,7 +306,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
                     border: 'none',
                     color: T.t2,
                     fontFamily: T.sans,
-                    fontSize: 13,
+                    fontSize: 'calc(13px * var(--ui-scale, 1))',
                     textAlign: 'left',
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
