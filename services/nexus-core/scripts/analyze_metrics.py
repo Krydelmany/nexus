@@ -82,6 +82,7 @@ def analyze_llm_calls(events: list[dict]):
     plugin_only = [e["t_plugin_ms"] for e in ok if e.get("t_plugin_ms")]
     tokens_in = [e["tokens_in"] for e in ok if e.get("tokens_in")]
     tokens_out = [e["tokens_out"] for e in ok if e.get("tokens_out")]
+    tool_counts = [e["tool_count"] for e in ok if e.get("tool_count") is not None]
 
     auto = [e for e in ok if e.get("auto_approve") is True]
     manual = [e for e in ok if e.get("auto_approve") is False]
@@ -113,6 +114,40 @@ def analyze_llm_calls(events: list[dict]):
         print(f"    entrada (média) : {mean(tokens_in):.0f}")
         print(f"    saída   (média) : {mean(tokens_out):.0f}")
 
+    if tool_counts:
+        print(f"\n  Schemas de tools enviados:")
+        print(f"    média  : {mean(tool_counts):.1f}")
+        print(f"    mínimo : {min(tool_counts)}")
+        print(f"    máximo : {max(tool_counts)}")
+
+    cohorts: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for event in data:
+        model = event.get("model")
+        prompt_version = event.get("prompt_version")
+        if isinstance(model, str) and model and isinstance(prompt_version, str) and prompt_version:
+            cohorts[(model, prompt_version)].append(event)
+    if cohorts:
+        print(f"\n  Comparativo por modelo e prompt:")
+        for (model, prompt_version), calls in sorted(
+            cohorts.items(), key=lambda item: max((str(e.get("ts") or "") for e in item[1]), default=""), reverse=True
+        ):
+            cohort_ok = [event for event in calls if not event.get("error")]
+            cohort_tools = [
+                event["tool_count"]
+                for event in cohort_ok
+                if isinstance(event.get("tool_count"), (int, float))
+            ]
+            cohort_tokens = [event.get("tokens_in", 0) for event in cohort_ok]
+            cohort_latency = [
+                event["t_llm_ms"] for event in cohort_ok if event.get("t_llm_ms") is not None
+            ]
+            tools = f"{mean(cohort_tools):.1f}" if cohort_tools else "N/D"
+            print(
+                f"    {model} · prompt {prompt_version}: {len(calls)} chamadas | "
+                f"tools={tools} ({len(cohort_tools)} instrumentadas) | "
+                f"tokens={mean(cohort_tokens):.0f} | gemini={mean(cohort_latency):.0f}ms"
+            )
+
     # Plugins mais chamados
     plugin_counts: dict[str, int] = defaultdict(int)
     for e in ok:
@@ -131,10 +166,24 @@ def analyze_tick_cycles(events: list[dict]):
         print("  (nenhum evento tick_cycle)\n")
         return
 
-    total = len(data)
-    durations = [e["t_tick_ms"] for e in data if e.get("t_tick_ms") is not None]
-    errored = [e for e in data if e.get("errors")]
-    widget_counts = [e["widget_count"] for e in data if e.get("widget_count") is not None]
+    total = 0
+    error_cycles = 0
+    durations: list[float] = []
+    widget_counts: list[int] = []
+    for event in data:
+        sampled = event.get("durations_ms")
+        if isinstance(sampled, list):
+            valid = [value for value in sampled if isinstance(value, (int, float))]
+            durations.extend(valid)
+            cycles = int(event.get("cycles") or len(valid))
+        else:
+            if event.get("t_tick_ms") is not None:
+                durations.append(event["t_tick_ms"])
+            cycles = int(event.get("cycles") or 1)
+        total += cycles
+        error_cycles += int(event.get("error_cycles") or (1 if event.get("errors") else 0))
+        if event.get("widget_count") is not None:
+            widget_counts.extend([event["widget_count"]] * max(cycles, 1))
 
     slowest: dict[str, list[int]] = defaultdict(list)
     for e in data:
@@ -142,7 +191,7 @@ def analyze_tick_cycles(events: list[dict]):
             slowest[e["slowest_plugin"]].append(e["slowest_ms"])
 
     print(f"  Total de ciclos       : {total}")
-    print(f"  Ciclos com erros      : {len(errored)} ({len(errored)/total*100:.1f}%)")
+    print(f"  Ciclos com erros      : {error_cycles} ({error_cycles/total*100:.1f}%)")
 
     if widget_counts:
         print(f"  Widgets (média)       : {mean(widget_counts):.1f}")

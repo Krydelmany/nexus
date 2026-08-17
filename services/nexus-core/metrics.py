@@ -88,6 +88,44 @@ def _p95(values: list) -> float:
     return s[min(int(len(s) * 0.95), len(s) - 1)]
 
 
+def _llm_cohorts(events: list[dict]) -> list[dict]:
+    """Agrega chamadas comparáveis por modelo e versão do prompt.
+
+    Eventos antigos continuam no total geral, mas não entram aqui sem ambos os
+    identificadores. Isso evita comparar telemetria incompleta com as coortes
+    instrumentadas mais recentes.
+    """
+    grouped: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for event in events:
+        model = event.get("model")
+        prompt_version = event.get("prompt_version")
+        if isinstance(model, str) and model and isinstance(prompt_version, str) and prompt_version:
+            grouped[(model, prompt_version)].append(event)
+
+    cohorts: list[dict] = []
+    for (model, prompt_version), calls in grouped.items():
+        ok = [event for event in calls if not event.get("error")]
+        tool_counts = [
+            event["tool_count"]
+            for event in ok
+            if isinstance(event.get("tool_count"), (int, float))
+        ]
+        cohorts.append({
+            "model": model,
+            "prompt_version": prompt_version,
+            "total": len(calls),
+            "errors": len(calls) - len(ok),
+            "tool_count_mean": round(_mean(tool_counts), 1) if tool_counts else None,
+            "instrumented_count": len(tool_counts),
+            "tokens_in_mean": round(_mean([event.get("tokens_in", 0) for event in ok])),
+            "gemini_mean_ms": round(_mean([
+                event["t_llm_ms"] for event in ok if event.get("t_llm_ms") is not None
+            ])),
+            "last_seen": max((str(event.get("ts") or "") for event in calls), default=""),
+        })
+    return sorted(cohorts, key=lambda cohort: cohort["last_seen"], reverse=True)
+
+
 def _load_events(tail: int = 2000) -> list[dict]:
     if not _LOG_FILE.exists():
         return []
@@ -132,6 +170,11 @@ def read_metrics(tail: int = 2000) -> dict:
             risk_counts[e["risk_level"]] += 1
     llm_latencies = [e["t_total_ms"] for e in llm_ok if e.get("t_total_ms")]
     llm_gemini = [e["t_llm_ms"] for e in llm_ok if e.get("t_llm_ms")]
+    llm_tool_counts = [
+        e["tool_count"]
+        for e in llm_ok
+        if isinstance(e.get("tool_count"), (int, float))
+    ]
     plugin_counts: dict[str, int] = defaultdict(int)
     for e in llm_ok:
         if e.get("plugin"):
@@ -146,8 +189,23 @@ def read_metrics(tail: int = 2000) -> dict:
             cmd_counts[e["command"]] += 1
 
     # --- Tick ---
-    tick_durations = [e["t_tick_ms"] for e in ticks if e.get("t_tick_ms") is not None]
-    tick_errors = sum(1 for e in ticks if e.get("errors"))
+    # Eventos novos agregam até 60 ciclos numa linha para não transformar o
+    # metrics.jsonl num log de heartbeat. Eventos antigos (uma linha por ciclo)
+    # continuam compatíveis pelo fallback de um ciclo/t_tick_ms.
+    tick_durations: list[int | float] = []
+    tick_total_cycles = 0
+    tick_error_cycles = 0
+    for e in ticks:
+        durations = e.get("durations_ms")
+        if isinstance(durations, list):
+            valid_durations = [value for value in durations if isinstance(value, (int, float))]
+            tick_durations.extend(valid_durations)
+            tick_total_cycles += int(e.get("cycles") or len(valid_durations))
+        else:
+            if e.get("t_tick_ms") is not None:
+                tick_durations.append(e["t_tick_ms"])
+            tick_total_cycles += int(e.get("cycles") or 1)
+        tick_error_cycles += int(e.get("error_cycles") or (1 if e.get("errors") else 0))
     slowest: dict[str, list] = defaultdict(list)
     for e in ticks:
         if e.get("slowest_plugin") and e.get("slowest_ms"):
@@ -185,6 +243,9 @@ def read_metrics(tail: int = 2000) -> dict:
             "gemini_mean_ms": round(_mean(llm_gemini)),
             "tokens_in_mean": round(_mean([e.get("tokens_in", 0) for e in llm_ok])),
             "tokens_out_mean": round(_mean([e.get("tokens_out", 0) for e in llm_ok])),
+            "tool_count_mean": round(_mean(llm_tool_counts), 1) if llm_tool_counts else None,
+            "instrumented_count": len(llm_tool_counts),
+            "cohorts": _llm_cohorts(llm),
             "top_plugins": sorted(
                 [{"plugin": k, "count": v} for k, v in plugin_counts.items()],
                 key=lambda x: -x["count"]
@@ -201,8 +262,8 @@ def read_metrics(tail: int = 2000) -> dict:
             )[:5],
         },
         "tick": {
-            "total": len(ticks),
-            "error_rate": round(tick_errors / len(ticks), 3) if ticks else 0,
+            "total": tick_total_cycles,
+            "error_rate": round(tick_error_cycles / tick_total_cycles, 3) if tick_total_cycles else 0,
             "duration_mean_ms": round(_mean(tick_durations)),
             "duration_p95_ms": round(_p95(tick_durations)),
             "slowest_plugins": sorted(

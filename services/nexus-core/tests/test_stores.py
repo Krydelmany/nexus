@@ -117,6 +117,7 @@ def layout_files(tmp_path, monkeypatch):
     monkeypatch.setattr(layout_store, "LAYOUT_FILE", str(lf))
     monkeypatch.setattr(layout_store, "LAYOUT_BACKUP", str(lf) + ".bak")
     monkeypatch.setattr(layout_store, "LAYOUT_HISTORY_FILE", str(tmp_path / "layout_history.json"))
+    monkeypatch.setattr(layout_store, "LAYOUT_REDO_FILE", str(tmp_path / "layout_redo.json"))
     return lf
 
 
@@ -169,6 +170,23 @@ class TestLayoutStore:
             layout_store.save_layout(_layout(i + 1), summary=f"v{i}")
         entries = layout_store.load_history()
         assert len(entries) == layout_store.MAX_HISTORY_ENTRIES
+
+    def test_redo_restaura_estado_desfeito_e_nova_edicao_o_limpa(self, layout_files):
+        layout_store.save_layout(_layout(1))
+        layout_store.save_layout(_layout(2))
+        layout_store.save_layout(_layout(3))
+
+        restored = layout_store.rollback_layout()
+        assert len(restored["widgets"]) == 2
+        assert layout_store.redo_count() == 1
+        layout_store.save_layout(restored, _skip_history=True)
+
+        redone = layout_store.redo_layout()
+        assert len(redone["widgets"]) == 3
+        layout_store.save_layout(redone, _skip_history=True)
+
+        layout_store.save_layout(_layout(4))
+        assert layout_store.redo_count() == 0
 
     def test_normalizacao_de_posicoes_na_carga(self, layout_files):
         # Widget sem gridColumn/gridRow deve receber auto-posicionamento no load

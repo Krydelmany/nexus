@@ -32,6 +32,10 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
     def is_singleton(self) -> bool:
         return True
 
+    def should_persist_tick(self, widget: dict) -> bool:
+        # Posição/faixa/volume são lidos novamente do SMTC ao iniciar.
+        return False
+
     def __init__(self):
         super().__init__()
         self._manager = None

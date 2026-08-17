@@ -4,6 +4,8 @@ from metrics import log_event
 from user_profile_store import get_active_profile
 from profile_theme import with_profile_theme
 from nexus_auth import token_ok, ENFORCED
+from layout_store import save_layout
+from html_widget_state import validate_html_widget_state
 
 
 def register_socket_handlers(sio, ctx):
@@ -38,8 +40,73 @@ def register_socket_handlers(sio, ctx):
           'state': ctx.user_profile_state,
           'active_profile': get_active_profile(ctx.user_profile_state),
         }, to=sid)
+      return {'status': 'ok'}
     else:
       ctx.logger.warning(f'Invalid registration type from {sid}: {client_type}')
+      return {'status': 'error', 'message': 'Tipo de cliente inválido.'}
+
+  @sio.event
+  async def html_widget_state_save(sid, data):
+    """Persist bounded JSON state sent by one sandboxed HTML widget."""
+    async with sio.session(sid) as session:
+      role = session.get('role')
+      if role != 'device':
+        ctx.logger.warning(f'Unauthorized html_widget_state_save from non-device. SID: {sid}')
+        return {'status': 'error', 'message': 'Somente o device pode salvar estado de widget.'}
+
+    if not isinstance(data, dict):
+      return {'status': 'error', 'message': 'Payload de estado inválido.'}
+
+    widget_id = data.get('widget_id')
+    if not isinstance(widget_id, str) or not widget_id or len(widget_id) > 128:
+      return {'status': 'error', 'message': 'widget_id inválido.'}
+
+    try:
+      state, size_bytes = validate_html_widget_state(data.get('state'))
+    except ValueError as exc:
+      ctx.logger.warning(f'Estado HTML rejeitado para {widget_id}: {exc}')
+      return {'status': 'error', 'message': str(exc)}
+
+    async with ctx.layout_lock:
+      if not ctx.current_layout:
+        return {'status': 'error', 'message': 'Layout não está disponível.'}
+
+      widget = next(
+        (item for item in ctx.current_layout.get('widgets', []) if item.get('id') == widget_id),
+        None,
+      )
+      if widget is None:
+        return {'status': 'error', 'message': f"Widget '{widget_id}' não encontrado."}
+      if widget.get('type') != 'html':
+        return {'status': 'error', 'message': 'Estado interativo só é aceito para widgets HTML.'}
+
+      if widget.get('_state') == state:
+        return {'status': 'ok', 'widget_id': widget_id, 'bytes': size_bytes, 'unchanged': True}
+
+      had_previous_state = '_state' in widget
+      previous_state = widget.get('_state')
+      widget['_state'] = state
+      saved = save_layout(
+        ctx.current_layout,
+        summary=f"Estado interativo de {widget_id}",
+        operation='html_widget_state',
+        _skip_history=True,
+      )
+      if not saved:
+        if had_previous_state:
+          widget['_state'] = previous_state
+        else:
+          widget.pop('_state', None)
+        return {'status': 'error', 'message': 'Não foi possível persistir o estado do widget.'}
+
+      # Mantém device e desktop com o mesmo snapshot. É um evento separado para não
+      # limpar o skeleton de uma criação assíncrona que esteja acontecendo em paralelo.
+      # O originador já atualizou seu snapshot de forma otimista; não ecoar evita que
+      # uma confirmação antiga sobrescreva uma interação mais nova ainda em debounce.
+      themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
+      await sio.emit('html_widget_state_update', {'layout': themed}, skip_sid=sid)
+
+    return {'status': 'ok', 'widget_id': widget_id, 'bytes': size_bytes}
 
   @sio.event
   async def button_press(sid, data):
@@ -93,13 +160,16 @@ def register_socket_handlers(sio, ctx):
 
         if result and result.get('status') == 'widget_update':
           updated_widget = result.get('widget')
-          if ctx.current_layout and updated_widget:
-            for i, w in enumerate(ctx.current_layout['widgets']):
-              if w['id'] == updated_widget['id']:
-                ctx.current_layout['widgets'][i] = updated_widget
-                themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
-                await sio.emit('config_update', {'layout': themed})
-                break
+          if updated_widget:
+            async with ctx.layout_lock:
+              if ctx.current_layout:
+                for i, w in enumerate(ctx.current_layout['widgets']):
+                  if w['id'] == updated_widget['id']:
+                    ctx.current_layout['widgets'][i] = updated_widget
+                    save_layout(ctx.current_layout, summary=f"Botão atualizou widget {updated_widget['id']}", operation="button_press")
+                    themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
+                    await sio.emit('config_update', {'layout': themed})
+                    break
         elif result and result.get('message'):
           # Ações GLOBAIS (app.open, system.webhook/macro/set_profile...) não mudam
           # widget nenhum — sem isto, quem apertou não vê nada acontecer. Toast no

@@ -75,6 +75,9 @@ class PomodoroPlugin(BasePlugin):
     def is_singleton(self) -> bool:
         return True
 
+    def should_tick(self, widget: dict) -> bool:
+        return bool(widget.get('running'))
+
     def get_tool_schema(self) -> dict:
         return {
             "name": "pomodoro_create",

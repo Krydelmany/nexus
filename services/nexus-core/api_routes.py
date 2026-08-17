@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app_discovery import list_apps
 from chat_service import process_chat_request, stream_chat_request
-from layout_store import save_layout, load_history, rollback_layout
+from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from metrics import log_event, read_metrics
@@ -22,16 +22,22 @@ from user_profile_store import (
 )
 from profile_theme import with_profile_theme, derive_theme_tokens
 from profile_events import broadcast_profile_state
+from html_widget_state import preserve_html_widget_states
 
 
 async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: str = '', _skip_history: bool = False):
   """Persiste o layout no disco e transmite para todos os clientes."""
   async with ctx.layout_lock:
+    layout = preserve_html_widget_states(ctx.current_layout, layout)
     ctx.current_layout = layout
-  save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
-  # Tema do perfil ativo é injetado só no payload emitido (nunca persistido).
-  themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
-  await sio.emit('config_update', {'layout': themed})
+    # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
+    # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
+    save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
+    # O broadcast compartilha a ordem do estado: nenhum tick antigo pode ser
+    # emitido depois deste layout e fazer os clientes regredirem visualmente.
+    # Tema do perfil ativo é injetado só no payload (nunca persistido).
+    themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
+    await sio.emit('config_update', {'layout': themed})
 
 
 class QuickActionRequest(BaseModel):
@@ -225,7 +231,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def get_layout_history():
     """Retorna metadados das últimas N operações de layout (sem o layout completo)."""
     entries = load_history()
-    return {'count': len(entries), 'entries': entries}
+    return {'count': len(entries), 'redo_count': redo_count(), 'entries': entries}
 
   @app.post('/api/layout/rollback')
   async def post_layout_rollback(req: RollbackRequest):
@@ -241,6 +247,17 @@ def register_api_routes(app: FastAPI, sio, ctx):
               widget_count=len(restored.get('widgets', [])),
               rollback_steps=steps)
     return {'status': 'ok', 'steps_undone': steps, 'layout': restored}
+
+  @app.post('/api/layout/redo')
+  async def post_layout_redo():
+    """Refaz a última operação desfeita."""
+    restored = redo_layout()
+    if restored is None:
+      return {'status': 'error', 'message': 'Não há operação para refazer.'}
+
+    await _apply_layout(ctx, sio, restored, summary='Última operação refeita', operation='redo', _skip_history=True)
+    log_event('layout_applied', widget_count=len(restored.get('widgets', [])), redo=True)
+    return {'status': 'ok', 'layout': restored}
 
   # ── Skin library ────────────────────────────────────────────────────────────
 
