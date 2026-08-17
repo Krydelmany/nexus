@@ -10,6 +10,7 @@ import type { ActionPayload, ReminderWidget as ReminderWidgetData } from 'shared
  * quando o perfil ativo for low-vision/idoso, o device sobe --ui-scale e tudo cresce.
  */
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
 export function ReminderWidget({
   widget,
@@ -47,7 +48,7 @@ export function ReminderWidget({
             fontFamily: 'var(--font-sans)',
             fontWeight: 700,
             color: 'var(--text-primary)',
-            fontSize: S(22),
+            fontSize: P(22),
             lineHeight: 1.1,
             overflow: 'hidden',
             textOverflow: 'ellipsis',

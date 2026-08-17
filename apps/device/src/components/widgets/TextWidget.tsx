@@ -43,6 +43,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
 
   // Helper de escala
   const S = (px: number | string) => typeof px === 'number' ? `calc(${px}px * var(--ui-scale, 1))` : px
+  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
   // ── Clock: Premium bedside clock ──────────────────────────
   if (isTimeWidget) {
@@ -84,7 +85,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(48),
+                fontSize: P(48),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -98,7 +99,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
               className="colon-blink"
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(42),
+                fontSize: P(42),
                 fontWeight: 300,
                 color: blue,
                 lineHeight: 1,
@@ -110,7 +111,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(48),
+                fontSize: P(48),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',

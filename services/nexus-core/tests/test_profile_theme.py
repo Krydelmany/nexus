@@ -25,6 +25,7 @@ def test_low_vision_sets_high_contrast_and_black_bg():
     assert t["--text-primary"] == "#ffffff"
     assert t["--bg"] == "#000000"
     assert t["--accent"] == "#5ac8fa"
+    assert t["--ui-scale"] == "1.3"
 
 
 def test_high_contrast_strengthens_text_but_not_black_bg():

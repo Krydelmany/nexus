@@ -18,6 +18,7 @@ import { getTimerTapAction } from './timerWidgetLogic'
 // Escala de fontes/anel guiada pelo perfil ativo (acessibilidade nativa).
 // O SVG escala via CSS mantendo o viewBox fixo — ticks/raio não mudam de geometria.
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
 const R = 40
 const CIRCUMFERENCE = 2 * Math.PI * R
@@ -93,16 +94,17 @@ function TimerRing({ size, pct, isRunning, orange, strokeScale }: {
 }
 
 export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onAction: (a: ActionPayload) => void }) {
-  const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
-
-  useEffect(() => {
-    setDisplayed(widget.remaining ?? 0)
-  }, [widget.remaining])
+  const serverRemaining = widget.remaining ?? 0
+  const [clock, setClock] = useState({ source: serverRemaining, displayed: serverRemaining })
+  if (clock.source !== serverRemaining) {
+    setClock({ source: serverRemaining, displayed: serverRemaining })
+  }
+  const displayed = clock.displayed
 
   useEffect(() => {
     if (!widget.running) return
     const id = setInterval(() => {
-      setDisplayed(prev => Math.max(0, prev - 1))
+      setClock(prev => ({ ...prev, displayed: Math.max(0, prev.displayed - 1) }))
     }, 1000)
     return () => clearInterval(id)
   }, [widget.running, widget.remaining])
@@ -172,7 +174,7 @@ export function TimerWidget({ widget, onAction }: { widget: TimerWidgetData, onA
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: S(isLarge ? 48 : 26),
+            fontSize: P(isLarge ? 48 : 26),
             fontWeight: 600,
             color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
             fontFeatureSettings: '"tnum"',

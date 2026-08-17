@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client'
-import type { DeviceLayout, ActionPayload, ConfigUpdatePayload } from 'shared-types'
+import type {
+  DeviceLayout,
+  ActionPayload,
+  ConfigUpdatePayload,
+  HtmlWidgetState,
+  HtmlWidgetStateSavePayload,
+} from 'shared-types'
+import {
+  htmlWidgetStatesEqual,
+  mergePendingHtmlWidgetStates,
+} from '../utils/htmlWidgetState'
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
@@ -14,6 +24,13 @@ export type ActionFeedback = {
   ts: number
 }
 
+type HtmlWidgetStateSaveResult = {
+  status: 'ok' | 'error'
+  message?: string
+}
+
+const HTML_STATE_DEBOUNCE_MS = 600
+
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const socketRef = useRef<Socket | null>(null)
@@ -24,6 +41,52 @@ export function useDeviceController() {
   // segundos entre geocoding e API); sem isto o device fica "mudo" até o widget chegar.
   const [pendingWidget, setPendingWidget] = useState<{ namespace: string } | null>(null)
   const pendingTimerRef = useRef<number>(0)
+  const pendingHtmlStatesRef = useRef<Map<string, HtmlWidgetState>>(new Map())
+  const htmlStateTimersRef = useRef<Map<string, number>>(new Map())
+
+  const reportStateSaveError = useCallback((message: string) => {
+    setFeedback({
+      command: 'html_widget_state_save',
+      status: 'error',
+      message,
+      ts: Date.now(),
+    })
+    clearTimeout(feedbackTimerRef.current)
+    feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 2600)
+  }, [])
+
+  const emitHtmlWidgetState = useCallback((
+    socket: Socket,
+    widgetId: string,
+    state: HtmlWidgetState,
+  ) => {
+    const payload: HtmlWidgetStateSavePayload = { widget_id: widgetId, state }
+    socket.emit('html_widget_state_save', payload, (result: HtmlWidgetStateSaveResult) => {
+      const latestState = pendingHtmlStatesRef.current.get(widgetId)
+      if (result?.status === 'ok') {
+        if (latestState && htmlWidgetStatesEqual(latestState, state)) {
+          pendingHtmlStatesRef.current.delete(widgetId)
+        }
+        return
+      }
+      if (result?.status === 'error') {
+        // Um erro de uma revisão antiga não deve alarmar o usuário se uma revisão
+        // mais nova já estiver aguardando envio/confirmação.
+        if (latestState && htmlWidgetStatesEqual(latestState, state)) {
+          reportStateSaveError(result.message ?? 'Não foi possível salvar o estado do widget.')
+        }
+      }
+    })
+  }, [reportStateSaveError])
+
+  const flushPendingHtmlStates = useCallback((socket: Socket) => {
+    htmlStateTimersRef.current.forEach(timer => clearTimeout(timer))
+    htmlStateTimersRef.current.clear()
+    if (!socket.connected) return
+    pendingHtmlStatesRef.current.forEach((state, widgetId) => {
+      emitHtmlWidgetState(socket, widgetId, state)
+    })
+  }, [emitHtmlWidgetState])
 
   useEffect(() => {
     const s = io(BACKEND_URL, {
@@ -40,16 +103,42 @@ export function useDeviceController() {
       setPendingWidget(null)
     }
 
+    const applyServerLayout = (serverLayout: DeviceLayout) => {
+      const htmlWidgets = new Map(
+        serverLayout.widgets
+          .filter(widget => widget.type === 'html')
+          .map(widget => [widget.id, widget] as const),
+      )
+
+      // Remove confirmações observadas no próprio snapshot e revisões de widgets
+      // que já não existem. O restante ainda é local/não confirmado e prevalece
+      // sobre snapshots que podem ter sido emitidos antes do ack correspondente.
+      pendingHtmlStatesRef.current.forEach((state, widgetId) => {
+        const serverWidget = htmlWidgets.get(widgetId)
+        if (!serverWidget || htmlWidgetStatesEqual(serverWidget._state, state)) {
+          pendingHtmlStatesRef.current.delete(widgetId)
+        }
+      })
+
+      setLayout(mergePendingHtmlWidgetStates(serverLayout, pendingHtmlStatesRef.current))
+    }
+
     s.on('connect', () => {
       setConnected(true)
-      s.emit('register', { type: 'device' })
+      // O ack garante que o backend já associou o papel "device" antes de aceitar
+      // estados acumulados durante uma desconexão.
+      s.emit('register', { type: 'device' }, () => flushPendingHtmlStates(s))
     })
 
     s.on('config_update', (payload: ConfigUpdatePayload) => {
       if (payload && payload.layout) {
-        setLayout(payload.layout)
+        applyServerLayout(payload.layout)
         clearPending() // o widget real chegou (ou o layout mudou) — skeleton sai
       }
+    })
+
+    s.on('html_widget_state_update', (payload: ConfigUpdatePayload) => {
+      if (payload?.layout) applyServerLayout(payload.layout)
     })
 
     s.on('widget_pending', (data: { namespace: string }) => {
@@ -78,9 +167,10 @@ export function useDeviceController() {
     return () => {
       clearTimeout(feedbackTimerRef.current)
       clearTimeout(pendingTimerRef.current)
+      flushPendingHtmlStates(s)
       s.disconnect()
     }
-  }, [])
+  }, [flushPendingHtmlStates])
 
   const handleAction = (action: ActionPayload) => {
     const socket = socketRef.current
@@ -115,6 +205,35 @@ export function useDeviceController() {
     }
   }
 
+  const saveHtmlWidgetState = useCallback((widgetId: string, state: HtmlWidgetState) => {
+    // Mantém o snapshot local atualizado imediatamente. Assim uma edição de config
+    // feita antes do round-trip do Socket.IO não reenvia um layout com _state antigo.
+    setLayout(current => {
+      if (!current) return current
+      let changed = false
+      const widgets = current.widgets.map(widget => {
+        if (widget.id !== widgetId || widget.type !== 'html') return widget
+        if (htmlWidgetStatesEqual(widget._state, state)) return widget
+        changed = true
+        return { ...widget, _state: state }
+      })
+      return changed ? { ...current, widgets } : current
+    })
+
+    pendingHtmlStatesRef.current.set(widgetId, state)
+    const previousTimer = htmlStateTimersRef.current.get(widgetId)
+    if (previousTimer !== undefined) clearTimeout(previousTimer)
+
+    const timer = window.setTimeout(() => {
+      htmlStateTimersRef.current.delete(widgetId)
+      const pendingState = pendingHtmlStatesRef.current.get(widgetId)
+      const socket = socketRef.current
+      if (!pendingState || !socket?.connected) return
+      emitHtmlWidgetState(socket, widgetId, pendingState)
+    }, HTML_STATE_DEBOUNCE_MS)
+    htmlStateTimersRef.current.set(widgetId, timer)
+  }, [emitHtmlWidgetState])
+
   return {
     layout,
     connected,
@@ -122,5 +241,6 @@ export function useDeviceController() {
     pendingWidget,
     handleAction,
     updateWidgetConfig,
+    saveHtmlWidgetState,
   }
 }

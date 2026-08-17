@@ -159,17 +159,25 @@ const TREND_TEXT: Record<WeatherWidgetData['temp_trend'], string> = {
   same: 'Hoje a temperatura fica parecida com a de ontem',
 }
 
-export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
+export function WeatherWidget({
+  widget,
+  compactForScale = false,
+}: {
+  widget: WeatherWidgetData
+  compactForScale?: boolean
+}) {
   const isLoading = widget.value === '--'
   const visual = CONDITION_VISUALS[widget.condition] ?? CONDITION_VISUALS.clouds
   const gradient = getGradient(widget.condition, widget.is_day ?? true)
   const displayTemp = isLoading ? '--' : Math.round(parseFloat(widget.value))
 
   const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
   return (
     <div
       className="widget-card h-full rounded-[26px] flex flex-col relative overflow-hidden"
+      data-layout={compactForScale ? 'scaled-compact' : 'standard'}
       style={{
         background: gradient,
         // Bevel sutil (realce só no topo) em vez de borda uniforme — a borda
@@ -177,7 +185,7 @@ export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
         // sticker". Isto dá a mesma sensação de profundidade/"é um widget"
         // sem o rim visível ao redor inteiro do card.
         boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04), 0 4px 24px rgba(0,0,0,0.45)',
-        padding: '18px 20px 16px',
+        padding: compactForScale ? '14px 16px 12px' : '18px 20px 16px',
       }}
     >
       {/* Topo: temperatura + cidade à esquerda, ícone hero à direita */}
@@ -188,7 +196,7 @@ export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
             style={{
               fontFamily: 'var(--font-mono)',
               fontWeight: 700,
-              fontSize: S(46),
+              fontSize: P(46),
               color: '#fff',
               lineHeight: 1,
               letterSpacing: '-0.02em',
@@ -197,7 +205,7 @@ export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
           >
             {displayTemp}°
           </span>
-          <div className="flex items-center gap-1" style={{ marginTop: 8 }}>
+          <div className="flex items-center gap-1" style={{ marginTop: compactForScale ? 5 : 8 }}>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" />
               <circle cx="12" cy="9" r="2.5" />
@@ -222,8 +230,8 @@ export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
             fontSize: S(12),
             color: 'rgba(255,255,255,0.65)',
             lineHeight: 1.35,
-            paddingTop: 14,
-            maxWidth: '75%',
+            paddingTop: compactForScale ? 8 : 14,
+            maxWidth: compactForScale ? '100%' : '75%',
           }}
         >
           {TREND_TEXT[widget.temp_trend ?? 'same']}
@@ -232,12 +240,16 @@ export function WeatherWidget({ widget }: { widget: WeatherWidgetData }) {
 
       {/* Previsão de 3 dias */}
       {widget.forecast && widget.forecast.length > 0 && (
-        <div className="flex gap-1.5" style={{ marginTop: 10, minWidth: 0 }}>
+        <div className="flex gap-1.5" style={{ marginTop: compactForScale ? 6 : 10, minWidth: 0 }}>
           {widget.forecast.map((day) => (
             <div
               key={day.label}
               className="flex-1 flex flex-col items-center gap-0.5 rounded-[10px]"
-              style={{ background: 'rgba(255,255,255,0.1)', padding: '6px 2px', minWidth: 0 }}
+              style={{
+                background: 'rgba(255,255,255,0.1)',
+                padding: compactForScale ? '4px 2px' : '6px 2px',
+                minWidth: 0,
+              }}
             >
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>
                 {day.label}

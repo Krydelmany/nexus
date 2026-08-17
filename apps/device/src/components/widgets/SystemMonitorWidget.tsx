@@ -40,6 +40,7 @@ function getDisplayFields(widget: SystemMonitorData): Set<string> {
 
 // Escala de fontes guiada pelo perfil ativo (acessibilidade nativa)
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
 const CAPS_STYLE: React.CSSProperties = {
   fontFamily: 'var(--font-sans)',
@@ -142,7 +143,7 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
         <span
           style={{
             fontFamily: 'var(--font-mono)',
-            fontSize: S(isTall ? 50 : 34),
+            fontSize: P(isTall ? 50 : 34),
             fontWeight: 600,
             color: 'var(--text-primary)',
             fontFeatureSettings: '"tnum"',
@@ -261,10 +262,11 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
 
 // ── Skin component (iframe sandboxed + postMessage) ────────────────────────
 
-function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2 }: {
+function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
   widget: SystemMonitorData
   effectiveCols?: number
   layoutColumns?: number
+  theme?: Record<string, string>
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
   const h = SIZE_HEIGHT[size]
@@ -304,7 +306,7 @@ function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2 }: {
     <div style={{ width: '100%', height: h, borderRadius: 12, overflow: 'hidden', flexShrink: 0 }}>
       <iframe
         ref={iframeRef}
-        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h)}
+        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h, theme)}
         onLoad={() => { setReady(true); sendSysmonState() }}
         sandbox="allow-scripts"
         width={w}
@@ -322,13 +324,15 @@ export function SystemMonitorWidget({
   widget,
   effectiveCols,
   layoutColumns = 2,
+  theme,
 }: {
   widget: SystemMonitorData
   effectiveCols?: number
   layoutColumns?: number
+  theme?: Record<string, string>
 }) {
   if (widget._skin_html) {
-    return <SystemMonitorSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} />
+    return <SystemMonitorSkin widget={widget} effectiveCols={effectiveCols} layoutColumns={layoutColumns} theme={theme} />
   }
   return <SystemMonitorNative widget={widget} />
 }

@@ -35,6 +35,7 @@ function fmt(seconds: number): string {
 // O anel SVG escala via CSS (width/height em calc) mantendo o viewBox fixo —
 // a geometria interna (R, cx, cy) não muda.
 const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
+const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
 
 function phaseDuration(widget: PomodoroData): number {
   if (widget.phase === 'focus') return widget.work_duration
@@ -47,22 +48,24 @@ function phaseDuration(widget: PomodoroData): number {
 export function PomodoroWidget({
   widget,
   onAction,
+  compactForScale = false,
 }: {
   widget: PomodoroData
   onAction: (a: ActionPayload) => void
+  compactForScale?: boolean
 }) {
-  const [displayed, setDisplayed] = useState(widget.remaining ?? 0)
-
-  // Sincroniza com o servidor
-  useEffect(() => {
-    setDisplayed(widget.remaining ?? 0)
-  }, [widget.remaining])
+  const serverRemaining = widget.remaining ?? 0
+  const [clock, setClock] = useState({ source: serverRemaining, displayed: serverRemaining })
+  if (clock.source !== serverRemaining) {
+    setClock({ source: serverRemaining, displayed: serverRemaining })
+  }
+  const displayed = clock.displayed
 
   // Interpolação local entre ticks do servidor (igual ao TimerWidget)
   useEffect(() => {
     if (!widget.running) return
     const id = setInterval(() => {
-      setDisplayed(prev => Math.max(0, prev - 1))
+      setClock(prev => ({ ...prev, displayed: Math.max(0, prev.displayed - 1) }))
     }, 1000)
     return () => clearInterval(id)
   }, [widget.running, widget.remaining])
@@ -84,6 +87,7 @@ export function PomodoroWidget({
     <div
       onClick={toggle}
       className="widget-card touchable h-full border flex flex-col relative overflow-hidden"
+      data-layout={compactForScale ? 'scaled-compact' : 'standard'}
       style={{
         background: 'var(--surface-1)',
         borderColor: isRunning
@@ -108,7 +112,7 @@ export function PomodoroWidget({
       {/* ── Header ── */}
       <div
         className="flex items-center justify-between"
-        style={{ padding: '10px 14px 0' }}
+        style={{ padding: compactForScale ? '8px 12px 0' : '10px 14px 0' }}
       >
         {/* Label */}
         <span style={{
@@ -119,22 +123,36 @@ export function PomodoroWidget({
         </span>
 
         {/* Dots de sessão */}
-        <SessionDots
-          completed={widget.sessions_completed}
-          total={widget.total_sessions}
-          color={color}
-          phase={widget.phase}
-        />
+        {compactForScale ? (
+          <span style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: S(10),
+            fontWeight: 600,
+            color: 'var(--text-secondary)',
+          }}>
+            Sessão {Math.min(widget.sessions_completed + 1, widget.total_sessions)}/{widget.total_sessions}
+          </span>
+        ) : (
+          <SessionDots
+            completed={widget.sessions_completed}
+            total={widget.total_sessions}
+            color={color}
+            phase={widget.phase}
+          />
+        )}
       </div>
 
       {/* ── Abas de fase ── */}
-      <PhaseTabs phase={widget.phase} />
+      {!compactForScale && <PhaseTabs phase={widget.phase} />}
 
       {/* ── Ring + tempo ── */}
       {/* Anel de 96px: orçamento da célula 'large' de 210px (header 26 + abas 26 +
           anel 96 + controles 58) — o anel de 136px dependia das linhas auto-expansíveis */}
-      <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: '0 16px' }}>
-        <div className="relative flex items-center justify-center" style={{ width: S(96), height: S(96) }}>
+      <div className="flex-1 flex flex-col items-center justify-center" style={{ padding: compactForScale ? '0 12px' : '0 16px' }}>
+        <div
+          className="relative flex items-center justify-center"
+          style={{ width: S(compactForScale ? 86 : 96), height: S(compactForScale ? 86 : 96) }}
+        >
           <svg
             className={isRunning ? 'ring-pulse-active' : 'timer-ring'}
             viewBox="0 0 136 136"
@@ -167,7 +185,7 @@ export function PomodoroWidget({
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: S(22),
+                fontSize: P(22),
                 fontWeight: 600,
                 color: isRunning ? 'var(--text-primary)' : 'var(--text-tertiary)',
                 fontFeatureSettings: '"tnum"',
@@ -182,7 +200,7 @@ export function PomodoroWidget({
             </span>
             <span style={{
               fontFamily: 'var(--font-sans)',
-              fontSize: S(8),
+              fontSize: S(compactForScale ? 10 : 8),
               fontWeight: 600,
               letterSpacing: '0.1em',
               color: isRunning ? color : 'var(--text-disabled)',
@@ -197,12 +215,15 @@ export function PomodoroWidget({
 
       {/* ── Controles ── */}
       <div
-        className="flex items-center justify-center gap-3"
-        style={{ padding: '4px 16px 10px' }}
+        className="flex items-center justify-center"
+        style={{
+          gap: compactForScale ? 10 : 12,
+          padding: compactForScale ? '2px 12px 8px' : '4px 16px 10px',
+        }}
         onClick={e => e.stopPropagation()}
       >
         {/* Pular fase */}
-        <ControlButton onClick={skip} title="Pular fase">
+        <ControlButton onClick={skip} title="Pular fase" compact={compactForScale}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <polygon points="5 4 15 12 5 20" />
             <line x1="19" y1="5" x2="19" y2="19" />
@@ -213,8 +234,9 @@ export function PomodoroWidget({
         <button
           onClick={toggle}
           className="touchable"
+          aria-label={isRunning ? 'Pausar Pomodoro' : 'Iniciar Pomodoro'}
           style={{
-            width: S(44), height: S(44),
+            width: S(compactForScale ? 40 : 44), height: S(compactForScale ? 40 : 44),
             borderRadius: '50%',
             background: isRunning
               ? `color-mix(in srgb, ${color} 18%, transparent)`
@@ -237,7 +259,7 @@ export function PomodoroWidget({
         </button>
 
         {/* Reiniciar fase */}
-        <ControlButton onClick={reset} title="Reiniciar fase">
+        <ControlButton onClick={reset} title="Reiniciar fase" compact={compactForScale}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
             <path d="M3 3v5h5" />
@@ -332,19 +354,21 @@ function SessionDots({
 }
 
 function ControlButton({
-  onClick, title, children,
+  onClick, title, children, compact = false,
 }: {
   onClick: (e: React.MouseEvent) => void
   title: string
   children: React.ReactNode
+  compact?: boolean
 }) {
   return (
     <button
       onClick={onClick}
       title={title}
+      aria-label={title}
       className="touchable"
       style={{
-        width: S(30), height: S(30),
+        width: S(compact ? 28 : 30), height: S(compact ? 28 : 30),
         borderRadius: 10,
         background: 'var(--surface-2)',
         border: '1px solid var(--border)',

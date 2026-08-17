@@ -1,5 +1,10 @@
-import type { Widget, ActionPayload, HtmlWidget as HtmlWidgetType } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
+import type { Widget, ActionPayload, HtmlWidget as HtmlWidgetType, HtmlWidgetState } from 'shared-types'
+import {
+  DEFAULT_WIDGET_SIZE,
+  WIDGET_SIZE_DIMENSIONS,
+  getEffectiveWidgetCols,
+  getWidgetLayoutMetrics,
+} from 'shared-types'
 import { ButtonWidget } from './ButtonWidget'
 import { ButtonGridWidget } from './ButtonGridWidget'
 import { ReminderWidget } from './ReminderWidget'
@@ -13,18 +18,10 @@ import { SystemMonitorWidget } from './SystemMonitorWidget'
 import { PomodoroWidget } from './PomodoroWidget'
 import { WeatherWidget } from './WeatherWidget'
 
-function getEffectiveCols(widget: Widget, layoutColumns: number): number {
-  const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
-  const { cols } = WIDGET_SIZE_DIMENSIONS[size]
-  const startCol = widget.gridColumn ?? 0
-  const maxSpan = layoutColumns - startCol
-  return Math.min(cols, maxSpan > 0 ? maxSpan : layoutColumns)
-}
-
 function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
   const { rows } = WIDGET_SIZE_DIMENSIONS[size]
-  const clampedCols = getEffectiveCols(widget, layoutColumns)
+  const clampedCols = getEffectiveWidgetCols(widget, layoutColumns)
   const style: React.CSSProperties = {}
 
   if (widget.gridColumn !== undefined && widget.gridRow !== undefined) {
@@ -43,6 +40,7 @@ export function WidgetRenderer({
   onAction,
   layoutColumns = 2,
   onConfigEdit,
+  onHtmlStateSave,
   enterIndex,
   exitIndex,
   theme,
@@ -51,12 +49,14 @@ export function WidgetRenderer({
   onAction: (action: ActionPayload) => void
   layoutColumns?: number
   onConfigEdit?: (widget: HtmlWidgetType) => void
+  onHtmlStateSave?: (widgetId: string, state: HtmlWidgetState) => void
   enterIndex?: number
   // Animação de saída ("limpar tudo") — mutuamente exclusivo com enterIndex
   exitIndex?: number
   theme?: Record<string, string>
 }) {
   const gridStyle = getWidgetGridStyle(widget, layoutColumns)
+  const metrics = getWidgetLayoutMetrics(widget, layoutColumns, theme)
 
   const renderWidget = () => {
     switch (widget.type) {
@@ -67,8 +67,9 @@ export function WidgetRenderer({
           <ButtonGridWidget
             widget={widget}
             onAction={onAction}
-            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            effectiveCols={metrics.effectiveCols}
             layoutColumns={layoutColumns}
+            theme={theme}
           />
         )
       case 'reminder':
@@ -82,33 +83,43 @@ export function WidgetRenderer({
       case 'stat':
         return <StatWidget widget={widget} />
       case 'weather':
-        return <WeatherWidget widget={widget} />
+        return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} />
       case 'system_monitor':
         return (
           <SystemMonitorWidget
             widget={widget}
-            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            effectiveCols={metrics.effectiveCols}
             layoutColumns={layoutColumns}
+            theme={theme}
           />
         )
       case 'pomodoro':
-        return <PomodoroWidget widget={widget} onAction={onAction} />
+        return (
+          <PomodoroWidget
+            widget={widget}
+            onAction={onAction}
+            compactForScale={metrics.compactForScale}
+          />
+        )
       case 'media_player':
         return (
           <MediaPlayerWidget
             widget={widget}
             onAction={onAction}
-            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            effectiveCols={metrics.effectiveCols}
             layoutColumns={layoutColumns}
+            compactForScale={metrics.compactForScale}
+            theme={theme}
           />
         )
       case 'html':
         return (
           <HtmlWidget
             widget={widget}
-            effectiveCols={getEffectiveCols(widget, layoutColumns)}
+            effectiveCols={metrics.effectiveCols}
             layoutColumns={layoutColumns}
             onConfigEdit={onConfigEdit}
+            onStateSave={onHtmlStateSave}
             theme={theme}
           />
         )
@@ -142,9 +153,16 @@ export function WidgetRenderer({
       style={{
         ...gridStyle,
         ...(widget._style ?? {}),
+        // A escala solicitada pelo perfil continua disponível para a informação
+        // principal; a escala local protege a altura física fixa do card.
+        '--profile-ui-scale': String(metrics.requestedScale),
+        '--primary-ui-scale': String(metrics.primaryScale),
+        '--ui-scale': String(metrics.contentScale),
         height: '100%',
         animationDelay: animDelay,
-      }}
+      } as React.CSSProperties}
+      data-widget-size={metrics.size}
+      data-profile-scaled={metrics.isScaled ? 'true' : 'false'}
     >
       {renderWidget()}
     </div>

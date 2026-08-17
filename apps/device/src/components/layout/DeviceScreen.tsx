@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DeviceLayout, ActionPayload, HtmlWidget, Widget } from 'shared-types'
+import type { DeviceLayout, ActionPayload, HtmlWidget, HtmlWidgetState, Widget } from 'shared-types'
 import { GRID_GEOMETRY } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
 import type { ActionFeedback } from '../../hooks/useDeviceController'
@@ -11,6 +11,7 @@ type DeviceScreenProps = {
   pendingWidget?: { namespace: string } | null
   onAction: (action: ActionPayload) => void
   onConfigEdit: (widget: HtmlWidget) => void
+  onHtmlStateSave: (widgetId: string, state: HtmlWidgetState) => void
 }
 
 // Card skeleton mostrado enquanto uma quick action com I/O lento (ex: weather)
@@ -117,7 +118,15 @@ function NexusLogo() {
   )
 }
 
-export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAction, onConfigEdit }: DeviceScreenProps) {
+export function DeviceScreen({
+  layout,
+  connected,
+  feedback,
+  pendingWidget,
+  onAction,
+  onConfigEdit,
+  onHtmlStateSave,
+}: DeviceScreenProps) {
   const columns = layout?.columns || 2
   const rows = layout?.rows || GRID_GEOMETRY.ROWS
 
@@ -127,7 +136,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
   const [exiting, setExiting] = useState<{ widgets: Widget[], columns: number, rows: number } | null>(null)
   const prevWidgetsRef = useRef<Widget[]>([])
   const prevColumnsRef = useRef(2)
-  const prevRowsRef = useRef(GRID_GEOMETRY.ROWS)
+  const prevRowsRef = useRef<number>(GRID_GEOMETRY.ROWS)
 
   useEffect(() => {
     const current = layout?.widgets ?? []
@@ -262,6 +271,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
                 onAction={onAction}
                 layoutColumns={exiting.columns}
                 onConfigEdit={onConfigEdit}
+                onHtmlStateSave={onHtmlStateSave}
                 exitIndex={idx}
               />
             ))}
@@ -282,6 +292,7 @@ export function DeviceScreen({ layout, connected, feedback, pendingWidget, onAct
                 onAction={onAction}
                 layoutColumns={columns}
                 onConfigEdit={onConfigEdit}
+                onHtmlStateSave={onHtmlStateSave}
                 enterIndex={idx}
                 theme={layout?.theme}
               />

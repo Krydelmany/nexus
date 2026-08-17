@@ -17,12 +17,14 @@ export function ButtonCard({
   sublabel,
   accent,
   onPress,
+  density = 'comfortable',
 }: {
   icon?: string
   label: string
   sublabel?: string
   accent?: string
   onPress: () => void
+  density?: 'comfortable' | 'compact' | 'dense'
 }) {
   const accentColor = accent || 'var(--accent)'
   const chipRef = useRef<HTMLSpanElement>(null)
@@ -32,6 +34,9 @@ export function ButtonCard({
 
   const chipRestBg = `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`
   const chipPressedBg = `color-mix(in srgb, ${accentColor} 28%, var(--surface-1))`
+  const horizontal = density !== 'comfortable'
+  const chipSize = density === 'dense' ? 24 : density === 'compact' ? 30 : 34
+  const iconSize = density === 'dense' ? 15 : density === 'compact' ? 17 : 19
 
   // Flash no CHIP do ícone durante o toque (não no card inteiro) — junto com o
   // scale da .touchable, dá o feedback físico do "apertar" sem tingir o card.
@@ -50,10 +55,11 @@ export function ButtonCard({
       onPointerLeave={flashOff}
       onPointerCancel={flashOff}
       className="widget-card touchable"
+      data-density={density}
       style={{
         position: 'relative',
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: horizontal ? 'row' : 'column',
         alignItems: 'center',
         justifyContent: 'center',
         width: '100%',
@@ -61,8 +67,8 @@ export function ButtonCard({
         minHeight: 0,
         minWidth: 0,
         // Orçamento do deck 'large' (210px): 2 linhas internas → cards de ~100px
-        gap: 6,
-        padding: '10px 12px',
+        gap: density === 'dense' ? 5 : density === 'compact' ? 7 : 5,
+        padding: density === 'dense' ? '4px 6px' : density === 'compact' ? '6px 8px' : '8px 10px',
         background: 'var(--surface-1)',
         border: '1px solid rgba(255,255,255,0.07)',
         textAlign: 'center',
@@ -74,9 +80,9 @@ export function ButtonCard({
         <span
           ref={chipRef}
           style={{
-            width: S(38),
-            height: S(38),
-            borderRadius: 12,
+            width: S(chipSize),
+            height: S(chipSize),
+            borderRadius: density === 'dense' ? 8 : 10,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -85,17 +91,27 @@ export function ButtonCard({
             transition: 'background 140ms ease',
           }}
         >
-          <span style={{ fontSize: S(20), lineHeight: 1 }}>{icon}</span>
+          <span style={{ fontSize: S(iconSize), lineHeight: 1 }}>{icon}</span>
         </span>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, width: '100%', minWidth: 0 }}>
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: horizontal ? 'flex-start' : 'center',
+        gap: density === 'dense' ? 0 : 2,
+        width: horizontal ? 'auto' : '100%',
+        flex: horizontal ? 1 : undefined,
+        minWidth: 0,
+        textAlign: horizontal ? 'left' : 'center',
+      }}>
         <span
           style={{
             color: 'var(--text-primary)',
             fontFamily: 'var(--font-sans)',
-            fontSize: S(13),
+            fontSize: S(density === 'dense' ? 11 : density === 'compact' ? 12 : 13),
             fontWeight: 700,
+            lineHeight: 1.1,
             letterSpacing: '0.01em',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
@@ -110,8 +126,9 @@ export function ButtonCard({
             style={{
               color: 'var(--text-tertiary)',
               fontFamily: 'var(--font-mono)',
-              fontSize: S(9),
+              fontSize: S(density === 'dense' ? 7.5 : density === 'compact' ? 8 : 9),
               fontWeight: 500,
+              lineHeight: 1.1,
               textTransform: 'uppercase',
               letterSpacing: '0.06em',
               whiteSpace: 'nowrap',

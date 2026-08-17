@@ -1,7 +1,8 @@
 import { useRef, useState, useEffect } from 'react'
-import type { HtmlWidget as HtmlWidgetData, WidgetSize } from 'shared-types'
+import type { HtmlWidget as HtmlWidgetData, HtmlWidgetState, WidgetSize } from 'shared-types'
 // Geometria canônica do device (800×480) — fonte única em shared-types
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
+import { normalizeHtmlWidgetState } from '../../utils/htmlWidgetState'
 
 // CSS variables do design system injetadas no :root do iframe
 const CSS_VARS = `
@@ -114,6 +115,7 @@ function buildSrcDoc(html: string, w: number, h: number, themeCss: string): stri
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:;">
   <style>
     :root {
       ${CSS_VARS}
@@ -139,12 +141,14 @@ export function HtmlWidget({
   effectiveCols,
   layoutColumns = 2,
   onConfigEdit,
+  onStateSave,
   theme,
 }: {
   widget: HtmlWidgetData
   effectiveCols?: number
   layoutColumns?: number
   onConfigEdit?: (w: HtmlWidgetData) => void
+  onStateSave?: (widgetId: string, state: HtmlWidgetState) => void
   theme?: Record<string, string>
 }) {
   const size = (widget.size ?? 'medium') as WidgetSize
@@ -163,15 +167,43 @@ export function HtmlWidget({
     }
   }
 
+  const sendState = () => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'nexus_state_restore', state: widget._state ?? {} }, '*'
+    )
+  }
+
   const handleLoad = () => {
     setIframeReady(true)
     sendConfig()
+    sendState()
   }
 
   useEffect(() => {
     if (iframeReady) sendConfig()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [iframeReady, widget._config])
+
+  useEffect(() => {
+    if (iframeReady) sendState()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [iframeReady, widget._state])
+
+  useEffect(() => {
+    if (!onStateSave) return
+    const handleMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return
+      if (event.data?.type !== 'nexus_state_save') return
+      const state = normalizeHtmlWidgetState(event.data.state)
+      if (!state) {
+        console.warn(`[device] Estado HTML inválido ignorado (${widget.id})`)
+        return
+      }
+      onStateSave(widget.id, state)
+    }
+    window.addEventListener('message', handleMessage)
+    return () => window.removeEventListener('message', handleMessage)
+  }, [onStateSave, widget.id])
 
   const hasConfig = !!widget._config_schema?.length
 

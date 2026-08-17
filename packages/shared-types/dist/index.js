@@ -69,3 +69,53 @@ export const DEFAULT_WIDGET_SIZE = {
     reminder: 'large',
     weather: 'large',
 };
+const CONTENT_SCALE_CAP_BY_ROWS = {
+    1: 1.08,
+    2: 1.15,
+    3: 1.22,
+    4: 1.3,
+};
+const PRIMARY_SCALE_CAP_BY_ROWS = {
+    1: 1.15,
+    2: 1.25,
+    3: 1.3,
+    4: 1.3,
+};
+function parseUiScale(value) {
+    const parsed = Number.parseFloat(value ?? '1');
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+export function getEffectiveWidgetCols(widget, layoutColumns) {
+    const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type];
+    const { cols } = WIDGET_SIZE_DIMENSIONS[size];
+    const startCol = widget.gridColumn ?? 0;
+    const maxSpan = layoutColumns - startCol;
+    return Math.min(cols, maxSpan > 0 ? maxSpan : layoutColumns);
+}
+export function getWidgetLayoutMetrics(widget, layoutColumns, uiScaleOrTheme = 1) {
+    const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type];
+    const { rows } = WIDGET_SIZE_DIMENSIONS[size];
+    const effectiveCols = getEffectiveWidgetCols(widget, layoutColumns);
+    const requestedScale = typeof uiScaleOrTheme === 'number'
+        ? Math.max(1, uiScaleOrTheme)
+        : parseUiScale(uiScaleOrTheme['--ui-scale']);
+    const rowKey = Math.max(1, Math.min(rows, 4));
+    const contentScale = widget.type === 'html'
+        ? requestedScale
+        : Math.min(requestedScale, CONTENT_SCALE_CAP_BY_ROWS[rowKey]);
+    const primaryScale = widget.type === 'html'
+        ? requestedScale
+        : Math.min(requestedScale, PRIMARY_SCALE_CAP_BY_ROWS[rowKey]);
+    return {
+        size,
+        rows,
+        effectiveCols,
+        width: calcWidgetWidth(effectiveCols, layoutColumns),
+        height: SIZE_HEIGHT[size],
+        requestedScale,
+        contentScale,
+        primaryScale,
+        isScaled: requestedScale > 1.01,
+        compactForScale: requestedScale > 1.01 && rows <= 2,
+    };
+}
