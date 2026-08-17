@@ -139,6 +139,29 @@ def _handle_update(args: dict, layout: dict) -> dict:
   return {'status': 'success', 'summary': f"Atualizando '{widget.get('label') or widget_id}'"}
 
 
+def _valid_html_variants(widget: dict) -> dict[str, str]:
+  """Retorna somente variantes HTML persistidas com chave/valor válidos."""
+  raw_variants = widget.get('_html_variants')
+  if not isinstance(raw_variants, dict):
+    return {}
+  return {
+    size: html
+    for size, html in raw_variants.items()
+    if size in SIZE_DIMENSIONS and isinstance(html, str) and html.strip()
+  }
+
+
+def _remember_active_html_variant(widget: dict, variants: dict[str, str]) -> str:
+  """Guarda o documento ativo sem confundir seu design com a geometria atual."""
+  active_size = widget.get('_html_variant_active')
+  if active_size not in SIZE_DIMENSIONS:
+    active_size = get_widget_size(widget)
+  current_html = widget.get('html') or widget.get('_dynamic_html')
+  if isinstance(current_html, str) and current_html.strip():
+    variants[active_size] = current_html
+  return active_size
+
+
 def _handle_update_html(args: dict, layout: dict) -> dict:
   """Substitui o HTML de um widget do tipo 'html' diretamente, sem JSON Patch."""
   widgets = layout.get('widgets', [])
@@ -155,12 +178,27 @@ def _handle_update_html(args: dict, layout: dict) -> dict:
     return {'status': 'error', 'message': f"Widget '{widget_id}' não é do tipo html — use layout_update_widget."}
 
   widget = dict(widget)
+  variants = _valid_html_variants(widget)
+  active_size = _remember_active_html_variant(widget, variants)
+  requested_size = args.get('size')
+  target_size = requested_size if requested_size in SIZE_DIMENSIONS else get_widget_size(widget)
+
+  # Uma edição normal no mesmo tamanho invalida versões semanticamente antigas.
+  # Em uma adaptação de tamanho, preserva a versão anterior para uma troca futura
+  # instantânea e sem nova chamada ao LLM. O flag cobre update/reorder em qualquer ordem.
+  preserve_variants = bool(args.get('_preserve_variants')) or target_size != active_size
+  if not preserve_variants:
+    variants = {}
+  variants[target_size] = html
+
   widget['html'] = html
   widget['_dynamic_html'] = html
+  widget['_html_variants'] = variants
+  widget['_html_variant_active'] = target_size
   if args.get('label'):
     widget['label'] = args['label']
-  if args.get('size') and args['size'] in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
-    widget['size'] = args['size']
+  if requested_size in SIZE_DIMENSIONS:
+    widget['size'] = requested_size
 
   # Se o LLM enviou novo config_schema (regeneração), faz merge com valores existentes
   new_schema = args.get('config_schema')
@@ -224,6 +262,15 @@ def _handle_reorder(args: dict, layout: dict) -> dict:
   new_size = args.get('size')
   size_note = ""
   if new_size and new_size in SIZE_DIMENSIONS:
+    if widget.get('type') == 'html':
+      variants = _valid_html_variants(widget)
+      _remember_active_html_variant(widget, variants)
+      cached_html = variants.get(new_size)
+      if cached_html:
+        widget['html'] = cached_html
+        widget['_dynamic_html'] = cached_html
+        widget['_html_variant_active'] = new_size
+      widget['_html_variants'] = variants
     widget['size'] = new_size
     size_note = f", tamanho {new_size}"
 

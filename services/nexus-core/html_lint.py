@@ -20,8 +20,8 @@ import re
 _FORBIDDEN_APIS: dict[str, str] = {
     'fetch(':         "fetch() não funciona no iframe (sandbox sem rede) — dados externos via http_monitor/weather",
     'xmlhttprequest': "XMLHttpRequest não funciona no iframe (sandbox sem rede)",
-    'localstorage':   "localStorage lança SecurityError no iframe (sandbox sem same-origin) — use variável JS em memória",
-    'sessionstorage': "sessionStorage lança SecurityError no iframe (sandbox sem same-origin) — use variável JS em memória",
+    'localstorage':   "localStorage lança SecurityError no iframe (sandbox sem same-origin) — use nexus_state_save/nexus_state_restore",
+    'sessionstorage': "sessionStorage lança SecurityError no iframe (sandbox sem same-origin) — use nexus_state_save/nexus_state_restore",
 }
 
 # Rolagem: device é touch fixo; o que não couber fica invisível (não rola).

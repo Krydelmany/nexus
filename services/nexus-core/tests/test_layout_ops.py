@@ -111,6 +111,92 @@ def test_update_widget_preserves_id():
     assert result['status'] == 'success'
     assert get_widget(result, 'w1')['id'] == 'w1'
 
+
+def test_html_update_and_resize_preserve_interactive_state():
+    state = {'version': 1, 'checked': [True, False]}
+    layout = make_layout(make_widget(
+        'html-1',
+        widget_type='html',
+        size='small',
+        html='<div>antes</div>',
+        _state=state,
+    ))
+
+    updated = apply_layout_operation(
+        'update_html_widget',
+        {'widget_id': 'html-1', 'html': '<div>depois</div>'},
+        layout=layout,
+    )
+    assert updated['status'] == 'success'
+    assert get_widget(updated, 'html-1')['_state'] == state
+
+    resized = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'html-1', 'size': 'medium'},
+        layout=updated['resulting_layout']['layout'],
+    )
+    assert resized['status'] == 'success'
+    assert get_widget(resized, 'html-1')['_state'] == state
+
+
+def test_html_resize_switches_cached_variants_and_preserves_shared_data():
+    state = {'version': 1, 'checked': [True, False]}
+    config = {'level': 'beginner'}
+    compact_html = '<div>versão 2x2</div>'
+    screen_html = '<div>versão tela cheia com exemplos</div>'
+    layout = make_layout(make_widget(
+        'html-1',
+        widget_type='html',
+        size='large',
+        html=compact_html,
+        _dynamic_html=compact_html,
+        _state=state,
+        _config=config,
+        _html_variants={'large': compact_html},
+        _html_variant_active='large',
+    ), columns=4)
+
+    expanded = apply_layout_operation(
+        'update_html_widget',
+        {
+            'widget_id': 'html-1',
+            'html': screen_html,
+            'size': 'screen',
+            '_preserve_variants': True,
+        },
+        layout=layout,
+    )
+    assert expanded['status'] == 'success'
+    expanded_widget = get_widget(expanded, 'html-1')
+    assert expanded_widget['_html_variants'] == {
+        'large': compact_html,
+        'screen': screen_html,
+    }
+    assert expanded_widget['_html_variant_active'] == 'screen'
+
+    restored_compact = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'html-1', 'size': 'large'},
+        layout=expanded['resulting_layout']['layout'],
+    )
+    compact_widget = get_widget(restored_compact, 'html-1')
+    assert compact_widget['html'] == compact_html
+    assert compact_widget['_dynamic_html'] == compact_html
+    assert compact_widget['_html_variant_active'] == 'large'
+    assert compact_widget['_state'] == state
+    assert compact_widget['_config'] == config
+
+    restored_screen = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'html-1', 'size': 'screen'},
+        layout=restored_compact['resulting_layout']['layout'],
+    )
+    screen_widget = get_widget(restored_screen, 'html-1')
+    assert screen_widget['html'] == screen_html
+    assert screen_widget['_html_variant_active'] == 'screen'
+    assert screen_widget['_state'] == state
+    assert screen_widget['_config'] == config
+
 def test_update_widget_timer_syncs_remaining_when_duration_changes():
     layout = make_layout(make_widget('w1', widget_type='timer', duration=300, remaining=300))
     result = apply_layout_operation(

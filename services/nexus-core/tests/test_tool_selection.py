@@ -1,0 +1,310 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from tool_selection import select_tool_schemas
+
+
+GOLDEN_SET = Path(__file__).parent.parent / 'scripts' / 'golden_set.json'
+
+
+def _schemas(*names: str) -> list[dict]:
+    return [
+        {
+            'name': name,
+            'description': f'Schema de teste para {name}',
+            'parameters': {'type': 'OBJECT', 'properties': {}},
+        }
+        for name in names
+    ]
+
+
+def _selected_names(schemas: list[dict], history: list[dict], layout=None) -> set[str]:
+    return {
+        schema['name']
+        for schema in select_tool_schemas(schemas, history, layout)
+    }
+
+
+def test_selector_never_hides_expected_golden_set_tools():
+    data = json.loads(GOLDEN_SET.read_text(encoding='utf-8'))
+    expected_names = {
+        name
+        for case in data['cases']
+        for name in case.get('expected_tools', []) + case.get('expected_any_of', [])
+    }
+    all_names = expected_names | {
+        'ai_dynamic_create', 'ai_dynamic_html_create', 'controls_deck_create',
+        'http_monitor_create', 'layout_apply_skin', 'layout_change_columns',
+        'layout_change_weather_city', 'layout_remove_widget',
+        'layout_reorder_widget', 'layout_rollback', 'layout_swap_widgets',
+        'layout_update_html_widget', 'layout_update_widget', 'media_create',
+        'pomodoro_create', 'reminder_create', 'system_stats_get', 'timer_create',
+        'weather_get',
+    }
+    schemas = _schemas(*sorted(all_names))
+
+    for case in data['cases']:
+        expected = set(case.get('expected_tools', []))
+        any_of = set(case.get('expected_any_of', []))
+        if not expected and not any_of:
+            continue
+
+        layout = data.get('layouts', {}).get(case.get('layout'))
+        selected = _selected_names(schemas, case['history'], layout)
+        assert expected <= selected, case['id']
+        if any_of:
+            assert selected & any_of, case['id']
+
+
+def test_html_downsize_exposes_adaptation_and_geometry_tools():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'layout_change_columns',
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'html-1', 'type': 'html', 'label': 'Estudos', 'size': 'screen',
+        }],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'diminua ele para ficar 2x2'}],
+        layout,
+    )
+
+    assert selected == {'layout_reorder_widget', 'layout_update_html_widget'}
+
+
+def test_explicit_geometry_only_downsize_does_not_offer_regeneration():
+    schemas = _schemas(
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'html-1', 'type': 'html', 'label': 'Estudos', 'size': 'screen',
+        }],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'só diminua ele para 2x2 sem mudar o visual'}],
+        layout,
+    )
+
+    assert selected == {'layout_reorder_widget'}
+
+
+def test_rich_larger_version_updates_existing_html_instead_of_creating_another():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'layout_change_columns',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'html-1', 'type': 'html', 'label': 'Trilha de Estudo LLM',
+            'size': 'large',
+        }],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{
+            'role': 'user',
+            'content': (
+                'crie uma versão maior que ocupe toda a tela e me ajude a estudar, '
+                'me dê exemplos, tudo'
+            ),
+        }],
+        layout,
+    )
+
+    assert selected == {'layout_reorder_widget', 'layout_update_html_widget'}
+
+
+def test_full_screen_does_not_offer_redundant_column_change():
+    schemas = _schemas(
+        'layout_change_columns',
+        'layout_reorder_widget',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{'id': 'html-1', 'type': 'html', 'label': 'Estudos'}],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'deixe ele ocupando toda a tela'}],
+        layout,
+    )
+
+    assert selected == {'layout_reorder_widget'}
+
+
+def test_show_weather_with_existing_widgets_keeps_creation_tool_available():
+    schemas = _schemas(
+        'layout_update_widget',
+        'weather_get',
+    )
+    layout = {
+        'columns': 2,
+        'widgets': [{'id': 'timer-1', 'type': 'timer', 'label': 'Timer'}],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'mostre o clima de Curitiba'}],
+        layout,
+    )
+
+    assert selected == {'weather_get'}
+
+
+def test_short_confirmation_uses_recent_layout_context():
+    schemas = _schemas(
+        'layout_change_columns',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    )
+    layout = {
+        'columns': 2,
+        'widgets': [
+            {'id': 'html-1', 'type': 'html', 'label': 'Calendário'},
+            {'id': 'timer-1', 'type': 'timer', 'label': 'Timer'},
+        ],
+    }
+    history = [
+        {'role': 'user', 'content': 'deixa o calendário em tela cheia'},
+        {'role': 'model', 'content': 'Preciso mudar para 4 colunas e remover o timer. Posso fazer isso?'},
+        {'role': 'user', 'content': 'pode sim, remove ele'},
+    ]
+
+    selected = _selected_names(schemas, history, layout)
+
+    assert selected == {
+        'layout_change_columns',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+    }
+
+
+def test_fullscreen_creation_survives_clarification_and_removal_confirmation():
+    schemas = _schemas(
+        'ai_dynamic_create',
+        'ai_dynamic_html_create',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+        'layout_update_widget',
+        'reminder_create',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'reminder-1',
+            'type': 'reminder',
+            'label': 'Beber água',
+            'size': 'large',
+        }],
+    }
+    history = [
+        {
+            'role': 'user',
+            'content': 'Consegue me dar um código em TS para estudar e coloque um widget para me ensinar?',
+        },
+        {
+            'role': 'model',
+            'content': 'Você prefere trilha, checklist ou consulta rápida? E qual tamanho?',
+        },
+        {
+            'role': 'user',
+            'content': 'Escolha o melhor para TDAH e dislexia, e quero que seja tela cheia.',
+        },
+        {
+            'role': 'model',
+            'content': "Recomendo microaprendizado. Posso remover o lembrete 'Beber água' para liberar a tela?",
+        },
+        {'role': 'user', 'content': 'sim, remova'},
+    ]
+
+    after_briefing = _selected_names(schemas, history[:3], layout)
+    after_confirmation = _selected_names(schemas, history, layout)
+
+    assert {
+        'ai_dynamic_html_create',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+    } <= after_briefing
+    assert {
+        'ai_dynamic_html_create',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+    } <= after_confirmation
+    assert 'reminder_create' not in after_briefing
+    assert 'reminder_create' not in after_confirmation
+
+
+def test_resize_after_completed_creation_does_not_offer_duplicate_creation():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [{'id': 'html-1', 'type': 'html', 'label': 'Calendário'}],
+    }
+    history = [
+        {'role': 'user', 'content': 'crie um calendário'},
+        {'role': 'model', 'content': 'Criei o calendário em 2×2. Quer ajustar o tamanho?'},
+        {'role': 'user', 'content': 'sim, deixe em tela cheia'},
+    ]
+
+    selected = _selected_names(schemas, history, layout)
+
+    assert selected == {'layout_reorder_widget'}
+
+
+def test_unknown_request_preserves_complete_fallback():
+    schemas = _schemas('timer_create', 'weather_get', 'layout_update_widget')
+
+    selected = select_tool_schemas(
+        schemas,
+        [{'role': 'user', 'content': 'preciso de uma ajuda bem diferente'}],
+    )
+
+    assert selected == schemas
+
+
+def test_clear_conversation_sends_no_tools():
+    schemas = _schemas('timer_create', 'weather_get')
+
+    selected = select_tool_schemas(
+        schemas,
+        [{'role': 'user', 'content': 'bom dia! tudo bem por aí?'}],
+    )
+
+    assert selected == []
+
+
+@pytest.mark.parametrize('prompt', [
+    'adicione um controle de mídia',
+    'quero um player para o Spotify',
+])
+def test_unavailable_platform_capability_does_not_fall_back_to_wrong_tool(prompt):
+    schemas = _schemas('ai_dynamic_html_create', 'controls_deck_create')
+
+    selected = select_tool_schemas(schemas, [{'role': 'user', 'content': prompt}])
+
+    assert selected == []

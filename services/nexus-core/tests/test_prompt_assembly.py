@@ -113,6 +113,30 @@ class TestOrchestratorPrompt:
         p, _ = build_full_prompt(None, None, "faz um relógio bonito")
         assert "brief" in p  # roteamento manda descrever no campo brief
 
+    def test_widget_personalizado_vago_exige_esclarecimento(self):
+        p, _ = build_full_prompt(None, None, "widget para estudar ciência de dados")
+        assert "FALTA DECISÃO IMPORTANTE" in p
+        assert "UMA rodada curta" in p
+        assert "checklist" in p
+        assert "2×2 ou tela cheia" in p
+
+    def test_feedback_pos_operacao_nao_pode_ser_generico(self):
+        p, _ = build_full_prompt(None, None, "cria um calendário")
+        assert "FEEDBACK DE RESULTADO" in p
+        assert '"Widget gerado" ou "pronto" sozinho' in p
+
+    def test_resize_html_puro_nao_regenera_documento(self):
+        p, _ = build_full_prompt(None, None, "deixe o calendário em tela cheia")
+        assert "resize puro PARA CIMA usa SOMENTE layout_reorder_widget" in p
+        assert "pode apagar estado do usuário" in p
+
+    def test_resize_html_semantico_e_reducao_adaptam_composicao(self):
+        p, _ = build_full_prompt(None, None, "deixe a trilha menor e mais simples")
+        assert '"Crie uma versão maior/menor"' in p
+        assert "REDUZIR um HTML" in p
+        assert "Tamanho + pedido semântico" in p
+        assert "passe o size final também no update" in p
+
     def test_perfil_vai_no_fim(self):
         profile = {
             "id": "maria-75", "name": "Maria", "age_range": "elderly",
@@ -136,7 +160,12 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.4.1"
+        assert PROMPT_VERSION == "3.9.0"
+
+    def test_confirmacao_de_remocao_nao_abandona_criacao_fullscreen(self):
+        p, _ = build_full_prompt(None, None, "sim, remova")
+        assert "a autorização do pré-requisito" in p
+        assert "NUNCA pare após a remoção nem deixe a tela" in p
 
     def test_layout_context_retornado_em_separado(self):
         p, layout_ctx = build_full_prompt(_layout([TIMER_WIDGET]), None, "oi")
@@ -180,3 +209,18 @@ class TestHtmlGenerationPrompt:
         }
         p = build_html_generation_prompt(None, profile, brief="lembrete")
         assert "## CONTEXTO DO USUÁRIO ATIVO" in p
+
+    def test_estado_interativo_usa_ponte_persistente_sem_liberar_storage(self):
+        p = build_html_generation_prompt(None, None, brief="checklist interativo")
+        assert "nexus_state_save" in p
+        assert "nexus_state_restore" in p
+        assert "e.source !== window.parent" in p
+        assert "máximo 128 KiB" in p
+        assert "PROIBIDO fetch()" in p
+        assert "localStorage" in p
+
+    def test_gerador_recompoe_para_size_final_sem_escala_global(self):
+        p = build_html_generation_prompt(None, None, brief="reduza uma trilha para 2x2")
+        assert "Adaptação entre tamanhos" in p
+        assert "não apenas aumente/reduza o mesmo CSS" in p
+        assert "Variantes de tamanho compartilham" in p

@@ -9,6 +9,7 @@ rodava numa pré-passa, o `__last_added__` não estava resolvido, e o código ch
 Estes testes travam o comportamento correto.
 """
 import asyncio
+import json
 import logging
 import sys
 from pathlib import Path
@@ -90,9 +91,9 @@ def _ctx(plugins):
     return NexusContext(logger=logging.getLogger('test'), plugins=plugins)
 
 
-def _run(fc_list, ctx, layout=None):
+def _run(fc_list, ctx, layout=None, user_prompt='pedido do usuário'):
     working = layout if layout is not None else {'columns': 4, 'widgets': []}
-    return asyncio.run(_execute_function_calls(fc_list, ctx, working, user_prompt='pedido do usuário'))
+    return asyncio.run(_execute_function_calls(fc_list, ctx, working, user_prompt=user_prompt))
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +203,40 @@ class TestHtmlCreate:
         assert result.working_layout['widgets'] == []
         assert any('descrição' in t.lower() for t in result.text_additions)
 
+    def test_confirmacao_remove_ocupante_e_conclui_criacao_fullscreen(self, gen):
+        ctx = _ctx({'ai_dynamic': _FakeCreatePlugin(
+            'ai_dynamic', {'id': 'study-1', 'type': 'html', 'label': 'TypeScript em Foco', 'size': 'large'})})
+        layout = {
+            'columns': 4,
+            'widgets': [{
+                'id': 'reminder-1', 'type': 'reminder', 'label': 'Beber água',
+                'size': 'large', 'gridColumn': 0, 'gridRow': 0,
+            }],
+        }
+        fc_list = [
+            {'plugin': 'layout', 'action': 'remove_widget',
+             'args': {'widget_id': 'reminder-1'}},
+            {'plugin': 'ai_dynamic', 'action': 'html_create', 'args': {
+                'brief': 'microaprendizado de TypeScript acessível para TDAH e dislexia',
+                'label': 'TypeScript em Foco', 'description': 'tutorial em cards curtos',
+                'intent': 'immersive', 'size': 'screen',
+            }},
+            {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': '__last_added__', 'size': 'screen',
+                'gridColumn': 0, 'gridRow': 0,
+            }},
+        ]
+
+        result = _run(fc_list, ctx, layout=layout, user_prompt='sim, remova')
+
+        assert len(gen) == 1
+        assert result.ops_performed == ['remove_widget', 'add_widget', 'reorder_widget']
+        assert len(result.working_layout['widgets']) == 1
+        widget = result.working_layout['widgets'][0]
+        assert widget['id'] == 'study-1'
+        assert widget['size'] == 'screen'
+        assert (widget['gridColumn'], widget['gridRow']) == (0, 0)
+
 
 # ---------------------------------------------------------------------------
 # update_html_widget regenera a partir do change_brief + HTML atual
@@ -220,6 +255,183 @@ class TestHtmlUpdate:
         assert 'calendário mensal minimalista' in req    # descrição original também
         assert 'deixa verde' in req
         assert result.working_layout['widgets'][0]['html'] == GENERATED
+
+    def test_resize_puro_preserva_html_sem_chamar_gerador(self, gen):
+        ctx = _ctx({})
+        layout = {'columns': 4, 'widgets': [_html_widget()]}
+        fc_list = [
+            {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen', 'gridColumn': 0, 'gridRow': 0,
+            }},
+            {'plugin': 'layout', 'action': 'update_html_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen',
+                'change_brief': 'expandir o calendário para preencher a tela',
+            }},
+        ]
+
+        result = _run(
+            fc_list, ctx, layout=layout,
+            # Confirmação de um turno anterior não repete "tela cheia"; o briefing
+            # geométrico da tool ainda permite suprimir a regeneração redundante.
+            user_prompt='pode sim, remove eles',
+        )
+
+        widget = result.working_layout['widgets'][0]
+        assert gen == []
+        assert widget['size'] == 'screen'
+        assert widget['html'] == '<div>velho</div>'
+        assert result.ops_performed == ['reorder_widget']
+        assert any(
+            entry['action'] == 'update_html_widget' and entry['status'] == 'skipped'
+            for entry in result.ops_log
+        )
+
+    def test_resize_com_mudanca_visual_ainda_regenera(self, gen):
+        ctx = _ctx({})
+        layout = {'columns': 4, 'widgets': [_html_widget()]}
+        fc_list = [
+            {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen', 'gridColumn': 0, 'gridRow': 0,
+            }},
+            {'plugin': 'layout', 'action': 'update_html_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen',
+                'change_brief': 'usar toda a tela e trocar o tema para modo claro',
+            }},
+        ]
+
+        result = _run(
+            fc_list, ctx, layout=layout,
+            user_prompt='deixe em tela cheia e no modo claro',
+        )
+
+        assert len(gen) == 1
+        assert result.working_layout['widgets'][0]['html'] == GENERATED
+        assert result.ops_performed == ['update_html_widget', 'reorder_widget']
+
+    def test_versao_maior_rica_usa_size_final_e_preserva_variante_original(self, gen):
+        ctx = _ctx({})
+        original = _html_widget()
+        original['_state'] = {'version': 1, 'completed': ['intro']}
+        original['_config'] = {'level': 'beginner'}
+        layout = {'columns': 4, 'widgets': [original]}
+        fc_list = [
+            # Ordem reproduzida do log real: update sem size, depois reorder screen.
+            {'plugin': 'layout', 'action': 'update_html_widget', 'args': {
+                'widget_id': 'h1',
+                'change_brief': (
+                    'Expandir para uma trilha completa, com módulos, seções, exemplos '
+                    'práticos de prompts e técnicas avançadas.'
+                ),
+            }},
+            {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen', 'gridColumn': 0, 'gridRow': 0,
+            }},
+        ]
+
+        result = _run(
+            fc_list,
+            ctx,
+            layout=layout,
+            user_prompt=(
+                'crie uma versão maior que ocupe toda a tela e me ajude a estudar, '
+                'me dê exemplos, tudo'
+            ),
+        )
+
+        assert len(gen) == 1
+        request = gen[0]['request']
+        assert 'size: screen' in request
+        assert 'módulos' in request
+        assert 'exemplos práticos' in request
+        assert 'contrato existente de configuração e estado persistente' in request
+
+        widget = result.working_layout['widgets'][0]
+        assert widget['size'] == 'screen'
+        assert widget['html'] == GENERATED
+        assert widget['_html_variants'] == {
+            'large': '<div>velho</div>',
+            'screen': GENERATED,
+        }
+        assert widget['_html_variant_active'] == 'screen'
+        assert widget['_state'] == {'version': 1, 'completed': ['intro']}
+        assert widget['_config'] == {'level': 'beginner'}
+        assert result.ops_performed == ['update_html_widget', 'reorder_widget']
+
+    def test_reducao_sem_variante_injeta_adaptacao_compacta(self, gen):
+        ctx = _ctx({})
+        widget = _html_widget()
+        widget['size'] = 'screen'
+        widget['_html_variant_active'] = 'screen'
+        widget['_html_variants'] = {'screen': '<div>velho</div>'}
+        layout = {'columns': 4, 'widgets': [widget]}
+
+        result = _run(
+            [{'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'large',
+            }}],
+            ctx,
+            layout=layout,
+            user_prompt='diminua ele para 2x2',
+        )
+
+        assert len(gen) == 1
+        assert 'size: large' in gen[0]['request']
+        assert 'simplifique conteúdo, controles e tipografia' in gen[0]['request']
+        final_widget = result.working_layout['widgets'][0]
+        assert final_widget['size'] == 'large'
+        assert final_widget['html'] == GENERATED
+        assert final_widget['_html_variants'] == {
+            'screen': '<div>velho</div>',
+            'large': GENERATED,
+        }
+        assert result.ops_performed == ['update_html_widget', 'reorder_widget']
+
+    def test_upsize_semantico_injeta_update_se_orquestrador_enviar_so_reorder(self, gen):
+        ctx = _ctx({})
+        layout = {'columns': 4, 'widgets': [_html_widget()]}
+
+        result = _run(
+            [{'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'screen',
+            }}],
+            ctx,
+            layout=layout,
+            user_prompt='coloque em tela cheia com módulos completos e exemplos práticos',
+        )
+
+        assert len(gen) == 1
+        assert 'size: screen' in gen[0]['request']
+        assert 'módulos completos e exemplos práticos' in gen[0]['request']
+        final_widget = result.working_layout['widgets'][0]
+        assert final_widget['size'] == 'screen'
+        assert final_widget['html'] == GENERATED
+        assert final_widget['_html_variants']['large'] == '<div>velho</div>'
+        assert final_widget['_html_variants']['screen'] == GENERATED
+        assert result.ops_performed == ['update_html_widget', 'reorder_widget']
+
+    def test_reducao_explicitamente_geometrica_nao_regenera(self, gen):
+        ctx = _ctx({})
+        widget = _html_widget()
+        widget['size'] = 'screen'
+        widget['_html_variant_active'] = 'screen'
+        widget['_html_variants'] = {'screen': '<div>velho</div>'}
+        layout = {'columns': 4, 'widgets': [widget]}
+
+        result = _run(
+            [{'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'large',
+            }}],
+            ctx,
+            layout=layout,
+            user_prompt='só diminua para 2x2, sem mudar o visual',
+        )
+
+        assert gen == []
+        final_widget = result.working_layout['widgets'][0]
+        assert final_widget['size'] == 'large'
+        assert final_widget['html'] == '<div>velho</div>'
+        assert final_widget['_html_variant_active'] == 'screen'
+        assert result.ops_performed == ['reorder_widget']
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +455,35 @@ class TestGenerationFailure:
         sysw = next(w for w in result.working_layout['widgets'] if w['id'] == 'sys1')
         assert '_skin_html' not in sysw                    # monitor intacto, sem skin morto
         assert any('tema' in t.lower() for t in result.text_additions)
+
+    def test_falha_da_adaptacao_cancela_reducao_para_nao_esmagar_html(self, monkeypatch):
+        async def failing(request, **kwargs):
+            return None, {'t_ms': 1, 'tokens_in': 0, 'tokens_out': 0, 'model': 'fake'}
+
+        monkeypatch.setattr(llm, 'generate_widget_html', failing)
+        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
+
+        widget = _html_widget()
+        widget['size'] = 'screen'
+        layout = {'columns': 4, 'widgets': [widget]}
+        result = _run(
+            [{'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': 'h1', 'size': 'large',
+            }}],
+            _ctx({}),
+            layout=layout,
+            user_prompt='diminua para 2x2',
+        )
+
+        final_widget = result.working_layout['widgets'][0]
+        assert final_widget['size'] == 'screen'
+        assert final_widget['html'] == '<div>velho</div>'
+        assert result.ops_performed == []
+        assert any('Não consegui regenerar' in warning for warning in result.text_additions)
+        assert any(
+            entry['action'] == 'reorder_widget' and entry['status'] == 'skipped'
+            for entry in result.ops_log
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -303,3 +544,64 @@ class TestPayloadSeparation:
             [{'role': 'user', 'content': 'oi'}], ctx,
         ))
         assert 'warnings' not in result
+
+
+class TestStreamingFeedback:
+    def test_resize_puro_nao_anuncia_geracao_html_e_preserva_texto_final(
+        self,
+        monkeypatch,
+    ):
+        async def fake_stream(*args, **kwargs):
+            yield {
+                'type': 'complete',
+                'result': {
+                    'status': 'success',
+                    'text_response': 'Deixei o calendário em tela cheia.',
+                    'function_calls': [
+                        {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                            'widget_id': 'h1', 'size': 'screen',
+                            'gridColumn': 0, 'gridRow': 0,
+                        }},
+                        {'plugin': 'layout', 'action': 'update_html_widget', 'args': {
+                            'widget_id': 'h1', 'size': 'screen',
+                            'change_brief': 'ocupar toda a tela',
+                        }},
+                    ],
+                    'layout_context_sent': '',
+                    't_llm_ms': 1,
+                    'tokens_in': 1,
+                    'tokens_out': 1,
+                    'model': 'fake',
+                },
+            }
+
+        async def collect():
+            return [
+                chunk
+                async for chunk in chat_service.stream_chat_request(
+                    [{'role': 'user', 'content': 'faça ocupar toda a tela'}],
+                    ctx,
+                )
+            ]
+
+        monkeypatch.setattr(chat_service, 'stream_llm_response', fake_stream)
+        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
+        monkeypatch.setattr(chat_service, 'write_trace', lambda *a, **k: None)
+
+        layout = {'columns': 4, 'widgets': [_html_widget()]}
+        ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=layout)
+        events = [json.loads(chunk.removeprefix('data: ')) for chunk in asyncio.run(collect())]
+
+        assert [
+            event['action'] for event in events if event['type'] == 'tool_call'
+        ] == ['reorder_widget']
+        assert not any(
+            event.get('content') == 'Desenhando o widget...'
+            for event in events[1:]
+        )
+
+        complete = next(event['result'] for event in events if event['type'] == 'complete')
+        assert complete['text_response'] == 'Deixei o calendário em tela cheia.'
+        final_widget = complete['resulting_layout']['layout']['widgets'][0]
+        assert final_widget['size'] == 'screen'
+        assert final_widget['html'] == '<div>velho</div>'

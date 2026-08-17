@@ -8,6 +8,7 @@ from logger import setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
+from tool_selection import select_tool_schemas
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
@@ -20,10 +21,10 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
+    'gemini-3.7-flash': '3.7 Flash',
     'gemini-3.6-flash': '3.6 Flash',
     'gemini-3.5-flash': '3.5 Flash',
     'gemini-3.1-pro-preview': '3.1 Pro',
-    'gemini-3.1-pro-preview-customtools': '3.1 Pro (Tools)',
     'gemini-3.1-flash-lite-preview': '3.1 Flash Lite',
     'gemini-3-flash-preview': '3.0 Flash',
     'gemini-2.5-pro': '2.5 Pro',
@@ -362,7 +363,10 @@ def _load_tool_schemas():
                 "name": "layout_update_html_widget",
                 "description": (
                     "Atualiza um widget do tipo 'html' já existente no layout. "
-                    "Use quando o usuário pedir para modificar, melhorar, corrigir, atualizar ou regenerar um widget HTML. "
+                    "Use quando o usuário pedir para modificar conteúdo, interação ou visual, melhorar, corrigir ou regenerar um widget HTML. "
+                    "Também use ao REDUZIR ou mudar fortemente a proporção do widget, para recompor o conteúdo sem escala ilegível; "
+                    "um aumento puramente geométrico usa apenas layout_reorder_widget. "
+                    "Pedidos por uma 'versão maior/menor' do HTML existente atualizam o mesmo widget, não criam outro. "
                     "Você NÃO escreve o HTML: descreva as mudanças em 'change_brief' — um gerador dedicado "
                     "regenera o HTML completo a partir do HTML atual + descrição original do widget + seu briefing."
                 ),
@@ -387,7 +391,7 @@ def _load_tool_schemas():
                         },
                         "size": {
                             "type": "STRING",
-                            "description": "Novo tamanho (opcional): 'small', 'medium', 'tall', 'large', 'screen'. Omita para manter o atual."
+                            "description": "Novo tamanho final (opcional): 'small', 'medium', 'tall', 'large', 'full', 'screen'. Em update + reorder, repita aqui o size final para o gerador projetar nas dimensões corretas."
                         }
                     },
                     "required": ["widget_id", "change_brief"]
@@ -596,8 +600,13 @@ async def get_action_from_history(
         raise ValueError("Gemini API key is not configured.")
 
     schemas, tool_name_map = _load_tool_schemas()
-
-    gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
+    selected_schemas = select_tool_schemas(schemas, history, current_layout)
+    selected_tool_names = [schema['name'] for schema in selected_schemas]
+    gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
+    logger.info(
+        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
+        f"{selected_tool_names or ['(nenhuma)']}"
+    )
 
     last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
     full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
@@ -748,6 +757,7 @@ async def get_action_from_history(
         "tokens_out": tokens_out,
         "layout_context_sent": layout_context,
         "model": model,
+        "tools_sent": selected_tool_names,
     }
 
 
@@ -766,7 +776,13 @@ async def stream_llm_response(
         return
 
     schemas, tool_name_map = _load_tool_schemas()
-    gemini_tools = [types.Tool(function_declarations=schemas)] if schemas else None
+    selected_schemas = select_tool_schemas(schemas, history, current_layout)
+    selected_tool_names = [schema['name'] for schema in selected_schemas]
+    gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
+    logger.info(
+        f"[stream] Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
+        f"{selected_tool_names or ['(nenhuma)']}"
+    )
     last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
     full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
 
@@ -941,5 +957,6 @@ async def stream_llm_response(
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
             "model": model,
+            "tools_sent": selected_tool_names,
         },
     }

@@ -105,7 +105,7 @@ Quando uma operação precisa de HTML, o orquestrador não escreve o documento H
 
 ### Estágio 2 — gerador HTML
 
-`chat_service._expand_html_briefs` chama `llm.generate_widget_html()` com o prompt dedicado de geração. O HTML gerado é então reinserido nos argumentos antes da execução normal da operação/plugin.
+`chat_service._execute_function_calls()` chama `llm.generate_widget_html()` com o prompt dedicado de geração. O HTML gerado é então reinserido nos argumentos antes da execução normal da operação/plugin.
 
 Isso mantém responsabilidades separadas:
 
@@ -124,6 +124,24 @@ validação / sandbox / operação existente
 ```
 
 `NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
+
+### Redimensionamento adaptativo de HTML
+
+Widgets HTML distinguem geometria de composição:
+
+- mover ou aumentar sem pedir outras mudanças preserva o documento atual;
+- pedir conteúdo, interação ou visual diferente regenera para o `size` final;
+- reduzir área ou trocar fortemente a proporção gera uma composição compacta por padrão,
+  salvo quando o usuário pede explicitamente apenas o redimensionamento;
+- uma variante já gerada para o tamanho de destino é reutilizada sem nova chamada ao LLM.
+
+`_html_variants` guarda os documentos por `WidgetSize`, e
+`_html_variant_active` identifica para qual tamanho o HTML exibido foi realmente
+projetado. Essa distinção evita registrar um documento apenas esticado como se fosse uma
+variante nativa. `_state` e `_config` permanecem únicos e compartilhados: alternar entre
+2×2 e tela cheia conserva progresso e preferências. Uma edição sem mudança de tamanho
+invalida variantes semanticamente antigas; uma adaptação entre tamanhos preserva a
+versão de origem para permitir retorno instantâneo.
 
 Mudanças de conteúdo dos prompts devem atualizar `PROMPT_VERSION`. O fluxo de avaliação está documentado em [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
@@ -254,6 +272,7 @@ O Nexus mantém diferentes estados locais com responsabilidades separadas:
 | Estado | Responsável | Persistência típica |
 |---|---|---|
 | Layout | `layout_store.py` | `layout.json` + histórico |
+| Estado interativo de HTML | `html_widget_state.py` + `layout_store.py` | `_state` do widget em `layout.json`, sem criar entrada de undo |
 | Perfis | `user_profile_store.py` | `user_profile.json` |
 | Skins | `skins_store.py` | `skins.json` |
 | Ações Tier 2 | `system_actions_store.py` | `system_actions.json` |
@@ -264,6 +283,17 @@ Arquivos de estado local/configuração sensível são ignorados pelo Git e não
 ### Reconexão
 
 Ao registrar um novo cliente (`device` ou `desktop`), o backend envia o layout atual imediatamente. A persistência existe para que reiniciar o processo não signifique reconstruir o painel manualmente.
+
+### Estado de widgets HTML
+
+`_config` guarda parâmetros escolhidos nos modais de configuração. `_state` é separado e
+guarda dados produzidos dentro do iframe, como itens marcados, cartões e traços vetoriais.
+
+O iframe continua sem `localStorage`, rede ou `allow-same-origin`. Ele solicita gravação
+por `nexus_state_save`; o device identifica o iframe de origem, valida o JSON, aplica
+debounce e envia `html_widget_state_save`. O backend valida novamente, limita o payload a
+128 KiB e persiste sem poluir o histórico estrutural. Ao carregar, o iframe recebe
+`nexus_state_restore`. Estado não interativo ou efêmero permanece apenas em memória.
 
 ---
 
@@ -354,6 +384,8 @@ Os eventos centrais são definidos em `socket_handlers.py` e nos pontos de broad
 | `register` | Identificar o cliente e receber estado inicial |
 | `config_update` | Distribuir layout/tema atualizados |
 | `button_press` | Enviar uma interação do device ao backend |
+| `html_widget_state_save` | Persistir estado JSON de um widget HTML identificado pelo device |
+| `html_widget_state_update` | Sincronizar o snapshot persistido entre device e desktop |
 | `action_feedback` | Resultado de uma ação global |
 | `widget_pending` | Sinalizar operação assíncrona em andamento |
 | `widget_pending_clear` | Limpar o estado pendente |
