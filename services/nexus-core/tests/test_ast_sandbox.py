@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import asyncio
 import time
+from unittest.mock import patch
 
 import pytest
 from ast_sandbox import (
@@ -447,6 +448,12 @@ def generate():
 
 def test_execute_generate_isolated_async_wrapper():
     """O wrapper assíncrono usado em produção retorna o resultado de generate()."""
-    result = asyncio.run(execute_generate_isolated(_SAFE_FAST, timeout=5.0))
+    async def inline_to_thread(func, /, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    # Evita o hang de encerramento do executor padrão no Python 3.14; _run_child já
+    # tem cobertura própria de subprocesso/timeout, e aqui testamos só o wrapper async.
+    with patch('ast_sandbox.asyncio.to_thread', new=inline_to_thread):
+        result = asyncio.run(execute_generate_isolated(_SAFE_FAST, timeout=5.0))
     assert result['type'] == 'stat'
     assert result['value'] == str(sum(range(100)))

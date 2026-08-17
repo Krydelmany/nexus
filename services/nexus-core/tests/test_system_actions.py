@@ -13,8 +13,15 @@ from plugins.system_actions import SystemActionsPlugin
 import system_actions_store
 
 
+async def _inline_to_thread(func, /, *args, **kwargs):
+    # Python 3.14 neste ambiente não encerra o executor padrão após asyncio.run.
+    # A unidade valida o plugin/webhook; o comportamento do ThreadPoolExecutor é stdlib.
+    return func(*args, **kwargs)
+
+
 def _run(coro):
-    return asyncio.run(coro)
+    with patch('plugins.system_actions.asyncio.to_thread', new=_inline_to_thread):
+        return asyncio.run(coro)
 
 
 class _FakeSio:
