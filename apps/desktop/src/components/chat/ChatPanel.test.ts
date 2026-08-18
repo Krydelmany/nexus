@@ -67,4 +67,54 @@ describe('streaming message handoff', () => {
     expect(markup).toContain('data-markdown-loading="true"')
     expect(markup).toContain('Resposta')
   })
+
+  it('keeps the sticky chat composer opaque with a gentle fade', () => {
+    const markup = renderPanel({})
+
+    expect(markup).toContain('background:#1C1C1E')
+    expect(markup).toContain('rgba(0,0,0,0.7) 40%')
+  })
+
+  it('lets dropdown overlays escape the chat composer', () => {
+    const markup = renderPanel({})
+
+    expect(markup).toContain('class="input-focus" style="display:flex;gap:8px;overflow:visible')
+  })
+
+  it('marks the composer as processing while Nexus is generating', () => {
+    const markup = renderPanel({
+      streamingContent: 'Resposta em andamento',
+      streamingMessageId: 'stream-1',
+    })
+
+    expect(markup).toContain('class="input-focus input-focus--processing"')
+  })
+
+  it('renders a completed widget action with the green success icon instead of a text check', () => {
+    const markup = renderPanel({
+      chatHistory: [{
+        role: 'model',
+        type: 'widget',
+        content: "Adicionando 'Beber agua'",
+        widgetName: "Adicionando 'Beber agua'",
+      }],
+    })
+
+    expect(markup).toContain('d="M20 6L9 17l-5-5"')
+    expect(markup).toContain('opacity:0.6')
+    expect(markup).toContain('font-size:calc(13px * var(--ui-scale, 1));color:#EBEBF599">Adicionando')
+    expect(markup).not.toContain("✓ Adicionando 'Beber agua'")
+  })
+
+  it('separates chat turns and keeps their typography compact', () => {
+    const markup = renderPanel({
+      chatHistory: [
+        { role: 'user', content: 'Como está o sistema?' },
+        { role: 'model', content: 'Tudo funcionando normalmente.' },
+      ],
+    })
+
+    expect(markup).toContain('padding:76px 24px 20px;display:flex;flex-direction:column;gap:20px')
+    expect(markup).not.toContain('font-size:calc(16px * var(--ui-scale, 1))')
+  })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SERVER_URL } from '../../config'
 import { useTheme } from '../../contexts/ThemeContext'
+import { closeMenuOnFocusLeave } from './focusBoundary'
 
 type Model = { id: string; label: string }
 
@@ -46,7 +47,12 @@ export function ChatModelPicker() {
   }
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div
+      onBlur={event =>
+        closeMenuOnFocusLeave(event.currentTarget, event.relatedTarget, () => setOpen(false))
+      }
+      style={{ position: 'relative' }}
+    >
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
@@ -77,7 +83,7 @@ export function ChatModelPicker() {
           border: `1px solid ${T.border}`, boxShadow: '0 12px 32px rgba(0,0,0,0.24)',
           backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', transformOrigin: 'bottom right',
         }}>
-          <div style={{ padding: '7px 9px 5px', color: T.t3, fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>
+          <div style={{ padding: '6px 8px 7px', color: T.t4, fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', letterSpacing: '0.08em' }}>
             Escolha como o Nexus responde
           </div>
           {models.map(model => {

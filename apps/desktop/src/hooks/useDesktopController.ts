@@ -62,7 +62,7 @@ export function useDesktopController() {
         return { status: 'error', message: data.message }
       } else {
         setDeviceWidgets(data.layout.widgets)
-        addMessage({ role: 'model', content: `${friendly} adicionado ✓`, variant: 'success' })
+        addMessage({ role: 'model', content: `${friendly} adicionado`, variant: 'success' })
         addOperation({
           operation: 'add_widget',
           summary: `${friendly} adicionado via ação rápida`,
@@ -92,7 +92,7 @@ export function useDesktopController() {
         return { status: 'error', message: data.message }
       }
       setDeviceWidgets(data.layout.widgets)
-      addMessage({ role: 'model', content: `${friendly} removido ✓`, variant: 'success' })
+      addMessage({ role: 'model', content: `${friendly} removido`, variant: 'success' })
       addOperation({
         operation: 'remove_widget',
         summary: `${friendly} removido via galeria`,

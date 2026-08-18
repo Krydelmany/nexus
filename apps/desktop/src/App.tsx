@@ -137,20 +137,6 @@ function ThemedApp() {
       overflow: 'hidden',
       transition: 'background 0.4s ease',
     }}>
-      {/* iOS/macOS Vibrant Mesh Background */}
-      <div style={{
-        position: 'absolute', top: '-10%', left: '-10%', width: '50vw', height: '50vw',
-        background: T.violetG, filter: 'blur(100px)', borderRadius: '50%', zIndex: 0,
-        opacity: 0.8,
-        pointerEvents: 'none',
-      }} />
-      <div style={{
-        position: 'absolute', bottom: '-20%', right: '-10%', width: '60vw', height: '60vw',
-        background: T.cyanG, filter: 'blur(120px)', borderRadius: '50%', zIndex: 0,
-        opacity: 0.6,
-        pointerEvents: 'none',
-      }} />
-
       {/* Main UI Layer */}
       <div className="acrylic-panel" style={{
         flex: 1, zIndex: 1, display: 'flex', width: '100%', height: '100%'

@@ -1,4 +1,4 @@
-import React, { Fragment, Suspense, lazy, useRef, useState } from 'react'
+import React, { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
@@ -9,6 +9,9 @@ import { EmptyStateGreeting } from './EmptyStateGreeting'
 import { ChatModelPicker } from './ChatModelPicker'
 import { buildDisplayMessages } from '../../utils/chatMessageFlow'
 import { formatChatMessageTime } from '../../utils/chatSession'
+import { getLatestNexusLogoMessageIndex } from './nexusLogoVisibility'
+import { scheduleClearChatConfirmationExpiry } from './clearChatConfirmation'
+import { closeMenuOnFocusLeave } from './focusBoundary'
 
 type ChatPanelProps = {
   connected: boolean
@@ -129,15 +132,24 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const { T, themeKey } = useTheme()
   const inputRef = useRef<HTMLInputElement>(null)
+  const clearChatConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [clearChatConfirm, setClearChatConfirm] = useState(false)
   const [widgetMenuOpen, setWidgetMenuOpen] = useState(false)
   const activeNamespaces = new Set(deviceWidgets.map(widget => widget._source_plugin ?? widget.type))
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
+  const latestNexusLogoMessageIndex = getLatestNexusLogoMessageIndex(displayMessages)
+
   const visibleSuggestions = SUGGESTIONS.filter(suggestion => {
     const namespace = SUGGESTION_NAMESPACE[suggestion.text]
     return !namespace || !activeNamespaces.has(namespace)
   })
+
+  useEffect(() => () => {
+    if (clearChatConfirmTimerRef.current !== null) {
+      clearTimeout(clearChatConfirmTimerRef.current)
+    }
+  }, [])
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
@@ -170,10 +182,21 @@ export function ChatPanel({
               onClick={() => {
                 if (clearChatConfirm) {
                   clearChatHistory()
+                  if (clearChatConfirmTimerRef.current !== null) {
+                    clearTimeout(clearChatConfirmTimerRef.current)
+                    clearChatConfirmTimerRef.current = null
+                  }
                   setClearChatConfirm(false)
                   return
                 }
                 setClearChatConfirm(true)
+                if (clearChatConfirmTimerRef.current !== null) {
+                  clearTimeout(clearChatConfirmTimerRef.current)
+                }
+                clearChatConfirmTimerRef.current = scheduleClearChatConfirmationExpiry(() => {
+                  clearChatConfirmTimerRef.current = null
+                  setClearChatConfirm(false)
+                })
               }}
               title={clearChatConfirm ? 'Clique novamente para apagar a conversa' : 'Limpar conversa'}
               style={{
@@ -212,10 +235,10 @@ export function ChatPanel({
       <div
         style={{
           flex: 1,
-          padding: '20px 24px 20px', 
+          padding: chatHistory.length > 0 ? '76px 24px 20px' : '20px 24px 20px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 14,
+          gap: 20,
         }}
       >
         
@@ -258,7 +281,7 @@ export function ChatPanel({
             }}
           >
             {/* Sender label */}
-            {m.role === 'model' && (
+            {i === latestNexusLogoMessageIndex && m.role === 'model' && (
               <div
                 title="Nexus"
                 aria-label="Resposta do Nexus"
@@ -290,7 +313,7 @@ export function ChatPanel({
                 background: T.violet,
                 border: 'none',
                 fontFamily: T.sans,
-                fontSize: 'calc(15px * var(--ui-scale, 1))',
+                fontSize: 'calc(14px * var(--ui-scale, 1))',
                 color: T.violetT,
                 lineHeight: 1.6,
                 boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
@@ -299,12 +322,12 @@ export function ChatPanel({
               </div>
 
             ) : m.isStreaming ? (
-              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
                 <DeferredMarkdownMessage content={m.content} animateText />
               </div>
 
             ) : m.isError ? (
-              <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.rose, lineHeight: 1.7 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.rose, lineHeight: 1.7 }}>
                 {m.content}
                 {m.gridPreview && <div style={{ marginTop: 8 }}><GridPreviewVisual gridPreview={m.gridPreview} T={T} /></div>}
               </div>
@@ -312,7 +335,7 @@ export function ChatPanel({
                 ) : m.type === 'widget' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {m.content && m.content.trim() !== m.widgetName?.trim() && (
-                  <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+                  <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
                     {m.content}
                   </div>
                 )}
@@ -396,7 +419,10 @@ export function ChatPanel({
                   // Resolvido ou auto-aprovado (sem pendingId) — mesmo estado visual
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: 0.6 }}>
-                      <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t2 }}>✓ {m.widgetName}</div>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={T.green} strokeOpacity="0.8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                        <path d="M20 6L9 17l-5-5" strokeDasharray="20" strokeDashoffset="20" style={{ animation: 'drawStroke 0.35s ease forwards' }} />
+                      </svg>
+                      <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t2 }}>{m.widgetName}</div>
                     </div>
                     {m.gridPreview && <GridPreviewVisual gridPreview={m.gridPreview} T={T} />}
                   </div>
@@ -450,7 +476,7 @@ export function ChatPanel({
               </span>
             ) : (
               // Standard AI text response — render with Markdown
-              <div style={{ fontFamily: T.sans, fontSize: 'calc(16px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
                 <DeferredMarkdownMessage content={m.content} />
               </div>
             )}
@@ -524,13 +550,14 @@ export function ChatPanel({
         {/* Input */}
       <div style={{ flexShrink: 0 }}>
         <div
-          className="input-focus"
+          className={`input-focus${isGenerating ? ' input-focus--processing' : ''}`}
           style={{
             display: 'flex',
             gap: 8,
+            overflow: 'visible',
+            ['--nexus-input-accent' as string]: T.violet,
             alignItems: 'center',
-            background: T.s2,
-            backdropFilter: 'blur(12px)',
+            background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
             border: `1px solid ${T.border}`,
             borderRadius: 16,
             padding: '6px 10px 6px 8px',
@@ -538,7 +565,14 @@ export function ChatPanel({
             boxShadow: `0 4px 24px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.05)`,
           }}
         >
-          <div style={{ position: 'relative', flexShrink: 0 }}>
+          <div
+            onBlur={event =>
+              closeMenuOnFocusLeave(event.currentTarget, event.relatedTarget, () =>
+                setWidgetMenuOpen(false),
+              )
+            }
+            style={{ position: 'relative', flexShrink: 0 }}
+          >
             <button
               className="tactile-btn"
               onClick={() => setWidgetMenuOpen(open => !open)}

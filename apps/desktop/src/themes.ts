@@ -135,7 +135,7 @@ export const THEMES: Record<ThemeKey, Theme> = {
     s4:      'rgba(209, 209, 214, 0.50)',
     s5:      'rgba(199, 199, 204, 0.50)',
     border:  'rgba(0, 0, 0, 0.06)',
-    borderV: 'rgba(0, 122, 255, 0.20)',
+    borderV: 'rgba(0, 122, 255, 0.30)',
     spec:    'rgba(0, 0, 0, 0.03)',
     t1: '#000000',
     t2: 'rgba(60, 60, 67, 0.6)',
