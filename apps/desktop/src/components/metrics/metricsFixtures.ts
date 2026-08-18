@@ -1,0 +1,82 @@
+export const METRICS_FIXTURE = {
+  period: {
+    first: '2026-08-17T16:00:00+00:00',
+    last: '2026-08-17T16:05:00+00:00',
+    event_count: 120,
+  },
+  llm: {
+    total: 3,
+    errors: 1,
+    auto_approve_rate: 0.5,
+    risk_distribution: { low: 1, medium: 1, high: 0, critical: 0 },
+    latency_mean_ms: 1420,
+    latency_p95_ms: 1980,
+    gemini_mean_ms: 1120,
+    tokens_in_mean: 840,
+    tokens_out_mean: 126,
+    tool_count_mean: 8.5,
+    instrumented_count: 2,
+    cohorts: [
+      {
+        model: 'gemini-3.6-flash',
+        prompt_version: '12',
+        total: 3,
+        errors: 1,
+        tool_count_mean: 8.5,
+        instrumented_count: 2,
+        tokens_in_mean: 840,
+        gemini_mean_ms: 1120,
+        last_seen: '2026-08-17T16:05:00+00:00',
+      },
+    ],
+    top_plugins: [
+      { plugin: 'timer', count: 2 },
+      { plugin: 'weather', count: 1 },
+    ],
+  },
+  fast_path: {
+    total: 7,
+    errors: 1,
+    latency_mean_ms: 46,
+    latency_p95_ms: 81,
+    top_commands: [
+      { command: 'timer.toggle', count: 4 },
+      { command: 'media.play', count: 3 },
+    ],
+  },
+  tick: {
+    total: 60,
+    error_rate: 0,
+    duration_mean_ms: 13,
+    duration_p95_ms: 18,
+    slowest_plugins: [{ plugin: 'weather', avg_max_ms: 9 }],
+  },
+  api_health: {
+    total: 5,
+    success_rate: 0.8,
+    latency_mean_ms: 210,
+    latency_p95_ms: 330,
+    by_domain: [{ domain: 'api.open-meteo.com', ok: 4, fail: 1, avg_ms: 210 }],
+  },
+  layout: {
+    total: 4,
+    op_counts: { add_widget: 2, remove_widget: 1, resize_widget: 1 },
+    last_state: [{ id: 'timer-historical', type: 'timer' }],
+    current_widget_count: 2,
+  },
+  recent_events: [
+    {
+      ts: '2026-08-17T16:05:00+00:00',
+      type: 'tick_cycle',
+      cycles: 60,
+      durations_ms: [12, 14],
+      metadata: { secret: 'payload-detalhado' },
+    },
+    {
+      ts: '2026-08-17T16:04:00+00:00',
+      type: 'layout_change',
+      operation: 'add_widget',
+      widgets: [{ id: 'weather-1', type: 'weather' }],
+    },
+  ],
+}

@@ -209,7 +209,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
 
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
-    return read_metrics(tail=tail)
+    return read_metrics(tail=tail, current_layout=ctx.current_layout)
 
   @app.post('/api/telemetry')
   async def post_telemetry(req: TelemetryRequest):

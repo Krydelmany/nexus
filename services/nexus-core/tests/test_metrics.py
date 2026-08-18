@@ -79,3 +79,32 @@ def test_read_metrics_groups_llm_calls_by_model_and_prompt_version(tmp_path, mon
             "last_seen": "2026-08-17T10:01:00+00:00",
         },
     ]
+
+
+def test_read_metrics_separates_live_widget_count_from_historical_layout(tmp_path, monkeypatch):
+    log_file = tmp_path / "metrics.jsonl"
+    monkeypatch.setattr(metrics, "_LOG_FILE", log_file)
+    historical_widgets = [{"id": "timer-old", "type": "timer"}]
+    current_layout = {
+        "widgets": [
+            {"id": "timer-live", "type": "timer"},
+            {"id": "weather-live", "type": "weather"},
+        ],
+    }
+    _write_events(log_file, [
+        {
+            "ts": "2026-08-17T10:00:00+00:00",
+            "type": "layout_change",
+            "operation": "add_widget",
+            "widgets": historical_widgets,
+        },
+    ])
+
+    result = metrics.read_metrics(tail=100, current_layout=current_layout)
+
+    assert result["layout"]["current_widget_count"] == 2
+    assert result["layout"]["last_state"] == historical_widgets
+
+    without_live_layout = metrics.read_metrics(tail=100)
+
+    assert without_live_layout["layout"]["current_widget_count"] is None

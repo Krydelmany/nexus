@@ -144,8 +144,8 @@ def _load_events(tail: int = 2000) -> list[dict]:
     return events
 
 
-def read_metrics(tail: int = 2000) -> dict:
-    """Lê o JSONL e retorna stats agregados para a API REST."""
+def read_metrics(tail: int = 2000, current_layout: dict | None = None) -> dict:
+    """Lê o JSONL e retorna stats agregados junto ao estado vivo disponível."""
     events = _load_events(tail)
     if not events:
         return {"empty": True}
@@ -291,6 +291,11 @@ def read_metrics(tail: int = 2000) -> dict:
         },
         "layout": {
             "total": len(layout_changes),
+            "current_widget_count": (
+                len(current_layout.get("widgets", []))
+                if current_layout is not None
+                else None
+            ),
             "op_counts": dict(
                 sorted(
                     {
