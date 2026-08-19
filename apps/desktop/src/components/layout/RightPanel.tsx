@@ -792,8 +792,8 @@ export function RightPanel({
                 onClick={clearAllWidgets}
                 style={{
                   width: '100%', padding: '10px 14px', borderRadius: 9,
-                  background: clearConfirm ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.05)',
-                  border: `1px solid ${clearConfirm ? 'rgba(239,68,68,0.48)' : 'rgba(239,68,68,0.2)'}`,
+                  background: clearConfirm ? 'rgba(239,68,68,0.16)' : T.s2,
+                  border: `1px solid ${clearConfirm ? 'rgba(239,68,68,0.48)' : T.border}`,
                   color: clearConfirm ? '#fecaca' : T.t2,
                   fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, cursor: 'pointer',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,

@@ -6,16 +6,16 @@ import { useTheme } from '../../contexts/ThemeContext'
  * 12 dots que VIAJAM entre formas (não é crossfade): cada dot mantém identidade
  * e transiciona `transform: translate` com stagger, se rearranjando da forma
  * NEXUS (centro + hexágono + linhas) para glifos temáticos (`</>`, sol, raio,
- * lua) e de volta. A maioria das formas (nexus, zap, code, moon, note) também tem
- * linhas conectando os dots (`SHAPE_LINES`) pra reforçar a leitura do glifo — só
- * `sun` fica sem, já reconhecível pelos dots sozinhos. Mesmo padrão de fade pra
+ * lua, lâmpada, gráfico) e de volta. A maioria das formas também tem linhas
+ * conectando os dots (`SHAPE_LINES`) pra reforçar a leitura do glifo — só `sun`
+ * fica sem, já reconhecível pelos dots sozinhos. Mesmo padrão de fade pra
  * todas: entram com atraso, depois que os dots assentam.
  *
  * `prefers-reduced-motion` é coberto pelo seletor global de index.css
  * (transition-duration → 0.01ms): os dots pulam direto para a nova forma.
  */
 
-export type ConstellationShape = 'nexus' | 'code' | 'sun' | 'zap' | 'moon' | 'note'
+export type ConstellationShape = 'nexus' | 'code' | 'sun' | 'zap' | 'moon' | 'note' | 'bulb' | 'chart'
 
 type Dot = { x: number; y: number; r: number; o?: number } // o = opacity (default 1)
 
@@ -127,6 +127,38 @@ const SHAPES: Record<ConstellationShape, Dot[]> = {
     { x: 29.5, y: 30, r: 2 },     // cabeça 2
     { x: 34, y: 25.5, r: 2 },     // cabeça 2
   ],
+  // Lâmpada: contorno arredondado, filamento e base curta. Os dots acompanham a
+  // silhueta para continuar legível mesmo antes das linhas terminarem o fade-in.
+  bulb: [
+    { x: 24, y: 5, r: 2.7 },       // topo (protagonista)
+    { x: 34, y: 9, r: 2 },
+    { x: 39, y: 18, r: 2.3 },
+    { x: 35, y: 28, r: 2 },
+    { x: 29, y: 34, r: 1.7 },
+    { x: 29, y: 40, r: 2 },
+    { x: 19, y: 40, r: 2 },
+    { x: 19, y: 34, r: 1.7 },
+    { x: 13, y: 28, r: 2 },
+    { x: 9, y: 18, r: 2.3 },
+    { x: 14, y: 9, r: 2 },
+    { x: 24, y: 27, r: 2.2 },      // filamento
+  ],
+  // Gráfico crescente: seis pontos formam a série e seis desenham os eixos.
+  // A subida irregular evita parecer apenas um raio ou uma seta.
+  chart: [
+    { x: 7, y: 34, r: 2.5 },       // início da série (protagonista)
+    { x: 14, y: 29, r: 1.8 },
+    { x: 21, y: 32, r: 2.1 },
+    { x: 29, y: 21, r: 2.1 },
+    { x: 36, y: 24, r: 1.8 },
+    { x: 43, y: 10, r: 2.6 },      // pico
+    { x: 7, y: 10, r: 1.5 },
+    { x: 7, y: 22, r: 1.5 },
+    { x: 7, y: 42, r: 2 },         // origem dos eixos
+    { x: 20, y: 42, r: 1.5 },
+    { x: 32, y: 42, r: 1.5 },
+    { x: 43, y: 42, r: 2 },
+  ],
 }
 
 // Linhas conectando dots — só existem pra formas onde uma linha reforça a leitura
@@ -159,6 +191,13 @@ const SHAPE_LINES: ShapeLine[] = [
   { shape: 'note', points: [[17.5, 37], [17.5, 12], [38.5, 7], [38.5, 30]] },
   { shape: 'note', path: 'M8.5,37 A4.5,4.5 0 1 0 17.5,37 A4.5,4.5 0 1 0 8.5,37 Z' },
   { shape: 'note', path: 'M29.5,30 A4.5,4.5 0 1 0 38.5,30 A4.5,4.5 0 1 0 29.5,30 Z' },
+  // bulb — bojo, pescoço/base e filamento em Y.
+  { shape: 'bulb', path: 'M24,5 C15,5 9,10.5 9,18 C9,24 12.5,28 19,34 L19,40 L29,40 L29,34 C35.5,28 39,24 39,18 C39,10.5 33,5 24,5 Z' },
+  { shape: 'bulb', points: [[18.5,20], [24,27], [29.5,20]] },
+  { shape: 'bulb', points: [[19,36], [29,36]] },
+  // chart — eixos fixos e série ascendente.
+  { shape: 'chart', points: [[7,10], [7,42], [43,42]] },
+  { shape: 'chart', points: [[7,34], [14,29], [21,32], [29,21], [36,24], [43,10]] },
 ]
 
 const SPRING = 'cubic-bezier(0.16, 1, 0.3, 1)'
