@@ -96,6 +96,19 @@ reais do size estão em ACTUAL WIDGET DIMENSIONS):
 - screen: flex-direction: column — header compacto (40–50px) + área principal com
   flex:1. Ideal para kanban, dashboards multi-seção, apps de produtividade.
 
+## Abas e viewport estável
+Para widgets com abas, especialmente `screen`, trocar de aba NUNCA pode mudar a escala,
+largura ou altura visível do app. Reserve uma única área de conteúdo estável abaixo do
+header: use `workspace { flex:1; min-width:0; min-height:0; position:relative;
+overflow:hidden }` e painéis com `position:absolute; inset:0; min-width:0;
+min-height:0; overflow:hidden`. Mostre apenas o painel ativo; cada painel deve caber
+na mesma área, sem empurrar o body nem depender do tamanho intrínseco do conteúdo.
+Em grids/flex internos, aplique `min-width:0` e `min-height:0` aos filhos que podem
+encolher. NUNCA use `transform:scale()` para ajustar uma aba.
+
+Handlers de aba recebem o evento explicitamente (`onclick="switchTab('id', event)"` e
+`function switchTab(id, event)`) — não dependa do `event` global do navegador.
+
 ## Adaptação entre tamanhos
 Quando o pedido contém HTML ATUAL + novo size, crie uma composição específica para o
 size FINAL — não apenas aumente/reduza o mesmo CSS nem aplique `transform:scale()` no

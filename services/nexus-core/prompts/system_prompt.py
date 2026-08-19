@@ -49,7 +49,9 @@ from .core_rules import CORE_RULES
 # preservam a intenção original e executam remoção + criação + posicionamento juntas.
 # 3.9.0 = resize semântico de HTML gera para o tamanho final; reduções recompõem o
 # conteúdo e variantes por size preservam a versão anterior, estado e configuração.
-PROMPT_VERSION = "3.9.0"
+# 3.9.1 = apps HTML com abas preservam viewport estável; evita auto-fit variável entre
+# painéis de um widget screen.
+PROMPT_VERSION = "3.9.1"
 
 
 # ---------------------------------------------------------------------------

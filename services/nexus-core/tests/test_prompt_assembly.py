@@ -160,7 +160,7 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.9.0"
+        assert PROMPT_VERSION == "3.9.1"
 
     def test_confirmacao_de_remocao_nao_abandona_criacao_fullscreen(self):
         p, _ = build_full_prompt(None, None, "sim, remova")
@@ -224,3 +224,9 @@ class TestHtmlGenerationPrompt:
         assert "Adaptação entre tamanhos" in p
         assert "não apenas aumente/reduza o mesmo CSS" in p
         assert "Variantes de tamanho compartilham" in p
+
+    def test_gerador_exige_viewport_estavel_para_abas(self):
+        p = build_html_generation_prompt(None, None, brief="crie um devtools com abas")
+        assert "Abas e viewport estável" in p
+        assert "trocar de aba NUNCA pode mudar a escala" in p
+        assert "não dependa do `event` global" in p

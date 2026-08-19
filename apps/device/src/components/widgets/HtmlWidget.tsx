@@ -40,14 +40,16 @@ const CSS_VARS = `
  *    overflow ACIMA do topo quando o body está centralizado (align-items:center).
  *  - Se couber (scale==1): devolve o body ao original — preserva designs que
  *    preenchem a altura via flex:1 / justify-content (não regride o que já estava ok).
- *  - MutationObserver re-mede em conteúdo dinâmico (relógio, contador, lista); não
- *    observa atributos para não reentrar com o nosso próprio transform.
+ *  - Widgets comuns re-medem conteúdo dinâmico (relógio, contador, lista). Em
+ *    widgets screen, a escala é estabilizada após o carregamento para que abas não
+ *    alterem visualmente o viewport inteiro.
  */
-function autofitScript(w: number, h: number): string {
+function autofitScript(w: number, h: number, stabilizeViewport: boolean): string {
   return `<script>
 (function () {
   var W = ${w}, H = ${h};
   var de = document.documentElement, b = document.body, B = b.style, raf = 0;
+  var stableViewport = ${stabilizeViewport ? 'true' : 'false'}, viewportLocked = false;
   var ORIG = { h: B.height, ov: B.overflow };
 
   try {
@@ -69,6 +71,7 @@ function autofitScript(w: number, h: number): string {
 
   function fit() {
     raf = 0;
+    if (viewportLocked) return;
     try {
       expandScrollers();
       B.transform = 'none';
@@ -87,12 +90,18 @@ function autofitScript(w: number, h: number): string {
     } catch (e) {}
   }
 
-  function schedule() { if (!raf) raf = requestAnimationFrame(fit); }
+  function schedule() { if (!viewportLocked && !raf) raf = requestAnimationFrame(fit); }
   schedule();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
   window.addEventListener('load', schedule);
-  setTimeout(schedule, 150); setTimeout(schedule, 500);
-  try { new MutationObserver(schedule).observe(b, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+  setTimeout(schedule, 150);
+  setTimeout(function () {
+    fit();
+    if (stableViewport) viewportLocked = true;
+  }, 500);
+  if (!stableViewport) {
+    try { new MutationObserver(schedule).observe(b, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+  }
 })();
 </script>`
 }
@@ -132,7 +141,7 @@ function buildSrcDoc(html: string, w: number, h: number, themeCss: string): stri
     }
   </style>
 </head>
-<body>${html}${autofitScript(w, h)}</body>
+<body>${html}${autofitScript(w, h, h === SIZE_HEIGHT.screen)}</body>
 </html>`
 }
 
