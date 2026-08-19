@@ -526,6 +526,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     clearSession()
   }
 
+  const clearOperationLog = () => {
+    setOperationLog([])
+  }
+
   return {
     chatHistory,
     promptInput,
@@ -539,8 +543,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     handleSend,
     handleStop,
     clearChatHistory,
+    clearOperationLog,
     settlePendingAction,
     addMessage,
     addOperation,
+    operationLog,
   }
 }

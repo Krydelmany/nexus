@@ -31,6 +31,8 @@ export function useDesktopController() {
     handleSend,
     handleStop,
     clearChatHistory,
+    clearOperationLog,
+    operationLog,
     settlePendingAction,
     addMessage,
     addOperation,
@@ -227,6 +229,8 @@ export function useDesktopController() {
     thinkingStep,
     streamingContent,
     streamingMessageId,
+    operationLog,
     userProfile,
+    clearOperationLog,
   }
 }
