@@ -17,7 +17,8 @@ Escolha o documento de acordo com a dúvida:
 | Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Segurança, sandbox, autenticação e Tier 1/Tier 2 | [`SECURITY_TIERS.md`](SECURITY_TIERS.md) |
 | Internals profundos do `ai_dynamic` | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) |
-| Escopo/direção congelada da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
+| Escopo/direção da tese em revisão | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
+| Evidência e vereditos atuais da issue #29 | [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md) |
 | Estado das issues e divergências tracker × código | [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) |
 | Estratégia de apresentação/defesa | [`guia-tcc-2026.md`](guia-tcc-2026.md) |
 | Avaliação e rotas estratégicas | [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) |
@@ -42,7 +43,8 @@ Escolha o documento de acordo com a dúvida:
 | Documento | Papel |
 |---|---|
 | [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) | Estado funcional e visão geral do sistema |
-| [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) | Escopo/direção da tese |
+| [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) | Histórico do escopo e direção em revisão |
+| [`research/sms/`](research/sms/) | Protocolo, corpus e limites das alegações acadêmicas da #29 |
 | [`AVALIACAO_E_ROTAS.md`](AVALIACAO_E_ROTAS.md) | Avaliação e decisões estratégicas |
 | [`guia-tcc-2026.md`](guia-tcc-2026.md) | Material estratégico de defesa |
 | [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) | Snapshot/documentação do tracker |

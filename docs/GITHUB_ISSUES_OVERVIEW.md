@@ -1,5 +1,10 @@
 # Nexus — Visão Geral das GitHub Issues
 
+> **Snapshot histórico:** este arquivo retrata o tracker em 2026-06-14 e não inclui a
+> sequência #23–#32 que reposiciona o TCC para Nexus Guard. Para decisões atuais da #29,
+> consultar [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md) e o
+> GitHub. Não usar os totais abaixo como estado atual.
+
 > Contexto para geração de slides. Repositório: **Krydelmany/nexus** — TCC Engenharia da Computação 2026.
 > **Fonte:** regenerado de `gh issue list --state all` em **2026-06-14** (estado real do tracker).
 > **Total:** 19 issues · 9 fechadas (✅) · 10 abertas (🔵) · 3 milestones.

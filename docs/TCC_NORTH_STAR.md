@@ -1,8 +1,18 @@
-# Nexus — North Star do TCC (escopo congelado)
+# Nexus — North Star histórico do TCC (em revisão)
 
-> **Filtro único.** Antes de construir, testar ou consertar QUALQUER coisa, pergunte:
+> **Status em 2026-08-20:** este escopo deixou de estar congelado. A segunda onda do
+> mapeamento da issue #29 encontrou sobreposição direta com AEROS, ECM Contracts,
+> Governed Capability Evolution, ContractHIL-HLS e trabalhos de UI adaptativa. As
+> alegações de “novo” e “ninguém junta” abaixo não devem ser usadas na monografia ou na
+> defesa. O documento preserva a direção de produto de julho; a reformulação acadêmica
+> provisória e seus limites estão em
+> [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md).
+
+> **Filtro histórico de produto.** Antes de construir, testar ou consertar algo ligado ao
+> cockpit, pergunte:
 > *"Isso serve à frase da tese E ao domínio primário (ou a um dos eixos de contraste)?"*
-> Se não → **corta**. Este documento vence qualquer ideia nova que apareça no meio do caminho.
+> Se não → **corta**. Para decisões acadêmicas e para as issues #23–#32, o parecer da
+> segunda onda prevalece até a orientação congelar um novo North Star.
 >
 > **Histórico:** reescrito em 2026-07-06, substituindo o par de domínios Educação+Acessibilidade
 > pelo enquadramento de plataforma + cockpit, com base na reavaliação honesta em
@@ -20,13 +30,17 @@
 > e pelo **perfil do usuário**, com a adaptação por perfil demonstrada como generalizável
 > através de personas de contraste (incluindo acessibilidade).*
 
-Defensável, falsificável, escopada e nova.
+Esta continua sendo uma descrição válida do produto demonstrável, mas **não está
+confirmada como contribuição acadêmica nova**.
 
 ## 2. Posicionamento (onde isso se encaixa na literatura)
 
 Campo: **Generative UI / Generative Interfaces for LLMs** (área ativa 2025-2026).
-**Diferencial vs estado da arte:** a maioria dos trabalhos (Google GenUI, GenerativeGUI, etc.)
-gera markup/HTML cru OU roda em chat na nuvem. O Nexus combina 4 coisas que ninguém junta:
+**Posicionamento histórico, refutado como alegação de ineditismo:** a formulação de julho
+comparava o Nexus a trabalhos que geravam markup/HTML cru ou rodavam em chat na nuvem e
+tratava a combinação abaixo como nova. A busca atual encontrou antecedentes para cada
+eixo e vizinhos que cobrem grande parte da combinação:
+
 1. componentes **nativos** validados (server-driven, não "LLM pinta pixels");
 2. em **hardware IoT físico** (Pi), não browser na nuvem;
 3. com **adaptação por perfil** de usuário (tema determinístico + conteúdo);

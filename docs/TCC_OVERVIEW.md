@@ -2,6 +2,11 @@
 
 > Documento de referência para a dupla. Atualizado junto com o código.  
 > Para detalhes técnicos de implementação, ver `CLAUDE.md` na raiz do repositório.
+>
+> **Nota acadêmica — 2026-08-20:** a descrição funcional abaixo continua útil, mas o
+> posicionamento de novidade está em revisão. Não usar as frases de exclusividade deste
+> documento sem consultar o
+> [parecer da segunda onda da issue #29](research/sms/wave-2-assessment.md).
 
 ---
 
@@ -29,7 +34,10 @@ O Nexus inverte essa lógica:
 | Hardware dedicado sem processamento próprio | Raspberry Pi com lógica local |
 | Widgets visuais fixos | Widgets HTML gerados pelo próprio LLM |
 
-O diferencial acadêmico é a **combinação**: LLM + hardware real + adaptação de usuário — nenhum produto comercial faz as três coisas juntas.
+Como demonstração de produto, a combinação de LLM, hardware real e adaptação de usuário
+continua coerente. Ela **não deve ser apresentada como diferencial acadêmico por mera
+combinação**: a literatura atual já contém antecedentes diretos para UI generativa
+estruturada, adaptação por perfil e software gerado/validado em hardware físico.
 
 ---
 

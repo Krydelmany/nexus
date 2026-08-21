@@ -3,6 +3,10 @@
 > Documento-bússola. Não é escopo congelado — é um retrato honesto do que está bom, do
 > que está ruim, e do leque de possibilidades, pra decidir foco e próximos passos.
 > Atualizado: 2026-07-04.
+>
+> **Aviso de 2026-08-20:** este retrato antecede as issues #23–#32 e a segunda onda de
+> pesquisa da #29. Use-o para histórico de produto/UX, não como fonte de alegações de
+> novidade. Ver [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md).
 
 ---
 
@@ -14,9 +18,10 @@ real e por linguagem natural, **componentes nativos validados** (não HTML cru) 
 físico (Raspberry Pi), com **adaptação por perfil de usuário**. Essa é a contribuição — e
 ela é domínio-agnóstica. O domínio é só o **palco** onde se prova o motor.
 
-**Onde ele brilha:** como **painel de mesa reconfigurável** — você fala e um painel
-funcional aparece, com controles que realmente agem (mídia, deck de comandos, abrir apps,
-monitores ao vivo). Ninguém entrega isso combinando *nativo + hardware + linguagem natural*.
+**Onde ele brilha como produto:** como **painel de mesa reconfigurável** — você fala e um
+painel funcional aparece, com controles que realmente agem (mídia, deck de comandos,
+abrir apps, monitores ao vivo). A combinação continua boa para demonstração, sem alegação
+de exclusividade acadêmica.
 
 **Onde ele NÃO brilha:** acessibilidade para baixa-visão e educação infantil, os dois
 domínios em que estávamos mirando. Numa tela de 800×480, fonte gigante cabe pouco
@@ -26,8 +31,8 @@ inválidos — é que o hardware não os favorece e a avaliação deles é cara.
 **Recomendação central:** reposicionar o foco para o **cockpit** (painel do trabalhador do
 conhecimento/dev) como pista primária, e transformar **acessibilidade em EIXO de
 adaptação** (uma persona de contraste), não no tema da tese. Assim o palco vira o forte do
-hardware, quase tudo que já existe é reaproveitado, e a parte genuinamente nova (adaptação
-por perfil) continua sendo a estrela.
+hardware, quase tudo que já existe é reaproveitado, e a adaptação por perfil continua
+sendo uma parte demonstrável — sem ser tratada como inédita.
 
 ---
 
