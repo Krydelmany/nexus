@@ -71,7 +71,7 @@ export function MetricsHelpDialog({ open, onClose, returnFocusRef }: MetricsHelp
     '--metrics-border-strong': T.borderV,
     '--metrics-text': T.t1,
     '--metrics-muted': T.t2,
-    '--metrics-subdued': T.t3,
+    '--metrics-subdued': T.t2,
     '--metrics-info': T.cyan,
     '--metrics-sans': T.sans,
     '--metrics-mono': T.mono,

@@ -22,6 +22,12 @@ const UserProfileModal = lazy(() => import('./components/profile/UserProfileModa
 const SettingsPanel = lazy(() => import('./components/settings/SettingsPanel').then(module => ({
   default: module.SettingsPanel,
 })))
+const SupportPanel = lazy(() => import('./components/support/SupportPanel').then(module => ({
+  default: module.SupportPanel,
+})))
+const LogsPanel = lazy(() => import('./components/activity/LogsPanel').then(module => ({
+  default: module.LogsPanel,
+})))
 
 function PageLoading() {
   const { T } = useTheme()
@@ -97,11 +103,13 @@ function ThemedApp() {
     clearAllWidgets,
     approveAction,
     clearChatHistory,
+    clearOperationLog,
     handleRegenerate,
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
     streamingMessageId,
+    operationLog,
     userProfile,
   } = useDesktopController()
 
@@ -208,6 +216,10 @@ function ThemedApp() {
                 showPreviewGrid={showPreviewGrid}
                 onShowPreviewGridChange={setShowPreviewGrid}
               />
+            ) : activePage === 'support' ? (
+              <SupportPanel connected={connected} />
+            ) : activePage === 'logs' ? (
+              <LogsPanel entries={operationLog} onClear={clearOperationLog} />
             ) : (
               <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
                 <WidgetGallery

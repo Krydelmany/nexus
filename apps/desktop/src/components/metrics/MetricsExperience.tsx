@@ -29,8 +29,10 @@ function themeVariables(T: ReturnType<typeof useTheme>['T']): CSSProperties {
     '--metrics-border-strong': T.borderV,
     '--metrics-text': T.t1,
     '--metrics-muted': T.t2,
-    '--metrics-subdued': T.t3,
-    '--metrics-faint': T.t4,
+    // Textos de apoio em métricas costumam conter dados importantes; t2 mantém
+    // uma hierarquia visual sem perder legibilidade nos temas claros e escuros.
+    '--metrics-subdued': T.t2,
+    '--metrics-faint': T.t3,
     '--metrics-info': T.cyan,
     '--metrics-success': T.green,
     '--metrics-warning': T.amber,

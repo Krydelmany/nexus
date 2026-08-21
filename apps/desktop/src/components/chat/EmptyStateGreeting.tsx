@@ -27,45 +27,45 @@ const PERIODS: Array<{ from: number; to: number } & Period> = [
   {
     from: 0, to: 6, label: 'MADRUGADA',
     phrases: name => [
-      { text: `É madrugada, ${name}.`, shape: 'nexus' },
-      { text: 'O painel não dorme.', shape: 'moon' },
-      { text: 'Silêncio bom pra focar.', shape: 'nexus' },
-      { text: 'Um widget sob medida?', shape: 'code' },
-      { text: 'Modo coruja ativado.', shape: 'nexus' },
-      { text: 'Descansar também é produtivo.', shape: 'moon' },
+      { text: `Boa madrugada, ${name}.`, shape: 'nexus' },
+      { text: 'Está tudo quieto por aqui.', shape: 'moon' },
+      { text: 'Quer deixar algo pronto para amanhã?', shape: 'nexus' },
+      { text: 'Posso montar um widget para você.', shape: 'bulb' },
+      { text: 'Vamos organizar o painel?', shape: 'nexus' },
+      { text: 'Quando quiser, eu estou por aqui.', shape: 'moon' },
     ],
   },
   {
     from: 6, to: 12, label: 'MANHÃ',
     phrases: name => [
       { text: `Bom dia, ${name}.`, shape: 'nexus' },
-      { text: 'Pronto pra começar?', shape: 'sun' },
-      { text: 'Seu painel, suas regras.', shape: 'nexus' },
-      { text: 'Clima, timers, música? só pedir.', shape: 'note' },
-      { text: 'O que montamos hoje?', shape: 'nexus' },
-      { text: 'Dia claro, painel afiado.', shape: 'sun' },
+      { text: 'Por onde você quer começar?', shape: 'sun' },
+      { text: 'Posso ajudar a organizar seu painel.', shape: 'nexus' },
+      { text: 'Clima, timer ou música? É só pedir.', shape: 'note' },
+      { text: 'O que você quer montar hoje?', shape: 'bulb' },
+      { text: 'Vamos preparar o dia?', shape: 'sun' },
     ],
   },
   {
     from: 12, to: 18, label: 'TARDE',
     phrases: name => [
       { text: `Boa tarde, ${name}.`, shape: 'nexus' },
-      { text: 'Sistemas a todo vapor.', shape: 'zap' },
-      { text: 'Tudo sob controle.', shape: 'nexus' },
-      { text: 'Falta um widget aí?', shape: 'code' },
-      { text: 'Que tal um pomodoro?', shape: 'nexus' },
-      { text: 'Energia até o fim do dia.', shape: 'zap' },
+      { text: 'Como está indo por aí?', shape: 'chart' },
+      { text: 'Quer ajustar alguma coisa no painel?', shape: 'nexus' },
+      { text: 'Se precisar, posso criar um widget novo.', shape: 'bulb' },
+      { text: 'Quer iniciar um pomodoro?', shape: 'nexus' },
+      { text: 'Vamos seguir com o que falta?', shape: 'chart' },
     ],
   },
   {
     from: 18, to: 24, label: 'NOITE',
     phrases: name => [
       { text: `Boa noite, ${name}.`, shape: 'nexus' },
-      { text: 'Fechando o dia com classe.', shape: 'moon' },
-      { text: 'O painel segue de guarda.', shape: 'nexus' },
-      { text: 'Uma música pra relaxar?', shape: 'note' },
-      { text: 'Luzes baixas, tudo no lugar.', shape: 'nexus' },
-      { text: 'Até amanhã?', shape: 'moon' },
+      { text: 'Vamos encerrar o dia com calma?', shape: 'moon' },
+      { text: 'Ainda dá tempo de organizar alguma coisa.', shape: 'nexus' },
+      { text: 'Quer colocar uma música para tocar?', shape: 'note' },
+      { text: 'Posso deixar o painel pronto para amanhã.', shape: 'nexus' },
+      { text: 'Quando precisar, é só chamar.', shape: 'moon' },
     ],
   },
 ]
@@ -151,7 +151,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
 
   useEffect(() => {
     const mountTimer = setTimeout(() => setMounted(true), 50)
-    const interval = setInterval(() => setPhraseIdx(i => i + 1), 7000)
+    const interval = setInterval(() => setPhraseIdx(i => i + 1), 11_000)
     return () => {
       clearTimeout(mountTimer)
       clearInterval(interval)
@@ -219,7 +219,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
             letterSpacing: '-0.02em',
             margin: 0,
             whiteSpace: 'nowrap',
-            animation: `msgInSpring 0.6s ${SPRING} both`,
+            animation: `msgInSpring 0.9s ${SPRING} both`,
           }}
         >
           {phrase.text}
@@ -250,7 +250,9 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
                 background: active
                   ? (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)')
                   : (isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)'),
-                border: `1px solid ${active ? `${T.cyan}40` : T.border}`,
+                // As categorias precisam continuar distinguíveis antes do hover.
+                // borderV mantém contraste suficiente em temas claros e escuros.
+                border: `1px solid ${active ? `${T.cyan}40` : T.borderV}`,
                 color: active ? T.t1 : T.t2,
                 fontFamily: T.sans,
                 fontSize: 'calc(12.5px * var(--ui-scale, 1))',
@@ -259,7 +261,7 @@ export function EmptyStateGreeting({ name, onSendPrompt }: Props) {
                 transition: `all 0.25s ${SPRING}`,
               }}
               onMouseEnter={e => { if (!active) { e.currentTarget.style.color = T.t1; e.currentTarget.style.borderColor = T.borderV } }}
-              onMouseLeave={e => { if (!active) { e.currentTarget.style.color = T.t2; e.currentTarget.style.borderColor = T.border } }}
+              onMouseLeave={e => { if (!active) { e.currentTarget.style.color = T.t2; e.currentTarget.style.borderColor = T.borderV } }}
             >
               <span style={{ display: 'flex', color: active ? T.cyan : 'inherit', transition: 'color 0.25s' }}>
                 {CATEGORY_ICONS[cat.key]}

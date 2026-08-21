@@ -71,7 +71,13 @@ export function NexusLogo({ size = 18, color, thinking = false }: NexusLogoProps
               }}
             />
             {thinking && (
-              <circle r="0.8" fill={c} style={{ animation: `logoParticle 1.2s ease-in-out ${DELAYS[i]}s infinite` }}>
+              <circle
+                r="0.8"
+                fill={c}
+                // Enquanto aguarda o delay, a partícula não pode ficar na
+                // coordenada padrão do SVG (0,0), fora da constelação.
+                style={{ opacity: 0, animation: `logoParticle 1.2s ease-in-out ${DELAYS[i]}s infinite` }}
+              >
                 <animateMotion
                   dur="1.2s"
                   begin={`${DELAYS[i]}s`}

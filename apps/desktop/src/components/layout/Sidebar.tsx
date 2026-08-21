@@ -156,18 +156,6 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
           {item.id}
         </span>
       )}
-      {isActive && (
-        <div style={{
-          position: 'absolute',
-          right: -1,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          width: 2,
-          height: 14,
-          background: T.violet2,
-          borderRadius: 1,
-        }} />
-      )}
     </button>
   )
 }
@@ -287,12 +275,13 @@ export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: Sid
       }}>
         {/* Suporte + Logs */}
         {[
-          { label: 'Suporte', icon: <circle cx="12" cy="12" r="10" /> },
-          { label: 'Logs', icon: <><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></> },
-        ].map(({ label, icon }) => (
+          { label: 'Suporte', page: 'support' as const, icon: <circle cx="12" cy="12" r="10" /> },
+          { label: 'Logs', page: 'logs' as const, icon: <><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></> },
+        ].map(({ label, page, icon }) => (
           <button
             key={label}
             className="nav-btn tactile-btn"
+            onClick={() => setActive(page)}
             onMouseEnter={() => setFooterHovered(label)}
             onMouseLeave={() => setFooterHovered(null)}
             style={{
@@ -302,9 +291,9 @@ export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: Sid
               gap: 9,
               padding: '9px 10px',
               borderRadius: 8,
-              background: footerHovered === label ? T.s2 : 'transparent',
-              border: `1px solid ${footerHovered === label ? T.border : 'transparent'}`,
-              color: footerHovered === label ? T.t2 : T.t3,
+              background: active === page ? T.violetG : footerHovered === label ? T.s2 : 'transparent',
+              border: `1px solid ${active === page ? T.borderV : footerHovered === label ? T.border : 'transparent'}`,
+              color: active === page ? T.t1 : footerHovered === label ? T.t2 : T.t3,
               cursor: 'pointer',
               width: '100%',
               textAlign: 'left',
