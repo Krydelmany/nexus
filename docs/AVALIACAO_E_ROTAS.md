@@ -4,9 +4,10 @@
 > que está ruim, e do leque de possibilidades, pra decidir foco e próximos passos.
 > Atualizado: 2026-07-04.
 >
-> **Aviso de 2026-08-20:** este retrato antecede as issues #23–#32 e a segunda onda de
-> pesquisa da #29. Use-o para histórico de produto/UX, não como fonte de alegações de
-> novidade. Ver [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md).
+> **SUPERADO PARA DECISÕES DO TCC — 2026-08-21:** este retrato preserva a avaliação de
+> produto/UX de julho. Não usar sua frase de tese, contribuições, prioridades ou roadmap.
+> As fontes ativas são [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) e
+> [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md).
 
 ---
 

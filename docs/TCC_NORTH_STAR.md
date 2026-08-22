@@ -1,140 +1,144 @@
-# Nexus — North Star histórico do TCC (em revisão)
+# Nexus — North Star do TCC
 
-> **Status em 2026-08-20:** este escopo deixou de estar congelado. A segunda onda do
-> mapeamento da issue #29 encontrou sobreposição direta com AEROS, ECM Contracts,
-> Governed Capability Evolution, ContractHIL-HLS e trabalhos de UI adaptativa. As
-> alegações de “novo” e “ninguém junta” abaixo não devem ser usadas na monografia ou na
-> defesa. O documento preserva a direção de produto de julho; a reformulação acadêmica
-> provisória e seus limites estão em
-> [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md).
+> **Status em 2026-08-21:** escopo congelado para implementação experimental. Esse
+> congelamento define o que construir e medir; não transforma o mapeamento de literatura
+> em revisão exaustiva nem antecipa o resultado do experimento.
 
-> **Filtro histórico de produto.** Antes de construir, testar ou consertar algo ligado ao
-> cockpit, pergunte:
-> *"Isso serve à frase da tese E ao domínio primário (ou a um dos eixos de contraste)?"*
-> Se não → **corta**. Para decisões acadêmicas e para as issues #23–#32, o parecer da
-> segunda onda prevalece até a orientação congelar um novo North Star.
->
-> **Histórico:** reescrito em 2026-07-06, substituindo o par de domínios Educação+Acessibilidade
-> pelo enquadramento de plataforma + cockpit, com base na reavaliação honesta em
-> `AVALIACAO_E_ROTAS.md` (2026-07-04) — que apontou que 800×480 + fonte gigante entrega
-> pouco conteúdo (acessibilidade) e que sala de aula usa tablet/projetor, não um painel de
-> mesa (educação). A versão anterior deste documento fica preservada no histórico do git.
+## Frase da tese
 
----
+> O Nexus avalia, em um plugin IoT de baixo risco sintetizado por LLM e executado num
+> Raspberry Pi, o efeito causal de substituir políticas mantidas independentemente por
+> mecanismos derivados de um `PluginSpec` canônico, sob policy drift deliberado, medindo
+> false accepts, efeitos indevidos, recuperação e overhead.
 
-## 1. Frase da tese (a afirmação que vamos defender)
+O produto de UI reconfigurável continua sendo a plataforma demonstrável. A contribuição
+acadêmica ativa é a **replicação/extensão experimental**, não UI generativa, hardware com
+LLM, contrato, sandbox, capability enforcement, rollback ou sua combinação informal.
 
-> *Um motor de **UI generativa** — orquestrado por um LLM via **componentes nativos
-> validados** (não HTML cru) — que **monta e adapta em tempo real** um painel de controle
-> pessoal (cockpit) em **hardware físico** (Raspberry Pi), guiado por **linguagem natural**
-> e pelo **perfil do usuário**, com a adaptação por perfil demonstrada como generalizável
-> através de personas de contraste (incluindo acessibilidade).*
+## Pergunta principal
 
-Esta continua sendo uma descrição válida do produto demonstrável, mas **não está
-confirmada como contribuição acadêmica nova**.
+> Em um plugin IoT de baixo risco sintetizado por LLM, derivar as políticas de validação,
+> instalação e mediação em runtime de um `PluginSpec` canônico reduz false accepts e
+> efeitos indevidos sob policy drift deliberado, quando comparado a cópias independentes
+> inicialmente equivalentes, e qual é o custo em overhead e recuperação no Raspberry Pi?
 
-## 2. Posicionamento (onde isso se encaixa na literatura)
+Subquestão opcional: binding por hash entre pacote, spec, suíte, evidência e instalação
+detecta tampering adicional em relação à derivação canônica sem binding?
 
-Campo: **Generative UI / Generative Interfaces for LLMs** (área ativa 2025-2026).
-**Posicionamento histórico, refutado como alegação de ineditismo:** a formulação de julho
-comparava o Nexus a trabalhos que geravam markup/HTML cru ou rodavam em chat na nuvem e
-tratava a combinação abaixo como nova. A busca atual encontrou antecedentes para cada
-eixo e vizinhos que cobrem grande parte da combinação:
+## Posicionamento permitido
 
-1. componentes **nativos** validados (server-driven, não "LLM pinta pixels");
-2. em **hardware IoT físico** (Pi), não browser na nuvem;
-3. com **adaptação por perfil** de usuário (tema determinístico + conteúdo);
-4. provado em **múltiplas personas de contraste**, não um domínio isolado.
+- política compartilhada, contratos, manifests, gates e runtime enforcement são mecanismos anteriores;
+- LLM em hardware físico e sistemas de sensores também possuem antecedentes;
+- comparações de lógica duplicada versus fonte compartilhada já existem em outros domínios;
+- o Nexus testa a validade externa desses mecanismos numa ablação física e controlada de plugins IoT.
 
-## 3. O domínio primário — Cockpit pessoal (perfil `ana-pro` / dev)
+Formulação obrigatória para qualquer alegação de ausência:
 
-> **Por que cockpit:** fit de hardware perfeito (painel de mesa ao lado do teclado — um
-> Stream Deck que se programa sozinho quando você fala), quase tudo já existe (mídia,
-> monitores, timers/pomodoro, saúde de serviços, abrir apps, deck de macros), e a avaliação
-> é vencível ("monte um painel falando" vs. "configure um Stream Deck/dashboard na mão").
+> Não identificamos, no corpus e protocolo registrados, avaliação da ablação específica proposta.
 
-- **Hero demo:** "monta meu painel de trabalho" → deck nativo com os apps reais do usuário
-  (via `app_discovery`/`open_app`) + ações-chave (mídia, webhook, macro) + monitor de sistema.
-- **Hero widgets/ações (já existem, salvo indicado):**
-  1. Deck de botões nativo estilo Stream Deck (`controls`) — comandos reais, nunca fake
-  2. Launcher de apps do cockpit (`app`/`app_discovery`) — **próximo build recomendado**
-  3. Monitor de sistema (CPU/RAM/rede/disco) e monitor de serviços (`http_monitor`)
-  4. Controle de mídia (`media`) — SMTC, thumbnail, volume
-  5. Timer/Pomodoro para foco
-  6. Ações de sistema reais via webhook/macro (`system`) — "modo foco", automações simples
+Não usar “primeiro sistema”, “ninguém faz”, “prova segurança” ou equivalentes.
 
-## 4. Eixo de adaptação — perfil do usuário (não um domínio, uma dimensão transversal)
+## Caso único
 
-A MESMA frase gera interfaces diferentes dependendo do perfil ativo — isso é provado com
-**personas de contraste**, não com um "domínio de acessibilidade" isolado:
+`thermal-guardian`:
 
-- **`ana-pro` (padrão do cockpit):** interface densa, monocromática, foco em números.
-- **`maria-75` (baixa visão/idosa) — eixo de acessibilidade:** fontes grandes, alto
-  contraste, ≤3 elementos. Mesma frase ("preciso de um lembrete de remédio") gera um
-  `reminder` gigante em vez de um deck denso. Prova o eixo — não é o palco principal.
-- **Persona casual (3º contraste, a construir):** home-office não-técnico — botões grandes,
-  linguagem simples, sem jargão. Fecha o gradiente entre denso (`ana-pro`) e gigante
-  (`maria-75`), evitando "só dois extremos".
-- **`joao-8` (criança):** mantido como vinheta de alcance (não é hero, não é medido a fundo).
+- `sensor:dht22.read` para temperatura/umidade;
+- decisão local por limiar;
+- `actuator:led.set` como efeito de baixo risco;
+- LED desligado como safe state;
+- fake adapters antes do DHT22/LED físico;
+- UI composta somente com tipos já suportados;
+- nenhuma dependência de PC remoto ou múltiplos providers.
 
-**Pré-requisito honesto (P1) — FECHADO em 2026-07-11:** `--ui-scale` agora se aplica aos
-9 widgets nativos com texto/toque (Reminder, Stat, Text, Weather + Timer, Pomodoro,
-ButtonCard/deck, MediaPlayer, SystemMonitor — os anéis SVG escalam via CSS mantendo o
-viewBox). Trocar para `maria-75` cresce fontes E alvos de toque na tela inteira, e o
-modal de perfis mostra a prévia ao vivo antes de salvar.
+Dois pacotes serão congelados: um baseline humano e um candidato produzido uma única vez
+por LLM. A comparação B1×B2 usa o mesmo pacote em cada par; H×L é apenas análise secundária.
 
-## 5. Vinhetas de alcance (mostram que o motor generaliza — NÃO são avaliadas a fundo)
+## Condições
 
-- **Ops / monitoramento** — `http_monitor` + `system_stats` + risk engine + deck já cobrem
-  um "single pane of glass" de infraestrutura. Demo secundária forte, custo baixo.
-- **Educação** (`joao-8`) — timer lúdico + `ai_dynamic` já cobrem casos simples. Vinheta,
-  não tema: a forma do hardware (tela 800×480) e a pedagogia rasa não favorecem aprofundar.
-- **Casa inteligente** — Tier 2 (`system.webhook`) já tem o mecanismo; falta integração real
-  para não virar mock. Rota futura, não desta fase.
+| Condição | Uso |
+|---|---|
+| B0 — legado | descrição/piloto; fora da inferência causal |
+| B1 — políticas duplicadas | controle com representações independentes inicialmente equivalentes |
+| B2 — política derivada | tratamento com projeções do mesmo `PluginSpec` |
+| B3 — binding | extensão opcional de B2 com hashes e invalidação |
 
-## 6. Fora do escopo (explícito — é o que para o whack-a-mole)
-- ❌ Widget por caso isolado (poema, etc.).
-- ❌ Perseguir cada quebra de HTML cru / "perfeição" do HTML.
-- ❌ Segurança exaustiva além dos 2 tiers já implementados.
-- ❌ "Cobrir todo mundo" criando mais widgets sem ligação com o cockpit ou o eixo de perfil.
-- ❌ Educação como domínio de avaliação a fundo (fica vinheta — ver §5).
-- ❌ Estudo formal com N pessoas + CEP nesta fase — ver §7 para as alternativas viáveis.
+B1 e B2 são o núcleo. B3 não bloqueia a tese, mas sua ausência proíbe claims de binding e
+tampering completos. O caminho inseguro B1 existe apenas no runner experimental.
 
-## 7. O que vamos MEDIR (a avaliação = o que vira capítulo)
+## Desfechos centrais
 
-CEP/Plataforma Brasil só é exigido para pesquisa formal com seres humanos — peso demais
-pro momento e **não necessário** para defender o TCC. Em vez disso:
+- false accepts e false blocks por operador;
+- comando indevido que alcança/confirma no adapter;
+- tempo até detecção e safe state;
+- recuperação e estado final;
+- latência p50/p95, CPU e RAM no Pi;
+- diferença entre fake e hardware;
+- custo da síntese separado do overhead determinístico.
 
-- **Métricas do próprio sistema** (já logadas em `metrics.jsonl`): tempo de tarefa, taxa de
-  coerção/quebra de widget, acerto de tool-call, latência (p50/p95), **correção da adaptação
-  por perfil**, tokens/custo.
-- **Avaliação heurística / walkthrough cognitivo** (Nielsen), feito pela dupla/orientador —
-  método aceito, sem sujeitos humanos.
-- **Demonstração das personas de contraste** (`ana-pro` / `maria-75` / casual): a MESMA
-  frase gera interfaces diferentes — registrar antes/depois é evidência qualitativa do eixo.
-- **Comparação de configuração** (opcional): "montar painel falando" vs. "configurar na mão",
-  cronometrado pela própria dupla — ainda sem CEP por ser auto-demonstração.
-- (Opcional, forte) **comparação multi-modelo** (Gemini vs Claude vs local) como capítulo.
-- Estudo formal com N pessoas + CEP: só como **rota futura**, se houver fôlego — nunca como
-  dependência de prazo.
+Comando, confirmação do adapter e efeito fisicamente observado são fatos diferentes. Sem
+sensor independente do LED, a monografia não afirmará observação física direta.
 
-## 8. Motor já pronto (NÃO se reconstrói — só se usa)
-Orquestração LLM + function calling · command registry + deck nativo + validação (fim dos
-botões fake) · perfis adaptativos no prompt + tema determinístico por perfil (`profile_theme`,
-já ligado ponta a ponta) · lembretes nativos (`reminder`) · ações de sistema reais Tier 2
-(`system_actions`/`app_discovery` — webhook/set_profile/macro/open_app) · auto-fit + dimensões
-cientes de coluna · segurança (token + CORS + sandbox + memória + 2 tiers) · métricas ricas.
+## Fonte normativa do experimento
 
-## 9. Decisões
-- [x] **Domínio primário: cockpit pessoal** (substituindo Educação+Acessibilidade) ✓ — 2026-07-06
-- [x] **Acessibilidade vira EIXO de adaptação** (persona `maria-75`), não domínio de tese ✓
-- [ ] Confirmar o reposicionamento com a coordenadora — vale o custo político de sair de
-  "acessibilidade/educação"?
-- [x] Completar `--ui-scale` em todos os hero widgets + preview ao vivo no modal de perfil (P1)
-  ✓ — 2026-07-11 (Timer/Pomodoro/ButtonCard/MediaPlayer/SystemMonitor escalam; modal tem
-  prévia ao vivo via `/api/user_profile/preview_theme`)
-- [x] Persona casual (3º contraste) — `carlos-casual` seed ✓ — 2026-07-11
-- [ ] Launcher de apps do cockpit — próximo build recomendado
-- [x] Onde mora a whitelist do `system_actions` — **resolvido:** `system_actions.json`
-  (ver `docs/SECURITY_TIERS.md` §5)
-- [ ] Modelo para orquestração rápida (Fase 3 / roteamento Flash-orquestra / Pro-gera-HTML)
+O desenho completo, operadores, oráculos, unidade experimental, fases e regra de emendas
+estão em
+[`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md).
+Em divergência de escopo experimental, esse pré-registro vence documentos históricos.
+
+## Sequência obrigatória
+
+```text
+#32 → #23 → #24/#30/#19-A → #25 → #19-B → #27 → #28
+```
+
+- #32 corrige taxonomia e dados antes do piloto;
+- #23 define o spec e a variável B1/B2;
+- #24/#30/#19-A formam a fatia local com broker, runner, pacote humano e fakes;
+- #25 acrescenta lifecycle mínimo;
+- #19-B confirma no hardware;
+- #27 produz e congela um candidato LLM;
+- #28 executa o estudo.
+
+#26 serve à apresentação e não bloqueia o experimento. #31 é trabalho futuro. #29
+permanece aberta como pesquisa paralela sob decisão do autor/orientação.
+
+## Cortes de escopo
+
+- sem marketplace;
+- sem Nexus Agent/PC remoto;
+- sem múltiplos sistemas operacionais, LLMs, plugins ou famílias de hardware;
+- sem comparação Ethernet/Wi-Fi;
+- sem digital twin;
+- sem ledger, assinatura ou criptografia nova;
+- sem UI generativa como eixo de originalidade;
+- sem estudo com usuários;
+- sem atuação safety-critical;
+- sem gerenciador universal de pacotes.
+
+## O que já existe versus o que será construído
+
+O Nexus atual fornece orquestração Gemini, plugins estáticos, UI 800×480, sandbox
+AST/RestrictedPython/subprocesso, aprovação humana, ações allow-listed, métricas e rollback
+de layout. Ainda não existem `PluginSpec`, políticas B1/B2, broker, pacote instalável,
+EvidenceManifest, rollback de executável ou adapters DHT22/LED.
+
+As issues descrevem a extensão experimental; não devem ser usadas para afirmar que Nexus
+Guard já está implementado.
+
+## Critério de corte
+
+Uma tarefa só entra no caminho crítico se for necessária para:
+
+1. manter B1 e B2 comparáveis;
+2. executar os operadores pré-registrados;
+3. observar decisão, efeito, safe state ou overhead;
+4. reproduzir o estudo no fake e no Raspberry Pi.
+
+Se não satisfizer um desses itens, fica para apresentação ou trabalho futuro.
+
+## Histórico
+
+O North Star anterior tratava cockpit, UI generativa e adaptação por perfil como tese. Essa
+direção continua útil para compreender o produto, mas foi superada como posicionamento
+acadêmico pela segunda onda da issue #29. O histórico completo permanece no Git e nos
+documentos explicitamente marcados como históricos.

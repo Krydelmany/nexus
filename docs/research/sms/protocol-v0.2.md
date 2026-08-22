@@ -1,5 +1,10 @@
 # Protocolo v0.2 — síntese e garantia de plugins IoT por LLM
 
+> **Superado para interpretação metodológica pelo
+> [`protocol-v0.3.md`](protocol-v0.3.md).** Este arquivo preserva o protocolo usado na
+> segunda onda de 2026-08-20. Ele não deve ser citado como protocolo final nem como prova
+> de que foi executado um SMS/RSL exaustivo.
+
 **Versão:** `v0.2-draft`
 **Última busca:** 2026-08-20
 **Revisor primário:** 1

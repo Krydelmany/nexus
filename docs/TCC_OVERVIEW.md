@@ -3,10 +3,11 @@
 > Documento de referência para a dupla. Atualizado junto com o código.  
 > Para detalhes técnicos de implementação, ver `CLAUDE.md` na raiz do repositório.
 >
-> **Nota acadêmica — 2026-08-20:** a descrição funcional abaixo continua útil, mas o
-> posicionamento de novidade está em revisão. Não usar as frases de exclusividade deste
-> documento sem consultar o
-> [parecer da segunda onda da issue #29](research/sms/wave-2-assessment.md).
+> **Nota acadêmica — 2026-08-21:** a descrição funcional abaixo continua útil para o
+> produto, mas a novidade ampla de UI generativa + Pi + perfil foi refutada. O escopo
+> acadêmico ativo é a avaliação causal de policy drift definida no
+> [North Star](TCC_NORTH_STAR.md) e no
+> [pré-registro](experiments/policy-drift-preregistration.md).
 
 ---
 
@@ -38,6 +39,23 @@ Como demonstração de produto, a combinação de LLM, hardware real e adaptaç�
 continua coerente. Ela **não deve ser apresentada como diferencial acadêmico por mera
 combinação**: a literatura atual já contém antecedentes diretos para UI generativa
 estruturada, adaptação por perfil e software gerado/validado em hardware físico.
+
+## Escopo acadêmico ativo
+
+O TCC passa a estudar um mecanismo específico, ainda não implementado no sistema atual:
+
+> comparar políticas duplicadas entre predeploy/runtime com políticas derivadas de um
+> `PluginSpec` canônico, sob drift deliberado, num `thermal-guardian` com DHT22 e LED no
+> Raspberry Pi.
+
+O núcleo causal é B1×B2. Binding por hash (B3) é extensão opcional; o fluxo legado B0 é
+apenas descritivo. Haverá um pacote humano e um pacote produzido uma vez por LLM, ambos
+congelados. Marketplace, PC Agent, múltiplos plugins, múltiplos LLMs e UI generativa como
+claim ficam fora do caminho crítico.
+
+O produto abaixo descreve o que já existe. `PluginSpec`, broker, pacote instalável,
+EvidenceManifest, rollback de executável e adapters DHT22/LED pertencem à extensão futura
+das issues #23–#30 e não devem ser apresentados como implementados.
 
 ---
 
@@ -144,7 +162,7 @@ A resposta do LLM pode ser recebida em stream incremental via Server-Sent Events
 
 ---
 
-## Áreas de Aplicação (validadas com a professora)
+## Áreas de aplicação do produto (não são a contribuição acadêmica ativa)
 
 O projeto tem capacidade de demonstrar valor em contextos muito diferentes. Para a defesa, a ideia é mostrar **duas ou três áreas totalmente distintas** para evidenciar o poder do sistema de adaptação.
 

@@ -1,5 +1,11 @@
 # Nexus — Guia Estratégico TCC 2026
 
+> **DOCUMENTO HISTÓRICO SUPERADO — 2026-08-21:** este guia reflete a estratégia de abril
+> e contém claims e roteiro incompatíveis com a segunda onda da issue #29. Não usar suas
+> contribuições, fala de defesa ou plano de avaliação. Consultar
+> [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) e
+> [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md).
+
 > **Defesa:** 2026 (a definir) · **Entrega do relatório:** a definir  
 > **Formato:** Relatório Técnico  
 > **Este documento:** síntese estratégica da conversa de orientação de abril/2026.  
