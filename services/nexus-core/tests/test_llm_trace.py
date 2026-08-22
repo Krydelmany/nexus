@@ -117,6 +117,36 @@ def test_format_trace_timing_and_tokens():
     assert "out=120tok" in output
 
 
+def test_format_trace_separates_html_generation_timing():
+    import llm_trace
+    kwargs = _sample_trace_kwargs(None)
+    kwargs['t_generation_ms'] = 730
+    kwargs['t_total_ms'] = 2110
+    kwargs['generation_models'] = ['gemini-html']
+    lines = llm_trace._format_trace(req_num=1, **kwargs)
+    output = "\n".join(lines)
+    assert 't_gen=730ms' in output
+    assert 'html_models=gemini-html' in output
+    assert 't_total=2110ms' in output
+
+
+def test_format_trace_reports_fallback_transition():
+    import llm_trace
+    kwargs = _sample_trace_kwargs(None)
+    kwargs.update({
+        'initial_model': 'gemini-primary',
+        'model': 'gemini-fallback',
+        'fallback_used': True,
+        'retry_count': 1,
+    })
+    lines = llm_trace._format_trace(req_num=1, **kwargs)
+    output = "\n".join(lines)
+    assert 'model=gemini-fallback' in output
+    assert 'initial_model=gemini-primary' in output
+    assert 'fallback=true' in output
+    assert 'retries=1' in output
+
+
 def test_write_trace_never_raises_on_bad_input(tmp_path):
     import llm_trace
     # Patches o log file para tmp_path

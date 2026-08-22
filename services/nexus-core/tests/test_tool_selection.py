@@ -48,6 +48,7 @@ def test_selector_never_hides_expected_golden_set_tools():
     for case in data['cases']:
         expected = set(case.get('expected_tools', []))
         any_of = set(case.get('expected_any_of', []))
+        forbidden = set(case.get('forbidden_tools', []))
         if not expected and not any_of:
             continue
 
@@ -56,6 +57,7 @@ def test_selector_never_hides_expected_golden_set_tools():
         assert expected <= selected, case['id']
         if any_of:
             assert selected & any_of, case['id']
+        assert not selected & forbidden, case['id']
 
 
 def test_html_downsize_exposes_adaptation_and_geometry_tools():
@@ -308,3 +310,130 @@ def test_unavailable_platform_capability_does_not_fall_back_to_wrong_tool(prompt
     selected = select_tool_schemas(schemas, [{'role': 'user', 'content': prompt}])
 
     assert selected == []
+
+
+def test_exact_compound_log_routes_every_available_item_and_recommendation():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'pomodoro_create',
+        'system_stats_get',
+    )
+    history = [{
+        'role': 'user',
+        'content': (
+            'adicione um controle de mídia, um monitor de CPU e mais um '
+            'widget que você recomenda'
+        ),
+    }]
+
+    selected = _selected_names(schemas, history)
+
+    # media_create não existe neste runtime; os outros dois itens não podem sumir
+    # nem virar um HTML falso para imitar a integração ausente.
+    assert selected == {'system_stats_get', 'pomodoro_create'}
+
+
+def test_short_yes_keeps_assistant_recommendation_without_reopening_removed_widget():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'pomodoro_create',
+        'reminder_create',
+        'system_stats_get',
+    )
+    history = [
+        {'role': 'user', 'content': 'adicione mídia e CPU e mais um que recomenda'},
+        {
+            'role': 'model',
+            'content': (
+                'A mídia está indisponível. Posso adicionar o monitor e recomendo '
+                'um Pomodoro. Também preciso remover o lembrete atual?'
+            ),
+        },
+        {'role': 'user', 'content': 'sim'},
+    ]
+
+    selected = _selected_names(schemas, history)
+
+    assert {'system_stats_get', 'pomodoro_create'} <= selected
+    assert 'reminder_create' not in selected
+
+
+def test_regenere_tela_toda_targets_existing_html_instead_of_creating_another():
+    schemas = _schemas(
+        'ai_dynamic_html_create',
+        'layout_change_columns',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    )
+    layout = {
+        'columns': 2,
+        'widgets': [
+            {'id': 'html-audio', 'type': 'html', 'label': 'Física do Áudio', 'size': 'large'},
+            {'id': 'timer-1', 'type': 'timer', 'label': 'Timer', 'size': 'large'},
+        ],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{
+            'role': 'user',
+            'content': 'regenere a explicação de física do áudio e deixe na tela toda',
+        }],
+        layout,
+    )
+
+    assert selected == {
+        'layout_change_columns',
+        'layout_remove_widget',
+        'layout_reorder_widget',
+        'layout_update_html_widget',
+    }
+    assert 'ai_dynamic_html_create' not in selected
+
+
+def test_plain_widget_recommendation_selects_one_mature_default():
+    schemas = _schemas('ai_dynamic_html_create', 'pomodoro_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'me recomenda um widget para produtividade'}],
+    )
+
+    assert selected == {'pomodoro_create'}
+
+
+@pytest.mark.parametrize('prompt', [
+    'não adicione clima e pomodoro',
+    'qual é a temperatura ideal da CPU?',
+    'explique a diferença entre timer e pomodoro',
+    'quero saber qual a temperatura ideal da CPU',
+    'você recomenda adicionar clima e pomodoro?',
+])
+def test_creation_keywords_in_negation_or_information_do_not_enable_tools(prompt):
+    schemas = _schemas(
+        'pomodoro_create',
+        'system_stats_get',
+        'timer_create',
+        'weather_get',
+    )
+
+    selected = select_tool_schemas(schemas, [{'role': 'user', 'content': prompt}])
+
+    assert selected == []
+
+
+@pytest.mark.parametrize('prompt', [
+    'adicione CPU, mas não clima',
+    'adicione CPU sem clima',
+    'adicione CPU, tudo menos clima',
+])
+def test_partial_negation_excludes_only_the_negated_capability(prompt):
+    schemas = _schemas('system_stats_get', 'weather_get')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': prompt}],
+    )
+
+    assert selected == {'system_stats_get'}

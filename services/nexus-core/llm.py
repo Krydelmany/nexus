@@ -575,6 +575,12 @@ def _load_tool_schemas():
     return _tool_schemas, _tool_name_map
 
 
+def get_available_tool_names() -> set[str]:
+    """Nomes das tools realmente registradas nesta plataforma/runtime."""
+    schemas, _ = _load_tool_schemas()
+    return {schema['name'] for schema in schemas}
+
+
 _MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
 
 _FINISH_REASON_MESSAGES: dict[str, str] = {
@@ -587,6 +593,9 @@ async def get_action_from_history(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
+    required_tool_names: set[str] | None = None,
+    forced_tool_names: set[str] | None = None,
+    orchestration_context: str = "",
 ) -> dict:
     """
     Calls Gemini API with the available plugin schemas as tools,
@@ -600,7 +609,19 @@ async def get_action_from_history(
         raise ValueError("Gemini API key is not configured.")
 
     schemas, tool_name_map = _load_tool_schemas()
-    selected_schemas = select_tool_schemas(schemas, history, current_layout)
+    available_names = {schema['name'] for schema in schemas}
+    if forced_tool_names is not None:
+        wanted = forced_tool_names & available_names
+        selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
+    else:
+        selected_schemas = select_tool_schemas(schemas, history, current_layout)
+        required = (required_tool_names or set()) & available_names
+        selected_names = {schema['name'] for schema in selected_schemas}
+        if required - selected_names:
+            selected_schemas = [
+                schema for schema in schemas
+                if schema['name'] in selected_names | required
+            ]
     selected_tool_names = [schema['name'] for schema in selected_schemas]
     gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
     logger.info(
@@ -609,7 +630,13 @@ async def get_action_from_history(
     )
 
     last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
-    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
+    full_system_prompt, layout_context = build_full_prompt(
+        current_layout,
+        user_profile,
+        user_prompt=last_user_msg,
+        available_tool_names=available_names,
+        orchestration_context=orchestration_context,
+    )
 
     contents = []
     for msg in history:
@@ -618,16 +645,18 @@ async def get_action_from_history(
         contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
 
     response = None
-    t_llm_ms = 0
+    t_llm_start = time.perf_counter()
     tokens_in = 0
     tokens_out = 0
     text_response = None
+    terminal_error: str | None = None
 
     _LLM_TIMEOUT = 90.0  # segundos — com o flash GA, 90s é folga (o pro-preview é que levava 90s+)
 
-    model = _current_model  # pode cair para _FALLBACK_MODEL em falha/timeout (fallback automático)
+    initial_model = _current_model
+    model = initial_model  # pode cair para _FALLBACK_MODEL em falha/timeout (fallback automático)
+    retry_count = 0
     for attempt in range(_MAX_RETRIES + 1):
-        t0 = time.perf_counter()
         try:
             # Usa cliente async para não bloquear o event loop do Socket.IO durante a chamada.
             # Sem isso, o backend trava enquanto o Gemini processa e os clientes desconectam.
@@ -661,7 +690,17 @@ async def get_action_from_history(
                 if model != _FALLBACK_MODEL:
                     logger.info(f"Fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
                     model = _FALLBACK_MODEL
-                log_event('llm_retry', attempt=attempt + 1, reason=reason, model=model, delay_s=1)
+                retry_count += 1
+                log_event(
+                    'llm_retry',
+                    attempt=attempt + 1,
+                    retry_count=retry_count,
+                    reason=reason,
+                    initial_model=initial_model,
+                    model=model,
+                    fallback_used=model != initial_model,
+                    delay_s=1,
+                )
                 await asyncio.sleep(1)
                 continue
             # Mensagem ao usuário SEM internals (modelo/config/exceção) — detalhes já
@@ -670,10 +709,9 @@ async def get_action_from_history(
                 "Isso demorou mais que o normal e eu cancelei. Pode tentar de novo?" if is_timeout
                 else "Não consegui concluir agora — tive um problema ao gerar a resposta. Tente de novo em instantes."
             )
+            terminal_error = reason
             response = None
             break
-
-        t_llm_ms += int((time.perf_counter() - t0) * 1000)
 
         usage = response.usage_metadata
         tokens_in = getattr(usage, 'prompt_token_count', 0) or 0
@@ -691,11 +729,22 @@ async def get_action_from_history(
             if attempt < _MAX_RETRIES:
                 if model != _FALLBACK_MODEL:
                     model = _FALLBACK_MODEL
-                log_event('llm_retry', attempt=attempt + 1, reason='TOOL_CODE_LEAK', model=model, delay_s=1)
+                retry_count += 1
+                log_event(
+                    'llm_retry',
+                    attempt=attempt + 1,
+                    retry_count=retry_count,
+                    reason='TOOL_CODE_LEAK',
+                    initial_model=initial_model,
+                    model=model,
+                    fallback_used=model != initial_model,
+                    delay_s=1,
+                )
                 text_response = None
                 await asyncio.sleep(1)
                 continue
             text_response = "Não consegui montar essa ação direito. Pode reformular o pedido?"
+            terminal_error = 'TOOL_CODE_LEAK'
             response = None
             break
 
@@ -723,11 +772,22 @@ async def get_action_from_history(
             # Output vazio (ex: finish_reason=STOP): tenta de novo, caindo pro GA rápido.
             if model != _FALLBACK_MODEL:
                 model = _FALLBACK_MODEL
-            log_event('llm_retry', attempt=attempt + 1, reason=finish_reason, model=model, delay_s=1)
+            retry_count += 1
+            log_event(
+                'llm_retry',
+                attempt=attempt + 1,
+                retry_count=retry_count,
+                reason=finish_reason,
+                initial_model=initial_model,
+                model=model,
+                fallback_used=model != initial_model,
+                delay_s=1,
+            )
             await asyncio.sleep(1)
         else:
             # finish_reason fica no log (warning acima) — nunca no chat do usuário.
             text_response = "Não consegui processar essa solicitação agora. Tente reformular o pedido."
+            terminal_error = finish_reason
 
     fc_list = []
 
@@ -747,8 +807,9 @@ async def get_action_from_history(
     elif text_response:
         logger.info(f"Gemini responded with text only: {text_response}")
 
-    return {
-        "status": "success",
+    t_llm_ms = int((time.perf_counter() - t_llm_start) * 1000)
+    result = {
+        "status": "error" if terminal_error else "success",
         "text_response": text_response,
         "function_calls": fc_list,
         "function_call": fc_list[0] if fc_list else None,  # compat
@@ -756,15 +817,25 @@ async def get_action_from_history(
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
         "layout_context_sent": layout_context,
+        "initial_model": initial_model,
         "model": model,
+        "fallback_used": model != initial_model,
+        "retry_count": retry_count,
         "tools_sent": selected_tool_names,
     }
+    if terminal_error:
+        result["message"] = text_response
+        result["error_reason"] = terminal_error
+    return result
 
 
 async def stream_llm_response(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
+    required_tool_names: set[str] | None = None,
+    forced_tool_names: set[str] | None = None,
+    orchestration_context: str = "",
 ):
     """
     Async generator — versão streaming de get_action_from_history.
@@ -776,7 +847,19 @@ async def stream_llm_response(
         return
 
     schemas, tool_name_map = _load_tool_schemas()
-    selected_schemas = select_tool_schemas(schemas, history, current_layout)
+    available_names = {schema['name'] for schema in schemas}
+    if forced_tool_names is not None:
+        wanted = forced_tool_names & available_names
+        selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
+    else:
+        selected_schemas = select_tool_schemas(schemas, history, current_layout)
+        required = (required_tool_names or set()) & available_names
+        selected_names = {schema['name'] for schema in selected_schemas}
+        if required - selected_names:
+            selected_schemas = [
+                schema for schema in schemas
+                if schema['name'] in selected_names | required
+            ]
     selected_tool_names = [schema['name'] for schema in selected_schemas]
     gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
     logger.info(
@@ -784,7 +867,13 @@ async def stream_llm_response(
         f"{selected_tool_names or ['(nenhuma)']}"
     )
     last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
-    full_system_prompt, layout_context = build_full_prompt(current_layout, user_profile, user_prompt=last_user_msg)
+    full_system_prompt, layout_context = build_full_prompt(
+        current_layout,
+        user_profile,
+        user_prompt=last_user_msg,
+        available_tool_names=available_names,
+        orchestration_context=orchestration_context,
+    )
 
     contents = [
         types.Content(role=msg.get('role', 'user'), parts=[types.Part.from_text(text=msg.get('content', ''))])
@@ -801,7 +890,22 @@ async def stream_llm_response(
     _LEAK_BUFFER_MIN = 40     # chars retidos antes de emitir, aguardando decidir se é leak
 
     t0 = time.perf_counter()
-    model = _current_model  # pode cair para _FALLBACK_MODEL em falha/leak
+    initial_model = _current_model
+    model = initial_model  # pode cair para _FALLBACK_MODEL em falha/leak
+    retry_count = 0
+
+    def _stream_error_chunk(content: str, reason: str) -> dict:
+        return {
+            "type": "error",
+            "content": content,
+            "error_reason": reason,
+            "t_llm_ms": int((time.perf_counter() - t0) * 1000),
+            "initial_model": initial_model,
+            "model": model,
+            "fallback_used": model != initial_model,
+            "retry_count": retry_count,
+            "tools_sent": selected_tool_names,
+        }
 
     for attempt in range(_MAX_STREAM_ATTEMPTS):
         accumulated_text = ""
@@ -838,18 +942,38 @@ async def stream_llm_response(
                 if model != _FALLBACK_MODEL:
                     logger.info(f"[stream] fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
                     model = _FALLBACK_MODEL
+                retry_count += 1
+                log_event(
+                    'llm_retry',
+                    attempt=attempt + 1,
+                    retry_count=retry_count,
+                    reason='TIMEOUT' if is_timeout else type(e).__name__,
+                    initial_model=initial_model,
+                    model=model,
+                    fallback_used=model != initial_model,
+                    delay_s=0,
+                )
                 continue
             # Mensagens ao usuário SEM internals — o erro cru já foi logado acima.
             err_str = str(e)
             if is_timeout:
-                yield {"type": "error", "content": "Isso demorou mais que o normal. Pode tentar de novo?"}
+                yield _stream_error_chunk(
+                    "Isso demorou mais que o normal. Pode tentar de novo?",
+                    'TIMEOUT',
+                )
             elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
-                yield {"type": "error", "content": "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente."}
+                yield _stream_error_chunk(
+                    "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente.",
+                    type(e).__name__,
+                )
             else:
-                yield {"type": "error", "content": "Tive um problema inesperado ao gerar a resposta. Tente novamente."}
+                yield _stream_error_chunk(
+                    "Tive um problema inesperado ao gerar a resposta. Tente novamente.",
+                    type(e).__name__,
+                )
             return
 
-        stream_error: Exception | None = None
+        stream_exception: Exception | None = None
         try:
             async for chunk in stream:
                 # usage_metadata costuma vir no chunk final (às vezes sem candidates) —
@@ -920,12 +1044,19 @@ async def stream_llm_response(
                     pending_text = ""
 
         except Exception as e:
-            stream_error = e
+            stream_exception = e
             logger.error(f"[stream] erro durante o streaming: {e}")
 
-        if stream_error is not None and not (accumulated_text or accumulated_fc) and not leak_detected:
-            # Erro cru só no log (logger.error acima) — nunca no chat.
-            yield {"type": "error", "content": "Tive um problema no meio da resposta. Pode tentar de novo?"}
+        if stream_exception is not None:
+            # Mesmo que algum texto/tool call já tenha chegado, a tentativa é
+            # incompleta. Nunca transforme um stream interrompido em ``complete``:
+            # isso poderia executar apenas parte de um lote composto.
+            accumulated_text = ""
+            accumulated_fc = []
+            yield _stream_error_chunk(
+                "Tive um problema no meio da resposta. Pode tentar de novo?",
+                type(stream_exception).__name__,
+            )
             return
 
         if leak_detected:
@@ -937,10 +1068,23 @@ async def stream_llm_response(
                 if model != _FALLBACK_MODEL:
                     logger.info(f"[stream] fallback de modelo (tool_code leak): '{model}' → '{_FALLBACK_MODEL}'")
                     model = _FALLBACK_MODEL
-                log_event('llm_retry', reason='TOOL_CODE_LEAK', model=model, delay_s=1)
+                retry_count += 1
+                log_event(
+                    'llm_retry',
+                    attempt=attempt + 1,
+                    retry_count=retry_count,
+                    reason='TOOL_CODE_LEAK',
+                    initial_model=initial_model,
+                    model=model,
+                    fallback_used=model != initial_model,
+                    delay_s=1,
+                )
                 await asyncio.sleep(1)
                 continue
-            yield {"type": "error", "content": "Não consegui montar essa ação direito. Pode reformular o pedido?"}
+            yield _stream_error_chunk(
+                "Não consegui montar essa ação direito. Pode reformular o pedido?",
+                'TOOL_CODE_LEAK',
+            )
             return
 
         break  # tentativa concluída sem leak — segue pro 'complete'
@@ -956,7 +1100,10 @@ async def stream_llm_response(
             "t_llm_ms": t_llm_ms,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
+            "initial_model": initial_model,
             "model": model,
+            "fallback_used": model != initial_model,
+            "retry_count": retry_count,
             "tools_sent": selected_tool_names,
         },
     }

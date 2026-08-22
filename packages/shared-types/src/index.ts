@@ -5,6 +5,9 @@
 export interface ConfigUpdatePayload {
     version: string
     layout: DeviceLayout
+    // Propostas do chat carregam a base estável; o backend rejeita apply obsoleto
+    // se outro cliente mudou estrutura ou configuração nesse intervalo.
+    expected_layout_signature?: string
 }
 
 export interface ActionPayload {

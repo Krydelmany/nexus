@@ -5,7 +5,13 @@ irrelevantes. Pedidos não reconhecidos continuam recebendo todas as tools.
 """
 
 import re
-import unicodedata
+
+from intent_signals import (
+    analyze_intent,
+    is_short_affirmative,
+    normalize_text,
+    text_tokens,
+)
 
 
 _LAYOUT_TOOLS = frozenset({
@@ -18,10 +24,6 @@ _LAYOUT_TOOLS = frozenset({
     'layout_swap_widgets',
     'layout_update_html_widget',
     'layout_update_widget',
-})
-
-_CONFIRMATION_WORDS = frozenset({
-    'beleza', 'claro', 'confirmo', 'isso', 'ok', 'pode', 'sim', 'vai',
 })
 
 _CONVERSATIONAL_PHRASES = (
@@ -62,17 +64,64 @@ _EXACT_RESIZE_RE = re.compile(
 _COMPLETED_ACTION_RE = re.compile(
     r'\b(?:adicionei|configurei|criei|deixei|gerei|montei|removi|reposicionei|atualizei)\b'
 )
+_NEGATED_CREATION_RE = re.compile(
+    r'\b(?:nao|nunca|nem|evit\w*)\b.{0,40}'
+    r'\b(?:adicion\w*|colo(?:c|qu)\w*|cri\w*|ger\w*|inclu\w*|mont\w*|quero)\b'
+)
+_INFORMATIONAL_REQUEST_RE = re.compile(
+    r'^\s*(?:qual|quais|como|por que|porque|explique|explica|compare|compara|'
+    r'o que|devo|deveria|vale a pena|seria (?:bom|melhor)|quero saber|'
+    r'gostaria de saber|(?:voce|vc)\s+(?:me\s+)?(?:recomenda|sugere|indica)|'
+    r'(?:voce|vc)\s+(?:pode|poderia)\s+(?:me\s+)?(?:explic\w*|dizer))\b'
+)
+_NEGATION_BEFORE_CAPABILITY_RE = re.compile(
+    r'\b(?:nao|nem|sem|menos|exceto)\b(?:\s+[a-z0-9]+){0,5}\s*$'
+)
+_RECOMMENDATION_TERM_RE = re.compile(r'\b(?:recomend\w*|suger\w*|indic\w*)\b')
+_CREATION_CAPABILITY_PATTERNS = {
+    'pomodoro_create': re.compile(r'\bpomodoro\b'),
+    'timer_create': re.compile(r'\b(?:cronometro|timer|contagem\s+regressiva)\b'),
+    'reminder_create': re.compile(r'\b(?:lembrete|lembrar|lembra|remedio)\b'),
+    'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b'),
+    'http_monitor_create': re.compile(r'\b(?:api|bitcoin|cotacao|cripto|dolar|ethereum|euro)\b'),
+    'system_stats_get': re.compile(r'\b(?:cpu|disco|memoria|ram)\b'),
+    'media_create': re.compile(r'\b(?:midia|musica|player|spotify|volume)\b'),
+    'controls_deck_create': re.compile(r'\b(?:atalho|atalhos|botao|botoes|deck)\b'),
+    'ai_dynamic_create': re.compile(r'\b(?:calculo|codigo|conversao|python|contador)\b'),
+    'ai_dynamic_html_create': re.compile(
+        r'\b(?:calendario|checklist|contador|dashboard|diagrama|explicacao|grafico|'
+        r'habitos|jogo|lousa|painel|progresso|relogio|simulador|trilha|tutorial|widget)\b'
+    ),
+}
 
 
 def _normalize(value: object) -> str:
-    if not isinstance(value, str):
-        return ''
-    decomposed = unicodedata.normalize('NFKD', value.casefold())
-    return ''.join(char for char in decomposed if not unicodedata.combining(char))
+    return normalize_text(value)
 
 
 def _tokens(text: str) -> set[str]:
-    return set(re.findall(r'[a-z0-9]+', text))
+    return text_tokens(text)
+
+
+def _assistant_offer_context(text: str) -> str:
+    """Extrai apenas capacidades oferecidas/assumidas pelo assistente.
+
+    Incluir a fala inteira reabria tools citadas só como objetos de remoção
+    ("posso remover o lembrete?"). Mantemos somente sentenças de recomendação ou
+    compromisso e descartamos qualquer sentença de remoção.
+    """
+    normalized = _normalize(text)
+    kept: list[str] = []
+    for sentence in re.split(r'[.!?\n]+', normalized):
+        if not sentence.strip() or re.search(r'\bremov\w*\b', sentence):
+            continue
+        if re.search(
+            r'\b(?:recomend\w*|suger\w*|vou\s+seguir|vamos\s+seguir|inclu\w*|'
+            r'adicion\w*|colo(?:c|qu)\w*)\b',
+            sentence,
+        ):
+            kept.append(sentence.strip())
+    return ' '.join(kept)
 
 
 def _latest_user_text(history: list[dict]) -> str:
@@ -86,13 +135,9 @@ def _latest_user_text(history: list[dict]) -> str:
 
 def _routing_text(history: list[dict]) -> str:
     latest = _latest_user_text(history)
-    latest_tokens = _tokens(latest)
     if _has_phrase(latest, 'nao era isso', 'desfaz', 'desfazer', 'reverte', 'rollback', 'undo'):
         return latest
-    is_short_confirmation = (
-        len(latest_tokens) <= 8
-        and bool(latest_tokens & _CONFIRMATION_WORDS)
-    )
+    is_short_confirmation = is_short_affirmative(latest)
     previous_model = ''
     found_latest_user = False
     for message in reversed(history or []):
@@ -129,7 +174,15 @@ def _routing_text(history: list[dict]) -> str:
         for message in (history or [])[-6:]
         if message.get('role') == 'user' and _normalize(message.get('content')).strip()
     ]
+    offer_context = _assistant_offer_context(previous_model)
+    if offer_context:
+        recent.append(offer_context)
     return ' '.join(recent)
+
+
+def routing_text(history: list[dict]) -> str:
+    """Texto normalizado usado pelo roteador, exposto para validação de cobertura."""
+    return _routing_text(history)
 
 
 def _layout_widget_types(current_layout: dict | None) -> tuple[list[dict], set[str]]:
@@ -147,11 +200,118 @@ def _mentions_widget(widget: dict, text: str) -> bool:
         value = _normalize(widget.get(field)).strip()
         if value and value in text:
             return True
+    # Labels compostos aparecem frequentemente em ordem diferente da fala
+    # ("Física do Áudio" vs. "áudio na física"). Um termo distintivo em comum é
+    # suficiente; palavras genéricas não identificam alvo.
+    generic = {'widget', 'html', 'monitor', 'painel', 'cartao', 'do', 'da', 'de'}
+    label_words = _tokens(_normalize(widget.get('label'))) - generic
+    if label_words & (_tokens(text) - generic):
+        return True
     return False
 
 
 def _has_phrase(text: str, *phrases: str) -> bool:
     return any(phrase in text for phrase in phrases)
+
+
+def _match_is_negated(text: str, start: int) -> bool:
+    return bool(_NEGATION_BEFORE_CAPABILITY_RE.search(text[max(0, start - 96):start]))
+
+
+def _has_non_negated_match(text: str, pattern: re.Pattern[str]) -> bool:
+    matches = list(pattern.finditer(text))
+    return any(not _match_is_negated(text, match.start()) for match in matches)
+
+
+def negated_creation_tools(text: str) -> set[str]:
+    """Tools cujas menções aparecem somente sob negação/exclusão local."""
+    normalized = _normalize(text)
+    negated: set[str] = set()
+    for tool_name, pattern in _CREATION_CAPABILITY_PATTERNS.items():
+        matches = list(pattern.finditer(normalized))
+        if matches and all(_match_is_negated(normalized, match.start()) for match in matches):
+            negated.add(tool_name)
+    return negated
+
+
+def requested_creation_tools(text: str) -> set[str]:
+    """Capacidades de criação explicitamente pedidas, inclusive indisponíveis.
+
+    O resultado não é filtrado pela plataforma. Isso permite que a camada de chat
+    explique uma capacidade ausente em vez de simplesmente esquecê-la.
+    """
+    text = _normalize(text)
+    words = _tokens(text)
+    signals = analyze_intent(text)
+    matches: set[str] = set()
+
+    if 'pomodoro' in words:
+        matches.add('pomodoro_create')
+    elif words & {'cronometro', 'timer'} or _has_phrase(text, 'contagem regressiva'):
+        matches.add('timer_create')
+
+    if words & {'lembrete', 'lembrar', 'lembra', 'remedio'}:
+        matches.add('reminder_create')
+    if words & {'clima', 'previsao', 'temperatura'}:
+        matches.add('weather_get')
+    if words & {'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro'}:
+        matches.add('http_monitor_create')
+    if words & {'cpu', 'disco', 'memoria', 'ram'}:
+        matches.add('system_stats_get')
+
+    deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
+    if words & {'midia', 'musica', 'player', 'spotify', 'volume'} and not deck_intent:
+        matches.add('media_create')
+    if deck_intent:
+        matches.add('controls_deck_create')
+
+    custom_specific = bool(words & {
+        'calendario', 'checklist', 'diagrama', 'explicacao', 'grafico', 'habitos',
+        'jogo', 'lousa', 'progresso', 'relogio', 'simulador', 'trilha', 'tutorial',
+    })
+    generic_custom = bool(words & {'dashboard', 'painel', 'widget'})
+    custom_visual = custom_specific or (generic_custom and not matches)
+    pure_computation = bool(
+        words & {'calculo', 'codigo', 'conversao', 'python'}
+        or _has_phrase(text, 'faltam ate', 'quantos dias')
+    )
+    if custom_visual:
+        matches.add('ai_dynamic_html_create')
+    if pure_computation:
+        matches.add('ai_dynamic_create')
+    if 'contador' in words:
+        matches.update({'ai_dynamic_create', 'ai_dynamic_html_create'})
+
+    # Pedido composto com "e mais qual recomenda" já autoriza a escolha. Pomodoro
+    # é o único widget nativo com defaults maduros que não exige cidade/duração.
+    recommendation_requested = (
+        signals.recommendation
+        and _has_non_negated_match(text, _RECOMMENDATION_TERM_RE)
+    )
+    if recommendation_requested and matches:
+        if matches == {'ai_dynamic_html_create'} and generic_custom and not custom_specific:
+            matches.clear()
+        matches.add('pomodoro_create')
+
+    matches.difference_update(negated_creation_tools(text))
+
+    return matches
+
+
+def is_actionable_creation_request(text: str) -> bool:
+    """Distingue um comando de criação de negação ou pergunta informativa.
+
+    ``requested_creation_tools`` identifica capacidades mencionadas e, de propósito,
+    não decide se elas devem ser executadas. Esta função é o gate conservador usado
+    quando a camada de chat pretende tornar várias chamadas obrigatórias.
+    """
+    normalized = _normalize(text)
+    signals = analyze_intent(normalized)
+    return bool(
+        signals.creation_request
+        and not _NEGATED_CREATION_RE.search(normalized)
+        and not _INFORMATIONAL_REQUEST_RE.search(normalized)
+    )
 
 
 def select_tool_schemas(
@@ -170,6 +330,9 @@ def select_tool_schemas(
     }
     text = _routing_text(history)
     words = _tokens(text)
+    signals = analyze_intent(text)
+    negated_creation = bool(_NEGATED_CREATION_RE.search(text))
+    informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(text))
     widgets, widget_types = _layout_widget_types(current_layout)
     current_columns = (current_layout or {}).get('columns')
     selected: set[str] = set()
@@ -198,14 +361,7 @@ def select_tool_schemas(
         selected.add('layout_change_columns')
         recognized = True
 
-    full_screen_intent = _has_phrase(
-        text,
-        'fullscreen',
-        'tela cheia',
-        'toda a tela',
-        'todo o espaco',
-        'ocupar tudo',
-    )
+    full_screen_intent = signals.fullscreen
     size_intent = bool(
         full_screen_intent
         or _REORDER_RE.search(text)
@@ -235,12 +391,18 @@ def select_tool_schemas(
         'skin' in words
         or re.search(r'\baplic\w*.{0,24}\b(?:estilo|tema)\b', text)
     )
+    html_widgets = [
+        widget for widget in widgets
+        if isinstance(widget, dict) and widget.get('type') == 'html'
+    ]
     targeted_html = any(
         widget.get('type') == 'html' and _mentions_widget(widget, text)
         for widget in widgets
         if isinstance(widget, dict)
     )
     if len(widgets) == 1 and widgets[0].get('type') == 'html':
+        targeted_html = True
+    if signals.regenerate and len(html_widgets) == 1:
         targeted_html = True
 
     html_variant_intent = bool(
@@ -262,7 +424,7 @@ def select_tool_schemas(
         selected.add('layout_update_html_widget')
         recognized = True
 
-    generic_update = bool(_UPDATE_RE.search(text))
+    generic_update = bool(_UPDATE_RE.search(text) or signals.regenerate)
     focused_native_update = bool(
         widgets
         and words & {'apenas', 'ram', 'so'}
@@ -279,60 +441,33 @@ def select_tool_schemas(
 
     # "Crie uma versão maior/menor" aponta para o HTML existente: é uma adaptação,
     # não a criação de um segundo widget concorrente.
-    explicit_creation = bool(_EXPLICIT_CREATE_RE.search(text)) and not html_variant_intent
+    explicit_creation = bool(
+        _EXPLICIT_CREATE_RE.search(text)
+        and not html_variant_intent
+        and not (signals.regenerate and targeted_html)
+        and not negated_creation
+        and not informational_request
+    )
     if full_screen_intent and widgets and (len(widgets) > 1 or explicit_creation):
         selected.add('layout_remove_widget')
     has_layout_intent = bool(selected & _LAYOUT_TOOLS)
     route_creation = explicit_creation or not has_layout_intent or not widgets
 
     if route_creation:
-        creation_matches: set[str] = set()
+        creation_matches = requested_creation_tools(text)
 
-        if 'pomodoro' in words:
-            creation_matches.add('pomodoro_create')
-        elif words & {'cronometro', 'timer'} or _has_phrase(text, 'contagem regressiva'):
-            creation_matches.add('timer_create')
-
-        if words & {'lembrete', 'lembrar', 'lembra', 'remedio'}:
-            creation_matches.add('reminder_create')
-
-        if words & {'clima', 'previsao', 'temperatura'}:
-            creation_matches.add('weather_get')
-
-        if words & {'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro'}:
-            creation_matches.add('http_monitor_create')
-
-        if words & {'cpu', 'disco', 'memoria', 'ram'}:
-            creation_matches.add('system_stats_get')
-
-        deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
-        if words & {'midia', 'musica', 'player', 'spotify', 'volume'} and not deck_intent:
-            creation_matches.add('media_create')
-
-        if deck_intent:
-            creation_matches.add('controls_deck_create')
-
-        custom_specific = bool(words & {
-            'calendario', 'checklist', 'grafico', 'habitos', 'jogo', 'lousa',
-            'progresso', 'relogio', 'simulador', 'trilha',
-        })
-        generic_custom = bool(words & {'dashboard', 'painel', 'widget'})
-        custom_visual = custom_specific or (generic_custom and not creation_matches)
-        pure_computation = bool(
-            words & {'calculo', 'codigo', 'conversao', 'python'}
-            or _has_phrase(text, 'faltam ate', 'quantos dias')
-        )
-        if custom_visual:
-            creation_matches.add('ai_dynamic_html_create')
-        if pure_computation:
-            creation_matches.add('ai_dynamic_create')
-        if 'contador' in words:
-            creation_matches.update({'ai_dynamic_create', 'ai_dynamic_html_create'})
+        # Menções em negações/perguntas servem como contexto de conversa, não como
+        # autorização para criar cartões. Marcar como reconhecido mantém o fallback
+        # global de schemas fechado nesses dois casos inequívocos.
+        if negated_creation or informational_request:
+            recognized = True
+        if creation_matches and (negated_creation or informational_request):
+            creation_matches.clear()
 
         # Pedido explícito de criação sem domínio reconhecido é, por definição,
         # um widget personalizado. Mantém os nativos fora sem impedir o fallback
         # global para frases que o roteador realmente não entendeu.
-        if explicit_creation and not creation_matches:
+        if explicit_creation and not creation_matches and not negated_creation:
             creation_matches.add('ai_dynamic_html_create')
 
         if creation_matches:

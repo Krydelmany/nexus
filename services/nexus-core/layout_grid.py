@@ -7,6 +7,10 @@ Isolados de layout_ops.py para manter responsabilidades separadas:
   - layout_ops.py   → O QUÊ fazer com o layout (operações de negócio)
 """
 import copy
+import hashlib
+import json
+
+from html_widget_state import server_runtime_contract
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -53,6 +57,38 @@ class GridFullError(Exception):
     chama deve devolver um erro honesto para o LLM/usuário propor remover ou
     diminuir um widget.
     """
+
+
+def layout_structure_signature(layout: dict | None) -> str:
+    """Hash da estrutura e configuração estável de uma proposta de layout.
+
+    Estado volátil de plugins (por exemplo, segundos restantes de um timer) fica
+    fora de propósito: ticks não devem invalidar uma aprovação humana. Estrutura,
+    conteúdo e configuração estável entram no hash para impedir que uma proposta
+    antiga sobrescreva uma edição concorrente sem mudança geométrica.
+    """
+    widgets = []
+    for widget in (layout or {}).get('widgets', []):
+        if not isinstance(widget, dict):
+            continue
+        runtime_fields, _config_fields = server_runtime_contract(widget)
+        widgets.append({
+            key: value
+            for key, value in widget.items()
+            if key not in runtime_fields and key != '_state'
+        })
+    snapshot = {
+        'columns': (layout or {}).get('columns', DEFAULT_COLUMNS),
+        'rows': (layout or {}).get('rows', DEFAULT_ROWS),
+        'widgets': widgets,
+    }
+    canonical = json.dumps(
+        snapshot,
+        ensure_ascii=False,
+        separators=(',', ':'),
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +236,49 @@ def check_collision(widget: dict, layout: dict, exclude_id: str | None = None) -
             if grid[r][c]:
                 return True
     return False
+
+
+def validate_fixed_layout(layout: dict) -> str | None:
+    """Valida o invariante físico: todos os widgets cabem em 4 linhas sem colisão.
+
+    Retorna uma mensagem de erro ou ``None``. Diferente de ``compact_layout``, esta
+    função nunca expande a grade e pode ser usada em preflight/commit.
+    """
+    columns = int(layout.get('columns', DEFAULT_COLUMNS) or DEFAULT_COLUMNS)
+    rows = DEFAULT_ROWS
+    occupied: dict[tuple[int, int], str] = {}
+
+    for index, widget in enumerate(layout.get('widgets', [])):
+        widget_id = str(widget.get('id') or f'widget[{index}]')
+        col = widget.get('gridColumn')
+        row = widget.get('gridRow')
+        if not isinstance(col, int) or not isinstance(row, int):
+            return f"Widget '{widget_id}' está sem posição explícita."
+
+        size = get_widget_size(widget)
+        cspan, rspan = get_size_dimensions(size)
+        if cspan > columns:
+            return (
+                f"Widget '{widget_id}' ({size}) exige {cspan} colunas, mas a grade "
+                f"atual tem {columns}."
+            )
+        if col < 0 or row < 0 or col + cspan > columns or row + rspan > rows:
+            return (
+                f"Widget '{widget_id}' ({size}) não cabe na grade fixa de "
+                f"{columns} colunas × {rows} linhas."
+            )
+
+        for current_row in range(row, row + rspan):
+            for current_col in range(col, col + cspan):
+                cell = (current_col, current_row)
+                if cell in occupied:
+                    return (
+                        f"Widgets '{occupied[cell]}' e '{widget_id}' colidem na "
+                        f"posição ({current_col}, {current_row})."
+                    )
+                occupied[cell] = widget_id
+
+    return None
 
 
 def normalize_widget_positions(layout: dict) -> dict:

@@ -47,6 +47,19 @@ CORE_RULES = """\
 4. PEDIDO ESPECÍFICO E COMPLETO → chame a(s) tool(s) diretamente, com um texto curto de
    confirmação. Você sempre pode combinar texto + tools na mesma resposta.
 
+REGRA TRANSVERSAL — PEDIDOS COMPOSTOS: se o usuário pedir dois ou mais cartões no
+mesmo pedido, conclua TODOS os itens disponíveis no MESMO turno. Não execute somente
+o primeiro e não prometa executar os demais depois. Se uma capacidade estiver marcada
+como indisponível em CAPACIDADES DESTA EXECUÇÃO, crie as disponíveis e diga claramente
+qual ficou de fora e por quê. Quando o pedido já inclui "e mais um que você recomenda",
+escolha uma opção com defaults maduros (prefira Pomodoro quando fizer sentido) e também
+a crie no mesmo turno; não faça outra pergunta só para confirmar sua própria recomendação.
+
+REGRA TRANSVERSAL — PLANO ATIVO: quando existir a seção PLANO DE ORQUESTRAÇÃO ATIVO,
+ela representa uma intenção anterior preservada pelo backend. Se ela disser que o
+usuário confirmou, execute TODAS as ferramentas requeridas no mesmo turno, na ordem
+indicada, sem perguntar novamente e sem abandonar o pedido original após uma remoção.
+
 REGRA TRANSVERSAL — FEEDBACK DE RESULTADO: ao criar ou alterar um widget, o texto deve
 dizer em linguagem visível ao usuário: nome do cartão, finalidade/conteúdo principal,
 tamanho escolhido (1×1, 2×1, 2×2, 4×1 ou tela cheia) e qualquer default/suposição

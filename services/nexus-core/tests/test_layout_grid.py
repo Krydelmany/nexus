@@ -22,6 +22,8 @@ from layout_grid import (
     DEFAULT_COLUMNS,
     DEFAULT_ROWS,
     GridFullError,
+    layout_structure_signature,
+    validate_fixed_layout,
 )
 
 
@@ -42,6 +44,40 @@ def make_widget(widget_id, widget_type='button', size=None, col=None, row=None):
 
 def make_layout(widgets, columns=DEFAULT_COLUMNS, rows=DEFAULT_ROWS):
     return {'widgets': widgets, 'columns': columns, 'rows': rows}
+
+
+def test_layout_structure_signature_ignores_volatile_plugin_state():
+    before = make_layout([{
+        **make_widget('timer-1', widget_type='timer', size='large', col=0, row=0),
+        'remaining': 10,
+        'running': True,
+    }])
+    after_tick = make_layout([{
+        **before['widgets'][0],
+        'remaining': 9,
+    }])
+
+    assert layout_structure_signature(before) == layout_structure_signature(after_tick)
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda layout: layout.update(columns=4),
+    lambda layout: layout['widgets'].append(make_widget('weather-1', 'weather')),
+    lambda layout: layout['widgets'][0].update(size='small'),
+    lambda layout: layout['widgets'][0].update(gridRow=1),
+    lambda layout: layout['widgets'][0].update(duration=120),
+])
+def test_layout_structure_signature_changes_with_layout_structure(mutate):
+    before = make_layout([
+        make_widget('timer-1', widget_type='timer', size='large', col=0, row=0),
+    ])
+    after = {
+        **before,
+        'widgets': [dict(widget) for widget in before['widgets']],
+    }
+    mutate(after)
+
+    assert layout_structure_signature(before) != layout_structure_signature(after)
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +124,16 @@ def test_get_size_dimensions_full():
 
 def test_get_size_dimensions_unknown_defaults_1x1():
     assert get_size_dimensions('nonexistent') == (1, 1)
+
+
+def test_validate_fixed_layout_rejects_screen_without_four_columns():
+    layout = make_layout([
+        make_widget('screen-1', widget_type='html', size='screen', col=0, row=0),
+    ], columns=2)
+
+    error = validate_fixed_layout(layout)
+
+    assert 'exige 4 colunas' in error
 
 
 # ---------------------------------------------------------------------------

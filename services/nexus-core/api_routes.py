@@ -1,13 +1,13 @@
 import copy
 from typing import Literal
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app_discovery import list_apps
 from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
-from layout_grid import SIZE_DIMENSIONS
+from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from metrics import log_event, read_metrics
 from llm import get_current_model, set_current_model, GEMINI_MODELS
@@ -22,13 +22,26 @@ from user_profile_store import (
 )
 from profile_theme import with_profile_theme, derive_theme_tokens
 from profile_events import broadcast_profile_state
-from html_widget_state import preserve_html_widget_states
+from html_widget_state import preserve_server_widget_states
 
 
-async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: str = '', _skip_history: bool = False):
+async def _apply_layout(
+  ctx,
+  sio,
+  layout: dict,
+  summary: str = '',
+  operation: str = '',
+  _skip_history: bool = False,
+  expected_layout_signature: str | None = None,
+) -> bool:
   """Persiste o layout no disco e transmite para todos os clientes."""
   async with ctx.layout_lock:
-    layout = preserve_html_widget_states(ctx.current_layout, layout)
+    if (
+      expected_layout_signature is not None
+      and layout_structure_signature(ctx.current_layout) != expected_layout_signature
+    ):
+      return False
+    layout = preserve_server_widget_states(ctx.current_layout, layout)
     ctx.current_layout = layout
     # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
     # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
@@ -38,6 +51,7 @@ async def _apply_layout(ctx, sio, layout: dict, summary: str = '', operation: st
     # Tema do perfil ativo é injetado só no payload (nunca persistido).
     themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
     await sio.emit('config_update', {'layout': themed})
+    return True
 
 
 class QuickActionRequest(BaseModel):
@@ -55,6 +69,7 @@ class RemoveWidgetRequest(BaseModel):
 class UpdateConfigRequest(BaseModel):
   version: str = '1.0'
   layout: dict   # estrutura validada em runtime por validate_widget nas camadas inferiores
+  expected_layout_signature: str | None = None
   # Metadados opcionais — passados pelo frontend para contextualizar o histórico
   _operation_summary: str = ''
   _operation: str = ''
@@ -80,6 +95,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
   history: list[ChatMessage]
+  pending_intent_id: str | None = None
 
 
 class SetModelRequest(BaseModel):
@@ -220,9 +236,24 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def update_config(payload: UpdateConfigRequest):
     ctx.logger.info('Broadcasting config_update to devices...')
     layout = payload.layout
-    await _apply_layout(ctx, sio, layout,
-                        summary=payload._operation_summary,
-                        operation=payload._operation)
+    applied = await _apply_layout(
+      ctx,
+      sio,
+      layout,
+      summary=payload._operation_summary,
+      operation=payload._operation,
+      expected_layout_signature=payload.expected_layout_signature,
+    )
+    if not applied:
+      log_event(
+        'layout_apply_conflict',
+        operation=payload._operation,
+        reason='stale_layout_signature',
+      )
+      raise HTTPException(
+        status_code=409,
+        detail='O painel mudou desde a proposta. Gere a alteração novamente.',
+      )
     log_event('layout_applied',
               widget_count=len(layout.get('widgets', [])))
     return {'status': 'ok', 'message': 'Broadcast sent'}
@@ -451,7 +482,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
     history_dicts = [msg.model_dump() for msg in req.history]
 
     async def generate():
-      async for chunk in stream_chat_request(history_dicts, ctx):
+      async for chunk in stream_chat_request(
+        history_dicts,
+        ctx,
+        pending_intent_id=req.pending_intent_id,
+      ):
         yield chunk
 
     return StreamingResponse(
@@ -467,7 +502,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
       history_dicts = [msg.model_dump() for msg in req.history]
       # Telemetria (evento llm_call + trace) é emitida dentro de process_chat_request,
       # ponto único compartilhado com o caminho /api/chat/stream.
-      return await process_chat_request(history_dicts, ctx)
+      return await process_chat_request(
+        history_dicts,
+        ctx,
+        pending_intent_id=req.pending_intent_id,
+      )
     except Exception as e:
       ctx.logger.error(f'Failed to process chat: {str(e)}')
       log_event('llm_call', error=str(e))

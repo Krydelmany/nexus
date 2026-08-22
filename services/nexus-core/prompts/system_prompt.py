@@ -51,7 +51,9 @@ from .core_rules import CORE_RULES
 # conteúdo e variantes por size preservam a versão anterior, estado e configuração.
 # 3.9.1 = apps HTML com abas preservam viewport estável; evita auto-fit variável entre
 # painéis de um widget screen.
-PROMPT_VERSION = "3.9.1"
+# 3.10.0 = pedidos compostos têm cobertura obrigatória; capacidades refletem os plugins
+# realmente carregados e confirmações retomam um plano estruturado sem nova solicitação.
+PROMPT_VERSION = "3.10.0"
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +193,43 @@ def build_size_hints_context() -> str:
         return ""
 
     return "\n\nPLUGIN SIZE VARIANTS:\n" + "\n".join(size_hints)
+
+
+_CREATION_CAPABILITY_LABELS = {
+    'timer_create': 'timer',
+    'pomodoro_create': 'Pomodoro',
+    'system_stats_get': 'monitor de CPU/RAM',
+    'http_monitor_create': 'monitor de API/cotação',
+    'weather_get': 'clima',
+    'ai_dynamic_create': 'widget de cálculo Python',
+    'ai_dynamic_html_create': 'widget visual personalizado',
+    'controls_deck_create': 'deck de botões',
+    'reminder_create': 'lembrete diário',
+    'media_create': 'controle de mídia',
+}
+
+
+def build_capabilities_context(available_tool_names: list[str] | set[str] | None) -> str:
+    """Declara capacidades reais da plataforma para impedir promessas impossíveis."""
+    if available_tool_names is None:
+        return ""
+    available_names = set(available_tool_names)
+    available = [
+        label for name, label in _CREATION_CAPABILITY_LABELS.items()
+        if name in available_names
+    ]
+    unavailable = [
+        label for name, label in _CREATION_CAPABILITY_LABELS.items()
+        if name not in available_names
+    ]
+    return (
+        "\n\n## CAPACIDADES DESTA EXECUÇÃO\n\n"
+        f"Disponíveis agora: {', '.join(available) or 'nenhuma criação de widget'}.\n"
+        f"Indisponíveis nesta plataforma: {', '.join(unavailable) or 'nenhuma'}.\n"
+        "Use somente capacidades disponíveis. Se o usuário pedir uma indisponível, "
+        "diga isso explicitamente e explique a limitação em uma frase; nunca prometa "
+        "executá-la, nunca a omita em silêncio e nunca substitua por um cartão falso."
+    )
 
 
 def build_examples_context(user_prompt: str = "") -> str:
@@ -459,6 +498,8 @@ def build_full_prompt(
     current_layout: dict | None,
     user_profile: dict | None = None,
     user_prompt: str = "",
+    available_tool_names: list[str] | set[str] | None = None,
+    orchestration_context: str = "",
 ) -> tuple[str, str]:
     """
     Monta o system prompt do ORQUESTRADOR (estágio 1) para envio ao Gemini.
@@ -480,6 +521,7 @@ def build_full_prompt(
     layout_context = build_layout_context(current_layout)
     dimensions_context = build_dimensions_context(current_layout)
     size_hints = build_size_hints_context()
+    capabilities_context = build_capabilities_context(available_tool_names)
     commands_context = build_commands_context()
     apps_context = build_apps_context(user_prompt)
     system_actions_context = build_system_actions_context(user_prompt)
@@ -488,7 +530,9 @@ def build_full_prompt(
     full_prompt = (
         IDENTITY + "\n" + CORE_RULES
         + layout_context + dimensions_context + size_hints
+        + capabilities_context
         + commands_context + apps_context + system_actions_context
+        + (f"\n\n## PLANO DE ORQUESTRAÇÃO ATIVO\n\n{orchestration_context}" if orchestration_context else "")
         + profile_context
     )
     return full_prompt, layout_context

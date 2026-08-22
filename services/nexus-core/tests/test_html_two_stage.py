@@ -439,7 +439,7 @@ class TestHtmlUpdate:
 # ---------------------------------------------------------------------------
 
 class TestGenerationFailure:
-    def test_falha_do_gerador_nao_quebra_o_monitor(self, monkeypatch):
+    def test_falha_do_gerador_reverte_o_turno_composto(self, monkeypatch):
         async def failing(request, **kwargs):
             return None, {'t_ms': 1, 'tokens_in': 0, 'tokens_out': 0, 'model': 'fake'}
         monkeypatch.setattr(llm, 'generate_widget_html', failing)
@@ -452,9 +452,9 @@ class TestGenerationFailure:
              'args': {'widget_id': '__last_added__', 'skin_brief': 'neon'}},
         ]
         result = _run(fc_list, ctx)
-        sysw = next(w for w in result.working_layout['widgets'] if w['id'] == 'sys1')
-        assert '_skin_html' not in sysw                    # monitor intacto, sem skin morto
-        assert any('tema' in t.lower() for t in result.text_additions)
+        assert result.working_layout['widgets'] == []
+        assert any('revertido por inteiro' in text for text in result.text_additions)
+        assert result.ops_log[-1]['status'] == 'rolled_back'
 
     def test_falha_da_adaptacao_cancela_reducao_para_nao_esmagar_html(self, monkeypatch):
         async def failing(request, **kwargs):

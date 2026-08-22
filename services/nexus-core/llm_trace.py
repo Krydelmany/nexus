@@ -47,6 +47,11 @@ def write_trace(
     risk_level: str | None = None,
     model: str | None = None,
     prompt_version: str | None = None,
+    t_generation_ms: int = 0,
+    initial_model: str | None = None,
+    fallback_used: bool = False,
+    retry_count: int = 0,
+    generation_models: list[str] | None = None,
 ) -> None:
     """
     Formata e enfileira um bloco de trace para escrita assíncrona. Nunca lança exceção.
@@ -72,6 +77,11 @@ def write_trace(
             user_profile_id=user_profile_id,
             model=model,
             prompt_version=prompt_version,
+            t_generation_ms=t_generation_ms,
+            initial_model=initial_model,
+            fallback_used=fallback_used,
+            retry_count=retry_count,
+            generation_models=generation_models,
         )
         _queue.put_nowait("\n".join(lines) + "\n")
     except Exception:
@@ -124,6 +134,11 @@ def _format_trace(
     risk_level: str | None = None,
     model: str | None = None,
     prompt_version: str | None = None,
+    t_generation_ms: int = 0,
+    initial_model: str | None = None,
+    fallback_used: bool = False,
+    retry_count: int = 0,
+    generation_models: list[str] | None = None,
 ) -> list[str]:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     lines: list[str] = []
@@ -132,11 +147,23 @@ def _format_trace(
     lines.append(_SEP)
     profile_tag = f" | profile={user_profile_id}" if user_profile_id else ""
     model_tag = f" | model={model}" if model else ""
+    fallback_tag = ""
+    if initial_model and (fallback_used or retry_count):
+        fallback_tag = (
+            f" | initial_model={initial_model} fallback={str(fallback_used).lower()}"
+            f" retries={retry_count}"
+        )
     prompt_tag = f" | prompt={prompt_version}" if prompt_version else ""
+    generation_model_tag = (
+        f" | html_models={','.join(generation_models)}"
+        if generation_models else ""
+    )
+    generation_tag = f" t_gen={t_generation_ms}ms" if t_generation_ms else ""
     lines.append(
         f"[{now}] REQUEST #{req_num}"
-        f"  (t_llm={t_llm_ms}ms t_total={t_total_ms}ms"
-        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag}{model_tag}{prompt_tag})"
+        f"  (t_llm={t_llm_ms}ms{generation_tag} t_total={t_total_ms}ms"
+        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag}{model_tag}"
+        f"{fallback_tag}{generation_model_tag}{prompt_tag})"
     )
     lines.append(_DIV)
 

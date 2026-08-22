@@ -1,6 +1,7 @@
 export interface ConfigUpdatePayload {
     version: string;
     layout: DeviceLayout;
+    expected_layout_signature?: string;
 }
 export interface ActionPayload {
     command: string;

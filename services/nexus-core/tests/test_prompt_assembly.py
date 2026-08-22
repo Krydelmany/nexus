@@ -160,7 +160,33 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.9.1"
+        assert PROMPT_VERSION == "3.10.0"
+
+    def test_capacidades_refletem_as_tools_reais_da_plataforma(self):
+        p, _ = build_full_prompt(
+            None,
+            None,
+            'adicione mídia e CPU',
+            available_tool_names={'system_stats_get'},
+        )
+        assert 'Disponíveis agora: monitor de CPU/RAM.' in p
+        assert 'controle de mídia' in p
+        assert 'Indisponíveis nesta plataforma:' in p
+        assert 'nunca a omita em silêncio' in p
+
+    def test_plano_confirmado_e_injetado_sem_reabrir_pergunta(self):
+        p, _ = build_full_prompt(
+            None,
+            None,
+            'sim',
+            orchestration_context=(
+                'O usuário confirmou. Ferramentas obrigatórias: '
+                'layout_remove_widget, ai_dynamic_html_create.'
+            ),
+        )
+        assert 'PLANO DE ORQUESTRAÇÃO ATIVO' in p
+        assert 'layout_remove_widget, ai_dynamic_html_create' in p
+        assert 'sem perguntar novamente' in p.lower()
 
     def test_confirmacao_de_remocao_nao_abandona_criacao_fullscreen(self):
         p, _ = build_full_prompt(None, None, "sim, remova")

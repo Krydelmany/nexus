@@ -91,6 +91,7 @@ function buildRestoredHistory(session: StoredSession): ChatMessage[] {
 interface ChatResponseData {
   error?: string
   text_response?: string
+  pending_intent_id?: string
   warnings?: string[]  // avisos de sistema (voz separada da resposta do assistente)
   generated_widget?: Widget
   generated_widgets?: Widget[]
@@ -140,6 +141,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const [thinkingStep, setThinkingStep] = useState<string | null>(null)
   const [streamingContent, setStreamingContent] = useState<string | null>(null)
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null)
+  const [pendingIntentId, setPendingIntentId] = useState<string | null>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
   const onWidgetsUpdatedRef = useRef(onWidgetsUpdated)
   const deviceWidgetsRef = useRef(deviceWidgets)
@@ -293,6 +295,9 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(computedLayout)
         })
+        if (updateRes.status === 409) {
+          throw new Error('o painel mudou enquanto a proposta era preparada; faça o pedido novamente')
+        }
         if (!updateRes.ok) throw new Error(`servidor respondeu ${updateRes.status}`)
 
         onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
@@ -368,6 +373,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const handleSend = async (textOverride?: string) => {
     const userMsg = (textOverride ?? promptInput).trim()
     if (!userMsg || isGenerating || pendingActions.length > 0) return
+    const intentIdForRequest = pendingIntentId
     setPromptInput('')
 
     const userMessage: ChatMessage = {
@@ -393,7 +399,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       const res = await fetch(`${SERVER_URL}/api/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ history: cleanHistory.map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({
+          history: cleanHistory.map(({ role, content }) => ({ role, content })),
+          ...(intentIdForRequest ? { pending_intent_id: intentIdForRequest } : {}),
+        }),
         signal: abortController.signal,
       })
 
@@ -446,6 +455,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
               liveText = ''
             } else if (event.type === 'complete') {
               completeResult = event.result
+              break loop
             } else if (event.type === 'error') {
               setChatHistory(prev => [...prev, {
                 role: 'model',
@@ -463,6 +473,14 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         }
       }
 
+      if (!completeResult && !hasError) {
+        pushUniqueModelMsg(
+          'A resposta do servidor foi interrompida antes de ser concluída. Tente novamente.',
+          { isError: true, variant: 'error' as const },
+        )
+        hasError = true
+      }
+
       // Commit do texto acumulado — após o loop para evitar conflito de re-renders
       setStreamingContent(null)
       if (liveText && !hasError) {
@@ -474,6 +492,14 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         }])
       }
       if (completeResult && !hasError) {
+        // O token enviado continua disponível durante falhas/abort. Somente o
+        // terminal `complete` confirma que ele foi consumido; uma nova pergunta
+        // pode substituí-lo por outro id opaco.
+        if (completeResult.pending_intent_id) {
+          setPendingIntentId(completeResult.pending_intent_id)
+        } else if (!completeResult.error) {
+          setPendingIntentId(null)
+        }
         await processCompletePayload(completeResult, !!liveText)
       }
 
@@ -523,6 +549,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const clearChatHistory = () => {
     setChatHistory([])
     setOperationLog([])
+    setPendingIntentId(null)
     clearSession()
   }
 

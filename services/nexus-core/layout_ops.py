@@ -18,6 +18,7 @@ from layout_grid import (
     check_collision,
     compact_layout,
     normalize_widget_positions,
+    validate_fixed_layout,
     _resolve_position,
 )
 
@@ -525,6 +526,19 @@ def apply_layout_operation(action: str, args: dict, layout: dict | None = None) 
   # widgets para cima/esquerda eliminando lacunas — igual à tela de apps do Android.
   if _should_compact(action, args):
     layout_copy = compact_layout(layout_copy)
+
+  geometry_changed = bool(
+    action in {'remove_widget', 'change_columns', 'reorder_widget', 'swap_widgets'}
+    or (action == 'update_html_widget' and args.get('size'))
+    or (
+      action == 'update_widget'
+      and any(op.get('path') == '/size' for op in args.get('patch', []))
+    )
+  )
+  if geometry_changed:
+    fixed_grid_error = validate_fixed_layout(layout_copy)
+    if fixed_grid_error:
+      return {'status': 'error', 'message': fixed_grid_error}
 
   return {
     'status': 'success',

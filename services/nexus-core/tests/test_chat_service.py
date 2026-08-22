@@ -161,10 +161,10 @@ def test_compound_turn_reports_all_created_widgets_not_just_the_last():
     )
 
 
-def test_add_on_full_grid_discards_widget_with_honest_warning():
+def test_compound_add_on_full_grid_is_rejected_atomically():
     # Grade fixa de 4 linhas (800×480, sem scroll): em 2 colunas só cabem dois
-    # 'large' (2×2) — o terceiro é descartado com aviso honesto, nunca empurrado
-    # para fora da tela física.
+    # 'large' (2×2). O preflight rejeita o lote inteiro antes de executar plugins
+    # caros, em vez de deixar um pedido composto pela metade.
     plugins = {
         'media': _FakeCreatePlugin('media', 'media_player', 'Media Player'),
         'system_stats': _FakeCreatePlugin('system_stats', 'system_monitor', 'System Monitor'),
@@ -178,9 +178,10 @@ def test_add_on_full_grid_discards_widget_with_honest_warning():
     ]
     result = asyncio.run(_execute_function_calls(fc_list, ctx, {'columns': 2, 'widgets': []}))
 
-    assert len(result.working_layout['widgets']) == 2
-    assert [w['label'] for w in result.working_layout['widgets']] == ['Media Player', 'System Monitor']
-    assert any('grade está cheia' in t for t in result.text_additions)
+    assert result.working_layout['widgets'] == []
+    assert result.all_new_widgets == []
+    assert any('Plano não executado' in text for text in result.text_additions)
+    assert result.ops_log[-1]['action'] == 'geometry_preflight'
 
 
 def test_single_add_still_uses_singular_generated_widget():

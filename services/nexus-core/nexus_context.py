@@ -24,6 +24,13 @@ class NexusContext:
     user_profile_state: dict | None = None
     user_profile_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    # Planos conversacionais que aguardam uma confirmação curta (ex.: liberar a
+    # grade para um widget fullscreen). O cliente recebe apenas um id opaco; os
+    # detalhes e IDs de widgets permanecem no backend para não confiar em payload
+    # editável vindo do navegador.
+    pending_chat_intents: dict[str, dict] = field(default_factory=dict)
+    pending_chat_intent_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
         if not self.current_layout:

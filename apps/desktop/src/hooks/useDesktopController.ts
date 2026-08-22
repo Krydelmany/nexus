@@ -170,6 +170,15 @@ export function useDesktopController() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(action.layoutUpdate)
         })
+        if (res.status === 409) {
+          settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
+          addMessage({
+            role: 'model',
+            content: `O painel mudou desde “${action.actionName}”. A proposta antiga foi descartada; faça o pedido novamente.`,
+            variant: 'warning',
+          })
+          return false
+        }
         if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
 
         setDeviceWidgets(action.layoutUpdate.layout.widgets)

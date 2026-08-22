@@ -11,6 +11,7 @@ import socket_handlers
 from html_widget_state import (
     MAX_HTML_WIDGET_STATE_BYTES,
     preserve_html_widget_states,
+    preserve_server_widget_states,
     validate_html_widget_state,
 )
 from nexus_context import NexusContext
@@ -134,6 +135,51 @@ def test_structural_layout_update_preserves_only_server_owned_html_state():
     assert merged['widgets'][0]['_state'] == {'version': 1, 'checked': [True]}
     assert '_state' not in merged['widgets'][1]
     assert '_state' not in merged['widgets'][2]
+
+
+def test_structural_layout_update_preserves_current_timer_tick_state():
+    current = {
+        'columns': 2,
+        'widgets': [{
+            'id': 'timer-1', 'type': 'timer', 'duration': 60,
+            'remaining': 5, 'running': True,
+        }],
+    }
+    stale_proposal = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'timer-1', 'type': 'timer', 'duration': 60,
+            'remaining': 10, 'running': True,
+        }],
+    }
+
+    merged = preserve_server_widget_states(current, stale_proposal)
+
+    assert merged['columns'] == 4
+    assert merged['widgets'][0]['remaining'] == 5
+    assert merged['widgets'][0]['running'] is True
+
+
+def test_timer_configuration_change_keeps_proposed_reset_state():
+    current = {
+        'columns': 2,
+        'widgets': [{
+            'id': 'timer-1', 'type': 'timer', 'duration': 60,
+            'remaining': 5, 'running': True,
+        }],
+    }
+    duration_update = {
+        'columns': 2,
+        'widgets': [{
+            'id': 'timer-1', 'type': 'timer', 'duration': 120,
+            'remaining': 120, 'running': True,
+        }],
+    }
+
+    merged = preserve_server_widget_states(current, duration_update)
+
+    assert merged['widgets'][0]['duration'] == 120
+    assert merged['widgets'][0]['remaining'] == 120
 
 
 def test_socket_event_persists_html_state_without_undo_entry(layout_files):
