@@ -24,6 +24,7 @@ Critério de aprovação por caso:
 """
 import argparse
 import asyncio
+import copy
 import json
 import sys
 import time
@@ -77,21 +78,73 @@ def check_case(case: dict, returned_tools: list[str], text: str = "") -> bool:
     return tools_ok and any(fragment.casefold() in normalized_text for fragment in text_any_of)
 
 
-async def run_case(case: dict, layouts: dict) -> dict:
-    from llm import get_action_from_history
+def resolve_case_for_available_tools(case: dict, available_tool_names: set[str]) -> dict:
+    """Aplica a expectativa alternativa de casos dependentes da plataforma."""
+    required_capability = case.get('requires_available_tool')
+    if not required_capability or required_capability in available_tool_names:
+        return case
+    resolved = copy.deepcopy(case)
+    resolved.update(case.get('when_unavailable') or {})
+    return resolved
 
-    layout_key = case.get("layout")
+
+def availability_variant_for_case(case: dict, available_tool_names: set[str]) -> str:
+    """Identifica qual expectativa dependente da plataforma foi efetivamente usada."""
+    required_capability = case.get('requires_available_tool')
+    if not required_capability:
+        return 'not_applicable'
+    return 'available' if required_capability in available_tool_names else 'unavailable'
+
+
+async def run_case(
+    case: dict,
+    layouts: dict,
+    available_tool_names: set[str] | None = None,
+) -> dict:
+    from llm import get_action_from_history, get_available_tool_names
+
+    tool_inventory = (
+        set(available_tool_names)
+        if available_tool_names is not None
+        else get_available_tool_names()
+    )
+    effective_case = resolve_case_for_available_tools(case, tool_inventory)
+    reproducibility = {
+        'available_tool_names': sorted(tool_inventory),
+        'availability_variant': availability_variant_for_case(case, tool_inventory),
+    }
+    if required_capability := case.get('requires_available_tool'):
+        reproducibility['requires_available_tool'] = required_capability
+
+    layout_key = effective_case.get("layout")
     layout = layouts.get(layout_key) if layout_key else None
 
     t0 = time.perf_counter()
     try:
-        result = await get_action_from_history(case["history"], current_layout=layout)
+        result = await get_action_from_history(effective_case["history"], current_layout=layout)
     except Exception as exc:
         return {
             "id": case["id"],
             "category": case.get("category", "?"),
             "error": f"{type(exc).__name__}: {exc}",
             "passed": None,
+            **reproducibility,
+        }
+
+    if result.get('status', 'success') != 'success':
+        return {
+            "id": case["id"],
+            "category": case.get("category", "?"),
+            "error": (
+                f"falha de API ({result.get('error_reason') or 'erro terminal'}): "
+                f"{str(result.get('message') or result.get('text_response') or '')[:100]}"
+            ),
+            "passed": None,
+            "t_llm_ms": result.get('t_llm_ms', 0),
+            "model": result.get('model'),
+            "fallback_used": bool(result.get('fallback_used')),
+            "retry_count": int(result.get('retry_count') or 0),
+            **reproducibility,
         }
 
     fc_list = result.get("function_calls") or []
@@ -107,17 +160,18 @@ async def run_case(case: dict, layouts: dict) -> dict:
             "category": case.get("category", "?"),
             "error": f"falha de API (retries esgotados): {text[:100]}",
             "passed": None,
+            **reproducibility,
         }
 
-    passed = check_case(case, returned_tools, text)
+    passed = check_case(effective_case, returned_tools, text)
 
     return {
         "id": case["id"],
         "category": case.get("category", "?"),
-        "expected": case.get("expected_tools", []),
-        "expected_any_of": case.get("expected_any_of", []),
-        "forbidden_tools": case.get("forbidden_tools", []),
-        "expected_text_any_of": case.get("expected_text_any_of", []),
+        "expected": effective_case.get("expected_tools", []),
+        "expected_any_of": effective_case.get("expected_any_of", []),
+        "forbidden_tools": effective_case.get("forbidden_tools", []),
+        "expected_text_any_of": effective_case.get("expected_text_any_of", []),
         "returned": returned_tools,
         "passed": passed,
         "tokens_in": result.get("tokens_in", 0),
@@ -127,6 +181,7 @@ async def run_case(case: dict, layouts: dict) -> dict:
         "t_wall_ms": int((time.perf_counter() - t0) * 1000),
         "model": result.get("model"),
         "text_preview": text[:150],
+        **reproducibility,
     }
 
 
@@ -195,15 +250,19 @@ async def main() -> None:
 
     cases, layouts = load_golden_set(args.only, args.case)
     model = llm.get_current_model()
+    available_tool_names = llm.get_available_tool_names()
 
-    print(f"Golden set: {len(cases)} casos | prompt v{PROMPT_VERSION} | modelo {model} | {args.runs} execução(ões)\n")
+    print(
+        f"Golden set: {len(cases)} casos | prompt v{PROMPT_VERSION} | modelo {model} "
+        f"| {len(available_tool_names)} tools disponíveis | {args.runs} execução(ões)\n"
+    )
 
     all_runs: list[list[dict]] = []
     for run_idx in range(args.runs):
         print(f"— Execução {run_idx + 1}/{args.runs} —")
         results: list[dict] = []
         for i, case in enumerate(cases):
-            results.append(await run_case(case, layouts))
+            results.append(await run_case(case, layouts, available_tool_names))
             if i < len(cases) - 1 or run_idx < args.runs - 1:
                 await asyncio.sleep(args.delay)
         print_run(results)
@@ -233,6 +292,7 @@ async def main() -> None:
                 "model": model,
                 "runs": args.runs,
                 "timestamp": ts,
+                "available_tool_names": sorted(available_tool_names),
                 "summary": summary,
                 "results": all_runs,
             },

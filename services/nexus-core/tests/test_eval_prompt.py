@@ -1,4 +1,18 @@
-from scripts.eval_prompt import check_case, summarize
+import asyncio
+import json
+import sys
+from types import ModuleType
+
+import pytest
+
+from scripts.eval_prompt import (
+    GOLDEN_SET,
+    availability_variant_for_case,
+    check_case,
+    resolve_case_for_available_tools,
+    run_case,
+    summarize,
+)
 
 
 def test_check_case_requires_question_text_when_configured():
@@ -52,3 +66,127 @@ def test_summary_reports_average_selected_tool_count():
     ]])
 
     assert result['tools_sent_mean'] == 1.5
+
+
+def test_platform_dependent_case_uses_unavailable_expectation():
+    case = {
+        'id': 'media',
+        'requires_available_tool': 'media_create',
+        'expected_tools': ['media_create'],
+        'when_unavailable': {
+            'expected_tools': [],
+            'expected_text_any_of': ['indisponível', 'Windows'],
+        },
+    }
+
+    unavailable = resolve_case_for_available_tools(case, {'system_stats_get'})
+    available = resolve_case_for_available_tools(case, {'media_create'})
+
+    assert unavailable['expected_tools'] == []
+    assert unavailable['expected_text_any_of'] == ['indisponível', 'Windows']
+    assert available is case
+    assert availability_variant_for_case(case, {'system_stats_get'}) == 'unavailable'
+    assert availability_variant_for_case(case, {'media_create'}) == 'available'
+
+
+@pytest.mark.parametrize(
+    ('available_tools', 'function_calls', 'text', 'expected_variant'),
+    [
+        (
+            {'system_stats_get'},
+            [],
+            'O controle de mídia está indisponível nesta plataforma.',
+            'unavailable',
+        ),
+        (
+            {'media_create', 'system_stats_get'},
+            [{'plugin': 'media', 'action': 'create', 'args': {}}],
+            '',
+            'available',
+        ),
+    ],
+)
+def test_run_case_records_tool_inventory_and_effective_variant(
+    monkeypatch,
+    available_tools,
+    function_calls,
+    text,
+    expected_variant,
+):
+    case = {
+        'id': 'media',
+        'category': 'criacao',
+        'history': [{'role': 'user', 'content': 'adicione mídia'}],
+        'requires_available_tool': 'media_create',
+        'expected_tools': ['media_create'],
+        'when_unavailable': {
+            'expected_tools': [],
+            'expected_text_any_of': ['indisponível'],
+        },
+    }
+    fake_llm = ModuleType('llm')
+
+    async def fake_get_action_from_history(history, current_layout=None):
+        return {
+            'function_calls': function_calls,
+            'text_response': text,
+            'tokens_in': 10,
+            'tokens_out': 3,
+            'tools_sent': sorted(available_tools),
+            't_llm_ms': 5,
+            'model': 'fake',
+        }
+
+    fake_llm.get_action_from_history = fake_get_action_from_history
+    fake_llm.get_available_tool_names = lambda: set(available_tools)
+    monkeypatch.setitem(sys.modules, 'llm', fake_llm)
+
+    result = asyncio.run(run_case(case, {}, set(available_tools)))
+
+    assert result['passed'] is True
+    assert result['available_tool_names'] == sorted(available_tools)
+    assert result['availability_variant'] == expected_variant
+    assert result['requires_available_tool'] == 'media_create'
+
+
+def test_compound_media_case_explicitly_forbids_fake_html():
+    data = json.loads(GOLDEN_SET.read_text(encoding='utf-8'))
+    case = next(
+        case for case in data['cases']
+        if case['id'] == 'composto-midia-cpu-e-recomendacao'
+    )
+
+    assert 'ai_dynamic_html_create' in case['forbidden_tools']
+
+
+def test_run_case_does_not_score_terminal_fallback_failure(monkeypatch):
+    fake_llm = ModuleType('llm')
+
+    async def failed_get_action_from_history(history, current_layout=None):
+        return {
+            'status': 'error',
+            'message': 'indisponível',
+            'error_reason': 'RuntimeError',
+            't_llm_ms': 2500,
+            'model': 'fallback-model',
+            'fallback_used': True,
+            'retry_count': 2,
+            'tokens_in': 40,
+        }
+
+    fake_llm.get_action_from_history = failed_get_action_from_history
+    fake_llm.get_available_tool_names = lambda: {'timer_create'}
+    monkeypatch.setitem(sys.modules, 'llm', fake_llm)
+    case = {
+        'id': 'timer',
+        'category': 'criacao',
+        'history': [{'role': 'user', 'content': 'adicione timer'}],
+        'expected_tools': ['timer_create'],
+    }
+
+    result = asyncio.run(run_case(case, {}, {'timer_create'}))
+
+    assert result['passed'] is None
+    assert 'RuntimeError' in result['error']
+    assert result['fallback_used'] is True
+    assert result['retry_count'] == 2

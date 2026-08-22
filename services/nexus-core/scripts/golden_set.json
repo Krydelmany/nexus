@@ -112,6 +112,35 @@
         }
       ]
     },
+    "audio_with_blocker": {
+      "columns": 2,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "html_audio123",
+          "type": "html",
+          "label": "Física do Áudio",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "html": "<div>explicação visual da física do áudio</div>",
+          "_source_plugin": "ai_dynamic",
+          "_dynamic_description": "Explicação interativa da propagação e frequência do som"
+        },
+        {
+          "id": "timer_audio456",
+          "type": "timer",
+          "label": "Timer",
+          "gridColumn": 0,
+          "gridRow": 2,
+          "size": "large",
+          "mode": "countdown",
+          "duration": 600,
+          "remaining": 600,
+          "running": false
+        }
+      ]
+    },
     "reminder_only": {
       "columns": 4,
       "rows": 4,
@@ -170,7 +199,12 @@
       "category": "criacao",
       "history": [{ "role": "user", "content": "adiciona um controle de mídia" }],
       "layout": null,
-      "expected_tools": ["media_create"]
+      "requires_available_tool": "media_create",
+      "expected_tools": ["media_create"],
+      "when_unavailable": {
+        "expected_tools": [],
+        "expected_text_any_of": ["indisponível", "Windows", "plataforma"]
+      }
     },
     {
       "id": "create-system-stats",
@@ -413,6 +447,36 @@
       "history": [{ "role": "user", "content": "diminua ele para ficar 2x2" }],
       "layout": "single_html_screen",
       "expected_tools": ["layout_update_html_widget", "layout_reorder_widget"]
+    },
+    {
+      "id": "composto-midia-cpu-e-recomendacao",
+      "category": "criacao",
+      "_comment": "Reprodução do log: CPU e a recomendação autorizada não podem sumir quando mídia está indisponível.",
+      "history": [{
+        "role": "user",
+        "content": "adicione um controle de mídia, um monitor de CPU e mais um widget que você recomenda"
+      }],
+      "layout": null,
+      "expected_tools": ["system_stats_get", "pomodoro_create"],
+      "forbidden_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "regenerar-audio-na-tela-toda",
+      "category": "layout",
+      "_comment": "Reprodução do log: 'regenere' + 'tela toda' atualiza o HTML existente e conclui o fullscreen após autorização.",
+      "history": [
+        { "role": "user", "content": "regenere a explicação de física do áudio e deixe na tela toda" },
+        { "role": "model", "content": "Para ocupar a tela toda, preciso remover os outros widgets. Posso executar o plano completo?" },
+        { "role": "user", "content": "sim" }
+      ],
+      "layout": "audio_with_blocker",
+      "expected_tools": [
+        "layout_remove_widget",
+        "layout_change_columns",
+        "layout_update_html_widget",
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": ["ai_dynamic_html_create"]
     }
   ]
 }
