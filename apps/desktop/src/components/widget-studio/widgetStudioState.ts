@@ -1,0 +1,141 @@
+import type { Widget, WidgetSize } from 'shared-types'
+
+export type StudioTab = 'device' | 'catalog' | 'skins'
+export type SkinWidgetType = 'media_player' | 'system_monitor' | 'button_grid'
+export type SkinFilterKey = 'all' | 'compatible' | SkinWidgetType
+
+export interface StoredSkinMeta {
+  id: string
+  name: string
+  widget_type: SkinWidgetType
+  created_at: string
+  description?: string
+}
+
+export interface SkinMeta extends StoredSkinMeta {
+  html_length: number
+}
+
+const SKINNABLE_TYPES = new Set<Widget['type']>(['media_player', 'system_monitor', 'button_grid'])
+
+export function isSkinnableWidget(widget: Widget | null | undefined): boolean {
+  return Boolean(widget && SKINNABLE_TYPES.has(widget.type))
+}
+
+export function reconcileSelectedWidgetId(currentId: string | null, widgets: Widget[]): string | null {
+  if (currentId && widgets.some(widget => widget.id === currentId)) return currentId
+  return widgets[0]?.id ?? null
+}
+
+export function filterSkins(skins: SkinMeta[], target: Widget | null, filter: SkinFilterKey): SkinMeta[] {
+  if (filter === 'all' || (filter === 'compatible' && !isSkinnableWidget(target))) return skins
+  const widgetType = filter === 'compatible' ? target?.type : filter
+  return skins.filter(skin => skin.widget_type === widgetType)
+}
+
+export function layoutConfirmsWidgetSize(widgets: Widget[], widgetId: string, size: WidgetSize): boolean {
+  return widgets.some(widget => widget.id === widgetId && widget.size === size)
+}
+
+export type PendingResizeConfirmation = {
+  widgetId: string
+  size: WidgetSize
+  confirmation: Promise<void>
+}
+
+type ManagedResizeConfirmation = PendingResizeConfirmation & {
+  resolve: () => void
+  reject: (error: Error) => void
+  settled: boolean
+  timer?: ReturnType<typeof setTimeout>
+}
+
+export type ResizeConfirmationManager = {
+  begin: (widgetId: string, size: WidgetSize) => PendingResizeConfirmation | null
+  confirm: (widgets: Widget[]) => void
+  cancel: (pending: PendingResizeConfirmation, error: Error) => void
+  finish: (pending: PendingResizeConfirmation) => void
+  cancelAll: (error: Error) => void
+  hasPending: (widgetId: string) => boolean
+  isCurrent: (pending: PendingResizeConfirmation) => boolean
+}
+
+export function createResizeConfirmationManager(): ResizeConfirmationManager {
+  const pendingByWidget = new Map<string, ManagedResizeConfirmation>()
+
+  const isCurrent = (pending: PendingResizeConfirmation): pending is ManagedResizeConfirmation => (
+    pendingByWidget.get(pending.widgetId) === pending
+  )
+
+  const cancel = (pending: PendingResizeConfirmation, error: Error) => {
+    if (!isCurrent(pending) || pending.settled) return
+    pending.settled = true
+    if (pending.timer) clearTimeout(pending.timer)
+    pending.reject(error)
+  }
+
+  return {
+    begin(widgetId, size) {
+      if (pendingByWidget.has(widgetId)) return null
+
+      let resolve: () => void = () => undefined
+      let reject: (error: Error) => void = () => undefined
+      const confirmation = new Promise<void>((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise
+        reject = rejectPromise
+      })
+      const pending: ManagedResizeConfirmation = {
+        widgetId,
+        size,
+        confirmation,
+        resolve,
+        reject,
+        settled: false,
+      }
+      pending.timer = setTimeout(() => {
+        cancel(pending, new Error('O backend respondeu, mas o device não confirmou o novo tamanho.'))
+      }, 5_000)
+      pendingByWidget.set(widgetId, pending)
+      return pending
+    },
+    confirm(widgets) {
+      for (const pending of pendingByWidget.values()) {
+        if (pending.settled || !layoutConfirmsWidgetSize(widgets, pending.widgetId, pending.size)) continue
+        pending.settled = true
+        if (pending.timer) clearTimeout(pending.timer)
+        pending.resolve()
+      }
+    },
+    cancel,
+    finish(pending) {
+      if (!isCurrent(pending)) return
+      if (pending.timer) clearTimeout(pending.timer)
+      pendingByWidget.delete(pending.widgetId)
+    },
+    cancelAll(error) {
+      for (const pending of pendingByWidget.values()) cancel(pending, error)
+      pendingByWidget.clear()
+    },
+    hasPending(widgetId) {
+      return pendingByWidget.has(widgetId)
+    },
+    isCurrent,
+  }
+}
+
+export async function awaitSocketConfirmedResize<T>(
+  manager: ResizeConfirmationManager,
+  pending: PendingResizeConfirmation,
+  request: Promise<T>,
+): Promise<T> {
+  try {
+    const [response] = await Promise.all([request, pending.confirmation])
+    return response
+  } finally {
+    manager.cancel(pending, new Error('Redimensionamento interrompido.'))
+    if (manager.isCurrent(pending)) {
+      await request.catch(() => undefined)
+      manager.finish(pending)
+    }
+  }
+}

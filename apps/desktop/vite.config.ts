@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -11,5 +11,10 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+  },
+  test: {
+    css: {
+      include: [/widget-studio\.css(?:$|\?)/],
+    },
   },
 })

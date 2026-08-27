@@ -1,6 +1,6 @@
 import type { ConfigUpdatePayload, Widget } from 'shared-types'
 
-export type NavPage = 'dashboard' | 'metrics' | 'skins' | 'widgets' | 'settings' | 'support' | 'logs'
+export type NavPage = 'dashboard' | 'metrics' | 'widgets' | 'settings' | 'support' | 'logs'
 
 export type AstAnalysis = {
   ast_precheck: boolean

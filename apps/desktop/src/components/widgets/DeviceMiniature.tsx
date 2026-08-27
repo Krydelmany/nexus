@@ -70,10 +70,78 @@ function gridPlacement(widget: Widget, layoutCols: number): React.CSSProperties 
   return style
 }
 
-export function DeviceMiniature({ widgets, columns, uiScale = 1, onEditConfig }: {
+export interface DeviceMiniatureGridProps {
+  widgets: Widget[]
+  columns: number
+  uiScale: number
+  selectedWidgetId?: string | null
+  confirmedWidgetId?: string | null
+  onSelectWidget?: (widget: Widget) => void
+  onEditConfig?: (widget: HtmlWidget) => void
+}
+
+function selectionLabel(widget: Widget): string {
+  const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
+  return `Selecionar ${widget.label ?? widget.type}, ${widget.type}, tamanho ${size}`
+}
+
+export function DeviceMiniatureGrid({
+  widgets,
+  columns,
+  uiScale,
+  selectedWidgetId,
+  confirmedWidgetId,
+  onSelectWidget,
+  onEditConfig,
+}: DeviceMiniatureGridProps) {
+  return widgets.map(widget => {
+    const selectable = Boolean(onSelectWidget)
+    const selected = widget.id === selectedWidgetId
+
+    return (
+      <div
+        key={widget.id}
+        className="device-miniature__cell"
+        data-widget-id={widget.id}
+        data-selected={selected}
+        data-confirmed={widget.id === confirmedWidgetId}
+        style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0 }}
+      >
+        <DeviceWidget
+          widget={widget}
+          currentColumns={columns}
+          uiScale={uiScale}
+          onEditConfig={onEditConfig}
+        />
+        {selectable && (
+          <button
+            type="button"
+            className="device-miniature__select-target"
+            aria-label={selectionLabel(widget)}
+            aria-pressed={selected}
+            onClick={() => onSelectWidget?.(widget)}
+          />
+        )}
+      </div>
+    )
+  })
+}
+
+export function DeviceMiniature({
+  widgets,
+  columns,
+  uiScale = 1,
+  selectedWidgetId,
+  confirmedWidgetId,
+  onSelectWidget,
+  onEditConfig,
+}: {
   widgets: Widget[]
   columns: number
   uiScale?: number
+  selectedWidgetId?: string | null
+  confirmedWidgetId?: string | null
+  onSelectWidget?: (widget: Widget) => void
   onEditConfig?: (widget: HtmlWidget) => void
 }) {
   const { ref, scale } = useFitScale(STAGE_W, STAGE_H, 'width')
@@ -87,7 +155,7 @@ export function DeviceMiniature({ widgets, columns, uiScale = 1, onEditConfig }:
         height: Math.round(STAGE_H * scale),
         borderRadius: 12,
         overflow: 'hidden',
-        background: '#050507',
+        background: 'var(--studio-device-canvas, #050507)',
       }}
     >
       {scale > 0 && (
@@ -106,16 +174,15 @@ export function DeviceMiniature({ widgets, columns, uiScale = 1, onEditConfig }:
             overflow: 'hidden',
           }}
         >
-          {widgets.map(w => (
-            <div key={w.id} style={{ ...gridPlacement(w, cols), minWidth: 0, minHeight: 0 }}>
-              <DeviceWidget
-                widget={w}
-                currentColumns={cols}
-                uiScale={uiScale}
-                onEditConfig={onEditConfig}
-              />
-            </div>
-          ))}
+          <DeviceMiniatureGrid
+            widgets={widgets}
+            columns={cols}
+            uiScale={uiScale}
+            selectedWidgetId={selectedWidgetId}
+            confirmedWidgetId={confirmedWidgetId}
+            onSelectWidget={onSelectWidget}
+            onEditConfig={onEditConfig}
+          />
         </div>
       )}
     </div>

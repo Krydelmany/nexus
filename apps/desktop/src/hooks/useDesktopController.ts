@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { WidgetSize } from 'shared-types'
 import type { QuickAction, QuickActionResult, WidgetData } from '../types/desktop'
+import { requestWidgetResize } from '../components/widget-studio/widgetStudioApi'
+import { awaitSocketConfirmedResize, createResizeConfirmationManager } from '../components/widget-studio/widgetStudioState'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
@@ -11,15 +13,22 @@ export function useDesktopController() {
   const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
   const [currentColumns, setCurrentColumns] = useState<number>(2)
   const [clearConfirm, setClearConfirm] = useState(false)
+  const resizeConfirmationsRef = useRef(createResizeConfirmationManager())
 
   const userProfile = useUserProfile()
 
   const handleLayoutUpdate = ({ widgets, columns }: { widgets: WidgetData[], columns: number }) => {
     setDeviceWidgets(widgets)
     setCurrentColumns(columns)
+
+    resizeConfirmationsRef.current.confirm(widgets)
   }
 
   const { connected } = useSocketConnection(handleLayoutUpdate, userProfile.applySocketUpdate)
+
+  useEffect(() => () => {
+    resizeConfirmationsRef.current.cancelAll(new Error('Studio desmontado.'))
+  }, [])
 
   const {
     chatHistory,
@@ -40,6 +49,30 @@ export function useDesktopController() {
     streamingContent,
     streamingMessageId,
   } = useChatService(setDeviceWidgets, deviceWidgets)
+
+  const resizeWidget = async (widgetId: string, size: WidgetSize): Promise<QuickActionResult> => {
+    const pending = resizeConfirmationsRef.current.begin(widgetId, size)
+    if (!pending) {
+      return { status: 'error', message: 'Já existe um redimensionamento em andamento para este widget.' }
+    }
+
+    try {
+      await awaitSocketConfirmedResize(
+        resizeConfirmationsRef.current,
+        pending,
+        requestWidgetResize(widgetId, size),
+      )
+      addOperation({
+        operation: 'resize_widget',
+        summary: `Widget redimensionado para ${size}`,
+        timestamp: new Date().toISOString(),
+      })
+      return { status: 'success' }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Não foi possível redimensionar o widget.'
+      return { status: 'error', message }
+    }
+  }
 
   const handleQuickAction = async (qa: QuickAction, label?: string, size?: WidgetSize): Promise<QuickActionResult> => {
     if (isGenerating) return { status: 'error', message: 'Aguarde a geração atual terminar.' }
@@ -229,6 +262,7 @@ export function useDesktopController() {
     handleSend,
     handleStop,
     handleQuickAction,
+    resizeWidget,
     removeWidget,
     clearAllWidgets,
     approveAction,

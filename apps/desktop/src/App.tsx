@@ -10,11 +10,8 @@ import type { NavPage } from './types/desktop'
 const MetricsPanel = lazy(() => import('./components/metrics/MetricsPanel').then(module => ({
   default: module.MetricsPanel,
 })))
-const SkinsGallery = lazy(() => import('./components/skins/SkinsGallery').then(module => ({
-  default: module.SkinsGallery,
-})))
-const WidgetGallery = lazy(() => import('./components/gallery/WidgetGallery').then(module => ({
-  default: module.WidgetGallery,
+const WidgetStudio = lazy(() => import('./components/widget-studio/WidgetStudio').then(module => ({
+  default: module.WidgetStudio,
 })))
 const UserProfileModal = lazy(() => import('./components/profile/UserProfileModal').then(module => ({
   default: module.UserProfileModal,
@@ -99,6 +96,7 @@ function ThemedApp() {
     handleSend,
     handleStop,
     handleQuickAction,
+    resizeWidget,
     removeWidget,
     clearAllWidgets,
     approveAction,
@@ -207,10 +205,6 @@ function ThemedApp() {
               <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
                 <MetricsPanel />
               </div>
-            ) : activePage === 'skins' ? (
-              <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
-                <SkinsGallery deviceWidgets={deviceWidgets} />
-              </div>
             ) : activePage === 'settings' ? (
               <SettingsPanel
                 showPreviewGrid={showPreviewGrid}
@@ -220,16 +214,18 @@ function ThemedApp() {
               <SupportPanel connected={connected} />
             ) : activePage === 'logs' ? (
               <LogsPanel entries={operationLog} onClear={clearOperationLog} />
-            ) : (
-              <div style={{ flex: 1, background: 'transparent', overflow: 'hidden', display: 'flex' }}>
-                <WidgetGallery
-                  handleQuickAction={handleQuickAction}
-                  removeWidget={removeWidget}
-                  deviceWidgets={deviceWidgets}
-                  isGenerating={isGenerating}
-                />
-              </div>
-            )}
+            ) : activePage === 'widgets' ? (
+              <WidgetStudio
+                connected={connected}
+                deviceWidgets={deviceWidgets}
+                currentColumns={currentColumns}
+                uiScale={uiScale}
+                isGenerating={isGenerating}
+                handleQuickAction={handleQuickAction}
+                removeWidget={removeWidget}
+                resizeWidget={resizeWidget}
+              />
+            ) : null}
           </Suspense>
         )}
       </div>

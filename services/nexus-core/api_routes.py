@@ -66,6 +66,11 @@ class RemoveWidgetRequest(BaseModel):
   widget_id: str
 
 
+class ResizeWidgetRequest(BaseModel):
+  widget_id: str
+  size: str
+
+
 class UpdateConfigRequest(BaseModel):
   version: str = '1.0'
   layout: dict   # estrutura validada em runtime por validate_widget nas camadas inferiores
@@ -364,6 +369,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
     widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
     if not widget:
       return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+    if skin['widget_type'] != widget['type']:
+      return {
+        'status': 'error',
+        'message': f"Skin de '{skin['widget_type']}' não pode ser aplicada a widget '{widget['type']}'.",
+      }
     result = apply_layout_operation(
       'apply_skin', {'widget_id': req.widget_id, 'skin_html': skin['html']}, layout
     )
@@ -467,6 +477,27 @@ def register_api_routes(app: FastAPI, sio, ctx):
     await _apply_layout(ctx, sio, updated_layout,
                         summary=result.get('summary', ''),
                         operation='remove_widget')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  @app.post('/api/widget/resize')
+  async def resize_widget(req: ResizeWidgetRequest):
+    """Redimensiona um widget por ação direta, reutilizando a operação canônica."""
+    if req.size not in SIZE_DIMENSIONS:
+      return {'status': 'error', 'message': f"Tamanho inválido: '{req.size}'."}
+
+    layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
+    result = apply_layout_operation(
+      'reorder_widget',
+      {'widget_id': req.widget_id, 'size': req.size},
+      layout,
+    )
+    if result['status'] == 'error':
+      return result
+
+    updated_layout = result['resulting_layout']['layout']
+    await _apply_layout(ctx, sio, updated_layout,
+                        summary=result.get('summary', ''),
+                        operation='resize_widget')
     return {'status': 'ok', 'layout': updated_layout}
 
   @app.get('/api/apps')

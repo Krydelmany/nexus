@@ -1,0 +1,131 @@
+import asyncio
+import os
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+
+_missing = object()
+_original_gemini_api_key = os.environ.get('GEMINI_API_KEY', _missing)
+try:
+    os.environ.setdefault('GEMINI_API_KEY', 'test-key')
+    import api_routes
+finally:
+    if _original_gemini_api_key is _missing:
+        os.environ.pop('GEMINI_API_KEY', None)
+    else:
+        os.environ['GEMINI_API_KEY'] = _original_gemini_api_key
+
+import skins_store
+
+
+def _endpoint(app: FastAPI, path: str):
+    return next(route.endpoint for route in app.routes if getattr(route, 'path', None) == path)
+
+
+def _layout():
+    return {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {
+                'id': 'timer-1',
+                'type': 'timer',
+                'label': 'Foco',
+                'size': 'small',
+                'gridColumn': 0,
+                'gridRow': 0,
+            },
+        ],
+    }
+
+
+def test_resize_widget_uses_canonical_layout_operation(monkeypatch):
+    applied = []
+
+    async def fake_apply(ctx, sio, layout, summary='', operation='', _skip_history=False):
+        applied.append((layout, summary, operation))
+        ctx.current_layout = layout
+
+    monkeypatch.setattr(api_routes, '_apply_layout', fake_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/resize')(
+        api_routes.ResizeWidgetRequest(widget_id='timer-1', size='medium')
+    ))
+
+    assert result['status'] == 'ok'
+    assert result['layout']['widgets'][0]['size'] == 'medium'
+    assert ctx.current_layout['widgets'][0]['size'] == 'medium'
+    assert applied[0][2] == 'resize_widget'
+
+
+def test_resize_widget_rejects_invalid_size_without_applying(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('layout must not be applied')
+
+    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/resize')(
+        api_routes.ResizeWidgetRequest(widget_id='timer-1', size='gigantic')
+    ))
+
+    assert result == {'status': 'error', 'message': "Tamanho inválido: 'gigantic'."}
+
+
+def test_resize_widget_rejects_unknown_widget(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('layout must not be applied')
+
+    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/resize')(
+        api_routes.ResizeWidgetRequest(widget_id='missing', size='small')
+    ))
+
+    assert result['status'] == 'error'
+    assert 'não encontrado' in result['message']
+
+
+def test_apply_saved_skin_rejects_cross_type_skin_before_applying(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('layout must not be applied')
+
+    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    monkeypatch.setattr(skins_store, 'get_skin', lambda skin_id: {
+        'id': skin_id,
+        'name': 'Player neon',
+        'widget_type': 'media_player',
+        'html': '<div>skin</div>',
+    })
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout={
+        'columns': 4,
+        'rows': 4,
+        'widgets': [{
+            'id': 'buttons-1',
+            'type': 'button_grid',
+            'label': 'Atalhos',
+            'buttons': [],
+            'size': 'large',
+            'gridColumn': 0,
+            'gridRow': 0,
+        }],
+    })
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/skins/{skin_id}/apply')(
+        'skin-media', api_routes.ApplySkinRequest(widget_id='buttons-1')
+    ))
+
+    assert result == {
+        'status': 'error',
+        'message': "Skin de 'media_player' não pode ser aplicada a widget 'button_grid'.",
+    }
