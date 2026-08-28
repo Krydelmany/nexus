@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Widget } from 'shared-types'
 import {
   awaitSocketConfirmedResize,
+  awaitSocketConfirmedLayout,
+  createLayoutConfirmationManager,
   createResizeConfirmationManager,
   filterSkins,
   isSkinnableWidget,
@@ -41,6 +43,20 @@ describe('widget studio state', () => {
     expect(layoutConfirmsWidgetSize([media], 'media-1', 'large')).toBe(true)
     expect(layoutConfirmsWidgetSize([media], 'media-1', 'small')).toBe(false)
     expect(layoutConfirmsWidgetSize([media], 'missing', 'large')).toBe(false)
+  })
+
+  it('confirms a direct mutation only when its socket snapshot matches', async () => {
+    const manager = createLayoutConfirmationManager()
+    const pending = manager.begin('move:media-1', widgets => (
+      widgets.some(widget => widget.id === 'media-1' && widget.gridRow === 1)
+    ))
+    if (!pending) throw new Error('Expected movement to start')
+
+    const lifecycle = awaitSocketConfirmedLayout(manager, pending, Promise.resolve('confirmed'))
+    manager.confirm([{ ...media, gridRow: 0 }])
+    manager.confirm([{ ...media, gridRow: 1 }])
+
+    await expect(lifecycle).resolves.toBe('confirmed')
   })
 
   it('keeps a timeout rejection coordinated while HTTP is still pending', async () => {

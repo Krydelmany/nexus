@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 
 import api_routes
 from layout_grid import layout_structure_signature
@@ -12,6 +13,21 @@ class _Socket:
 
     async def emit(self, event: str, payload: dict) -> None:
         self.events.append((event, payload))
+
+
+class _App:
+    def __init__(self):
+        self.routes: dict[str, Callable] = {}
+
+    def _route(self, path: str):
+        def register(handler):
+            self.routes[path] = handler
+            return handler
+        return register
+
+    get = _route
+    post = _route
+    delete = _route
 
 
 def _layout(widget_id: str) -> dict:
@@ -146,3 +162,49 @@ def test_apply_layout_rejects_concurrent_timer_configuration_change(monkeypatch)
     assert ctx.current_layout['widgets'][0]['remaining'] == 110
     assert saved == []
     assert socket.events == []
+
+
+def test_move_widget_route_uses_canonical_reorder_operation(monkeypatch):
+    app = _App()
+    socket = _Socket()
+    ctx = NexusContext(
+        logger=logging.getLogger('test'),
+        plugins={},
+        current_layout={
+            'columns': 2,
+            'widgets': [
+                {'id': 'w1', 'type': 'timer', 'size': 'small', 'gridColumn': 0, 'gridRow': 0},
+                {'id': 'w2', 'type': 'timer', 'size': 'small', 'gridColumn': 1, 'gridRow': 0},
+            ],
+        },
+    )
+    monkeypatch.setattr(api_routes, 'save_layout', lambda *_args, **_kwargs: None)
+    api_routes.register_api_routes(app, socket, ctx)
+
+    response = asyncio.run(app.routes['/api/widget/move'](
+        api_routes.MoveWidgetRequest(widget_id='w1', grid_column=0, grid_row=1),
+    ))
+
+    assert response['status'] == 'ok'
+    moved = next(w for w in response['layout']['widgets'] if w['id'] == 'w1')
+    assert (moved['gridColumn'], moved['gridRow']) == (0, 1)
+    assert next(w for w in response['layout']['widgets'] if w['id'] == 'w2')['gridRow'] == 0
+
+
+def test_widget_config_route_updates_only_the_target_instance(monkeypatch):
+    app = _App()
+    socket = _Socket()
+    ctx = NexusContext(
+        logger=logging.getLogger('test'),
+        plugins={},
+        current_layout=_layout('w1'),
+    )
+    monkeypatch.setattr(api_routes, 'save_layout', lambda *_args, **_kwargs: None)
+    api_routes.register_api_routes(app, socket, ctx)
+
+    response = asyncio.run(app.routes['/api/widget/config'](
+        api_routes.UpdateWidgetConfigRequest(widget_id='w1', config={'title': 'Foco'}),
+    ))
+
+    assert response['status'] == 'ok'
+    assert response['layout']['widgets'][0]['_config'] == {'title': 'Foco'}

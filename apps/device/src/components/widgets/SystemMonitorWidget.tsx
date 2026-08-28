@@ -87,7 +87,6 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
     status === 'high' ? 'var(--timer-orange)' :
     'var(--sysmon-accent, var(--ios-blue))'
   const statusText = status === 'critical' ? 'Crítico' : status === 'high' ? 'Carga alta' : null
-  const dotColor = status === 'normal' ? 'var(--success)' : accent
 
   // Layout completo (RAM bar + NET/DSK) só quando o card tem 2+ linhas de altura
   const isTall = widget.size === 'large' || widget.size === 'screen' || widget.size === 'tall'
@@ -174,20 +173,9 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
   const header = (
     <div className="flex items-center justify-between">
       <span style={CAPS_STYLE}>{widget.label || 'Sistema'}</span>
-      <div className="flex items-center" style={{ gap: 6 }}>
-        <span
-          className="indicator-breathe"
-          style={{
-            width: 6, height: 6, borderRadius: '50%',
-            background: dotColor,
-            boxShadow: `0 0 6px ${dotColor}`,
-            transition: 'background 400ms ease',
-          }}
-        />
-        {statusText && (
-          <span style={{ ...CAPS_STYLE, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>
-        )}
-      </div>
+      {statusText && (
+        <span style={{ ...CAPS_STYLE, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>
+      )}
     </div>
   )
 

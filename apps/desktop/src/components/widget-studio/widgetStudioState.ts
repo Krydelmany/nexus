@@ -37,6 +37,101 @@ export function layoutConfirmsWidgetSize(widgets: Widget[], widgetId: string, si
   return widgets.some(widget => widget.id === widgetId && widget.size === size)
 }
 
+export type PendingLayoutConfirmation = {
+  key: string
+  confirmation: Promise<void>
+}
+
+type ManagedLayoutConfirmation = PendingLayoutConfirmation & {
+  matches: (widgets: Widget[], columns: number) => boolean
+  resolve: () => void
+  reject: (error: Error) => void
+  settled: boolean
+  timer?: ReturnType<typeof setTimeout>
+}
+
+export type LayoutConfirmationManager = {
+  begin: (key: string, matches: (widgets: Widget[], columns: number) => boolean) => PendingLayoutConfirmation | null
+  confirm: (widgets: Widget[], columns: number) => void
+  cancel: (pending: PendingLayoutConfirmation, error: Error) => void
+  finish: (pending: PendingLayoutConfirmation) => void
+  cancelAll: (error: Error) => void
+  isCurrent: (pending: PendingLayoutConfirmation) => boolean
+}
+
+export function createLayoutConfirmationManager(): LayoutConfirmationManager {
+  const pendingByKey = new Map<string, ManagedLayoutConfirmation>()
+
+  const isCurrent = (pending: PendingLayoutConfirmation): pending is ManagedLayoutConfirmation => (
+    pendingByKey.get(pending.key) === pending
+  )
+
+  const cancel = (pending: PendingLayoutConfirmation, error: Error) => {
+    if (!isCurrent(pending) || pending.settled) return
+    pending.settled = true
+    if (pending.timer) clearTimeout(pending.timer)
+    pending.reject(error)
+  }
+
+  return {
+    begin(key, matches) {
+      if (pendingByKey.has(key)) return null
+      let resolve: () => void = () => undefined
+      let reject: (error: Error) => void = () => undefined
+      const confirmation = new Promise<void>((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise
+        reject = rejectPromise
+      })
+      const pending: ManagedLayoutConfirmation = {
+        key,
+        matches,
+        confirmation,
+        resolve,
+        reject,
+        settled: false,
+      }
+      pending.timer = setTimeout(() => {
+        cancel(pending, new Error('O Nexus Core respondeu, mas o device não confirmou a alteração.'))
+      }, 5_000)
+      pendingByKey.set(key, pending)
+      return pending
+    },
+    confirm(widgets, columns) {
+      for (const pending of pendingByKey.values()) {
+        if (pending.settled || !pending.matches(widgets, columns)) continue
+        pending.settled = true
+        if (pending.timer) clearTimeout(pending.timer)
+        pending.resolve()
+      }
+    },
+    cancel,
+    finish(pending) {
+      if (!isCurrent(pending)) return
+      if (pending.timer) clearTimeout(pending.timer)
+      pendingByKey.delete(pending.key)
+    },
+    cancelAll(error) {
+      for (const pending of pendingByKey.values()) cancel(pending, error)
+      pendingByKey.clear()
+    },
+    isCurrent,
+  }
+}
+
+export async function awaitSocketConfirmedLayout<T>(
+  manager: LayoutConfirmationManager,
+  pending: PendingLayoutConfirmation,
+  request: Promise<T>,
+): Promise<T> {
+  try {
+    const [response] = await Promise.all([request, pending.confirmation])
+    return response
+  } finally {
+    manager.cancel(pending, new Error('Alteração interrompida.'))
+    if (manager.isCurrent(pending)) manager.finish(pending)
+  }
+}
+
 export type PendingResizeConfirmation = {
   widgetId: string
   size: WidgetSize

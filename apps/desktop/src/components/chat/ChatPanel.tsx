@@ -231,11 +231,11 @@ export function ChatPanel({
         </div>
       )}
 
-      {/* Messages */}
+      {/* Messages — respiro extra no fundo para input flutuante confortável */}
       <div
         style={{
           flex: 1,
-          padding: chatHistory.length > 0 ? '76px 24px 20px' : '20px 24px 20px',
+          padding: chatHistory.length > 0 ? '76px 24px 32px' : '20px 24px 32px',
           display: 'flex',
           flexDirection: 'column',
           gap: 20,
@@ -504,67 +504,68 @@ export function ChatPanel({
         <div ref={chatEndRef} />
       </div>
 
-      {/* Sticky Input Area */}
-      <div style={{ 
-        position: 'sticky', 
-        bottom: 0, 
-        zIndex: 20, 
-        padding: '0 24px 20px', 
-        background: themeKey.startsWith('dark') ? 'linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.7) 40%, rgba(0,0,0,1) 100%)' : 'linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.8) 40%, rgba(255,255,255,1) 100%)',
+      {/* Sticky Input Area — levemente elevada, como IAs modernas (conforto) */}
+      <div style={{
+        position: 'sticky',
+        bottom: 0,
+        zIndex: 20,
+        padding: '16px 24px 28px',
+        background: themeKey.startsWith('dark') ? 'linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 30%, rgba(0,0,0,0.96) 100%)' : 'linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.75) 30%, rgba(255,255,255,1) 100%)',
         display: 'flex',
-        flexDirection: 'column',
+        justifyContent: 'center',
       }}>
-        {showScrollDown && (
-          <button
-            onClick={() => chatEndRef.current?.closest('.nscroll')?.scrollTo({ top: 999999, behavior: 'smooth' })}
-            title="Descer para o final"
-            style={{
-              position: 'absolute',
-              bottom: '100%',
-              right: 24,
-              marginBottom: 16,
-              width: 38,
-              height: 38,
-              borderRadius: '50%',
-              background: themeKey.startsWith('dark') ? 'rgba(25, 25, 28, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-              backdropFilter: 'blur(24px)',
-              WebkitBackdropFilter: 'blur(24px)',
-              border: `1px solid ${T.border}`,
-              boxShadow: '0 4px 16px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
-              color: T.t1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              zIndex: 100,
-              transition: 'all 0.2s',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.color = T.violet; e.currentTarget.style.transform = 'scale(1.05)' }}
-            onMouseLeave={e => { e.currentTarget.style.color = T.t1; e.currentTarget.style.transform = 'none' }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 9l6 6 6-6"/>
-            </svg>
-          </button>
-        )}
-        {/* Input */}
-      <div style={{ flexShrink: 0 }}>
-        <div
-          className={`input-focus${isGenerating ? ' input-focus--processing' : ''}`}
-          style={{
-            display: 'flex',
-            gap: 8,
-            overflow: 'visible',
-            ['--nexus-input-accent' as string]: T.violet,
-            alignItems: 'center',
-            background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
-            border: `1px solid ${T.border}`,
-            borderRadius: 16,
-            padding: '6px 10px 6px 8px',
-            transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-            boxShadow: `0 4px 24px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.05)`,
-          }}
-        >
+        <div style={{ width: '100%', maxWidth: 760, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+          {showScrollDown && (
+            <button
+              onClick={() => chatEndRef.current?.closest('.nscroll')?.scrollTo({ top: 999999, behavior: 'smooth' })}
+              title="Descer para o final"
+              style={{
+                position: 'absolute',
+                bottom: '100%',
+                right: 0,
+                marginBottom: 16,
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                background: themeKey.startsWith('dark') ? 'rgba(25, 25, 28, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+                backdropFilter: 'blur(24px)',
+                WebkitBackdropFilter: 'blur(24px)',
+                border: `1px solid ${T.border}`,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
+                color: T.t1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                zIndex: 100,
+                transition: 'all 0.2s',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.color = T.violet; e.currentTarget.style.transform = 'scale(1.05)' }}
+              onMouseLeave={e => { e.currentTarget.style.color = T.t1; e.currentTarget.style.transform = 'none' }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 9l6 6 6-6"/>
+              </svg>
+            </button>
+          )}
+          {/* Input — centrado, mais arredondado e elevado */}
+          <div style={{ flexShrink: 0 }}>
+            <div
+              className={`input-focus${isGenerating ? ' input-focus--processing' : ''}`}
+              style={{
+                display: 'flex',
+                gap: 8,
+                overflow: 'visible',
+                ['--nexus-input-accent' as string]: T.violet,
+                alignItems: 'center',
+                background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
+                border: `1px solid ${T.border}`,
+                borderRadius: 20,
+                padding: '7px 12px 7px 10px',
+                transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+                boxShadow: `0 8px 32px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.05)`,
+              }}
+            >
           <div
             onBlur={event =>
               closeMenuOnFocusLeave(event.currentTarget, event.relatedTarget, () =>
@@ -703,9 +704,13 @@ export function ChatPanel({
               </svg>
             </button>
           )}
+          </div>
+          <div style={{ textAlign: 'center', marginTop: 10, fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.02em', opacity: 0.9 }}>
+            Nexus pode cometer erros. Confira respostas importantes.
+          </div>
         </div>
       </div>
-      </div>
+    </div>
     </div>
   )
 }

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { requestApplySkin, requestSkinDetail, requestSkinLibrary, requestWidgetResize } from './widgetStudioApi'
+import {
+  requestApplySkin,
+  requestSkinDetail,
+  requestSkinLibrary,
+  requestWidgetConfig,
+  requestWidgetMove,
+  requestWidgetResize,
+} from './widgetStudioApi'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,6 +22,26 @@ describe('widget studio API', () => {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/widget/resize'), expect.objectContaining({
       method: 'POST',
       body: JSON.stringify({ widget_id: 'media-1', size: 'large' }),
+    }))
+  })
+
+  it('sends explicit move and widget configuration targets', async () => {
+    const successfulResponse = () => new Response(JSON.stringify({
+      status: 'ok', layout: { columns: 4, widgets: [] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(successfulResponse())
+      .mockResolvedValueOnce(successfulResponse())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await requestWidgetMove('timer-1', 2, 1)
+    await requestWidgetConfig('html-1', { title: 'Foco' })
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, expect.stringContaining('/api/widget/move'), expect.objectContaining({
+      body: JSON.stringify({ widget_id: 'timer-1', grid_column: 2, grid_row: 1 }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/api/widget/config'), expect.objectContaining({
+      body: JSON.stringify({ widget_id: 'html-1', config: { title: 'Foco' } }),
     }))
   })
 

@@ -2,6 +2,8 @@ import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import type { Widget, WidgetSize } from 'shared-types'
 import type { QuickAction } from '../../types/desktop'
 
+export type WidgetCatalogGroup = 'essentials' | 'data' | 'controls'
+
 export interface WidgetCatalogItem {
   key: string
   name: string
@@ -10,7 +12,14 @@ export interface WidgetCatalogItem {
   sizes: WidgetSize[]
   preview: Widget
   singleton: boolean
+  group: WidgetCatalogGroup
   match: (widget: Widget) => boolean
+}
+
+export const CATALOG_GROUP_META: Record<WidgetCatalogGroup, { label: string; hint: string }> = {
+  essentials: { label: 'Essenciais', hint: 'Tempo e sistema — base do dia a dia' },
+  data: { label: 'Ambiente & Dados', hint: 'Clima e indicadores ao vivo' },
+  controls: { label: 'Controles', hint: 'Ações e atalhos no device' },
 }
 
 export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
@@ -23,6 +32,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     // (arte 90 + controles + progresso + volume) — em 100px ele corta.
     sizes: ['large'],
     singleton: true,
+    group: 'controls',
     match: widget => widget.type === 'media_player',
     preview: {
       id: 'gallery-media', type: 'media_player', label: 'Mídia',
@@ -44,6 +54,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'timer', action: 'create', args: { duration: 1500, label: 'Timer 25 min' } },
     sizes: ['small', 'medium', 'large'],
     singleton: true,
+    group: 'essentials',
     match: widget => widget.type === 'timer',
     preview: {
       id: 'gallery-timer', type: 'timer', label: 'Timer 25 min',
@@ -57,6 +68,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'pomodoro', action: 'create', args: {} },
     sizes: ['large'],
     singleton: true,
+    group: 'essentials',
     match: widget => widget.type === 'pomodoro',
     preview: {
       id: 'gallery-pomodoro', type: 'pomodoro', label: 'Pomodoro',
@@ -73,6 +85,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'system_stats', action: 'get', args: {} },
     sizes: ['medium', 'large'],
     singleton: true,
+    group: 'essentials',
     match: widget => widget.type === 'system_monitor',
     preview: {
       id: 'gallery-sysmon', type: 'system_monitor', label: 'Sistema',
@@ -87,6 +100,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'weather', action: 'get', args: { city: 'São Paulo' } },
     sizes: ['large'],
     singleton: false,
+    group: 'data',
     match: widget => widget.type === 'weather',
     preview: {
       id: 'gallery-weather', type: 'weather', label: 'São Paulo',
@@ -102,6 +116,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', json_path: 'bitcoin.usd', label: 'Bitcoin', unit: 'USD', interval: 60 } },
     sizes: ['small', 'medium'],
     singleton: false,
+    group: 'data',
     match: widget => widget.type === 'stat' && widget.label === 'Bitcoin',
     preview: {
       id: 'gallery-btc', type: 'stat', label: 'Bitcoin',
@@ -115,6 +130,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL', json_path: 'USDBRL.bid', label: 'Dólar', unit: 'BRL', interval: 60 } },
     sizes: ['small', 'medium'],
     singleton: false,
+    group: 'data',
     match: widget => widget.type === 'stat' && widget.label === 'Dólar',
     preview: {
       id: 'gallery-usd', type: 'stat', label: 'Dólar',
@@ -128,6 +144,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     quickAction: { namespace: 'reminder', action: 'create', args: { title: 'Beber água', time: '15:00' } },
     sizes: ['medium', 'large'],
     singleton: false,
+    group: 'controls',
     match: widget => widget.type === 'reminder',
     preview: {
       id: 'gallery-reminder', type: 'reminder', label: 'Beber água',
@@ -145,6 +162,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     ] } },
     sizes: ['tall', 'large', 'full', 'screen'],
     singleton: false,
+    group: 'controls',
     match: widget => widget.type === 'button_grid',
     preview: {
       id: 'gallery-deck', type: 'button_grid', label: 'Modo Foco', columns: 3,

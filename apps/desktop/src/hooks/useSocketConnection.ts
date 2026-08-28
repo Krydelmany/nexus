@@ -10,6 +10,7 @@ export function useSocketConnection(
   onProfileUpdate?: (payload: UserProfileSocketPayload) => void,
 ) {
   const [connected, setConnected] = useState(false)
+  const [deviceConnected, setDeviceConnected] = useState(false)
   const onLayoutUpdateRef = useRef(onLayoutUpdate)
   const onProfileUpdateRef = useRef(onProfileUpdate)
 
@@ -35,7 +36,14 @@ export function useSocketConnection(
       s.emit('register', { type: 'desktop' })
     })
 
-    s.on('disconnect', () => setConnected(false))
+    s.on('disconnect', () => {
+      setConnected(false)
+      setDeviceConnected(false)
+    })
+
+    s.on('device_presence', (data: { connected?: boolean }) => {
+      setDeviceConnected(data?.connected === true)
+    })
 
     s.on('config_update', (data: ConfigUpdatePayload) => {
       if (data?.layout?.widgets) {
@@ -64,5 +72,5 @@ export function useSocketConnection(
     return () => { s.disconnect() }
   }, [])
 
-  return { connected }
+  return { connected, deviceConnected }
 }

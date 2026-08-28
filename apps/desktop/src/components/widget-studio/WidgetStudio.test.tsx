@@ -22,9 +22,11 @@ describe('WidgetStudio shell', () => {
 
     expect(markup).toContain('Seu device, por inteiro')
     expect(markup).toContain('role="tablist"')
-    expect(markup).toContain('No device')
-    expect(markup).toContain('Catálogo')
-    expect(markup).toContain('Skins')
+    expect(markup).toContain('>Layout</button>')
+    expect(markup).toContain('>Widgets</button>')
+    expect(markup).toContain('>Skins</button>')
+    expect(markup).toContain('Core online')
+    expect(markup).toContain('Pi offline')
     expect(markup).toContain('aria-selected="true"')
   })
 
@@ -51,8 +53,8 @@ describe('WidgetStudio shell', () => {
       return markup.slice(start, end + 1)
     }
 
-    const deviceTab = openingTagContaining('button', '>No device</button>')
-    const catalogTab = openingTagContaining('button', '>Catálogo</button>')
+    const deviceTab = openingTagContaining('button', '>Layout</button>')
+    const catalogTab = openingTagContaining('button', '>Widgets</button>')
     const skinsTab = openingTagContaining('button', '>Skins</button>')
     const activePanel = openingTagContaining('section', 'role="tabpanel"')
 
@@ -64,12 +66,12 @@ describe('WidgetStudio shell', () => {
 
     expect(catalogTab).toContain('id="studio-tab-catalog"')
     expect(catalogTab).toContain('aria-selected="false"')
-    expect(catalogTab).toContain('aria-controls="studio-panel-catalog"')
+    expect(catalogTab).not.toContain('aria-controls=')
     expect(catalogTab).toContain('tabindex="-1"')
 
     expect(skinsTab).toContain('id="studio-tab-skins"')
     expect(skinsTab).toContain('aria-selected="false"')
-    expect(skinsTab).toContain('aria-controls="studio-panel-skins"')
+    expect(skinsTab).not.toContain('aria-controls=')
     expect(skinsTab).toContain('tabindex="-1"')
 
     expect(activePanel).toContain('id="studio-panel-device"')

@@ -1,19 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
-import type { WidgetSize } from 'shared-types'
+import type { Widget, WidgetSize } from 'shared-types'
 import type { QuickAction, QuickActionResult, WidgetData } from '../types/desktop'
-import { requestWidgetResize } from '../components/widget-studio/widgetStudioApi'
-import { awaitSocketConfirmedResize, createResizeConfirmationManager } from '../components/widget-studio/widgetStudioState'
+import {
+  requestApplySkin,
+  requestClearSkin,
+  requestWidgetConfig,
+  requestWidgetMove,
+  requestWidgetResize,
+} from '../components/widget-studio/widgetStudioApi'
+import {
+  awaitSocketConfirmedLayout,
+  awaitSocketConfirmedResize,
+  createLayoutConfirmationManager,
+  createResizeConfirmationManager,
+} from '../components/widget-studio/widgetStudioState'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
 
 import { SERVER_URL } from '../config'
 
+function widgetSkinHtml(widget: Widget): string | undefined {
+  return '_skin_html' in widget && typeof widget._skin_html === 'string'
+    ? widget._skin_html
+    : undefined
+}
+
 export function useDesktopController() {
   const [deviceWidgets, setDeviceWidgets] = useState<WidgetData[]>([])
   const [currentColumns, setCurrentColumns] = useState<number>(2)
   const [clearConfirm, setClearConfirm] = useState(false)
   const resizeConfirmationsRef = useRef(createResizeConfirmationManager())
+  const layoutConfirmationsRef = useRef(createLayoutConfirmationManager())
 
   const userProfile = useUserProfile()
 
@@ -22,12 +40,14 @@ export function useDesktopController() {
     setCurrentColumns(columns)
 
     resizeConfirmationsRef.current.confirm(widgets)
+    layoutConfirmationsRef.current.confirm(widgets, columns)
   }
 
-  const { connected } = useSocketConnection(handleLayoutUpdate, userProfile.applySocketUpdate)
+  const { connected, deviceConnected } = useSocketConnection(handleLayoutUpdate, userProfile.applySocketUpdate)
 
   useEffect(() => () => {
     resizeConfirmationsRef.current.cancelAll(new Error('Studio desmontado.'))
+    layoutConfirmationsRef.current.cancelAll(new Error('Studio desmontado.'))
   }, [])
 
   const {
@@ -74,6 +94,36 @@ export function useDesktopController() {
     }
   }
 
+  const awaitLayoutMutation = async <T,>(
+    key: string,
+    matches: (widgets: Widget[], columns: number) => boolean,
+    request: () => Promise<T>,
+  ): Promise<T> => {
+    const pending = layoutConfirmationsRef.current.begin(key, matches)
+    if (!pending) throw new Error('Já existe uma alteração em andamento para este widget.')
+    return awaitSocketConfirmedLayout(
+      layoutConfirmationsRef.current,
+      pending,
+      Promise.resolve().then(request),
+    )
+  }
+
+  const requestStudioMutation = async (path: string, body?: unknown) => {
+    const res = await fetch(`${SERVER_URL}${path}`, {
+      method: 'POST',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    let data: { status?: string; message?: string; layout?: { widgets?: Widget[] } } = {}
+    try {
+      data = await res.json()
+    } catch {
+      throw new Error(`Servidor respondeu ${res.status}`)
+    }
+    if (!res.ok || data.status === 'error') throw new Error(data.message ?? `Servidor respondeu ${res.status}`)
+    return data
+  }
+
   const handleQuickAction = async (qa: QuickAction, label?: string, size?: WidgetSize): Promise<QuickActionResult> => {
     if (isGenerating) return { status: 'error', message: 'Aguarde a geração atual terminar.' }
     // Sem isto, um clique no chip só mexia no device — o chat ficava mudo e o
@@ -81,52 +131,48 @@ export function useDesktopController() {
     // aconteceu. Espelha o mesmo variant/estilo das respostas normais do chat.
     // O retorno permite que a galeria mostre o resultado in-place, sem depender do chat.
     const friendly = label || qa.namespace
+    const existingIds = new Set(deviceWidgets.map(widget => widget.id))
+    let duplicate = false
     try {
-      const res = await fetch(`${SERVER_URL}/api/quick_action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(size ? { ...qa, size } : qa)
+      const data = await awaitLayoutMutation(
+        `add:${qa.namespace}`,
+        widgets => widgets.some(widget => !existingIds.has(widget.id)),
+        () => fetch(`${SERVER_URL}/api/quick_action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(size ? { ...qa, size } : qa),
+        }).then(async res => {
+          const data = await res.json() as { status?: string; message?: string; layout?: { widgets?: Widget[] } }
+          if (!res.ok || data.status === 'error' || data.status === 'duplicate') {
+            duplicate = data.status === 'duplicate'
+            throw new Error(data.message ?? `Servidor respondeu ${res.status}`)
+          }
+          return data
+        }),
+      )
+      const widgetId = data.layout?.widgets?.find(widget => !existingIds.has(widget.id))?.id
+      addMessage({ role: 'model', content: `${friendly} adicionado`, variant: 'success' })
+      addOperation({
+        operation: 'add_widget',
+        summary: `${friendly} adicionado via ação rápida`,
+        timestamp: new Date().toISOString(),
       })
-      if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
-      const data = await res.json()
-      if (data.status === 'duplicate') {
-        addMessage({ role: 'model', content: data.message, variant: 'info' })
-        return { status: 'duplicate', message: data.message }
-      } else if (data.status === 'error') {
-        addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
-        return { status: 'error', message: data.message }
-      } else {
-        setDeviceWidgets(data.layout.widgets)
-        addMessage({ role: 'model', content: `${friendly} adicionado`, variant: 'success' })
-        addOperation({
-          operation: 'add_widget',
-          summary: `${friendly} adicionado via ação rápida`,
-          timestamp: new Date().toISOString(),
-        })
-        return { status: 'success' }
-      }
+      return { status: 'success', widgetId }
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
-      addMessage({ role: 'model', content: `Erro: ${errorMsg}`, isError: true, variant: 'error' })
-      return { status: 'error', message: errorMsg }
+      addMessage({ role: 'model', content: errorMsg, isError: !duplicate, variant: duplicate ? 'info' : 'error' })
+      return { status: duplicate ? 'duplicate' : 'error', message: errorMsg }
     }
   }
 
   const removeWidget = async (widgetId: string, label?: string): Promise<QuickActionResult> => {
     const friendly = label || widgetId
     try {
-      const res = await fetch(`${SERVER_URL}/api/widget/remove`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ widget_id: widgetId })
-      })
-      if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
-      const data = await res.json()
-      if (data.status === 'error') {
-        addMessage({ role: 'model', content: data.message, isError: true, variant: 'error' })
-        return { status: 'error', message: data.message }
-      }
-      setDeviceWidgets(data.layout.widgets)
+      await awaitLayoutMutation(
+        `remove:${widgetId}`,
+        widgets => !widgets.some(widget => widget.id === widgetId),
+        () => requestStudioMutation('/api/widget/remove', { widget_id: widgetId }),
+      )
       addMessage({ role: 'model', content: `${friendly} removido`, variant: 'success' })
       addOperation({
         operation: 'remove_widget',
@@ -138,6 +184,75 @@ export function useDesktopController() {
       const errorMsg = e instanceof Error ? e.message : 'Erro desconhecido'
       addMessage({ role: 'model', content: `Erro ao remover: ${errorMsg}`, isError: true, variant: 'error' })
       return { status: 'error', message: errorMsg }
+    }
+  }
+
+  const moveWidget = async (
+    widgetId: string,
+    gridColumn: number,
+    gridRow: number,
+  ): Promise<QuickActionResult> => {
+    try {
+      await awaitLayoutMutation(
+        `move:${widgetId}`,
+        widgets => widgets.some(widget => (
+          widget.id === widgetId
+          && widget.gridColumn === gridColumn
+          && widget.gridRow === gridRow
+        )),
+        () => requestWidgetMove(widgetId, gridColumn, gridRow),
+      )
+      addOperation({
+        operation: 'move_widget',
+        summary: 'Widget movido no dispositivo',
+        timestamp: new Date().toISOString(),
+      })
+      return { status: 'success' }
+    } catch (error) {
+      return { status: 'error', message: error instanceof Error ? error.message : 'Não foi possível mover o widget.' }
+    }
+  }
+
+  const applySkin = async (skinId: string, widgetId: string): Promise<QuickActionResult> => {
+    const previousSkin = deviceWidgets.find(widget => widget.id === widgetId)
+    const previousSkinHtml = previousSkin ? widgetSkinHtml(previousSkin) : undefined
+    try {
+      await awaitLayoutMutation(
+        `apply-skin:${widgetId}`,
+        widgets => widgets.some(widget => widget.id === widgetId && widgetSkinHtml(widget) !== previousSkinHtml),
+        () => requestApplySkin(skinId, widgetId),
+      )
+      return { status: 'success' }
+    } catch (error) {
+      return { status: 'error', message: error instanceof Error ? error.message : 'Não foi possível aplicar a skin.' }
+    }
+  }
+
+  const clearSkin = async (widgetId: string): Promise<QuickActionResult> => {
+    try {
+      await awaitLayoutMutation(
+        `clear-skin:${widgetId}`,
+        widgets => widgets.some(widget => widget.id === widgetId && !widgetSkinHtml(widget)),
+        () => requestClearSkin(widgetId),
+      )
+      return { status: 'success' }
+    } catch (error) {
+      return { status: 'error', message: error instanceof Error ? error.message : 'Não foi possível restaurar a aparência nativa.' }
+    }
+  }
+
+  const restoreHistory = async (path: '/api/layout/rollback' | '/api/layout/redo') => {
+    const before = JSON.stringify(deviceWidgets)
+    const beforeColumns = currentColumns
+    try {
+      await awaitLayoutMutation(
+        `history:${path}`,
+        (widgets, columns) => JSON.stringify(widgets) !== before || columns !== beforeColumns,
+        () => requestStudioMutation(path),
+      )
+      return { status: 'success' as const }
+    } catch (error) {
+      return { status: 'error' as const, message: error instanceof Error ? error.message : 'Não foi possível restaurar o layout.' }
     }
   }
 
@@ -169,22 +284,18 @@ export function useDesktopController() {
   }
 
   const updateWidgetConfig = async (widgetId: string, config: Record<string, string | number | boolean>) => {
-    const updatedWidgets = deviceWidgets.map(w =>
-      w.id === widgetId ? { ...w, _config: config } : w
-    )
-    const payload = {
-      version: '1.0',
-      layout: { columns: currentColumns, widgets: updatedWidgets },
-    }
     try {
-      const res = await fetch(`${SERVER_URL}/api/update_config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (res.ok) setDeviceWidgets(updatedWidgets)
-    } catch (e) {
-      console.error('Config update failed', e)
+      await awaitLayoutMutation(
+        `config:${widgetId}`,
+        widgets => widgets.some(widget => (
+          widget.id === widgetId
+          && '_config' in widget
+          && JSON.stringify(widget._config) === JSON.stringify(config)
+        )),
+        () => requestWidgetConfig(widgetId, config),
+      )
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : 'Não foi possível atualizar o conteúdo do widget.')
     }
   }
 
@@ -250,6 +361,7 @@ export function useDesktopController() {
 
   return {
     connected,
+    deviceConnected,
     promptInput,
     setPromptInput,
     isGenerating,
@@ -264,6 +376,11 @@ export function useDesktopController() {
     handleQuickAction,
     resizeWidget,
     removeWidget,
+    moveWidget,
+    applySkin,
+    clearSkin,
+    undoLayout: () => restoreHistory('/api/layout/rollback'),
+    redoLayout: () => restoreHistory('/api/layout/redo'),
     clearAllWidgets,
     approveAction,
     clearChatHistory,

@@ -29,6 +29,7 @@ function renderSkinView({
       phase,
       skins,
       htmls: {},
+      previewErrors: {},
       refreshing: false,
       refreshError,
       activeRequestId: 1,

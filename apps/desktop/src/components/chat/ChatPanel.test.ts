@@ -72,7 +72,7 @@ describe('streaming message handoff', () => {
     const markup = renderPanel({})
 
     expect(markup).toContain('background:#1C1C1E')
-    expect(markup).toContain('rgba(0,0,0,0.7) 40%')
+    expect(markup).toContain('rgba(0,0,0,0.65) 30%')
   })
 
   it('lets dropdown overlays escape the chat composer', () => {
@@ -114,7 +114,7 @@ describe('streaming message handoff', () => {
       ],
     })
 
-    expect(markup).toContain('padding:76px 24px 20px;display:flex;flex-direction:column;gap:20px')
+    expect(markup).toContain('padding:76px 24px 32px;display:flex;flex-direction:column;gap:20px')
     expect(markup).not.toContain('font-size:calc(16px * var(--ui-scale, 1))')
   })
 })

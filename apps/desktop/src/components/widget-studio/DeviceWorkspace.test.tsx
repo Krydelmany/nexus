@@ -5,7 +5,6 @@ import { DeviceWorkspace } from './DeviceWorkspace'
 it('guides an empty device toward the catalog', () => {
   const markup = renderToStaticMarkup(
     <DeviceWorkspace
-      connected
       widgets={[]}
       columns={4}
       uiScale={1}
@@ -17,6 +16,8 @@ it('guides an empty device toward the catalog', () => {
   )
 
   expect(markup).toContain('Adicione seu primeiro widget')
-  expect(markup).toContain('Abrir catálogo')
+  expect(markup).toContain('Adicionar widget')
+  expect(markup).toContain('800 × 480')
+  expect(markup).toContain('Grade 4×4')
   expect(markup).toContain('type="button"')
 })
