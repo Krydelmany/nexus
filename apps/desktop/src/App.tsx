@@ -200,6 +200,7 @@ function ThemedApp() {
               clearAllWidgets={clearAllWidgets}
               clearConfirm={clearConfirm}
               connected={connected}
+              deviceConnected={deviceConnected}
               onRegenerate={handleRegenerate}
               updateWidgetConfig={updateWidgetConfig}
               showPreviewGrid={showPreviewGrid}

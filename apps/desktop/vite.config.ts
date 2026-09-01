@@ -14,7 +14,7 @@ export default defineConfig({
   },
   test: {
     css: {
-      include: [/widget-studio\.css(?:$|\?)/],
+      include: [/widget-studio\.css(?:$|\?)/, /index\.css(?:$|\?)/],
     },
   },
 })

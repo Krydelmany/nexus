@@ -14,4 +14,12 @@ describe('getLatestNexusLogoMessageIndex', () => {
 
     expect(getLatestNexusLogoMessageIndex(messages)).toBe(3)
   })
+
+  it('identifies a prepared Nexus reply created by a quick action after clearing chat', () => {
+    const messages: ChatMessage[] = [
+      { role: 'model', content: 'Pronto, adicionei Clima em São Paulo ao dispositivo.' },
+    ]
+
+    expect(getLatestNexusLogoMessageIndex(messages)).toBe(0)
+  })
 })

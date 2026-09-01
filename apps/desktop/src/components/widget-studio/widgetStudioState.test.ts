@@ -47,14 +47,14 @@ describe('widget studio state', () => {
 
   it('confirms a direct mutation only when its socket snapshot matches', async () => {
     const manager = createLayoutConfirmationManager()
-    const pending = manager.begin('move:media-1', widgets => (
-      widgets.some(widget => widget.id === 'media-1' && widget.gridRow === 1)
+    const pending = manager.begin('move:media-1', (widgets, columns) => (
+      columns === 2 && widgets.some(widget => widget.id === 'media-1' && widget.gridRow === 1)
     ))
     if (!pending) throw new Error('Expected movement to start')
 
     const lifecycle = awaitSocketConfirmedLayout(manager, pending, Promise.resolve('confirmed'))
-    manager.confirm([{ ...media, gridRow: 0 }])
-    manager.confirm([{ ...media, gridRow: 1 }])
+    manager.confirm([{ ...media, gridRow: 0 }], 2)
+    manager.confirm([{ ...media, gridRow: 1 }], 2)
 
     await expect(lifecycle).resolves.toBe('confirmed')
   })

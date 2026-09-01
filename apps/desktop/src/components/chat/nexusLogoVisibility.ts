@@ -11,5 +11,9 @@ export function getLatestNexusLogoMessageIndex(messages: ChatMessage[]): number 
     return -1
   }
 
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === 'model') return index
+  }
+
   return -1
 }

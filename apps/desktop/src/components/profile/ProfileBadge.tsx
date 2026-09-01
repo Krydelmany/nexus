@@ -36,14 +36,14 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
         justifyContent: collapsed ? 'center' : 'flex-start',
         gap: 6,
         padding: collapsed ? '8px 0' : '8px 7px',
-        borderRadius: 8,
+        borderRadius: 'var(--nexus-radius-control)',
         background: hovered ? T.s2 : 'transparent',
         border: `1px solid ${hovered ? T.border : 'transparent'}`,
         color: T.t1,
         cursor: 'pointer',
         width: '100%',
         textAlign: 'left',
-        transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+        transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast)',
       }}
       title={activeProfile ? `Perfil ativo: ${activeProfile.name}` : 'Configurar perfil de usuário'}
     >

@@ -17,6 +17,7 @@ import {
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
+import { quickActionConfirmation } from '../components/chat/quickActionFeedback'
 
 import { SERVER_URL } from '../config'
 
@@ -124,7 +125,12 @@ export function useDesktopController() {
     return data
   }
 
-  const handleQuickAction = async (qa: QuickAction, label?: string, size?: WidgetSize): Promise<QuickActionResult> => {
+  const handleQuickAction = async (
+    qa: QuickAction,
+    label?: string,
+    size?: WidgetSize,
+    feedback: 'status' | 'assistant' = 'status',
+  ): Promise<QuickActionResult> => {
     if (isGenerating) return { status: 'error', message: 'Aguarde a geração atual terminar.' }
     // Sem isto, um clique no chip só mexia no device — o chat ficava mudo e o
     // histórico de operações (RightPanel) era o único lugar que registrava o que
@@ -151,7 +157,9 @@ export function useDesktopController() {
         }),
       )
       const widgetId = data.layout?.widgets?.find(widget => !existingIds.has(widget.id))?.id
-      addMessage({ role: 'model', content: `${friendly} adicionado`, variant: 'success' })
+      addMessage(feedback === 'assistant'
+        ? { role: 'model', content: quickActionConfirmation(friendly) }
+        : { role: 'model', content: `${friendly} adicionado`, variant: 'success' })
       addOperation({
         operation: 'add_widget',
         summary: `${friendly} adicionado via ação rápida`,

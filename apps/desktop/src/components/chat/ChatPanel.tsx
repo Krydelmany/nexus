@@ -1,5 +1,6 @@
 import React, { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import type { WidgetSize } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
 import type { ChatMessage, PendingWidget, QuickAction, QuickActionResult, WidgetData, UserProfile } from '../../types/desktop'
@@ -12,6 +13,8 @@ import { formatChatMessageTime } from '../../utils/chatSession'
 import { getLatestNexusLogoMessageIndex } from './nexusLogoVisibility'
 import { scheduleClearChatConfirmationExpiry } from './clearChatConfirmation'
 import { closeMenuOnFocusLeave } from './focusBoundary'
+import { canSendChatPrompt, sendChatPrompt } from './sendChatPrompt'
+import { quickActionsAvailable, triggerQuickActionIfAvailable } from './quickActionAvailability'
 
 type ChatPanelProps = {
   connected: boolean
@@ -23,7 +26,7 @@ type ChatPanelProps = {
   handleStop: () => void
   clearChatHistory: () => void
   chatEndRef: RefObject<HTMLDivElement | null>
-  handleQuickAction: (qa: QuickAction, label?: string) => Promise<QuickActionResult>
+  handleQuickAction: (qa: QuickAction, label?: string, size?: WidgetSize, feedback?: 'status' | 'assistant') => Promise<QuickActionResult>
   pendingActions: PendingWidget[]
   approveAction: (id: string, approved: boolean) => Promise<boolean>
   deviceWidgets: WidgetData[]
@@ -139,6 +142,19 @@ export function ChatPanel({
   const activeNamespaces = new Set(deviceWidgets.map(widget => widget._source_plugin ?? widget.type))
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
   const latestNexusLogoMessageIndex = getLatestNexusLogoMessageIndex(displayMessages)
+  const chatAvailability = {
+    connected,
+    isGenerating,
+    hasPendingAction: pendingActions.length > 0,
+  }
+  const quickActionAvailability = { connected, isGenerating }
+  const quickActionsEnabled = quickActionsAvailable(quickActionAvailability)
+  const canSend = canSendChatPrompt(promptInput, chatAvailability)
+  const [previousQuickActionsEnabled, setPreviousQuickActionsEnabled] = useState(quickActionsEnabled)
+  if (previousQuickActionsEnabled !== quickActionsEnabled) {
+    setPreviousQuickActionsEnabled(quickActionsEnabled)
+    if (!quickActionsEnabled && widgetMenuOpen) setWidgetMenuOpen(false)
+  }
 
   const visibleSuggestions = SUGGESTIONS.filter(suggestion => {
     const namespace = SUGGESTION_NAMESPACE[suggestion.text]
@@ -245,8 +261,19 @@ export function ChatPanel({
         {chatHistory.length === 0 && !isGenerating && !streamingContent && (
           <EmptyStateGreeting
             name={activeProfile?.name?.split(' ')[0] || 'Giovani'}
-            onSendPrompt={text => { if (connected) handleSend(text) }}
+            disabled={!connected}
+            onQuickAction={(action, label) => handleQuickAction(action, label, undefined, 'assistant')}
           />
+        )}
+
+        {!connected && (
+          <div role="status" style={{
+            width: '100%', maxWidth: 760, alignSelf: 'center', padding: '10px 12px',
+            borderRadius: 12, border: `1px solid ${T.border}`, background: T.s2,
+            color: T.t2, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.5,
+          }}>
+            Nexus Core está offline. Inicie ou verifique o Nexus Core; a conexão será restabelecida automaticamente.
+          </div>
         )}
 
         {displayMessages.map((m, i) => {
@@ -261,7 +288,7 @@ export function ChatPanel({
             {m.sessionBoundary && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0' }}>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, transparent, ${T.border})` }} />
-                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.14em', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
                   SESSÃO ANTERIOR
                 </span>
                 <div style={{ flex: 1, height: 1, background: `linear-gradient(90deg, ${T.border}, transparent)` }} />
@@ -286,19 +313,19 @@ export function ChatPanel({
                 title="Nexus"
                 aria-label="Resposta do Nexus"
                 style={{
-                  width: 24, height: 24, marginLeft: 1, marginBottom: 2,
+                  width: 32, height: 32, marginLeft: 1, marginBottom: 2,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   borderRadius: '50%', background: T.s2, border: `1px solid ${T.border}`,
                 }}
               >
-                <NexusLogo size={14} color={T.violet2} thinking={m.isStreaming} />
+                <NexusLogo size={28} thinking={m.isStreaming} />
               </div>
             )}
             {m.role === 'user' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 2, marginBottom: 2 }}>
                 <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t2, letterSpacing: '0.04em', fontWeight: 600 }}>{activeProfile ? activeProfile.name : 'Você'}</span>
                 {formatChatMessageTime(m.timestamp) && (
-                  <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, opacity: 0.5 }}>
+                  <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3 }}>
                     {formatChatMessageTime(m.timestamp)}
                   </span>
                 )}
@@ -313,7 +340,7 @@ export function ChatPanel({
                 background: T.violet,
                 border: 'none',
                 fontFamily: T.sans,
-                fontSize: 'calc(14px * var(--ui-scale, 1))',
+                fontSize: 'calc(13px * var(--ui-scale, 1))',
                 color: T.violetT,
                 lineHeight: 1.6,
                 boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
@@ -322,12 +349,12 @@ export function ChatPanel({
               </div>
 
             ) : m.isStreaming ? (
-              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+              <div className="streaming-content" style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.65 }}>
                 <DeferredMarkdownMessage content={m.content} animateText />
               </div>
 
             ) : m.isError ? (
-              <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.rose, lineHeight: 1.7 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.rose, lineHeight: 1.65 }}>
                 {m.content}
                 {m.gridPreview && <div style={{ marginTop: 8 }}><GridPreviewVisual gridPreview={m.gridPreview} T={T} /></div>}
               </div>
@@ -335,7 +362,7 @@ export function ChatPanel({
                 ) : m.type === 'widget' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {m.content && m.content.trim() !== m.widgetName?.trim() && (
-                  <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+                  <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.65 }}>
                     {m.content}
                   </div>
                 )}
@@ -434,7 +461,7 @@ export function ChatPanel({
                 padding: '4px 12px',
                 borderLeft: `2px solid ${T.border}`,
                 fontFamily: T.sans,
-                fontSize: 'calc(10px * var(--ui-scale, 1))',
+                fontSize: 'calc(12px * var(--ui-scale, 1))',
                 color: T.t3,
                 lineHeight: 1.6,
               }}>
@@ -476,7 +503,7 @@ export function ChatPanel({
               </span>
             ) : (
               // Standard AI text response — render with Markdown
-              <div style={{ fontFamily: T.sans, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.7 }}>
+              <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t1, lineHeight: 1.65 }}>
                 <DeferredMarkdownMessage content={m.content} />
               </div>
             )}
@@ -487,13 +514,13 @@ export function ChatPanel({
         {/* Loading state — só aparece quando não há texto em streaming */}
         {isGenerating && !streamingContent && (
           <div style={{ display: 'flex', width: '100%', maxWidth: 760, alignItems: 'center', gap: 6, marginLeft: 2, alignSelf: 'center', animation: 'msgInSpring 0.4s ease both' }}>
-            <NexusLogo size={12} color={T.violet2} thinking />
+            <NexusLogo size={28} thinking />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.violet2, letterSpacing: '0.14em', animation: 'thinkingLabel 1.4s ease-in-out infinite' }}>
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, letterSpacing: '0.1em' }}>
                 PROCESSANDO
               </span>
               {thinkingStep && (
-                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.1em' }}>
+                <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
                   {thinkingStep}
                 </span>
               )}
@@ -560,10 +587,10 @@ export function ChatPanel({
                 alignItems: 'center',
                 background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
                 border: `1px solid ${T.border}`,
-                borderRadius: 20,
-                padding: '7px 12px 7px 10px',
-                transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-                boxShadow: `0 8px 32px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.05)`,
+                borderRadius: 12,
+                padding: '7px 10px 7px 8px',
+                transition: 'border-color 0.2s, background 0.2s',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.18)',
               }}
             >
           <div
@@ -576,27 +603,33 @@ export function ChatPanel({
           >
             <button
               className="tactile-btn"
-              onClick={() => setWidgetMenuOpen(open => !open)}
+              onClick={() => {
+                if (!quickActionsEnabled) {
+                  setWidgetMenuOpen(false)
+                  return
+                }
+                setWidgetMenuOpen(open => !open)
+              }}
               disabled={isGenerating || !connected}
               aria-label="Adicionar widget"
-              aria-expanded={widgetMenuOpen}
+              aria-expanded={widgetMenuOpen && quickActionsEnabled}
               title="Adicionar widget"
               style={{
                 width: 36, height: 36, borderRadius: 9,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: widgetMenuOpen ? T.s3 : 'transparent', border: `1px solid ${widgetMenuOpen ? T.border : 'transparent'}`,
+                background: widgetMenuOpen && quickActionsEnabled ? T.s3 : 'transparent', border: `1px solid ${widgetMenuOpen && quickActionsEnabled ? T.border : 'transparent'}`,
                 color: T.t2, cursor: isGenerating || !connected ? 'not-allowed' : 'pointer',
                 opacity: isGenerating || !connected ? 0.5 : 1,
                 transition: 'all 0.2s',
               }}
-              onMouseEnter={event => { if (!widgetMenuOpen) event.currentTarget.style.background = T.s3 }}
-              onMouseLeave={event => { if (!widgetMenuOpen) event.currentTarget.style.background = 'transparent' }}
+              onMouseEnter={event => { if (!widgetMenuOpen && quickActionsEnabled) event.currentTarget.style.background = T.s3 }}
+              onMouseLeave={event => { if (!widgetMenuOpen || !quickActionsEnabled) event.currentTarget.style.background = 'transparent' }}
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </button>
-            {widgetMenuOpen && (
+            {widgetMenuOpen && quickActionsEnabled && (
               <div className="nscroll" role="menu" style={{
                 position: 'absolute', left: 0, bottom: 'calc(100% + 10px)', zIndex: 30,
                 width: 228, maxHeight: 280, overflowY: 'auto', padding: 6,
@@ -604,14 +637,18 @@ export function ChatPanel({
                 border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: T.shadow,
                 backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)',
               }}>
-                <div style={{ padding: '6px 8px 7px', fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.08em' }}>
+                <div style={{ padding: '6px 8px 7px', fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.05em' }}>
                   ADICIONAR WIDGET
                 </div>
                 {visibleSuggestions.map(suggestion => (
                   <button
                     key={suggestion.text}
                     role="menuitem"
-                    onClick={() => { setWidgetMenuOpen(false); handleQuickAction(suggestion.quickAction, suggestion.text) }}
+                    onClick={() => triggerQuickActionIfAvailable(
+                      quickActionAvailability,
+                      () => setWidgetMenuOpen(false),
+                      () => { void handleQuickAction(suggestion.quickAction, suggestion.text) },
+                    )}
                     style={{ width: '100%', padding: '8px', borderRadius: 7, display: 'flex', alignItems: 'center', gap: 8, background: 'transparent', border: 'none', color: T.t2, cursor: 'pointer', fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', textAlign: 'left' }}
                     onMouseEnter={event => { event.currentTarget.style.background = T.s3; event.currentTarget.style.color = T.t1 }}
                     onMouseLeave={event => { event.currentTarget.style.background = 'transparent'; event.currentTarget.style.color = T.t2 }}
@@ -629,9 +666,9 @@ export function ChatPanel({
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSend) {
                 e.preventDefault()
-                handleSend()
+                sendChatPrompt(promptInput, chatAvailability, handleSend)
                 // Focus back on the next tick in case anything steals it
                 setTimeout(() => inputRef.current?.focus(), 0)
               }
@@ -651,11 +688,12 @@ export function ChatPanel({
               transition: 'color 0.2s',
             }}
           />
-          <ChatModelPicker />
+          <ChatModelPicker connected={connected} />
           {isGenerating ? (
             <button
               className="tactile-btn"
               onClick={handleStop}
+              aria-label="Cancelar geração"
               title="Cancelar geração"
               onMouseEnter={e => { e.currentTarget.style.background = T.s4; e.currentTarget.style.borderColor = T.t3; e.currentTarget.querySelector('rect')!.style.fill = T.t1 }}
               onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = T.border; e.currentTarget.querySelector('rect')!.style.fill = T.t3 }}
@@ -680,32 +718,34 @@ export function ChatPanel({
           ) : (
             <button
               className="tactile-btn"
-              onClick={() => handleSend()}
-              disabled={!connected || !promptInput.trim()}
+              onClick={() => sendChatPrompt(promptInput, chatAvailability, handleSend)}
+              disabled={!canSend}
+              aria-label="Enviar mensagem"
+              title="Enviar mensagem"
               style={{
                 width: 40,
                 height: 40,
                 borderRadius: 10,
-                background: promptInput.trim() ? T.violet : T.s4,
-                border: `1px solid ${promptInput.trim() ? 'rgba(255,255,255,0.1)' : 'transparent'}`,
-                boxShadow: promptInput.trim() ? '0 2px 8px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.15)' : 'none',
+                background: canSend ? T.violet : T.s4,
+                border: `1px solid ${canSend ? T.borderV : 'transparent'}`,
+                boxShadow: canSend ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: !promptInput.trim() ? 'not-allowed' : 'pointer',
+                cursor: canSend ? 'pointer' : 'not-allowed',
                 flexShrink: 0,
                 transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-                transform: promptInput.trim() ? 'scale(1)' : 'scale(0.95)',
+                transform: canSend ? 'scale(1)' : 'scale(0.95)',
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: promptInput.trim() ? 'translateX(1px)' : 'none', transition: 'transform 0.2s' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={canSend ? T.violetT : T.t3} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: canSend ? 'translateX(1px)' : 'none', transition: 'transform 0.2s' }}>
                 <line x1="22" y1="2" x2="11" y2="13" />
                 <polygon points="22 2 15 22 11 13 2 9 22 2" />
               </svg>
             </button>
           )}
           </div>
-          <div style={{ textAlign: 'center', marginTop: 10, fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t4, letterSpacing: '0.02em', opacity: 0.9 }}>
+          <div style={{ textAlign: 'center', marginTop: 8, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3, letterSpacing: '0.02em' }}>
             Nexus pode cometer erros. Confira respostas importantes.
           </div>
         </div>
