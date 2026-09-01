@@ -31,6 +31,11 @@ class NexusContext:
     pending_chat_intents: dict[str, dict] = field(default_factory=dict)
     pending_chat_intent_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    # Propostas de alteração que exigem decisão humana. O layout e os metadados
+    # permanecem no backend; o desktop recebe somente proposal_id opaco.
+    pending_widget_decisions: dict[str, dict] = field(default_factory=dict)
+    pending_widget_decision_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
         if not self.current_layout:

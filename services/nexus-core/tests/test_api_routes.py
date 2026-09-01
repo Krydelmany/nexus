@@ -2,8 +2,10 @@ import asyncio
 import logging
 
 import api_routes
+from fastapi import FastAPI
 from layout_grid import layout_structure_signature
 from nexus_context import NexusContext
+from widget_decisions import store_pending_widget_decision
 
 
 class _Socket:
@@ -146,3 +148,79 @@ def test_apply_layout_rejects_concurrent_timer_configuration_change(monkeypatch)
     assert ctx.current_layout['widgets'][0]['remaining'] == 110
     assert saved == []
     assert socket.events == []
+
+
+def test_human_decision_is_recorded_once_and_applies_server_stored_layout(monkeypatch):
+    current = _layout('current')
+    proposed = _layout('proposed')
+    socket = _Socket()
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=current)
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(api_routes, 'save_layout', lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(api_routes, 'log_event', lambda event, **data: events.append((event, data)))
+
+    app = FastAPI()
+    api_routes.register_api_routes(app, socket, ctx)
+    endpoint = next(route.endpoint for route in app.routes if route.path == '/api/widget-decisions/{proposal_id}')
+
+    async def run():
+        proposal_id = await store_pending_widget_decision(
+            ctx,
+            layout=proposed,
+            expected_layout_signature=layout_structure_signature(current),
+            route='chat',
+            widget_types=['timer'],
+            plugin_namespaces=['ai_dynamic'],
+            requested_operations=['add_widget'],
+            risk_level='high',
+            candidate_ids=[],
+            correlation_id='00000000-0000-4000-8000-000000000001',
+        )
+        request = api_routes.WidgetDecisionRequest(decision='approved')
+        return proposal_id, await endpoint(proposal_id, request), await endpoint(proposal_id, request)
+
+    proposal_id, response, replay = asyncio.run(run())
+
+    assert response['proposal_id'] == proposal_id
+    assert replay.status_code == 200
+    assert ctx.current_layout == proposed
+    assert [event for event, _ in events] == ['widget_approved', 'layout_applied']
+    assert events[1][1]['causation_id'] == events[0][1]['telemetry_event_id']
+
+
+def test_stale_human_approval_is_not_reclassified_as_rejection(monkeypatch):
+    current = _layout('current')
+    proposed = _layout('proposed')
+    socket = _Socket()
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=current)
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(api_routes, 'save_layout', lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(api_routes, 'log_event', lambda event, **data: events.append((event, data)))
+
+    app = FastAPI()
+    api_routes.register_api_routes(app, socket, ctx)
+    endpoint = next(route.endpoint for route in app.routes if route.path == '/api/widget-decisions/{proposal_id}')
+
+    async def run():
+        proposal_id = await store_pending_widget_decision(
+            ctx,
+            layout=proposed,
+            expected_layout_signature=layout_structure_signature(current),
+            route='chat',
+            widget_types=['timer'],
+            plugin_namespaces=['ai_dynamic'],
+            requested_operations=['add_widget'],
+            risk_level='high',
+            candidate_ids=[],
+            correlation_id='00000000-0000-4000-8000-000000000001',
+        )
+        ctx.current_layout = _layout('changed-after-proposal')
+        response = await endpoint(proposal_id, api_routes.WidgetDecisionRequest(decision='approved'))
+        return response
+
+    response = asyncio.run(run())
+
+    assert response.status_code == 409
+    assert ctx.current_layout['widgets'][0]['id'] == 'changed-after-proposal'
+    assert [event for event, _ in events] == ['widget_approved', 'layout_apply_conflict']
+    assert not any(event == 'widget_rejected' for event, _ in events)

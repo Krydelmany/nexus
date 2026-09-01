@@ -1,69 +1,174 @@
-"""
-Sistema de métricas do Nexus — Issue #16.
+"""Writer e leitura compatível da telemetria versionada do Nexus.
 
-Escreve eventos em JSON Lines (logs/metrics.jsonl).
-Sem dependências externas — apenas stdlib.
-
-Uso:
-    from metrics import log_event, read_metrics
-    log_event("llm_call", t_llm_ms=1200, plugin="timer", action="create")
-    data = read_metrics(tail=500)
-
-I/O assíncrono:
-    log_event() é fire-and-forget: enfileira o evento numa asyncio.Queue.
-    O writer em background (_metric_writer) drena a queue e escreve em disco,
-    fora do caminho crítico dos requests.
-    Chamar start_writer() no lifespan do servidor para ativar.
+Eventos novos são escritos exclusivamente em ``logs/metrics.v1.jsonl`` com o
+envelope de :mod:`telemetry_schema`. O ``metrics.jsonl`` legado nunca é aberto
+para escrita; o leitor ainda aceita linhas planas para preservar o dashboard e
+os testes enquanto a migração histórica não é executada.
 """
 import asyncio
+import inspect
+import itertools
 import json
+import logging
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Iterator
+from uuid import UUID, uuid4
 
-_LOG_FILE = Path(__file__).parent / "logs" / "metrics.jsonl"
+from telemetry_schema import (
+    SCHEMA_VERSION,
+    TelemetryEnvelope,
+    TelemetryValidationError,
+    validate_event_payload,
+)
+
+_LOG_FILE = Path(__file__).parent / "logs" / "metrics.v1.jsonl"
+_LOGGER = logging.getLogger(__name__)
 
 # Queue assíncrona — criada no nível de módulo, compatível com Python 3.10+
 # sem necessidade de loop ativo na criação.
-_queue: asyncio.Queue = asyncio.Queue(maxsize=10000)
+_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=10000)
+_process_run_id = uuid4()
+_sequence = itertools.count(1)
+_correlation_id: ContextVar[UUID | None] = ContextVar("telemetry_correlation_id", default=None)
+_writer_task: asyncio.Task | None = None
 
 
-def log_event(event_type: str, **data) -> None:
+@dataclass
+class _WriterHealth:
+    accepted: int = 0
+    dropped_queue_full: int = 0
+    rejected_validation: int = 0
+    write_failures: int = 0
+    shutdown_timeouts: int = 0
+    last_error: str | None = None
+
+
+_health = _WriterHealth()
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _coerce_uuid(value: UUID | str | None) -> UUID | None:
+    if value is None or isinstance(value, UUID):
+        return value
+    return UUID(value)
+
+
+def _caller_source() -> str:
+    """Deriva uma origem confiável sem depender de dados fornecidos pelo cliente."""
+    frame = inspect.currentframe()
+    try:
+        caller = frame.f_back.f_back if frame and frame.f_back else None
+        module = caller.f_globals.get("__name__") if caller else None
+    finally:
+        del frame
+    normalized = str(module or "unknown").replace("__main__", "main")
+    return f"nexus-core.{normalized}"
+
+
+@contextmanager
+def telemetry_scope(correlation_id: UUID | str | None = None) -> Iterator[UUID]:
+    """Propaga um ``correlation_id`` ao longo de um request/turno assíncrono."""
+    resolved = _coerce_uuid(correlation_id) or uuid4()
+    token = _correlation_id.set(resolved)
+    try:
+        yield resolved
+    finally:
+        _correlation_id.reset(token)
+
+
+def telemetry_health() -> dict[str, int | str | None]:
+    """Estado observável do writer; não depende da própria fila de métricas."""
+    state = asdict(_health)
+    state["queue_size"] = _queue.qsize()
+    state["queue_capacity"] = _queue.maxsize
+    state["process_run_id"] = str(_process_run_id)
+    return state
+
+
+def current_correlation_id() -> UUID | None:
+    """ID do escopo atual, quando o evento pertence a um request/turno."""
+    return _correlation_id.get()
+
+
+def log_event(
+    event_type: str,
+    *,
+    correlation_id: UUID | str | None = None,
+    causation_id: UUID | str | None = None,
+    session_id: str | None = None,
+    telemetry_source: str | None = None,
+    telemetry_event_id: UUID | str | None = None,
+    **data,
+) -> bool:
     """
-    Enfileira um evento para escrita assíncrona. Nunca lança exceção.
-    Fire-and-forget: retorna imediatamente, sem I/O de disco.
+    Enfileira um evento validado. Nunca propaga falhas ao fluxo principal, mas
+    retorna ``False`` e atualiza ``telemetry_health`` quando a observação não
+    pôde ser preservada.
     """
     try:
-        entry = {
-            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "type": event_type,
-            **data,
-        }
+        occurred_at = _utc_now()
+        payload = validate_event_payload(event_type, data)
+        entry = TelemetryEnvelope(
+            event_id=_coerce_uuid(telemetry_event_id) or uuid4(),
+            type=event_type,
+            source=telemetry_source or _caller_source(),
+            occurred_at=occurred_at,
+            observed_at=occurred_at,
+            process_run_id=_process_run_id,
+            sequence=next(_sequence),
+            correlation_id=_coerce_uuid(correlation_id) or _correlation_id.get() or uuid4(),
+            causation_id=_coerce_uuid(causation_id),
+            session_id=session_id,
+            data=payload,
+        ).model_dump(mode="json")
         _queue.put_nowait(entry)
-    except Exception:
-        # Métricas nunca devem quebrar o sistema principal
-        pass
+        _health.accepted += 1
+        return True
+    except asyncio.QueueFull:
+        _health.dropped_queue_full += 1
+        _health.last_error = "queue_full"
+        _LOGGER.error("Telemetry event dropped because the queue is full: %s", event_type)
+    except (TelemetryValidationError, ValueError) as exc:
+        _health.rejected_validation += 1
+        _health.last_error = str(exc)
+        _LOGGER.error("Telemetry event rejected: %s", exc)
+    except Exception as exc:
+        _health.rejected_validation += 1
+        _health.last_error = f"unexpected_emit_error:{type(exc).__name__}"
+        _LOGGER.exception("Unexpected telemetry emission failure for %s", event_type)
+    return False
 
 
 async def _metric_writer() -> None:
     """Coroutine em background: drena a queue e escreve em disco."""
     _LOG_FILE.parent.mkdir(exist_ok=True)
     while True:
+        entry = None
+        got_item = False
         try:
             entry = await _queue.get()
+            got_item = True
             if entry is None:  # sentinel de shutdown
                 break
             with open(_LOG_FILE, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                f.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
         except asyncio.CancelledError:
-            break
-        except Exception:
-            pass
+            raise
+        except Exception as exc:
+            _health.write_failures += 1
+            _health.last_error = f"write_error:{type(exc).__name__}"
+            _LOGGER.exception("Telemetry writer failed to persist an event")
         finally:
-            try:
+            if got_item:
                 _queue.task_done()
-            except Exception:
-                pass
 
 
 def start_writer() -> asyncio.Task:
@@ -72,7 +177,41 @@ def start_writer() -> asyncio.Task:
     Deve ser chamado a partir de um contexto async (ex: lifespan do servidor).
     Retorna a Task para que o chamador possa cancelá-la no shutdown.
     """
-    return asyncio.create_task(_metric_writer(), name="metrics-writer")
+    global _writer_task
+    if _writer_task and not _writer_task.done():
+        return _writer_task
+    _writer_task = asyncio.create_task(_metric_writer(), name="metrics-writer")
+    return _writer_task
+
+
+async def stop_writer(task: asyncio.Task | None = None, *, timeout: float = 5.0) -> bool:
+    """Drena a fila e encerra o writer sem perder eventos já aceitos.
+
+    O chamador deve parar os produtores antes desta função. Caso o disco fique
+    indisponível, o timeout deixa a perda explícita em ``telemetry_health`` em
+    vez de cancelar silenciosamente a task no meio da fila.
+    """
+    global _writer_task
+    writer = task or _writer_task
+    if writer is None:
+        return True
+    if writer.done():
+        await asyncio.gather(writer, return_exceptions=True)
+        return True
+
+    try:
+        await asyncio.wait_for(_queue.put(None), timeout=timeout)
+        await asyncio.wait_for(_queue.join(), timeout=timeout)
+        await asyncio.wait_for(writer, timeout=timeout)
+        return True
+    except asyncio.TimeoutError:
+        _health.shutdown_timeouts += 1
+        _health.last_error = "shutdown_timeout"
+        _LOGGER.error("Telemetry writer did not drain before shutdown timeout")
+        return False
+    finally:
+        if writer.done() and writer is _writer_task:
+            _writer_task = None
 
 
 # --- Leitura e agregação ---
@@ -126,6 +265,26 @@ def _llm_cohorts(events: list[dict]) -> list[dict]:
     return sorted(cohorts, key=lambda cohort: cohort["last_seen"], reverse=True)
 
 
+def _normalize_event(entry: dict[str, Any]) -> dict[str, Any]:
+    """Adapta envelope v1 à view plana consumida pelo dashboard atual.
+
+    A view não é o dataset acadêmico: mantém ``ts`` e os campos do payload no
+    topo somente para não introduzir uma quebra visual durante o cutover.
+    """
+    if entry.get("schema_version") == SCHEMA_VERSION and isinstance(entry.get("data"), dict):
+        normalized = dict(entry["data"])
+        normalized.update({
+            "ts": entry.get("occurred_at"),
+            "type": entry.get("type"),
+            "event_id": entry.get("event_id"),
+            "schema_version": entry.get("schema_version"),
+            "correlation_id": entry.get("correlation_id"),
+            "causation_id": entry.get("causation_id"),
+        })
+        return normalized
+    return entry
+
+
 def _load_events(tail: int = 2000) -> list[dict]:
     if not _LOG_FILE.exists():
         return []
@@ -138,7 +297,9 @@ def _load_events(tail: int = 2000) -> list[dict]:
         if not line:
             continue
         try:
-            events.append(json.loads(line))
+            entry = json.loads(line)
+            if isinstance(entry, dict):
+                events.append(_normalize_event(entry))
         except json.JSONDecodeError:
             continue
     return events
@@ -307,5 +468,6 @@ def read_metrics(tail: int = 2000, current_layout: dict | None = None) -> dict:
             ),
             "last_state": layout_changes[-1].get("widgets") if layout_changes else None,
         },
+        "telemetry": telemetry_health(),
         "recent_events": events[-20:][::-1],
     }

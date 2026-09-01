@@ -22,11 +22,13 @@ Referência: RestrictedPython 8.1 (Zope Foundation) — zopefoundation/Restricte
 import ast
 import asyncio
 import builtins
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import textwrap
+import time
 from typing import TypedDict
 
 from RestrictedPython import (
@@ -73,6 +75,7 @@ BLOCKED_ATTRIBUTES: frozenset[str] = frozenset({
 
 MAX_LINES = 50
 MAX_AST_NODES = 200
+SANDBOX_POLICY_VERSION = "1.0.0"
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +88,8 @@ class SandboxAnalysis(TypedDict):
     checks: dict[str, bool]
     compiled_code: object | None       # bytecode RestrictedPython, ou None
     restricted_globals: dict | None    # globals prontos para exec(), ou None
+    stage_violations: dict[str, list[str]]
+    stage_durations_ms: dict[str, int]
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +295,23 @@ def _restricted_compile(code: str) -> tuple[object | None, list[str]]:
 # API pública
 # ---------------------------------------------------------------------------
 
+def sandbox_policy_metadata() -> dict[str, str]:
+    """Versão e hash da política efetivamente aplicada pelo sandbox."""
+    policy = {
+        "allowed_imports": sorted(ALLOWED_IMPORTS),
+        "blocked_runtime_imports": sorted(BLOCKED_RUNTIME_IMPORTS),
+        "blocked_calls": sorted(BLOCKED_CALLS),
+        "blocked_attributes": sorted(BLOCKED_ATTRIBUTES),
+        "max_lines": MAX_LINES,
+        "max_ast_nodes": MAX_AST_NODES,
+        "timeout_seconds": DEFAULT_TIMEOUT_S if "DEFAULT_TIMEOUT_S" in globals() else 3.0,
+    }
+    serialized = json.dumps(policy, sort_keys=True, separators=(",", ":"))
+    return {
+        "policy_version": SANDBOX_POLICY_VERSION,
+        "policy_sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
+    }
+
 def validate(code: str) -> SandboxAnalysis:
     """
     Valida e compila código Python para execução no sandbox.
@@ -311,7 +333,9 @@ def validate(code: str) -> SandboxAnalysis:
     checks: dict[str, bool] = {}
 
     # Camada 1
+    ast_started = time.perf_counter()
     ast_violations = _ast_precheck(code)
+    ast_duration_ms = int((time.perf_counter() - ast_started) * 1000)
     checks['ast_precheck'] = len(ast_violations) == 0
     all_violations.extend(ast_violations)
 
@@ -320,13 +344,17 @@ def validate(code: str) -> SandboxAnalysis:
     restricted_globals = None
 
     if checks['ast_precheck']:
+        restricted_started = time.perf_counter()
         compiled_code, compile_violations = _restricted_compile(code)
+        restricted_duration_ms = int((time.perf_counter() - restricted_started) * 1000)
         checks['restricted_python'] = len(compile_violations) == 0
         all_violations.extend(compile_violations)
         if checks['restricted_python']:
             restricted_globals = _build_restricted_globals()
     else:
         checks['restricted_python'] = False
+        compile_violations = []
+        restricted_duration_ms = 0
 
     safe = len(all_violations) == 0
 
@@ -336,6 +364,14 @@ def validate(code: str) -> SandboxAnalysis:
         checks=checks,
         compiled_code=compiled_code if safe else None,
         restricted_globals=restricted_globals if safe else None,
+        stage_violations={
+            'static_ast': ast_violations,
+            'restricted_python': compile_violations,
+        },
+        stage_durations_ms={
+            'static_ast': ast_duration_ms,
+            'restricted_python': restricted_duration_ms,
+        },
     )
 
 

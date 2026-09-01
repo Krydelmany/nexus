@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from layout_store import load_layout, save_layout
 from user_profile_store import load_profile_state, get_active_profile
-from metrics import log_event, start_writer as start_metrics_writer
+from metrics import log_event, start_writer as start_metrics_writer, stop_writer as stop_metrics_writer
 from llm_trace import start_writer as start_trace_writer
 from profile_theme import with_profile_theme
 
@@ -195,7 +195,25 @@ async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
 
   for outcome, (widget_id, plugin_namespace, plugin, before) in zip(outcomes, task_meta):
     if isinstance(outcome, Exception):
-      ctx.logger.error(f'Error in on_tick for {plugin_namespace}: {outcome}')
+      error_type = type(outcome).__name__
+      error_message = str(outcome) or repr(outcome)
+      # TimeoutError normalmente não tem mensagem. O tipo, repr e traceback
+      # tornam o incidente investigável sem depender de uma string vazia.
+      ctx.logger.error(
+        'Error in on_tick for %s (widget=%s, %s): %s',
+        plugin_namespace,
+        widget_id,
+        error_type,
+        error_message,
+        exc_info=(type(outcome), outcome, outcome.__traceback__),
+      )
+      log_event(
+        'tick_plugin_failed',
+        plugin_namespace=plugin_namespace,
+        widget_id=widget_id,
+        error_type=error_type,
+        message=error_message,
+      )
       errors.append(plugin_namespace)
       continue
 
@@ -316,8 +334,10 @@ def create_lifespan(sio, ctx):
     finally:
       tick_task.cancel()
       await asyncio.gather(tick_task, return_exceptions=True)
-      metrics_task.cancel()
+      metrics_drained = await stop_metrics_writer(metrics_task)
+      if not metrics_drained:
+        ctx.logger.error('Metrics writer did not drain completely during shutdown')
       trace_task.cancel()
-      await asyncio.gather(metrics_task, trace_task, return_exceptions=True)
+      await asyncio.gather(trace_task, return_exceptions=True)
 
   return lifespan

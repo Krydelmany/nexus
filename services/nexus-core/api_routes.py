@@ -1,7 +1,8 @@
 import copy
+import uuid
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app_discovery import list_apps
@@ -9,7 +10,7 @@ from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
-from metrics import log_event, read_metrics
+from metrics import log_event, read_metrics, telemetry_scope
 from llm import get_current_model, set_current_model, GEMINI_MODELS
 from user_profile_store import (
     save_profile_state,
@@ -23,6 +24,7 @@ from user_profile_store import (
 from profile_theme import with_profile_theme, derive_theme_tokens
 from profile_events import broadcast_profile_state
 from html_widget_state import preserve_server_widget_states
+from widget_decisions import begin_widget_decision, complete_widget_decision
 
 
 async def _apply_layout(
@@ -107,9 +109,8 @@ class SetModelRequest(BaseModel):
   model_id: str
 
 
-class TelemetryRequest(BaseModel):
-  type: str
-  data: dict = {}
+class WidgetDecisionRequest(BaseModel):
+  decision: Literal['approved', 'rejected']
 
 
 class UserProfilePayload(BaseModel):
@@ -232,10 +233,117 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def get_metrics(tail: int = 2000):
     return read_metrics(tail=tail, current_layout=ctx.current_layout)
 
-  @app.post('/api/telemetry')
-  async def post_telemetry(req: TelemetryRequest):
-    log_event(req.type, **req.data)
-    return {'status': 'ok'}
+  @app.post('/api/widget-decisions/{proposal_id}')
+  async def post_widget_decision(proposal_id: str, req: WidgetDecisionRequest):
+    """Registra a decisão humana e aplica somente a proposta guardada no servidor."""
+    try:
+      uuid.UUID(proposal_id)
+    except ValueError:
+      raise HTTPException(status_code=404, detail='Proposta não encontrada.')
+
+    state, record = await begin_widget_decision(ctx, proposal_id, req.decision)
+    if state == 'missing':
+      raise HTTPException(status_code=410, detail='A proposta expirou ou não existe mais.')
+    if state == 'conflict':
+      raise HTTPException(status_code=409, detail='A proposta já recebeu uma decisão diferente ou está sendo aplicada.')
+    if state == 'replay':
+      response = record.get('response') or {'status': 'error', 'message': 'Resultado da proposta indisponível.'}
+      status_code = int(record.get('http_status') or 500)
+      return JSONResponse(status_code=status_code, content=response)
+
+    decision_event_id = uuid.UUID(record['decision_event_id'])
+    decision_event = 'widget_approved' if req.decision == 'approved' else 'widget_rejected'
+    log_event(
+      decision_event,
+      telemetry_event_id=decision_event_id,
+      correlation_id=record['correlation_id'],
+      proposal_id=uuid.UUID(proposal_id),
+      decision=req.decision,
+      route=record['route'],
+      widget_types=record['widget_types'],
+      plugin_namespaces=record['plugin_namespaces'],
+      requested_operations=record['requested_operations'],
+      risk_level=record['risk_level'],
+      candidate_ids=[uuid.UUID(value) for value in record['candidate_ids']],
+      capabilities=record['capabilities'],
+      package_id=None,
+      package_version=None,
+      package_sha256=None,
+      agent_id=None,
+      provider_id=None,
+      binding_id=None,
+      reason_code=None,
+      decision_latency_ms=record['decision_latency_ms'],
+    )
+
+    if req.decision == 'rejected':
+      response = {'status': 'ok', 'proposal_id': proposal_id, 'decision': 'rejected'}
+      await complete_widget_decision(ctx, proposal_id, response=response, http_status=200)
+      return response
+
+    try:
+      applied = await _apply_layout(
+        ctx,
+        sio,
+        record['layout'],
+        summary='Proposta aprovada pelo usuário',
+        operation=record['requested_operations'][-1] if record['requested_operations'] else 'manual_approval',
+        expected_layout_signature=record['expected_layout_signature'],
+      )
+    except Exception as exc:
+      ctx.logger.exception('Falha ao aplicar proposta aprovada %s', proposal_id)
+      log_event(
+        'layout_apply_failed',
+        correlation_id=record['correlation_id'],
+        causation_id=decision_event_id,
+        proposal_id=proposal_id,
+        operation=record['requested_operations'],
+        reason=type(exc).__name__,
+      )
+      response = {
+        'status': 'error',
+        'proposal_id': proposal_id,
+        'decision': 'approved',
+        'message': 'A aprovação foi registrada, mas não foi possível aplicar a proposta.',
+      }
+      await complete_widget_decision(ctx, proposal_id, response=response, http_status=500)
+      return JSONResponse(status_code=500, content=response)
+
+    if not applied:
+      log_event(
+        'layout_apply_conflict',
+        correlation_id=record['correlation_id'],
+        causation_id=decision_event_id,
+        proposal_id=proposal_id,
+        operation=record['requested_operations'],
+        reason='stale_layout_signature',
+      )
+      response = {
+        'status': 'error',
+        'proposal_id': proposal_id,
+        'decision': 'approved',
+        'message': 'O painel mudou desde a proposta. Gere a alteração novamente.',
+      }
+      await complete_widget_decision(ctx, proposal_id, response=response, http_status=409)
+      return JSONResponse(status_code=409, content=response)
+
+    log_event(
+      'layout_applied',
+      correlation_id=record['correlation_id'],
+      causation_id=decision_event_id,
+      proposal_id=proposal_id,
+      widget_count=len(record['layout'].get('widgets', [])),
+      operation=record['requested_operations'],
+      decision_mode='human_approved',
+    )
+    response = {
+      'status': 'ok',
+      'proposal_id': proposal_id,
+      'decision': 'approved',
+      'layout': record['layout'],
+    }
+    await complete_widget_decision(ctx, proposal_id, response=response, http_status=200)
+    return response
 
   @app.post('/api/update_config')
   async def update_config(payload: UpdateConfigRequest):
@@ -513,12 +621,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
     history_dicts = [msg.model_dump() for msg in req.history]
 
     async def generate():
-      async for chunk in stream_chat_request(
-        history_dicts,
-        ctx,
-        pending_intent_id=req.pending_intent_id,
-      ):
-        yield chunk
+      with telemetry_scope():
+        async for chunk in stream_chat_request(
+          history_dicts,
+          ctx,
+          pending_intent_id=req.pending_intent_id,
+        ):
+          yield chunk
 
     return StreamingResponse(
       generate(),
@@ -533,11 +642,12 @@ def register_api_routes(app: FastAPI, sio, ctx):
       history_dicts = [msg.model_dump() for msg in req.history]
       # Telemetria (evento llm_call + trace) é emitida dentro de process_chat_request,
       # ponto único compartilhado com o caminho /api/chat/stream.
-      return await process_chat_request(
-        history_dicts,
-        ctx,
-        pending_intent_id=req.pending_intent_id,
-      )
+      with telemetry_scope():
+        return await process_chat_request(
+          history_dicts,
+          ctx,
+          pending_intent_id=req.pending_intent_id,
+        )
     except Exception as e:
       ctx.logger.error(f'Failed to process chat: {str(e)}')
       log_event('llm_call', error=str(e))

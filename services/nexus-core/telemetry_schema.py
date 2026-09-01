@@ -1,0 +1,285 @@
+"""Contratos versionados da telemetria acadêmica do Nexus.
+
+O writer usa estes modelos para garantir que cada linha nova tenha um envelope
+estável. Os payloads acadêmicos centrais são estritos; eventos operacionais já
+existentes usam o payload transitório ``OperationalData`` até serem promovidos
+para modelos próprios sem quebrar a observabilidade durante o cutover.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+SCHEMA_VERSION = "1.0.0"
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class OperationalData(BaseModel):
+    """Payload transitório para eventos operacionais já existentes.
+
+    O envelope continua validado e só nomes do catálogo ativo são aceitos. A
+    promoção gradual evita que a troca de arquivo silencie produtores que ainda
+    não pertencem à taxonomia acadêmica desta issue.
+    """
+
+    model_config = ConfigDict(extra="allow", strict=True)
+
+
+class DataQuality(StrictModel):
+    unknown_fields: list[str] = Field(default_factory=list)
+    not_applicable_fields: list[str] = Field(default_factory=list)
+    ambiguous: bool = False
+
+
+class MigrationProvenance(StrictModel):
+    input_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    line_number: int = Field(ge=1)
+    migrator_version: str = Field(min_length=1)
+    legacy_type: str = Field(min_length=1)
+
+
+class TokenUsage(StrictModel):
+    input_tokens: int | None = Field(default=None, ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    thinking_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+
+
+class CostEstimate(StrictModel):
+    status: Literal["estimated", "unknown"]
+    currency: Literal["USD"] = "USD"
+    amount: float | None = Field(default=None, ge=0)
+    pricing_version: str | None = None
+    pricing_basis: Literal["official_list_price"] = "official_list_price"
+    pricing_mode: Literal["standard_paid"] = "standard_paid"
+
+
+class HtmlValidation(StrictModel):
+    name: Literal["html_lint", "dead_command_check", "autocritique"]
+    outcome: Literal["passed", "warning", "skipped", "error"]
+    findings: list[str] = Field(default_factory=list)
+
+
+class HtmlWidgetGeneratedData(StrictModel):
+    candidate_id: UUID
+    route: Literal["create", "update", "skin"]
+    widget_type: str = Field(min_length=1)
+    generation_kind: Literal["llm", "tool_payload"]
+    model: str | None = None
+    prompt_version: str | None = None
+    tokens: TokenUsage
+    cost: CostEstimate
+    duration_ms: int = Field(ge=0)
+    artifact_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    artifact_bytes: int = Field(ge=0)
+    validations: list[HtmlValidation]
+    generation_attempts: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def llm_generation_requires_model_context(self):
+        if self.generation_kind == "llm" and (not self.model or not self.prompt_version):
+            raise ValueError("LLM generation requires model and prompt_version")
+        return self
+
+
+class SandboxViolation(StrictModel):
+    code: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    line: int | None = Field(default=None, ge=1)
+    column: int | None = Field(default=None, ge=0)
+
+
+class SandboxBudget(StrictModel):
+    timeout_ms: int | None = Field(default=None, ge=0)
+    max_memory_bytes: int | None = Field(default=None, ge=0)
+
+
+class SandboxVerdictData(StrictModel):
+    candidate_id: UUID
+    sandbox_run_id: UUID
+    stage: Literal["static_ast", "restricted_python", "isolated_runtime"]
+    outcome: Literal["passed", "rejected", "timeout", "error"]
+    is_terminal: bool
+    policy_version: str = Field(min_length=1)
+    policy_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    duration_ms: int = Field(ge=0)
+    budget: SandboxBudget
+    violations: list[SandboxViolation] = Field(default_factory=list)
+    artifact_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class WidgetDecisionData(StrictModel):
+    proposal_id: UUID
+    decision: Literal["approved", "rejected"]
+    route: str = Field(min_length=1)
+    widget_types: list[str] = Field(default_factory=list)
+    plugin_namespaces: list[str] = Field(default_factory=list)
+    requested_operations: list[str] = Field(min_length=1)
+    risk_level: Literal["low", "medium", "high", "critical"]
+    candidate_ids: list[UUID] = Field(default_factory=list)
+    capabilities: list[str] | None = None
+    package_id: str | None = None
+    package_version: str | None = None
+    package_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    agent_id: str | None = None
+    provider_id: str | None = None
+    binding_id: str | None = None
+    reason_code: str | None = None
+    decision_latency_ms: int = Field(ge=0)
+
+
+class TelemetryEnvelope(StrictModel):
+    schema_version: Literal["1.0.0"] = SCHEMA_VERSION
+    event_id: UUID
+    type: str = Field(min_length=1)
+    source: str = Field(pattern=r"^nexus-core(?:\.[a-zA-Z0-9_]+)*$")
+    occurred_at: datetime
+    observed_at: datetime | None
+    process_run_id: UUID
+    sequence: int = Field(ge=1)
+    correlation_id: UUID | None
+    causation_id: UUID | None = None
+    session_id: str | None = None
+    data: dict[str, Any]
+    data_quality: DataQuality | None = None
+    migration: MigrationProvenance | None = None
+
+    @field_validator("occurred_at", "observed_at")
+    @classmethod
+    def timestamp_must_be_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return value
+        if value.tzinfo is None or value.utcoffset() != timedelta(0):
+            raise ValueError("timestamp must be timezone-aware UTC")
+        return value
+
+    @model_validator(mode="after")
+    def live_events_require_observation_and_correlation(self):
+        if self.migration is None and (self.observed_at is None or self.correlation_id is None):
+            raise ValueError("live events require observed_at and correlation_id")
+        return self
+
+
+_OPERATIONAL_EVENT_TYPES = frozenset({
+    "api_health",
+    "app_open",
+    "chat_fullscreen_creation_conflict",
+    "chat_intent_cancelled",
+    "chat_intent_confirmed",
+    "chat_intent_invalid",
+    "chat_intent_pending",
+    "chat_intent_revised",
+    "dynamic_plugin_generated",
+    "dynamic_plugin_tick",
+    "html_autocritique",
+    "html_dead_commands",
+    "html_generation",
+    "html_generation_skipped",
+    "html_lint",
+    "layout_applied",
+    "layout_apply_conflict",
+    "layout_apply_failed",
+    "layout_change",
+    "layout_transaction_rollback",
+    "llm_call",
+    "llm_retry",
+    "macro_run",
+    "tick_cycle",
+    "tick_plugin_failed",
+    "tool_coverage_default_applied",
+    "tool_coverage_repair_completed",
+    "tool_coverage_repair_failed",
+    "tool_coverage_repair_started",
+    "tool_execution_failed",
+    "user_action",
+    "user_profile_switched",
+    "webhook_call",
+    "widget_intent",
+})
+
+
+ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
+    **{event_type: OperationalData for event_type in _OPERATIONAL_EVENT_TYPES},
+    "html_widget_generated": HtmlWidgetGeneratedData,
+    "sandbox_verdict": SandboxVerdictData,
+    "widget_approved": WidgetDecisionData,
+    "widget_rejected": WidgetDecisionData,
+}
+
+# Tipos reservados para #23–#31. Eles fazem parte do catálogo/documentação, mas
+# não podem ser emitidos até que sua issue forneça o producer e o payload estrito.
+PLANNED_EVENT_TYPES = frozenset({
+    "plugin_synthesis_started",
+    "plugin_synthesis_completed",
+    "plugin_synthesis_failed",
+    "pluginspec_validated",
+    "pluginspec_rejected",
+    "assurance_scenario_started",
+    "assurance_scenario_completed",
+    "evidence_manifest_emitted",
+    "evidence_manifest_rejected",
+    "package_reviewed",
+    "package_approved",
+    "package_rejected",
+    "package_installed",
+    "package_activated",
+    "package_degraded",
+    "package_quarantined",
+    "package_rolled_back",
+    "capability_request_decided",
+    "agent_connected",
+    "agent_disconnected",
+    "agent_reconnected",
+    "telemetry_stale",
+    "telemetry_recovered",
+    "remote_command_completed",
+    "remote_command_timeout",
+    "remote_command_rejected",
+})
+
+
+class TelemetryValidationError(ValueError):
+    """Evento inválido ou ainda não ativado no catálogo."""
+
+
+def validate_event_payload(event_type: str, data: dict[str, Any]) -> dict[str, Any]:
+    model = ACTIVE_EVENT_MODELS.get(event_type)
+    if model is None:
+        if event_type in PLANNED_EVENT_TYPES:
+            raise TelemetryValidationError(
+                f"event type '{event_type}' is planned but has no active producer"
+            )
+        raise TelemetryValidationError(f"event type '{event_type}' is not registered")
+    try:
+        return model.model_validate(data).model_dump(mode="json")
+    except Exception as exc:  # Pydantic's public ValidationError is intentionally wrapped.
+        raise TelemetryValidationError(f"invalid payload for '{event_type}': {exc}") from exc
+
+
+def catalog_snapshot() -> dict[str, dict[str, str]]:
+    """Representação estável, própria para documentação e testes de catálogo."""
+    active = {
+        event_type: {
+            "status": "active",
+            "schema_version": SCHEMA_VERSION,
+            "model": model.__name__,
+        }
+        for event_type, model in sorted(ACTIVE_EVENT_MODELS.items())
+    }
+    planned = {
+        event_type: {
+            "status": "planned",
+            "schema_version": SCHEMA_VERSION,
+            "model": "unassigned",
+        }
+        for event_type in sorted(PLANNED_EVENT_TYPES)
+    }
+    return {**active, **planned}

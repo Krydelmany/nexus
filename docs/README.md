@@ -17,6 +17,7 @@ Escolha o documento de acordo com a dúvida:
 | Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Segurança, sandbox, autenticação e Tier 1/Tier 2 | [`SECURITY_TIERS.md`](SECURITY_TIERS.md) |
 | Internals profundos do `ai_dynamic` | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) |
+| Telemetria v1, migração e análise reprodutível | [`ARCHITECTURE.md`](ARCHITECTURE.md#17-métricas-e-observabilidade) |
 | Escopo congelado da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
 | Desenho experimental B1/B2/B3 | [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md) |
 | Evidência e vereditos atuais da issue #29 | [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md) |

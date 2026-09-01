@@ -25,8 +25,15 @@ _LAYOUT_TOOLS = frozenset({
     'layout_update_html_widget',
     'layout_update_widget',
 })
+_SKIN_COMPATIBLE_CREATION_TOOLS = frozenset({
+    'controls_deck_create',
+    'media_create',
+    'system_stats_get',
+})
 
 _CONVERSATIONAL_PHRASES = (
+    'oi',
+    'ola',
     'bom dia',
     'boa tarde',
     'boa noite',
@@ -37,6 +44,9 @@ _CONVERSATIONAL_PHRASES = (
     'o que voce consegue fazer',
     'o que voce faz',
     'tudo bem',
+    'obrigado',
+    'obrigada',
+    'valeu',
 )
 
 _EXPLICIT_CREATE_RE = re.compile(
@@ -61,6 +71,19 @@ _EXACT_RESIZE_RE = re.compile(
     r'conteudo|design|html|widget)\b|\bmant(?:em|enha)\b.{0,24}\b(?:igual|exatamente|'
     r'o mesmo)\b)'
 )
+_SKIN_REQUEST_RE = re.compile(
+    r'\bskin\b|'
+    # "aplique o tema" também é uma ação de skin, mesmo quando o tema foi
+    # descrito no turno anterior.
+    r'\baplic\w*(?:\s+[a-z0-9]+){0,4}\s+(?:tema|estilo|visual)\b|'
+    # Tema/visual/estilo com uma referência concreta: "tema do Homem de
+    # Ferro", "tema terminal", "visual inspirado em GTA 6". Não tratamos
+    # "tema claro/escuro/padrão" como skin para preservar o update nativo.
+    r'\b(?:tema|visual|estilo)\s+(?:(?:do|da|de)\s+|'
+    r'(?:inspirad\w*\s+(?:em\s+)?|tipo\s+))?'
+    r'(?!claro\b|escuro\b|padrao\b)[a-z0-9]|'
+    r'\binspirad\w*\s+(?:em\s+)?[a-z0-9]'
+)
 _COMPLETED_ACTION_RE = re.compile(
     r'\b(?:adicionei|configurei|criei|deixei|gerei|montei|removi|reposicionei|atualizei)\b'
 )
@@ -78,13 +101,19 @@ _NEGATION_BEFORE_CAPABILITY_RE = re.compile(
     r'\b(?:nao|nem|sem|menos|exceto)\b(?:\s+[a-z0-9]+){0,5}\s*$'
 )
 _RECOMMENDATION_TERM_RE = re.compile(r'\b(?:recomend\w*|suger\w*|indic\w*)\b')
+_CLARIFICATION_DETAIL_RE = re.compile(
+    r'\b(?:prefere|qual|quais|como|tamanho|formato|tema|cor|cidade|duracao|'
+    r'durante|horario|titulo|nome|detalh\w*|2\s*[x×]\s*2|tela\s+cheia)\b'
+)
 _CREATION_CAPABILITY_PATTERNS = {
     'pomodoro_create': re.compile(r'\bpomodoro\b'),
     'timer_create': re.compile(r'\b(?:cronometro|timer|contagem\s+regressiva)\b'),
     'reminder_create': re.compile(r'\b(?:lembrete|lembrar|lembra|remedio)\b'),
     'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b'),
     'http_monitor_create': re.compile(r'\b(?:api|bitcoin|cotacao|cripto|dolar|ethereum|euro)\b'),
-    'system_stats_get': re.compile(r'\b(?:cpu|disco|memoria|ram)\b'),
+    'system_stats_get': re.compile(
+        r'\b(?:cpu|disco|memoria|ram|sistem\w*|system|sistrm|monitor)\b'
+    ),
     'media_create': re.compile(r'\b(?:midia|musica|player|spotify|volume)\b'),
     'controls_deck_create': re.compile(r'\b(?:atalho|atalhos|botao|botoes|deck)\b'),
     'ai_dynamic_create': re.compile(r'\b(?:calculo|codigo|conversao|python|contador)\b'),
@@ -93,6 +122,10 @@ _CREATION_CAPABILITY_PATTERNS = {
         r'habitos|jogo|lousa|painel|progresso|relogio|simulador|trilha|tutorial|widget)\b'
     ),
 }
+_NON_SYSTEM_MONITOR_TERMS = frozenset({
+    'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro',
+    'http', 'site', 'url', 'web',
+})
 
 
 def _normalize(value: object) -> str:
@@ -101,6 +134,17 @@ def _normalize(value: object) -> str:
 
 def _tokens(text: str) -> set[str]:
     return text_tokens(text)
+
+
+def is_skin_request(value: object) -> bool:
+    """Reconhece pedidos de tema que exigem o gerador de skin dedicado.
+
+    A função é deliberadamente mais estreita que uma mudança visual genérica:
+    cor, fonte e os modos claro/escuro continuam sendo atualizações nativas. Ela
+    é compartilhada pelo seletor de schemas e pelo contrato do turno para que
+    ambos tratem a mesma frase composta da mesma forma.
+    """
+    return bool(_SKIN_REQUEST_RE.search(_normalize(value)))
 
 
 def _assistant_offer_context(text: str) -> str:
@@ -133,12 +177,8 @@ def _latest_user_text(history: list[dict]) -> str:
     return ''
 
 
-def _routing_text(history: list[dict]) -> str:
-    latest = _latest_user_text(history)
-    if _has_phrase(latest, 'nao era isso', 'desfaz', 'desfazer', 'reverte', 'rollback', 'undo'):
-        return latest
-    is_short_confirmation = is_short_affirmative(latest)
-    previous_model = ''
+def _previous_model_text(history: list[dict]) -> str:
+    """Última fala útil do modelo anterior à última fala do usuário."""
     found_latest_user = False
     for message in reversed(history or []):
         content = _normalize(message.get('content')).strip()
@@ -149,35 +189,82 @@ def _routing_text(history: list[dict]) -> str:
                 found_latest_user = True
             continue
         if message.get('role') == 'model':
-            previous_model = content
-            break
+            return content
+    return ''
+
+
+def _is_conversational_turn(text: str) -> bool:
+    normalized = re.sub(r'[!.,;:]+', ' ', text).strip()
+    return normalized in _CONVERSATIONAL_PHRASES
+
+
+def _is_detail_clarification(model_text: str) -> bool:
+    """Diferencia uma pergunta de briefing de uma oferta conversacional genérica."""
+    return bool(
+        model_text
+        and '?' in model_text
+        and not _COMPLETED_ACTION_RE.search(model_text)
+        and _CLARIFICATION_DETAIL_RE.search(model_text)
+    )
+
+
+def recommendation_is_authorized(history: list[dict]) -> bool:
+    """Só o usuário pode autorizar o widget extra recomendado.
+
+    Texto do assistente é usado apenas para interpretar um ``sim`` curto à sua
+    recomendação imediata; ele nunca transforma uma pergunta de briefing em um
+    pedido implícito de Pomodoro.
+    """
+    latest = _latest_user_text(history)
+    if _has_non_negated_match(latest, _RECOMMENDATION_TERM_RE):
+        return True
+    if not is_short_affirmative(latest):
+        return False
+    return bool(_RECOMMENDATION_TERM_RE.search(_previous_model_text(history)))
+
+
+def _routing_text(history: list[dict]) -> str:
+    latest = _latest_user_text(history)
+    if _is_conversational_turn(latest):
+        return latest
+    if _has_phrase(latest, 'nao era isso', 'desfaz', 'desfazer', 'reverte', 'rollback', 'undo'):
+        return latest
+    has_explicit_create_command = bool(_EXPLICIT_CREATE_RE.search(latest))
+    is_short_confirmation = is_short_affirmative(latest)
+    previous_model = _previous_model_text(history)
 
     # Uma resposta mais longa também pode apenas completar um briefing solicitado
     # pelo modelo (ex.: formato + tamanho). Nesse caso, o pedido de criação está nos
     # turnos imediatamente anteriores e precisa continuar participando do roteamento.
     previous_turn_completed = bool(_COMPLETED_ACTION_RE.search(previous_model))
-    is_clarification_answer = bool(
-        previous_model and '?' in previous_model and not previous_turn_completed
-    )
+    is_clarification_answer = _is_detail_clarification(previous_model)
     should_carry_context = (
         not previous_turn_completed
+        and not has_explicit_create_command
         and (is_short_confirmation or is_clarification_answer)
     )
     if not should_carry_context:
         return latest
 
-    # Use somente falas do usuário. Texto do modelo pode citar o widget que será
-    # removido ("lembrete") e não deve reabrir por engano a tool de criação dele.
-    # Seis mensagens cobrem: pedido → pergunta → resposta → autorização → confirmação.
-    recent = [
-        _normalize(message.get('content')).strip()
-        for message in (history or [])[-6:]
-        if message.get('role') == 'user' and _normalize(message.get('content')).strip()
-    ]
-    offer_context = _assistant_offer_context(previous_model)
-    if offer_context:
-        recent.append(offer_context)
-    return ' '.join(recent)
+    # Mantém apenas o segmento de usuário desde a última ação concluída. Isso
+    # sustenta briefing → confirmação (que pode ter duas respostas do usuário),
+    # sem ressuscitar widgets de turnos já finalizados.
+    current_segment: list[str] = []
+    for message in history or []:
+        role = message.get('role')
+        content = _normalize(message.get('content')).strip()
+        if role == 'model' and _COMPLETED_ACTION_RE.search(content):
+            current_segment = []
+        elif role == 'user' and content:
+            current_segment.append(content)
+    context = current_segment or [latest]
+    # O contexto de oferta é seguro somente em uma confirmação curta. Uma resposta
+    # de briefing mais longa deve ser guiada pelo que o usuário acabou de especificar.
+    if is_short_confirmation:
+        offer_context = _assistant_offer_context(previous_model)
+        if offer_context:
+            context.append(offer_context)
+    return ' '.join(part for part in context if part)
 
 
 def routing_text(history: list[dict]) -> str:
@@ -234,7 +321,11 @@ def negated_creation_tools(text: str) -> set[str]:
     return negated
 
 
-def requested_creation_tools(text: str) -> set[str]:
+def requested_creation_tools(
+    text: str,
+    *,
+    allow_recommendation_default: bool = True,
+) -> set[str]:
     """Capacidades de criação explicitamente pedidas, inclusive indisponíveis.
 
     O resultado não é filtrado pela plataforma. Isso permite que a camada de chat
@@ -256,7 +347,15 @@ def requested_creation_tools(text: str) -> set[str]:
         matches.add('weather_get')
     if words & {'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro'}:
         matches.add('http_monitor_create')
-    if words & {'cpu', 'disco', 'memoria', 'ram'}:
+    system_monitor_requested = bool(
+        words & {'cpu', 'disco', 'memoria', 'ram', 'sistema', 'system', 'sistrm'}
+        or re.search(r'\b(?:sistem\w*|system|sistrm)\b', text)
+        # "monitor" sozinho, em um pedido de criação, é o nome natural do
+        # monitor de sistema. Domínios de rede/cotação continuam no monitor
+        # HTTP em vez de gerar dois widgets concorrentes.
+        or ('monitor' in words and not words & _NON_SYSTEM_MONITOR_TERMS)
+    )
+    if system_monitor_requested:
         matches.add('system_stats_get')
 
     deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
@@ -266,7 +365,7 @@ def requested_creation_tools(text: str) -> set[str]:
         matches.add('controls_deck_create')
 
     custom_specific = bool(words & {
-        'calendario', 'checklist', 'diagrama', 'explicacao', 'grafico', 'habitos',
+        'calendario', 'checklist', 'dashboard', 'diagrama', 'explicacao', 'grafico', 'habitos',
         'jogo', 'lousa', 'progresso', 'relogio', 'simulador', 'trilha', 'tutorial',
     })
     generic_custom = bool(words & {'dashboard', 'painel', 'widget'})
@@ -288,7 +387,7 @@ def requested_creation_tools(text: str) -> set[str]:
         signals.recommendation
         and _has_non_negated_match(text, _RECOMMENDATION_TERM_RE)
     )
-    if recommendation_requested and matches:
+    if allow_recommendation_default and recommendation_requested and matches:
         if matches == {'ai_dynamic_html_create'} and generic_custom and not custom_specific:
             matches.clear()
         matches.add('pomodoro_create')
@@ -383,13 +482,11 @@ def select_tool_schemas(
         selected.add('layout_change_weather_city')
         recognized = True
 
+    skin_intent = is_skin_request(text)
     style_intent = bool(
-        words & {'cor', 'cores', 'escuro', 'estilo', 'fonte', 'light', 'skin', 'tema'}
+        skin_intent
+        or words & {'cor', 'cores', 'escuro', 'estilo', 'fonte', 'light', 'skin', 'tema'}
         or _has_phrase(text, 'modo claro', 'modo escuro')
-    )
-    skin_intent = bool(
-        'skin' in words
-        or re.search(r'\baplic\w*.{0,24}\b(?:estilo|tema)\b', text)
     )
     html_widgets = [
         widget for widget in widgets
@@ -453,8 +550,12 @@ def select_tool_schemas(
     has_layout_intent = bool(selected & _LAYOUT_TOOLS)
     route_creation = explicit_creation or not has_layout_intent or not widgets
 
+    creation_matches: set[str] = set()
     if route_creation:
-        creation_matches = requested_creation_tools(text)
+        creation_matches = requested_creation_tools(
+            text,
+            allow_recommendation_default=recommendation_is_authorized(history),
+        )
 
         # Menções em negações/perguntas servem como contexto de conversa, não como
         # autorização para criar cartões. Marcar como reconhecido mantém o fallback
@@ -473,6 +574,13 @@ def select_tool_schemas(
         if creation_matches:
             selected.update(creation_matches)
             recognized = True
+
+    # O executor resolve ``__last_added__`` depois que a criação ocorreu. Portanto,
+    # em um pedido composto para criar um widget compatível e aplicar uma skin, as
+    # duas tools precisam chegar ao modelo mesmo quando o layout ainda está vazio.
+    if skin_intent and creation_matches & _SKIN_COMPATIBLE_CREATION_TOOLS:
+        selected.add('layout_apply_skin')
+        recognized = True
 
     if not recognized:
         if any(phrase in text for phrase in _CONVERSATIONAL_PHRASES):

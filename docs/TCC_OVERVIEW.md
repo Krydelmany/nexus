@@ -251,7 +251,9 @@ Este é o controle mais importante: mesmo que o código passe pelas três camada
 - O resultado do `_ast_analysis` (quais checks passaram/falharam)
 - Botões de aprovar ou rejeitar
 
-Só depois da aprovação explícita do operador o widget entra no layout e começa a executar.
+O `generate()` já teve uma primeira execução no subprocesso isolado para validar e obter o
+valor inicial. Só depois da aprovação explícita do operador o widget entra no layout do device
+e, se tiver `refresh_interval`, passa a executar nos ticks periódicos.
 
 ```
 LLM gera código
@@ -262,7 +264,7 @@ Camada 2: RestrictedPython       ← reescreve bytecode com guards
     ↓ (passou)
 Camada 3: Subprocesso + timeout  ← processo isolado, kill em 3s
     ↓ (passou)
-Camada 4: Aprovação humana       ← operador vê código + análise e decide
+Camada 4: Aprovação humana       ← operador vê código + análise e decide sobre o layout
     ↓ (aprovado)
 Widget entra no device
     ↓
@@ -314,7 +316,7 @@ O widget HTML também é enviado para aprovação humana no desktop antes de apa
 | LLM | Google Gemini (Function Calling) — modelo configurável |
 | Tipos compartilhados | TypeScript em `packages/shared-types` |
 | Persistência | JSON atômico local (`layout.json`, `user_profile.json`, `skins.json`) |
-| Métricas | JSON Lines (`logs/metrics.jsonl`) |
+| Métricas | JSON Lines versionado (`logs/metrics.v1.jsonl`; legado preservado em `logs/metrics.jsonl`) |
 
 ---
 

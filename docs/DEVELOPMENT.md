@@ -173,9 +173,17 @@ Exemplo:
 ```bash
 cd services/nexus-core
 python scripts/eval_prompt.py --runs 2
+# compara o retorno cru do Gemini com o lote protegido pelo contrato do chat
+python scripts/eval_prompt.py --mode both --case composto-monitor-tema-homem-de-ferro
 ```
 
 O golden set fica em `scripts/golden_set.json`, e resultados históricos podem ser correlacionados por `PROMPT_VERSION`/métricas.
+
+`raw` (padrão) mede somente as function calls do Gemini. `orchestrated` aplica a
+seleção de schemas, as tools obrigatórias e o reparo de cobertura antes de pontuar
+o lote que chegaria aos plugins; `both` registra as duas taxas em amostras
+independentes. Nenhum desses modos executa plugins, persiste layout ou confirma
+operações destrutivas.
 
 Ao mudar conteúdo do prompt, incremente `PROMPT_VERSION` de acordo com a natureza da alteração.
 
@@ -291,7 +299,7 @@ Não versione dados locais/segredos/artefatos como:
 - `user_profile.json`;
 - `skins.json`;
 - `system_actions.json`;
-- `logs/metrics.jsonl`;
+- `logs/metrics.jsonl` e `logs/metrics.v1.jsonl`;
 - tokens/chaves/credenciais.
 
 Os arquivos de exemplo versionados (`.env.example`, `system_actions.json.example`, etc.) são a forma adequada de documentar configuração reproduzível.

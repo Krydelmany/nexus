@@ -15,12 +15,14 @@ from layout_grid import (
     validate_fixed_layout,
 )
 from nexus_context import NexusContext
-from metrics import log_event
+from metrics import current_correlation_id, log_event
 from llm_trace import write_trace
 from widget_models import validate_widget
 from user_profile_store import get_active_profile
 from risk import classify_risk, is_auto_approved
 from command_registry import find_invalid_commands
+from html_telemetry import emit_html_widget_generated, html_validations
+from widget_decisions import store_pending_widget_decision
 from prompts.system_prompt import PROMPT_VERSION
 from intent_signals import (
     analyze_intent,
@@ -33,6 +35,8 @@ from intent_signals import (
 )
 from tool_selection import (
     is_actionable_creation_request,
+    is_skin_request,
+    recommendation_is_authorized,
     requested_creation_tools,
     routing_text,
 )
@@ -85,6 +89,12 @@ def _latest_user_prompt(history: list[dict]) -> str | None:
 class _CoverageExpectation:
     required: set[str]
     unavailable: set[str]
+    # Criações permitidas pelo texto do usuário neste turno. ``None`` mantém o
+    # comportamento livre para conversas/operações que não são criação.
+    allowed_creation: frozenset[str] | None = None
+    # Chamadas cuja intenção e argumentos já são inequívocos no servidor.
+    deterministic_calls: tuple[dict, ...] = ()
+    unsupported_warnings: tuple[str, ...] = ()
 
 
 _UNAVAILABLE_CAPABILITY_MESSAGES = {
@@ -113,14 +123,121 @@ _SAFE_DEFAULT_CALLS: dict[str, dict] = {
     'media_create': {'plugin': 'media', 'action': 'create', 'args': {}},
 }
 
+_CREATION_TOOL_TO_WIDGET_TYPE = {
+    'controls_deck_create': 'button_grid',
+    'media_create': 'media_player',
+    'system_stats_get': 'system_monitor',
+}
+_SKIN_SUPPORTED_WIDGET_TYPES = frozenset(_CREATION_TOOL_TO_WIDGET_TYPE.values())
+_CREATION_TOOL_NAMES = frozenset(_CREATION_TOOL_LABELS)
+
+
+def _skin_target_for_turn(
+    text: str,
+    current_layout: dict | None,
+    requested_creation: set[str],
+) -> tuple[str | None, str | None]:
+    """Resolve um alvo de skin somente quando não há ambiguidade.
+
+    Retorna ``(widget_id, widget_type)``. Um ``__last_added__`` só é usado
+    quando há exatamente uma criação compatível neste mesmo turno.
+    """
+    widgets = [
+        widget for widget in (current_layout or {}).get('widgets', [])
+        if isinstance(widget, dict) and widget.get('type') in _SKIN_SUPPORTED_WIDGET_TYPES
+    ]
+    normalized = normalize_text(text)
+    words = text_tokens(normalized)
+    mentioned_types: set[str] = set()
+    if words & {'sistema', 'system', 'cpu', 'ram', 'monitor'}:
+        mentioned_types.add('system_monitor')
+    if words & {'midia', 'musica', 'player', 'spotify', 'volume'}:
+        mentioned_types.add('media_player')
+    if words & {'deck', 'atalho', 'atalhos', 'botao', 'botoes'}:
+        mentioned_types.add('button_grid')
+
+    compatible_creation = [
+        tool_name for tool_name in requested_creation
+        if tool_name in _CREATION_TOOL_TO_WIDGET_TYPE
+    ]
+    if len(compatible_creation) == 1:
+        target_type = _CREATION_TOOL_TO_WIDGET_TYPE[compatible_creation[0]]
+        existing = [widget for widget in widgets if widget.get('type') == target_type]
+        if len(existing) == 1:
+            return str(existing[0].get('id')), target_type
+        return '__last_added__', target_type
+
+    candidates = widgets
+    if mentioned_types:
+        candidates = [widget for widget in candidates if widget.get('type') in mentioned_types]
+    if len(candidates) == 1 and candidates[0].get('id'):
+        return str(candidates[0]['id']), str(candidates[0].get('type'))
+    return None, None
+
 
 def _tool_name_for_call(fc: dict) -> str:
     return f"{fc.get('plugin', '')}_{fc.get('action', '')}"
 
 
-def _distinct_requested_creation_tools(text: str) -> set[str]:
+def _calls_allowed_by_turn_contract(
+    calls: list[dict],
+    expectation: _CoverageExpectation,
+    *,
+    defer_deterministic_calls: bool = False,
+    record_telemetry: bool = True,
+) -> list[dict]:
+    """Aplica mediação completa antes de qualquer plugin receber a chamada.
+
+    Gemini escolhe argumentos, mas não ganha autorização para criar widgets que
+    o usuário não pediu. Antes do reparo, uma ação sintética (como skin no
+    widget recém-criado) pode ser diferida para que o completador a coloque após
+    a criação. Depois do reparo, a versão canônica é aceita normalmente.
+    """
+    if expectation.allowed_creation is None and not expectation.deterministic_calls:
+        return calls
+
+    deterministic_by_tool = {
+        _tool_name_for_call(call): call for call in expectation.deterministic_calls
+    }
+    allowed: list[dict] = []
+    for call in calls:
+        tool_name = _tool_name_for_call(call)
+        if (
+            expectation.allowed_creation is not None
+            and tool_name in _CREATION_TOOL_NAMES
+            and tool_name not in expectation.allowed_creation
+        ):
+            if record_telemetry:
+                log_event(
+                    'tool_execution_failed',
+                    stage='turn_contract',
+                    tool=tool_name,
+                    error='unrequested_creation',
+                )
+            continue
+        if tool_name in deterministic_by_tool:
+            if record_telemetry and call != deterministic_by_tool[tool_name]:
+                log_event(
+                    'tool_coverage_default_applied',
+                    tool=tool_name,
+                    reason='deterministic_turn_contract',
+                )
+            if call != deterministic_by_tool[tool_name] or defer_deterministic_calls:
+                continue
+        allowed.append(call)
+    return allowed
+
+
+def _distinct_requested_creation_tools(
+    text: str,
+    *,
+    allow_recommendation_default: bool = True,
+) -> set[str]:
     """Capacidades pedidas, colapsando implementações alternativas do mesmo widget."""
-    requested = requested_creation_tools(text)
+    requested = requested_creation_tools(
+        text,
+        allow_recommendation_default=allow_recommendation_default,
+    )
     if {'ai_dynamic_create', 'ai_dynamic_html_create'} <= requested:
         requested.remove('ai_dynamic_create')
     return requested
@@ -129,21 +246,84 @@ def _distinct_requested_creation_tools(text: str) -> set[str]:
 def _coverage_expectation(
     history: list[dict],
     available_tool_names: set[str],
+    current_layout: dict | None = None,
 ) -> _CoverageExpectation:
     """Itens de um pedido composto que não podem sumir silenciosamente."""
     text = routing_text(history)
     signals = analyze_intent(text)
-    requested = _distinct_requested_creation_tools(text)
+    requested = _distinct_requested_creation_tools(
+        text,
+        allow_recommendation_default=recommendation_is_authorized(history),
+    )
     if signals.regenerate or not is_actionable_creation_request(text):
         return _CoverageExpectation(set(), set())
+    allowed_creation = frozenset(requested & available_tool_names)
+    unavailable = requested - available_tool_names
+    skin_requested = is_skin_request(text)
+    required: set[str] = set()
+    deterministic_calls: list[dict] = []
+    unsupported_warnings: list[str] = []
+
+    if len(requested) >= 2:
+        required.update(allowed_creation)
+
+    if skin_requested:
+        target_id, target_type = _skin_target_for_turn(
+            text,
+            current_layout,
+            set(allowed_creation),
+        )
+        if target_id and 'layout_apply_skin' in available_tool_names:
+            if target_id != '__last_added__':
+                # Um singleton que já existe não deve gerar uma chamada de criação
+                # duplicada só porque a frase também dizia "adicione".
+                allowed_creation = frozenset(
+                    tool_name for tool_name in allowed_creation
+                    if _CREATION_TOOL_TO_WIDGET_TYPE.get(tool_name) != target_type
+                )
+                required.difference_update({
+                    tool_name for tool_name, widget_type in _CREATION_TOOL_TO_WIDGET_TYPE.items()
+                    if widget_type == target_type
+                })
+            else:
+                required.update({
+                    tool_name for tool_name in allowed_creation
+                    if _CREATION_TOOL_TO_WIDGET_TYPE.get(tool_name) == target_type
+                })
+            required.add('layout_apply_skin')
+            deterministic_calls.append({
+                'plugin': 'layout',
+                'action': 'apply_skin',
+                'args': {
+                    'widget_id': target_id,
+                    'skin_brief': _latest_user_prompt(history) or text,
+                },
+            })
+        elif requested:
+            unsupported_types = {
+                _CREATION_TOOL_LABELS[tool_name]
+                for tool_name in requested
+                if tool_name not in _CREATION_TOOL_TO_WIDGET_TYPE
+            }
+            if unsupported_types:
+                labels = ', '.join(sorted(unsupported_types))
+                unsupported_warnings.append(
+                    f"Não apliquei a skin: {labels} não aceita skins. "
+                    'Skins são suportadas apenas em monitor de sistema, controle de mídia e deck de botões.'
+                )
+                # Ainda preservamos a criação explícita (por exemplo, timer de 10
+                # minutos), mas ela passa a ser obrigatória neste pedido composto.
+                required.update(allowed_creation)
+
     # A validação automática é conservadora: pedidos simples ainda podem precisar
     # de uma pergunta (timer sem duração, clima sem cidade). O problema observado
     # foi perder itens em uma solicitação explicitamente composta.
-    if len(requested) < 2:
-        return _CoverageExpectation(set(), requested - available_tool_names)
     return _CoverageExpectation(
-        required=requested & available_tool_names,
-        unavailable=requested - available_tool_names,
+        required=required,
+        unavailable=unavailable,
+        allowed_creation=allowed_creation,
+        deterministic_calls=tuple(deterministic_calls),
+        unsupported_warnings=tuple(unsupported_warnings),
     )
 
 
@@ -175,7 +355,7 @@ def _capability_warnings(expectation: _CoverageExpectation) -> list[str]:
             tool_name,
             f"A capacidade '{tool_name}' não está disponível nesta execução do Nexus.",
         ))
-    return warnings
+    return warnings + list(expectation.unsupported_warnings)
 
 
 def _resolve_referenced_widget(
@@ -350,6 +530,16 @@ def _pending_orchestration_context(plan: dict, current_layout: dict | None) -> s
     )
 
 
+def _required_tools_orchestration_context(required_tool_names: set[str]) -> str:
+    """Instrução comum para um lote de tools que não pode ser parcial."""
+    if not required_tool_names:
+        return ''
+    return (
+        'Este é um pedido composto. Execute no mesmo turno todas as ferramentas '
+        f"obrigatórias disponíveis: {', '.join(sorted(required_tool_names))}."
+    )
+
+
 async def _complete_required_function_calls(
     action_data: dict,
     *,
@@ -358,8 +548,14 @@ async def _complete_required_function_calls(
     user_profile: dict | None,
     required_tool_names: set[str],
     orchestration_context: str,
+    deterministic_calls: tuple[dict, ...] = (),
+    record_telemetry: bool = True,
 ) -> set[str]:
     """Faz no máximo uma chamada de reparo e completa defaults inequivocamente seguros."""
+    def emit(event_type: str, **data) -> None:
+        if record_telemetry:
+            log_event(event_type, **data)
+
     calls = list(action_data.get('function_calls') or [])
     called_names = {_tool_name_for_call(call) for call in calls}
     initially_called = set(called_names)
@@ -372,18 +568,30 @@ async def _complete_required_function_calls(
     # confiável e barata que uma segunda ida ao LLM.
     for tool_name in sorted(missing & _SAFE_DEFAULT_CALLS.keys()):
         calls.append(copy.deepcopy(_SAFE_DEFAULT_CALLS[tool_name]))
-        log_event('tool_coverage_default_applied', tool=tool_name)
+        emit('tool_coverage_default_applied', tool=tool_name)
+    missing = required_tool_names - {_tool_name_for_call(call) for call in calls}
+
+    deterministic_by_tool = {
+        _tool_name_for_call(call): call for call in deterministic_calls
+    }
+    for tool_name in sorted(missing & deterministic_by_tool.keys()):
+        calls.append(copy.deepcopy(deterministic_by_tool[tool_name]))
+        emit(
+            'tool_coverage_default_applied',
+            tool=tool_name,
+            reason='deterministic_turn_contract',
+        )
     missing = required_tool_names - {_tool_name_for_call(call) for call in calls}
     if not missing:
         action_data['function_calls'] = calls
-        log_event(
+        emit(
             'tool_coverage_repair_completed',
             repaired_tools=sorted(required_tool_names - initially_called),
             missing_tools=[],
         )
         return set()
 
-    log_event('tool_coverage_repair_started', missing_tools=sorted(missing))
+    emit('tool_coverage_repair_started', missing_tools=sorted(missing))
     repair_data: dict | None = None
     try:
         repair_data = await get_action_from_history(
@@ -398,7 +606,7 @@ async def _complete_required_function_calls(
             ),
         )
     except Exception as exc:
-        log_event(
+        emit(
             'tool_coverage_repair_failed',
             missing_tools=sorted(missing),
             error=type(exc).__name__,
@@ -440,7 +648,7 @@ async def _complete_required_function_calls(
 
     action_data['function_calls'] = calls
     remaining = required_tool_names - {_tool_name_for_call(call) for call in calls}
-    log_event(
+    emit(
         'tool_coverage_repair_completed',
         repaired_tools=sorted((required_tool_names - remaining) - initially_called),
         missing_tools=sorted(remaining),
@@ -946,8 +1154,9 @@ async def _generate_html_from_brief(
     profile: dict | None, working_layout: dict, columns_override: int | None,
 ) -> tuple[str | None, dict]:
     """
-    ESTÁGIO 2: chama o gerador de HTML dedicado e loga a telemetria. Retorna o HTML
-    gerado ou None em falha, junto da telemetria do modelo gerador.
+    ESTÁGIO 2: chama o gerador de HTML dedicado. Retorna o HTML gerado ou None
+    em falha, junto da telemetria do modelo gerador. O evento acadêmico é
+    emitido só depois das validações finais do HTML.
 
     Roda de DENTRO do loop de execução (não numa pré-passa): por isso recebe o
     `working_layout` já mutado pelo turno — o widget-alvo de um skin/update JÁ foi
@@ -960,7 +1169,6 @@ async def _generate_html_from_brief(
         request, current_layout=working_layout, user_profile=profile,
         columns_override=columns_override, brief_for_examples=brief_for_examples,
     )
-    log_event('html_generation', kind=kind, success=bool(html), label=label, **tele)
     return html or None, tele
 
 
@@ -992,6 +1200,13 @@ def _build_update_request(user_msg: str, brief: str, target: dict, size: str) ->
 def _build_skin_request(user_msg: str, brief: str, target: dict) -> str:
     wtype = target.get('type') or 'media_player'
     channel = 'nexus_media' if wtype == 'media_player' else 'nexus_sysmon'
+    current_html = str(target.get('_skin_html') or '')
+    original_brief = str(target.get('_skin_source_prompt') or '')
+    previous_skin_context = (
+        f"\nSKIN ATUAL (edite de forma incremental; preserve o que não foi pedido):\n{current_html}\n\n"
+        f"BRIEFING/ORIGEM ANTERIOR:\n{original_brief or 'não registrado'}\n"
+        if current_html else ''
+    )
     return (
         f"PEDIDO ORIGINAL DO USUÁRIO:\n{user_msg}\n\n"
         f"Crie um SKIN (tema visual) para um widget {wtype} — siga a seção SKINS do "
@@ -999,6 +1214,7 @@ def _build_skin_request(user_msg: str, brief: str, target: dict) -> str:
         "sobre eles.\n\n"
         f"BRIEFING DO TEMA:\n{brief}\n\n"
         f"size do widget: {target.get('size') or 'large'}\n"
+        f"{previous_skin_context}"
         "Responda SOMENTE com o HTML completo do skin."
     )
 
@@ -1109,6 +1325,7 @@ class _FunctionCallResult:
     all_new_widgets: list = field(default_factory=list)  # TODOS os widgets criados no turno (não só o último — turno composto)
     plugin_namespaces: set[str] = field(default_factory=set)  # todos os plugins que efetivamente adicionaram widgets
     generation_models: set[str] = field(default_factory=set)  # modelos usados no estágio 2 HTML/skin
+    telemetry_candidate_ids: list[str] = field(default_factory=list)
 
 
 def _risk_plugin_namespace(result: _FunctionCallResult) -> str | None:
@@ -1116,6 +1333,50 @@ def _risk_plugin_namespace(result: _FunctionCallResult) -> str | None:
     if 'ai_dynamic' in result.plugin_namespaces:
         return 'ai_dynamic'
     return result.extra_payload.get('plugin_namespace')
+
+
+async def _attach_pending_widget_decision(
+    result_payload: dict,
+    *,
+    ctx: NexusContext,
+    exec_result: _FunctionCallResult,
+    expected_layout_signature: str,
+    auto_approve: bool | None,
+    risk_level: str | None,
+    route: str,
+) -> None:
+    """Emite ao desktop apenas o id opaco de uma proposta server-authoritative."""
+    if auto_approve is not False or not risk_level:
+        return
+
+    widgets_by_id = {
+        str(widget.get('id')): widget
+        for widget in exec_result.working_layout.get('widgets', [])
+        if widget.get('id')
+    }
+    target_ids = {
+        str(widget.get('id'))
+        for widget in exec_result.all_new_widgets
+        if widget.get('id')
+    } | set(exec_result.changed_widget_ids)
+    widget_types = sorted({
+        str(widgets_by_id[widget_id].get('type'))
+        for widget_id in target_ids
+        if widget_id in widgets_by_id and widgets_by_id[widget_id].get('type')
+    })
+    proposal_id = await store_pending_widget_decision(
+        ctx,
+        layout=exec_result.working_layout,
+        expected_layout_signature=expected_layout_signature,
+        route=route,
+        widget_types=widget_types,
+        plugin_namespaces=sorted(exec_result.plugin_namespaces),
+        requested_operations=exec_result.ops_performed,
+        risk_level=risk_level,
+        candidate_ids=exec_result.telemetry_candidate_ids,
+        correlation_id=str(current_correlation_id() or uuid.uuid4()),
+    )
+    result_payload['proposal_id'] = proposal_id
 
 
 async def _execute_function_calls(
@@ -1228,6 +1489,7 @@ async def _execute_function_calls(
         namespace = fc_data['plugin']
         action = fc_data['action']
         args = fc_data['args']
+        html_event: dict | None = None
 
         # --- Branch A: meta-tools de layout ---
         if namespace == 'layout':
@@ -1313,6 +1575,13 @@ async def _execute_function_calls(
                     if args.get('widget_id') in adaptive_resize_targets:
                         failed_adaptive_updates.add(args['widget_id'])
                     continue
+                html_event = {
+                    'candidate_id': uuid.uuid4(),
+                    'route': 'update',
+                    'widget_type': str(target.get('type') or 'html'),
+                    'html': html,
+                    'generation': generation_telemetry,
+                }
                 args = {k: v for k, v in args.items() if k != 'change_brief'}
                 args = {**args, 'html': html}
                 if planned_size:
@@ -1346,7 +1615,35 @@ async def _execute_function_calls(
                         result.text_additions.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
                         result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de skin falhou'))
                         continue
+                    html_event = {
+                        'candidate_id': uuid.uuid4(),
+                        'route': 'skin',
+                        'widget_type': str(target.get('type') or 'unknown'),
+                        'html': html,
+                        'generation': generation_telemetry,
+                    }
                     args = {**args, 'skin_html': html}
+
+            # Tool payload direto não vem do estágio 2, mas ainda é HTML efêmero
+            # e precisa aparecer sem inventar modelo, tokens ou sandbox.
+            if action == 'update_html_widget' and args.get('html') and html_event is None:
+                target = _find_in_working(args.get('widget_id'))
+                html_event = {
+                    'candidate_id': uuid.uuid4(),
+                    'route': 'update',
+                    'widget_type': str(target.get('type') or 'html'),
+                    'html': str(args['html']),
+                    'generation': None,
+                }
+            if action == 'apply_skin' and args.get('skin_html') and html_event is None:
+                target = _find_in_working(args.get('widget_id'))
+                html_event = {
+                    'candidate_id': uuid.uuid4(),
+                    'route': 'skin',
+                    'widget_type': str(target.get('type') or 'unknown'),
+                    'html': str(args['skin_html']),
+                    'generation': None,
+                }
 
             # Carimba a última prompt do usuário em apply_skin (vira description
             # se a skin for salva depois). Server-side: independe do LLM.
@@ -1358,6 +1655,19 @@ async def _execute_function_calls(
                 op_result = await change_weather_city(args, layout=result.working_layout, plugins=ctx.plugins)
             else:
                 op_result = apply_layout_operation(action, args, layout=result.working_layout)
+
+            emitted_html_candidate_id: str | None = None
+            if html_event is not None:
+                _, _, validations = html_validations(html_event['html'])
+                emitted = emit_html_widget_generated(
+                    html=html_event['html'],
+                    route=html_event['route'],
+                    widget_type=html_event['widget_type'],
+                    generation=html_event['generation'],
+                    validations=validations,
+                    candidate_id=html_event['candidate_id'],
+                )
+                emitted_html_candidate_id = str(emitted)
 
             if op_result['status'] == 'error':
                 result.text_additions.append(f"{op_result['message']}")
@@ -1392,6 +1702,8 @@ async def _execute_function_calls(
                     result.ops_log.append(_ops_log_entry(action, args, 'error', error=msg))
                 else:
                     result.working_layout = new_layout
+                    if emitted_html_candidate_id:
+                        result.telemetry_candidate_ids.append(emitted_html_candidate_id)
                     result.ops_performed.append(action)
                     result.last_summary = op_result['summary']
                     pending_layout_events.append((
@@ -1459,7 +1771,13 @@ async def _execute_function_calls(
                 result.text_additions.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
                 result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error='geração de HTML falhou'))
                 continue
-            args = {**args, 'html': html}
+            args = {
+                **args,
+                'html': html,
+                '_telemetry_generation': generation_telemetry,
+                '_telemetry_route': 'create',
+                '_telemetry_candidate_id': str(uuid.uuid4()),
+            }
 
         _t0 = time.perf_counter()
         plugin_result = await ctx.plugins[namespace].execute(action, args)
@@ -1546,6 +1864,9 @@ async def _execute_function_calls(
 
         if new_widgets:
             result.ops_performed.append('add_widget')
+            for candidate_id in plugin_result.get('telemetry_candidate_ids') or []:
+                if candidate_id not in result.telemetry_candidate_ids:
+                    result.telemetry_candidate_ids.append(candidate_id)
             result.plugin_namespaces.add(namespace)
             last_new_widgets = new_widgets
             first = new_widgets[0]
@@ -1582,6 +1903,7 @@ async def _execute_function_calls(
         result.changed_widget_ids.clear()
         result.all_new_widgets.clear()
         result.plugin_namespaces.clear()
+        result.telemetry_candidate_ids.clear()
         result.text_additions.append(
             'O lote de alterações de layout falhou e foi revertido por inteiro; '
             'o painel anterior foi preservado.'
@@ -1680,7 +2002,11 @@ async def process_chat_request(
     if pending_payload:
         return pending_payload
 
-    expectation = _coverage_expectation(history, available_tool_names)
+    expectation = _coverage_expectation(
+        history,
+        available_tool_names,
+        ctx.current_layout,
+    )
     capability_warnings = _capability_warnings(expectation)
 
     conflicting_fullscreen_tools = _fullscreen_creation_conflict(
@@ -1721,16 +2047,28 @@ async def process_chat_request(
                 payload['warnings'] = capability_warnings
             return payload
 
+    # Não desperdiça uma ida ao modelo quando a única criação pedida não existe
+    # neste backend (caso observado: mídia + skin em Linux). A mensagem continua
+    # em ``warnings`` para o desktop diferenciá-la da voz do assistente.
+    if (
+        pending_status != 'confirmed'
+        and expectation.unavailable
+        and expectation.allowed_creation == frozenset()
+        and not expectation.required
+        and not expectation.deterministic_calls
+    ):
+        return {
+            'status': 'success',
+            'text_response': None,
+            'warnings': capability_warnings,
+        }
+
     if pending_status == 'confirmed' and pending_plan:
         required_tool_names = set(pending_plan.get('required_tools', [])) & available_tool_names
         orchestration_context = _pending_orchestration_context(pending_plan, ctx.current_layout)
     else:
         required_tool_names = set(expectation.required)
-        orchestration_context = (
-            'Este é um pedido composto. Execute no mesmo turno todas as ferramentas '
-            f"obrigatórias disponíveis: {', '.join(sorted(required_tool_names))}."
-            if required_tool_names else ''
-        )
+        orchestration_context = _required_tools_orchestration_context(required_tool_names)
 
     # 1. Chamada ao LLM (com perfil ativo, se houver)
     t_llm_start = time.perf_counter()
@@ -1768,6 +2106,11 @@ async def process_chat_request(
 
     remaining_required: set[str] = set()
     if required_tool_names and pending_status != 'confirmed':
+        action_data['function_calls'] = _calls_allowed_by_turn_contract(
+            list(action_data.get('function_calls') or []),
+            expectation,
+            defer_deterministic_calls=True,
+        )
         remaining_required = await _complete_required_function_calls(
             action_data,
             history=history,
@@ -1775,11 +2118,14 @@ async def process_chat_request(
             user_profile=active_profile,
             required_tool_names=required_tool_names,
             orchestration_context=orchestration_context,
+            deterministic_calls=expectation.deterministic_calls,
         )
 
     t_llm_ms = action_data.get('t_llm_ms') or int((time.perf_counter() - t_llm_start) * 1000)
     text_response = action_data.get('text_response')
     fc_list = action_data.get('function_calls') or []
+    if pending_status != 'confirmed':
+        fc_list = _calls_allowed_by_turn_contract(fc_list, expectation)
     layout_context_sent = action_data.get('layout_context_sent', '')
 
     if pending_status == 'confirmed' and pending_plan:
@@ -1886,6 +2232,15 @@ async def process_chat_request(
             'auto_approve': auto_approve,
             'risk_level': risk_level_str,
         })
+        await _attach_pending_widget_decision(
+            result_payload,
+            ctx=ctx,
+            exec_result=exec_result,
+            expected_layout_signature=expected_layout_signature,
+            auto_approve=auto_approve,
+            risk_level=risk_level_str,
+            route='chat',
+        )
 
     # 6. Telemetria unificada (trace legível + evento llm_call)
     _record_llm_call(
@@ -2003,7 +2358,11 @@ async def stream_chat_request(
         yield _sse('complete', {'result': pending_payload})
         return
 
-    expectation = _coverage_expectation(history, available_tool_names)
+    expectation = _coverage_expectation(
+        history,
+        available_tool_names,
+        ctx.current_layout,
+    )
     capability_warnings = _capability_warnings(expectation)
     conflicting_fullscreen_tools = _fullscreen_creation_conflict(
         history,
@@ -2043,16 +2402,27 @@ async def stream_chat_request(
             yield _sse('complete', {'result': payload})
             return
 
+    if (
+        pending_status != 'confirmed'
+        and expectation.unavailable
+        and expectation.allowed_creation == frozenset()
+        and not expectation.required
+        and not expectation.deterministic_calls
+    ):
+        payload = {
+            'status': 'success',
+            'text_response': None,
+            'warnings': capability_warnings,
+        }
+        yield _sse('complete', {'result': payload})
+        return
+
     if pending_status == 'confirmed' and pending_plan:
         required_tool_names = set(pending_plan.get('required_tools', [])) & available_tool_names
         orchestration_context = _pending_orchestration_context(pending_plan, ctx.current_layout)
     else:
         required_tool_names = set(expectation.required)
-        orchestration_context = (
-            'Este é um pedido composto. Execute no mesmo turno todas as ferramentas '
-            f"obrigatórias disponíveis: {', '.join(sorted(required_tool_names))}."
-            if required_tool_names else ''
-        )
+        orchestration_context = _required_tools_orchestration_context(required_tool_names)
 
     accumulated_text = ""
     action_data: dict | None = None
@@ -2106,12 +2476,18 @@ async def stream_chat_request(
         yield _sse("error", {"content": error_msg})
         return
 
-    missing_before_repair = required_tool_names - {
-        _tool_name_for_call(call) for call in action_data.get('function_calls') or []
-    }
     remaining_required: set[str] = set()
-    if missing_before_repair and pending_status != 'confirmed':
-        yield _sse('thinking', {'content': 'Concluindo todos os itens do pedido...'})
+    if required_tool_names and pending_status != 'confirmed':
+        action_data['function_calls'] = _calls_allowed_by_turn_contract(
+            list(action_data.get('function_calls') or []),
+            expectation,
+            defer_deterministic_calls=True,
+        )
+        missing_before_repair = required_tool_names - {
+            _tool_name_for_call(call) for call in action_data.get('function_calls') or []
+        }
+        if missing_before_repair:
+            yield _sse('thinking', {'content': 'Concluindo todos os itens do pedido...'})
         remaining_required = await _complete_required_function_calls(
             action_data,
             history=history,
@@ -2119,6 +2495,7 @@ async def stream_chat_request(
             user_profile=active_profile,
             required_tool_names=required_tool_names,
             orchestration_context=orchestration_context,
+            deterministic_calls=expectation.deterministic_calls,
         )
 
     # Telemetria do LLM agora disponível no chunk 'complete' (ver llm.stream_llm_response)
@@ -2129,6 +2506,8 @@ async def stream_chat_request(
     text_response = accumulated_text or action_data.get("text_response")
 
     fc_list = action_data.get("function_calls") or []
+    if pending_status != 'confirmed':
+        fc_list = _calls_allowed_by_turn_contract(fc_list, expectation)
 
     if pending_status == 'confirmed' and pending_plan:
         fc_list, plan_error = _canonicalize_confirmed_plan_calls(
@@ -2263,6 +2642,15 @@ async def stream_chat_request(
             "auto_approve": auto_approve,
             "risk_level": risk_level_str,
         })
+        await _attach_pending_widget_decision(
+            result_payload,
+            ctx=ctx,
+            exec_result=exec_result,
+            expected_layout_signature=expected_layout_signature,
+            auto_approve=auto_approve,
+            risk_level=risk_level_str,
+            route='chat_stream',
+        )
 
     # 5. Telemetria unificada (mesmo helper do caminho não-stream)
     _record_llm_call(

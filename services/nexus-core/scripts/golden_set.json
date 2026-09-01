@@ -461,6 +461,17 @@
       "forbidden_tools": ["ai_dynamic_html_create"]
     },
     {
+      "id": "composto-monitor-tema-homem-de-ferro",
+      "category": "criacao",
+      "_comment": "O modelo deve solicitar criação e skin no mesmo turno; o backend ainda garante a conclusão se uma delas for omitida.",
+      "history": [{
+        "role": "user",
+        "content": "Quero um monitor do sistema com o tema do Homem de Ferro"
+      }],
+      "layout": null,
+      "expected_tools": ["system_stats_get", "layout_apply_skin"]
+    },
+    {
       "id": "regenerar-audio-na-tela-toda",
       "category": "layout",
       "_comment": "Reprodução do log: 'regenere' + 'tela toda' atualiza o HTML existente e conclui o fullscreen após autorização.",

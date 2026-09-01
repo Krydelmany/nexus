@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
 from tool_selection import select_tool_schemas
+from telemetry_pricing import usage_from_metadata
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
@@ -97,16 +98,28 @@ def _strip_code_fence(text: str) -> str:
     return "\n".join(lines).strip()
 
 
-async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60.0) -> str | None:
+async def refine_html_widget(
+    html: str, warnings: list[str], timeout: float = 60.0,
+) -> tuple[str | None, dict]:
     """
     Pede ao Gemini para corrigir um HTML cujo linter (html_lint) acusou problemas.
-    Uma única passada, sem tools. Retorna o HTML corrigido ou None em qualquer
-    falha/timeout (o chamador mantém o original). Não levanta exceção.
+    Uma única passada, sem tools. Retorna HTML e telemetria da tentativa; em
+    falha o HTML é ``None`` e o chamador mantém o original. Não levanta exceção.
     """
+    from prompts.html_guide import HTML_PROMPT_VERSION
+
+    telemetry = {
+        "model": _current_model,
+        "prompt_version": HTML_PROMPT_VERSION,
+        "duration_ms": 0,
+        "tokens": usage_from_metadata(None),
+        "attempts": 1,
+    }
     if not GEMINI_API_KEY or not html or not warnings:
-        return None
+        return None, telemetry
     issues = "\n".join(f"- {w}" for w in warnings)
     prompt = f"PROBLEMAS APONTADOS PELO LINTER:\n{issues}\n\nHTML A CORRIGIR:\n{html}"
+    t0 = time.perf_counter()
     try:
         resp = await asyncio.wait_for(
             client.aio.models.generate_content(
@@ -120,10 +133,13 @@ async def refine_html_widget(html: str, warnings: list[str], timeout: float = 60
             timeout=timeout,
         )
     except Exception as exc:
+        telemetry["duration_ms"] = int((time.perf_counter() - t0) * 1000)
         logger.warning(f"[refine_html_widget] falhou: {exc}")
-        return None
+        return None, telemetry
+    telemetry["duration_ms"] = int((time.perf_counter() - t0) * 1000)
+    telemetry["tokens"] = usage_from_metadata(getattr(resp, "usage_metadata", None))
     out = _strip_code_fence(getattr(resp, "text", None) or "")
-    return out or None
+    return out or None, telemetry
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +183,15 @@ async def generate_widget_html(
     """
     from prompts.system_prompt import build_html_generation_prompt
 
-    telemetry: dict = {'t_ms': 0, 'tokens_in': 0, 'tokens_out': 0, 'model': _html_generation_model()}
+    from prompts.html_guide import HTML_PROMPT_VERSION
+
+    telemetry: dict = {
+        'duration_ms': 0,
+        'tokens': usage_from_metadata(None),
+        'model': _html_generation_model(),
+        'prompt_version': HTML_PROMPT_VERSION,
+        'attempts': 1,
+    }
     if not GEMINI_API_KEY or not request.strip():
         return None, telemetry
 
@@ -191,15 +215,13 @@ async def generate_widget_html(
             timeout=_HTML_GEN_TIMEOUT,
         )
     except Exception as exc:
-        telemetry['t_ms'] = int((time.perf_counter() - t0) * 1000)
+        telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
         logger.warning(f"[generate_widget_html] falhou ({telemetry['model']}): {type(exc).__name__} — {str(exc)[:150]}")
         return None, telemetry
 
-    telemetry['t_ms'] = int((time.perf_counter() - t0) * 1000)
+    telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
     usage = getattr(resp, 'usage_metadata', None)
-    if usage:
-        telemetry['tokens_in'] = getattr(usage, 'prompt_token_count', 0) or 0
-        telemetry['tokens_out'] = getattr(usage, 'candidates_token_count', 0) or 0
+    telemetry['tokens'] = usage_from_metadata(usage)
 
     html = _strip_code_fence(getattr(resp, 'text', None) or "")
     return (html or None), telemetry
@@ -582,6 +604,7 @@ def get_available_tool_names() -> set[str]:
 
 
 _MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
+_ORCHESTRATION_TEMPERATURE = 0.0
 
 _FINISH_REASON_MESSAGES: dict[str, str] = {
     "SAFETY": "Solicitação bloqueada pelos filtros de segurança do modelo. Tente reformular o comando.",
@@ -624,6 +647,14 @@ async def get_action_from_history(
             ]
     selected_tool_names = [schema['name'] for schema in selected_schemas]
     gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
+    forced_names = sorted((forced_tool_names or set()) & available_names)
+    function_calling_config = (
+        types.FunctionCallingConfig(
+            mode="ANY",
+            allowed_function_names=forced_names,
+        )
+        if forced_names else types.FunctionCallingConfig(mode="AUTO")
+    )
     logger.info(
         f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
         f"{selected_tool_names or ['(nenhuma)']}"
@@ -666,13 +697,16 @@ async def get_action_from_history(
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=full_system_prompt,
-                        temperature=0.3,
+                        temperature=(
+                            _ORCHESTRATION_TEMPERATURE
+                            if required_tool_names or forced_names else 0.3
+                        ),
                         tools=gemini_tools,
-                        # mode=AUTO: o modelo escolhe entre responder TEXTO e chamar uma TOOL
-                        # (correto — conversa/pergunta volta texto; pedido de widget chama tool).
-                        # (ANY forçaria SEMPRE uma tool e quebraria as respostas conversacionais.)
+                        # O reparo recebe uma lista fechada de funções e precisa
+                        # retornar uma delas. Nos demais turnos, AUTO preserva a
+                        # conversa natural e perguntas de esclarecimento.
                         tool_config=types.ToolConfig(
-                            function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                            function_calling_config=function_calling_config
                         ) if gemini_tools else None,
                     ),
                 ),
@@ -862,6 +896,14 @@ async def stream_llm_response(
             ]
     selected_tool_names = [schema['name'] for schema in selected_schemas]
     gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
+    forced_names = sorted((forced_tool_names or set()) & available_names)
+    function_calling_config = (
+        types.FunctionCallingConfig(
+            mode="ANY",
+            allowed_function_names=forced_names,
+        )
+        if forced_names else types.FunctionCallingConfig(mode="AUTO")
+    )
     logger.info(
         f"[stream] Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
         f"{selected_tool_names or ['(nenhuma)']}"
@@ -925,11 +967,15 @@ async def stream_llm_response(
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=full_system_prompt,
-                        temperature=0.3,
+                        temperature=(
+                            _ORCHESTRATION_TEMPERATURE
+                            if required_tool_names or forced_names else 0.3
+                        ),
                         tools=gemini_tools,
-                        # mode=AUTO: o modelo escolhe texto ou tool (ANY forçaria sempre tool).
+                        # No reparo, ANY limita o retorno às funções faltantes;
+                        # no fluxo normal AUTO mantém respostas conversacionais.
                         tool_config=types.ToolConfig(
-                            function_calling_config=types.FunctionCallingConfig(mode="AUTO")
+                            function_calling_config=function_calling_config
                         ) if gemini_tools else None,
                     ),
                 ),

@@ -8,12 +8,13 @@
 ## O que é
 
 Quando o usuário pede algo que nenhum plugin existente resolve, o Gemini detecta o gap,
-gera uma função Python `generate()` em tempo real, o sistema valida via RestrictedPython +
-subprocess isolado, e o usuário aprova antes de qualquer execução.
+gera uma função Python `generate()` em tempo real. O sistema a valida via RestrictedPython e
+a executa uma primeira vez em subprocesso isolado para obter o resultado inicial; o usuário
+aprova antes de o widget entrar no layout do device ou passar a executar nos ticks.
 
 **Exemplo:**
 > "Quero ver quantos dias faltam pro meu aniversário em 15 de outubro"
-> → Nenhum plugin cobre isso → LLM gera código → Sandbox valida → Modal mostra código → Usuário aprova → Widget stat aparece
+> → Nenhum plugin cobre isso → LLM gera código → Sandbox valida e executa isoladamente → Modal mostra código → Usuário aprova → Widget stat aparece
 
 ---
 
@@ -55,8 +56,10 @@ Camada 3 — subprocess isolado, morto no timeout
   → Resultado via stdout JSON — sem referências compartilhadas
 ```
 
-**Humano como camada 4:** O modal de aprovação é a última linha de defesa.
-A segurança do sistema não depende só do sandbox — o usuário vê o código antes de executar.
+**Humano como camada 4:** O modal de aprovação é a última linha de defesa de produto e
+governança. Ele não bloqueia a primeira execução isolada, necessária para validar o resultado
+inicial; bloqueia a persistência/exposição no layout e os ticks futuros. A segurança técnica
+continua dependendo das três camadas anteriores, não de uma revisão humana.
 
 ### Whitelist de builtins permitidos
 
@@ -256,14 +259,16 @@ async def execute(self, action: str, args: dict) -> PluginResult:
             'message': f"Código rejeitado: {', '.join(sandbox_result['violations'])}"
         }
 
-    # Retorna widget com pending_review — NÃO executa ainda
-    # auto_approve=False é definido em chat_service.py baseado no plugin_namespace
+    # Primeira execução em subprocesso isolado forma o valor inicial. O
+    # chat_service mantém o layout candidato fora do estado persistido até a
+    # decisão humana de risco alto.
+    initial_data = await execute_generate_isolated(code)
     widget_id = f"dynamic_{uuid.uuid4().hex[:8]}"
     widget = {
         'type': 'stat',           # padrão; generate() pode retornar 'text'
         'id': widget_id,
         'label': label,
-        'value': '...',           # placeholder até execução real
+        'value': str(initial_data.get('value', '')),
         '_source_plugin': 'ai_dynamic',
         '_dynamic_code': code,
         '_dynamic_description': description,
@@ -389,25 +394,14 @@ interface DynamicPluginReviewModalProps {
 
 ## Métricas
 
-```python
-from metrics import log_event
+Python emite `sandbox_verdict` para cada estágio real: `static_ast`,
+# `restricted_python` e, se alcançado, `isolated_runtime`. HTML não recebe um
+# veredito fictício de sandbox Python: ao final de lint, checagem de comandos e
+# eventual autocrítica, emite apenas `html_widget_generated`.
 
-# Em execute():
-log_event('dynamic_plugin_generated',
-    label=label,
-    lines=len(code.split('\n')),
-    safe=sandbox_result['safe'],
-    violations=sandbox_result['violations'])
-
-# No frontend, após decisão do usuário:
-# POST /api/metrics com evento 'dynamic_plugin_approved' ou 'dynamic_plugin_rejected'
-
-# Em on_tick():
-log_event('dynamic_plugin_tick',
-    widget_id=widget['id'],
-    success=result['success'],
-    t_exec_ms=elapsed_ms)
-```
+Decisões humanas são emitidas somente pelo backend ao consumir
+`POST /api/widget-decisions/{proposal_id}`; o desktop não pode inserir eventos arbitrários.
+Todas as linhas novas usam o envelope versionado em `logs/metrics.v1.jsonl`.
 
 ---
 

@@ -9,10 +9,18 @@ import runtime
 
 
 class MockLogger:
-    def info(self, msg): pass
-    def warning(self, msg): pass
-    def error(self, msg): pass
-    def debug(self, msg): pass
+    def info(self, msg, *args, **kwargs): pass
+    def warning(self, msg, *args, **kwargs): pass
+    def error(self, msg, *args, **kwargs): pass
+    def debug(self, msg, *args, **kwargs): pass
+
+
+class CapturingLogger(MockLogger):
+    def __init__(self):
+        self.errors = []
+
+    def error(self, msg, *args, **kwargs):
+        self.errors.append((msg, args, kwargs))
 
 
 class MockSocketIO:
@@ -53,9 +61,14 @@ class LegacyTickPlugin:
         return {**widget, 'value': 'novo'}
 
 
-def _ctx(plugin, widget):
+class FailingTickPlugin:
+    async def on_tick(self, widget):
+        raise TimeoutError()
+
+
+def _ctx(plugin, widget, *, logger=None):
     ctx = NexusContext(
-        logger=MockLogger(),
+        logger=logger or MockLogger(),
         plugins={'fake': plugin},
         current_layout={'columns': 2, 'widgets': [widget]},
     )
@@ -122,6 +135,33 @@ def test_invalid_plugin_result_cannot_mutate_nested_current_state():
 
     assert result['errors'] == ['fake']
     assert ctx.current_layout['widgets'][0]['config']['color'] == 'blue'
+
+
+def test_tick_plugin_failure_logs_trace_and_emits_diagnostic_event(monkeypatch):
+    emitted = []
+    monkeypatch.setattr(runtime, 'log_event', lambda event_type, **data: emitted.append((event_type, data)))
+    logger = CapturingLogger()
+    ctx = _ctx(
+        FailingTickPlugin(),
+        {'id': 'weather-1', 'type': 'weather'},
+        logger=logger,
+    )
+
+    result = _run(runtime._run_tick_cycle(ctx, MockSocketIO(), runtime._TickLoopState()))
+
+    assert result['errors'] == ['fake']
+    assert emitted[0] == ('tick_plugin_failed', {
+        'plugin_namespace': 'fake',
+        'widget_id': 'weather-1',
+        'error_type': 'TimeoutError',
+        'message': 'TimeoutError()',
+    })
+    assert emitted[1][0] == 'tick_cycle'
+    assert emitted[1][1]['errors'] == ['fake']
+    log_message, log_args, log_kwargs = logger.errors[0]
+    assert 'Error in on_tick for %s' in log_message
+    assert log_args[:3] == ('fake', 'weather-1', 'TimeoutError')
+    assert log_kwargs['exc_info'][0] is TimeoutError
 
 
 def test_bookkeeping_is_applied_without_broadcast_or_persistence():

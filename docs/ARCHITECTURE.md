@@ -45,7 +45,7 @@ Os arquivos centrais do backend têm responsabilidades distintas:
 | `widget_models.py` | Contratos/validação de widgets no backend |
 | `command_registry.py` | Registro de comandos reais que botões podem disparar |
 | `risk.py` | Classificação de risco e política de auto-approve |
-| `metrics.py` | Telemetria em JSON Lines |
+| `metrics.py` + `telemetry_schema.py` | Telemetria v1 em JSON Lines, validação de envelope e writer assíncrono |
 | `plugins/` | Capacidades extensíveis do Nexus |
 
 Segurança não é duplicada aqui. Threat model, sandbox, autenticação e tiers de confiança ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md) e, para o `ai_dynamic`, em [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md).
@@ -74,7 +74,8 @@ layout_ops.py
 risk.py
   determina auto_approve / revisão humana
         ↓
-/api/update_config quando aprovado
+auto-aprovado → layout_store.py
+revisão humana → POST /api/widget-decisions/{proposal_id}
         ↓
 layout_store.py
   persiste layout
@@ -276,7 +277,8 @@ O Nexus mantém diferentes estados locais com responsabilidades separadas:
 | Perfis | `user_profile_store.py` | `user_profile.json` |
 | Skins | `skins_store.py` | `skins.json` |
 | Ações Tier 2 | `system_actions_store.py` | `system_actions.json` |
-| Métricas | `metrics.py` | `logs/metrics.jsonl` |
+| Métricas v1 | `metrics.py` + `telemetry_schema.py` | `logs/metrics.v1.jsonl` |
+| Métricas legadas (somente leitura/migração) | scripts de migração | `logs/metrics.jsonl` |
 
 Arquivos de estado local/configuração sensível são ignorados pelo Git e não devem ser tratados como fonte de verdade do repositório.
 
@@ -397,7 +399,11 @@ Para payloads exatos, consulte o código e os tipos compartilhados.
 
 ## 17. Métricas e observabilidade
 
-`metrics.py` registra eventos JSON Lines sem ficar no caminho crítico da aplicação. Entre os eventos usados pelo sistema estão chamadas ao LLM, geração HTML, ações do usuário, ciclos de tick, saúde de APIs e mudanças de layout.
+`metrics.py` registra eventos JSON Lines sem ficar no caminho crítico da aplicação. Eventos
+novos são validados contra o envelope v1 e entram em `logs/metrics.v1.jsonl` por uma fila com
+drain explícito no shutdown; o arquivo histórico `logs/metrics.jsonl` não recebe novas escritas.
+Entre os eventos usados pelo sistema estão chamadas ao LLM, geração HTML, vereditos de sandbox,
+decisões humanas, ações do usuário, ciclos de tick, saúde de APIs e mudanças de layout.
 
 A observabilidade serve para:
 
@@ -411,7 +417,26 @@ Ferramentas relacionadas:
 
 - `MetricsPanel.tsx`: dashboard no desktop;
 - `scripts/analyze_metrics.py`: análise por CLI;
+- `scripts/migrate_metrics_v1.py`: migração determinística do legado para um dataset separado,
+  com hash e relatório de qualidade;
 - `scripts/eval_prompt.py`: regressão de comportamento do prompt com LLM real.
+
+Exemplo de análise do dataset novo:
+
+```bash
+cd services/nexus-core
+python scripts/analyze_metrics.py --input logs/metrics.v1.jsonl
+```
+
+Para migrar o histórico, use caminhos de saída ainda inexistentes; o script não altera o arquivo
+de entrada e não publica saída se encontrar uma linha inválida:
+
+```bash
+python scripts/migrate_metrics_v1.py \
+  --input logs/metrics.jsonl \
+  --output logs/metrics.legacy.v1.jsonl \
+  --report logs/metrics.legacy.v1.report.json
+```
 
 Nunca registre senhas, tokens ou outras credenciais nas métricas.
 

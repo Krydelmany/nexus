@@ -26,6 +26,10 @@ CSS_VARS_LIST = (
     "--font-sans, --font-mono"
 )
 
+# Versão independente do prompt do orquestrador. A telemetria de geração HTML
+# precisa comparar o guia visual real usado pelo estágio 2.
+HTML_PROMPT_VERSION = "1.0.0"
+
 HTML_GENERATOR_ROLE = """\
 # PAPEL
 

@@ -160,6 +160,28 @@ class TestSkinTypeResolution:
         assert 'media_player' in gen[0]['request']
         assert result.working_layout['widgets'][0]['_skin_html'] == GENERATED
 
+    def test_edicao_de_skin_recebe_html_e_briefing_anteriores(self, gen):
+        ctx = _ctx({})
+        layout = {
+            'columns': 4,
+            'widgets': [{
+                **_media_widget(),
+                '_skin_html': '<div class="old-skin">antigo</div>',
+                '_skin_source_prompt': 'tema terminal verde',
+            }],
+        }
+        fc_list = [{'plugin': 'layout', 'action': 'apply_skin', 'args': {
+            'widget_id': 'media1', 'skin_brief': 'deixe os destaques em roxo',
+        }}]
+
+        _run(fc_list, ctx, layout=layout, user_prompt='deixe a skin roxa')
+
+        request = gen[0]['request']
+        assert 'SKIN ATUAL' in request
+        assert '<div class="old-skin">antigo</div>' in request
+        assert 'tema terminal verde' in request
+        assert 'preserve o que não foi pedido' in request
+
 
 # ---------------------------------------------------------------------------
 # Remoção de skin não chama o gerador

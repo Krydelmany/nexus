@@ -20,7 +20,9 @@ Segurança (3 camadas — ver ast_sandbox.py):
 """
 
 import copy
+import hashlib
 import os
+import time
 import uuid
 
 from metrics import log_event
@@ -31,10 +33,54 @@ from ast_sandbox import (
     execute_generate_isolated,
     SandboxTimeout,
     SandboxError,
+    DEFAULT_TIMEOUT_S,
+    sandbox_policy_metadata,
 )
 from widget_intent import coerce_size_for_intent, VALID_INTENTS
-from command_registry import find_invalid_html_commands
-from html_lint import lint_html
+from html_telemetry import (
+    emit_html_widget_generated,
+    html_validations,
+    merge_generation_evidence,
+)
+
+
+def _code_sha256(code: str) -> str:
+    return hashlib.sha256(code.encode('utf-8')).hexdigest()
+
+
+def _sandbox_violations(messages: list[str], *, prefix: str) -> list[dict]:
+    return [
+        {'code': prefix, 'message': message, 'line': None, 'column': None}
+        for message in messages
+    ]
+
+
+def _emit_sandbox_verdict(
+    *,
+    candidate_id: uuid.UUID,
+    sandbox_run_id: uuid.UUID,
+    stage: str,
+    outcome: str,
+    is_terminal: bool,
+    duration_ms: int,
+    violations: list[dict],
+    artifact_sha256: str,
+) -> None:
+    policy = sandbox_policy_metadata()
+    log_event(
+        'sandbox_verdict',
+        candidate_id=candidate_id,
+        sandbox_run_id=sandbox_run_id,
+        stage=stage,
+        outcome=outcome,
+        is_terminal=is_terminal,
+        policy_version=policy['policy_version'],
+        policy_sha256=policy['policy_sha256'],
+        duration_ms=duration_ms,
+        budget={'timeout_ms': int(DEFAULT_TIMEOUT_S * 1000), 'max_memory_bytes': None},
+        violations=violations,
+        artifact_sha256=artifact_sha256,
+    )
 
 
 class AiDynamicPlugin(BasePlugin):
@@ -178,7 +224,8 @@ class AiDynamicPlugin(BasePlugin):
                 "de data, contagens regressivas, conversões de unidade, formatações. "
                 "NÃO use se precisar de internet ou sistema de arquivos — use "
                 "http_monitor para monitorar URLs. O código será validado por sandbox "
-                "e o usuário aprovará manualmente antes de qualquer execução."
+                "e passará por uma execução inicial isolada; o usuário aprovará manualmente "
+                "antes de ele entrar no layout do device."
             ),
             "parameters": {
                 "type": "OBJECT",
@@ -237,16 +284,40 @@ class AiDynamicPlugin(BasePlugin):
 
         self.logger.info(f"[AI_DYNAMIC] Validando código — label: {label!r}")
 
-        # --- Camada 1+2: Sandbox ---
+        # --- Camadas 1+2: vereditos distintos e somente após execução real ---
+        candidate_id = uuid.uuid4()
+        sandbox_run_id = uuid.uuid4()
+        code_hash = _code_sha256(code)
         sandbox_result = validate(code)
-
-        log_event(
-            'dynamic_plugin_generated',
-            label=label,
-            lines=len(code.splitlines()),
-            safe=sandbox_result['safe'],
-            violations=sandbox_result['violations'],
+        ast_passed = sandbox_result['checks']['ast_precheck']
+        _emit_sandbox_verdict(
+            candidate_id=candidate_id,
+            sandbox_run_id=sandbox_run_id,
+            stage='static_ast',
+            outcome='passed' if ast_passed else 'rejected',
+            is_terminal=not ast_passed,
+            duration_ms=sandbox_result['stage_durations_ms']['static_ast'],
+            violations=_sandbox_violations(
+                sandbox_result['stage_violations']['static_ast'], prefix='ast_rejected',
+            ),
+            artifact_sha256=code_hash,
         )
+
+        if ast_passed:
+            restricted_passed = sandbox_result['checks']['restricted_python']
+            _emit_sandbox_verdict(
+                candidate_id=candidate_id,
+                sandbox_run_id=sandbox_run_id,
+                stage='restricted_python',
+                outcome='passed' if restricted_passed else 'rejected',
+                is_terminal=not restricted_passed,
+                duration_ms=sandbox_result['stage_durations_ms']['restricted_python'],
+                violations=_sandbox_violations(
+                    sandbox_result['stage_violations']['restricted_python'],
+                    prefix='restricted_python_rejected',
+                ),
+                artifact_sha256=code_hash,
+            )
 
         if not sandbox_result['safe']:
             violations_str = '; '.join(sandbox_result['violations'])
@@ -259,18 +330,49 @@ class AiDynamicPlugin(BasePlugin):
         # --- Primeira execução: subprocesso isolado (Camada 3) ---
         self.logger.info("[AI_DYNAMIC] Sandbox OK — executando generate() em subprocesso isolado")
 
+        runtime_started = time.perf_counter()
         try:
             initial_data = await execute_generate_isolated(code)
         except SandboxTimeout:
+            _emit_sandbox_verdict(
+                candidate_id=candidate_id,
+                sandbox_run_id=sandbox_run_id,
+                stage='isolated_runtime',
+                outcome='timeout',
+                is_terminal=True,
+                duration_ms=int((time.perf_counter() - runtime_started) * 1000),
+                violations=[],
+                artifact_sha256=code_hash,
+            )
             return {
                 'status': 'error',
                 'message': "Timeout: generate() não retornou em 3 segundos",
             }
         except SandboxError as exc:
+            _emit_sandbox_verdict(
+                candidate_id=candidate_id,
+                sandbox_run_id=sandbox_run_id,
+                stage='isolated_runtime',
+                outcome='error',
+                is_terminal=True,
+                duration_ms=int((time.perf_counter() - runtime_started) * 1000),
+                violations=_sandbox_violations([str(exc)], prefix='runtime_error'),
+                artifact_sha256=code_hash,
+            )
             return {
                 'status': 'error',
                 'message': f"Erro ao executar generate(): {exc}",
             }
+        _emit_sandbox_verdict(
+            candidate_id=candidate_id,
+            sandbox_run_id=sandbox_run_id,
+            stage='isolated_runtime',
+            outcome='passed',
+            is_terminal=True,
+            duration_ms=int((time.perf_counter() - runtime_started) * 1000),
+            violations=[],
+            artifact_sha256=code_hash,
+        )
 
         # --- Monta widget final ---
         widget_id = f"dynamic_{uuid.uuid4().hex[:8]}"
@@ -307,7 +409,11 @@ class AiDynamicPlugin(BasePlugin):
             f"refresh={refresh_interval}s"
         )
 
-        return {'status': 'success', 'widget': widget}
+        return {
+            'status': 'success',
+            'widget': widget,
+            'telemetry_candidate_ids': [str(candidate_id)],
+        }
 
     # -----------------------------------------------------------------------
     # _execute_html() — cria widget HTML sem necessidade de sandbox Python
@@ -387,34 +493,35 @@ class AiDynamicPlugin(BasePlugin):
             widget['_config_schema'] = config_schema
             widget['_config'] = config
 
-        log_event(
-            'dynamic_plugin_generated',
-            label=label,
-            widget_type='html',
-            lines=len(html.splitlines()),
-            safe=True,
-            violations=[],
-        )
-
         self.logger.info(f"[AI_DYNAMIC] HTML widget criado: {widget_id} | size={size}")
 
         result: dict = {'status': 'success', 'widget': widget}
 
-        # Linter de design-time (html_lint): pega o que QUEBRA/some no iframe sandbox.
-        lint_warnings = lint_html(html)
+        # HTML é avaliado pelo seu próprio pipeline. Não há veredito de sandbox
+        # Python neste caminho, e o único evento acadêmico sai após a validação.
+        lint_warnings, _, _ = html_validations(html)
+        autocritique_outcome = 'skipped'
+        autocritique_findings: list[str] = []
+        refinement_telemetry: dict | None = None
         if lint_warnings:
-            log_event('html_lint', label=label, warnings=lint_warnings)
             self.logger.warning(f"[AI_DYNAMIC] Linter apontou: {lint_warnings}")
             # Auto-crítica CONDICIONAL: só quando o linter acusa (poupa cota do Gemini).
-            html, lint_warnings = await self._maybe_autocritique(html, lint_warnings, label, widget)
+            (
+                html,
+                lint_warnings,
+                autocritique_outcome,
+                autocritique_findings,
+                refinement_telemetry,
+            ) = await self._maybe_autocritique(html, lint_warnings, label, widget)
 
+        lint_warnings, dead, validations = html_validations(
+            html,
+            autocritique_outcome=autocritique_outcome,
+            autocritique_findings=autocritique_findings,
+        )
         # Avisos não-fatais (linter + comandos mortos) → texto do chat (não bloqueiam).
         issues: list[str] = list(lint_warnings)
-
-        # Validação híbrida: comandos que não existem (botões mortos, ex: 'ns.action').
-        dead = find_invalid_html_commands(html)
         if dead:
-            log_event('html_dead_commands', label=label, commands=dead)
             self.logger.warning(f"[AI_DYNAMIC] HTML com comandos inexistentes: {dead}")
             issues.append(
                 "este widget tem botões ligados a comandos que NÃO existem e não vão funcionar "
@@ -425,48 +532,58 @@ class AiDynamicPlugin(BasePlugin):
         if issues:
             result['warning'] = "Atenção: " + " ".join(issues)
 
+        candidate_raw = args.get('_telemetry_candidate_id')
+        candidate_id = uuid.UUID(candidate_raw) if isinstance(candidate_raw, str) else candidate_raw
+        candidate_id = emit_html_widget_generated(
+            html=html,
+            route=args.get('_telemetry_route', 'create'),
+            widget_type='html',
+            generation=merge_generation_evidence(
+                args.get('_telemetry_generation'), refinement_telemetry,
+            ),
+            validations=validations,
+            candidate_id=candidate_id,
+        )
+        result['telemetry_candidate_ids'] = [str(candidate_id)]
+
         return result
 
     async def _maybe_autocritique(
         self, html: str, lint_warnings: list[str], label: str, widget: dict
-    ) -> tuple[str, list[str]]:
+    ) -> tuple[str, list[str], str, list[str], dict | None]:
         """
         Auto-crítica CONDICIONAL: chamada só quando o linter já acusou problemas.
         Pede ao LLM para corrigir o HTML e SÓ aceita o resultado se ele REDUZIR o
-        número de avisos. Atualiza o widget in-place. Devolve (html, lint_warnings)
-        — possivelmente os corrigidos, ou os originais se nada melhorou.
+        número de avisos. Atualiza o widget in-place e devolve também a evidência
+        da tentativa para o evento final de HTML.
 
         Controlada por NEXUS_HTML_AUTOCRITIQUE: 'auto' (default, corrige quando o
         linter acusa) | 'off' (nunca). Mantida barata: 1 passada, gated pelo linter.
         """
         if os.getenv('NEXUS_HTML_AUTOCRITIQUE', 'auto').lower() == 'off':
-            return html, lint_warnings
+            return html, lint_warnings, 'skipped', ['disabled_by_configuration'], None
 
         try:
             from llm import refine_html_widget  # lazy: evita ciclo de import com plugins
-            refined = await refine_html_widget(html, lint_warnings)
+            refined, telemetry = await refine_html_widget(html, lint_warnings)
         except Exception as exc:
             self.logger.warning(f"[AI_DYNAMIC] auto-crítica indisponível: {exc}")
-            return html, lint_warnings
+            return html, lint_warnings, 'error', [type(exc).__name__], None
 
         if not refined or refined == html:
-            return html, lint_warnings
+            return html, lint_warnings, 'warning', ['no_improvement'], telemetry
 
-        re_warnings = lint_html(refined)
+        re_warnings, _, _ = html_validations(refined)
         if len(re_warnings) >= len(lint_warnings):
             self.logger.info("[AI_DYNAMIC] auto-crítica não reduziu avisos — mantendo original")
-            return html, lint_warnings
+            return html, lint_warnings, 'warning', ['did_not_reduce_lint_findings'], telemetry
 
         self.logger.info(
             f"[AI_DYNAMIC] auto-crítica: {len(lint_warnings)}→{len(re_warnings)} avisos"
         )
-        log_event(
-            'html_autocritique', label=label,
-            warnings_before=len(lint_warnings), warnings_after=len(re_warnings),
-        )
         widget['html'] = refined
         widget['_dynamic_html'] = refined
-        return refined, re_warnings
+        return refined, re_warnings, 'passed', [], telemetry
 
     # -----------------------------------------------------------------------
     # on_tick() — re-executa generate() no intervalo configurado

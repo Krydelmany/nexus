@@ -234,6 +234,216 @@ def test_compound_request_repairs_omission_and_reports_unavailable_media(monkeyp
     assert result['operation'] == 'compound'
 
 
+def test_compound_system_and_named_theme_is_completed_when_model_omits_skin(monkeypatch):
+    _quiet_telemetry(monkeypatch)
+    available = {'system_stats_get', 'layout_apply_skin'}
+    monkeypatch.setattr(chat_service, 'get_available_tool_names', lambda: available)
+
+    async def fake_llm(history, current_layout=None, user_profile=None, **kwargs):
+        assert kwargs['required_tool_names'] == {'system_stats_get', 'layout_apply_skin'}
+        return {
+            'status': 'success',
+            'text_response': 'Vou criar o monitor.',
+            'function_calls': [
+                {'plugin': 'system_stats', 'action': 'get', 'args': {}},
+            ],
+            'layout_context_sent': '',
+            't_llm_ms': 1,
+            'tokens_in': 1,
+            'tokens_out': 1,
+            'model': 'fake',
+            'tools_sent': sorted(available),
+        }
+
+    async def fake_generate(request: str, **kwargs):
+        assert 'nexus_sysmon' in request
+        assert 'homem de ferro' in request.casefold()
+        return '<div>skin Homem de Ferro</div>', {
+            'duration_ms': 1, 'tokens': {}, 'model': 'fake-html',
+        }
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', fake_llm)
+    monkeypatch.setattr(llm, 'generate_widget_html', fake_generate)
+    ctx = NexusContext(
+        logger=logging.getLogger('test'),
+        plugins={
+            'system_stats': _CreatePlugin('system_stats', {
+                'id': 'system_1', 'type': 'system_monitor', 'label': 'System Monitor',
+            }),
+        },
+        current_layout={'columns': 2, 'widgets': []},
+    )
+
+    result = asyncio.run(chat_service.process_chat_request([
+        {'role': 'user', 'content': 'Quero um monitor do sistema com o tema do Homem de Ferro'},
+    ], ctx))
+
+    widget = result['resulting_layout']['layout']['widgets'][0]
+    assert widget['_skin_html'] == '<div>skin Homem de Ferro</div>'
+    assert result['operation'] == 'compound'
+
+
+def test_compound_system_and_theme_reorders_model_skin_after_safe_creation(monkeypatch):
+    """Reproduz o Gemini cru: retorna a skin, mas omite a criação do monitor."""
+    _quiet_telemetry(monkeypatch)
+    available = {'system_stats_get', 'layout_apply_skin'}
+    monkeypatch.setattr(chat_service, 'get_available_tool_names', lambda: available)
+
+    async def fake_llm(history, current_layout=None, user_profile=None, **kwargs):
+        assert kwargs['required_tool_names'] == {'system_stats_get', 'layout_apply_skin'}
+        return {
+            'status': 'success',
+            'text_response': 'Vou criar o monitor.',
+            'function_calls': [{
+                'plugin': 'layout',
+                'action': 'apply_skin',
+                'args': {
+                    'widget_id': '__last_added__',
+                    'skin_brief': 'Quero um monitor do sistema com o tema do Homem de Ferro',
+                },
+            }],
+            'layout_context_sent': '',
+            't_llm_ms': 1,
+            'tokens_in': 1,
+            'tokens_out': 1,
+            'model': 'fake',
+            'tools_sent': sorted(available),
+        }
+
+    async def fake_generate(request: str, **kwargs):
+        assert 'nexus_sysmon' in request
+        return '<div>skin Homem de Ferro</div>', {
+            'duration_ms': 1, 'tokens': {}, 'model': 'fake-html',
+        }
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', fake_llm)
+    monkeypatch.setattr(llm, 'generate_widget_html', fake_generate)
+    ctx = NexusContext(
+        logger=logging.getLogger('test'),
+        plugins={
+            'system_stats': _CreatePlugin('system_stats', {
+                'id': 'system_1', 'type': 'system_monitor', 'label': 'System Monitor',
+            }),
+        },
+        current_layout={'columns': 2, 'widgets': []},
+    )
+
+    result = asyncio.run(chat_service.process_chat_request([
+        {'role': 'user', 'content': 'Quero um monitor do sistema com o tema do Homem de Ferro'},
+    ], ctx))
+
+    widget = result['resulting_layout']['layout']['widgets'][0]
+    assert widget['_skin_html'] == '<div>skin Homem de Ferro</div>'
+    assert result['operation'] == 'compound'
+
+
+def test_turn_contract_removes_unrequested_pomodoro_from_study_request():
+    expectation = chat_service._coverage_expectation(
+        [{'role': 'user', 'content': 'quero um checklist interativo com progresso, em 2x2'}],
+        {'ai_dynamic_html_create', 'pomodoro_create'},
+        {'columns': 2, 'widgets': []},
+    )
+    calls = [
+        {'plugin': 'ai_dynamic', 'action': 'html_create', 'args': {'brief': 'checklist'}},
+        {'plugin': 'pomodoro', 'action': 'create', 'args': {}},
+    ]
+
+    filtered = chat_service._calls_allowed_by_turn_contract(calls, expectation)
+
+    assert filtered == [calls[0]]
+
+
+def test_turn_contract_defers_exact_skin_until_after_system_creation(monkeypatch):
+    _quiet_telemetry(monkeypatch)
+    expectation = chat_service._coverage_expectation(
+        [{'role': 'user', 'content': 'Quero um monitor do sistema com o tema do Homem de Ferro'}],
+        {'system_stats_get', 'layout_apply_skin'},
+        {'columns': 2, 'widgets': []},
+    )
+    skin_call = expectation.deterministic_calls[0]
+
+    action_data = {
+        'function_calls': chat_service._calls_allowed_by_turn_contract(
+            [skin_call],
+            expectation,
+            defer_deterministic_calls=True,
+        ),
+    }
+    remaining = asyncio.run(chat_service._complete_required_function_calls(
+        action_data,
+        history=[{'role': 'user', 'content': 'Quero um monitor do sistema com o tema do Homem de Ferro'}],
+        current_layout={'columns': 2, 'widgets': []},
+        user_profile=None,
+        required_tool_names=expectation.required,
+        orchestration_context='pedido composto',
+        deterministic_calls=expectation.deterministic_calls,
+    ))
+
+    assert remaining == set()
+    assert [chat_service._tool_name_for_call(call) for call in action_data['function_calls']] == [
+        'system_stats_get',
+        'layout_apply_skin',
+    ]
+    assert action_data['function_calls'][1] == skin_call
+
+
+def test_unavailable_media_with_skin_returns_warning_without_calling_llm(monkeypatch):
+    _quiet_telemetry(monkeypatch)
+    monkeypatch.setattr(chat_service, 'get_available_tool_names', lambda: {'layout_apply_skin'})
+
+    async def forbidden_llm(*args, **kwargs):
+        raise AssertionError('capacidade indisponível não deve chamar o LLM')
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', forbidden_llm)
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={})
+
+    result = asyncio.run(chat_service.process_chat_request([
+        {'role': 'user', 'content': 'adicione um controle de mídia e uma skin neon'},
+    ], ctx))
+
+    assert result['text_response'] is None
+    assert any('WinRT/SMTC' in warning for warning in result['warnings'])
+
+
+def test_timer_with_unsupported_skin_creates_timer_and_warns_same_turn(monkeypatch):
+    _quiet_telemetry(monkeypatch)
+    monkeypatch.setattr(chat_service, 'get_available_tool_names', lambda: {'timer_create'})
+
+    async def fake_llm(history, current_layout=None, user_profile=None, **kwargs):
+        assert kwargs['required_tool_names'] == {'timer_create'}
+        return {
+            'status': 'success',
+            'text_response': 'Vou criar o timer.',
+            'function_calls': [{
+                'plugin': 'timer', 'action': 'create', 'args': {'duration': 600},
+            }],
+            'layout_context_sent': '',
+            't_llm_ms': 1,
+            'tokens_in': 1,
+            'tokens_out': 1,
+            'model': 'fake',
+            'tools_sent': ['timer_create'],
+        }
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', fake_llm)
+    ctx = NexusContext(
+        logger=logging.getLogger('test'),
+        plugins={
+            'timer': _CreatePlugin('timer', {
+                'id': 'timer_1', 'type': 'timer', 'label': 'Timer de foco', 'duration': 600,
+            }),
+        },
+        current_layout={'columns': 2, 'widgets': []},
+    )
+
+    result = asyncio.run(chat_service.process_chat_request([
+        {'role': 'user', 'content': 'crie um timer de 10 minutos com tema terminal'},
+    ], ctx))
+
+    assert result['generated_widget']['id'] == 'timer_1'
+    assert any('não aceita skins' in warning for warning in result['warnings'])
+
+
 def test_confirmation_does_not_expand_removal_authorization_after_layout_changes():
     plan = {
         'kind': 'regenerate_existing_fullscreen',
@@ -446,6 +656,26 @@ def test_compound_coverage_requires_an_actionable_creation_request():
         assert expectation.unavailable == set(), prompt
 
 
+def test_explicit_system_monitor_command_does_not_trigger_coverage_repair_from_offer():
+    expectation = chat_service._coverage_expectation(
+        [
+            {'role': 'user', 'content': 'Olá'},
+            {
+                'role': 'model',
+                'content': 'Posso adicionar clima, CPU/RAM ou cotação do dólar. O que gostaria de adicionar?',
+            },
+            {
+                'role': 'user',
+                'content': 'adiciona o sistrm monitor e cria uma skin do homem de ferro',
+            },
+        ],
+        {'system_stats_get', 'http_monitor_create', 'weather_get'},
+    )
+
+    assert expectation.required == set()
+    assert expectation.unavailable == set()
+
+
 def test_compound_coverage_excludes_locally_negated_capability():
     expectation = chat_service._coverage_expectation(
         [{
@@ -519,7 +749,7 @@ def test_expired_or_unknown_pending_token_is_never_treated_as_confirmation(monke
     ctx = NexusContext(logger=logging.getLogger('test'), plugins={})
     ctx.pending_chat_intents['expired'] = {
         'kind': 'create_fullscreen',
-        'created_at': 0,
+        'created_at': chat_service.time.monotonic() - 601,
     }
 
     expired = asyncio.run(chat_service._consume_pending_intent(ctx, 'expired', 'sim'))
@@ -616,6 +846,10 @@ def test_ai_dynamic_keeps_high_risk_when_native_widget_runs_last(monkeypatch):
 
     assert result['risk_level'] == 'high'
     assert result['auto_approve'] is False
+    assert result['proposal_id'] in ctx.pending_widget_decisions
+    pending_decision = ctx.pending_widget_decisions[result['proposal_id']]
+    assert pending_decision['risk_level'] == 'high'
+    assert pending_decision['plugin_namespaces'] == ['ai_dynamic', 'pomodoro']
     assert result['resulting_layout']['expected_layout_signature'] == (
         chat_service.layout_structure_signature({'columns': 2, 'widgets': []})
     )

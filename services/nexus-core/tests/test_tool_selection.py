@@ -173,6 +173,98 @@ def test_show_weather_with_existing_widgets_keeps_creation_tool_available():
     assert selected == {'weather_get'}
 
 
+def test_explicit_system_monitor_command_does_not_inherit_generic_offer_tools():
+    schemas = _schemas(
+        'system_stats_get',
+        'http_monitor_create',
+        'weather_get',
+        'layout_apply_skin',
+    )
+    history = [
+        {'role': 'user', 'content': 'Olá'},
+        {
+            'role': 'model',
+            'content': (
+                'Posso adicionar clima, monitor de CPU/RAM ou cotação do dólar. '
+                'O que gostaria de adicionar?'
+            ),
+        },
+        {
+            'role': 'user',
+            'content': 'adiciona o sistrm monitor e cria uma skin do homem de ferro',
+        },
+    ]
+    layout = {
+        'columns': 4,
+        'widgets': [{'id': 'timer-1', 'type': 'timer', 'label': 'Timer 25 min'}],
+    }
+
+    selected = _selected_names(schemas, history, layout)
+
+    assert selected == {'system_stats_get', 'layout_apply_skin'}
+
+
+def test_new_system_monitor_can_receive_requested_skin_in_same_turn():
+    schemas = _schemas(
+        'system_stats_get',
+        'layout_apply_skin',
+    )
+
+    selected = _selected_names(
+        schemas,
+        [{
+            'role': 'user',
+            'content': 'adiciona o monitorador do sistema e cria uma skin do gta 6',
+        }],
+        {'columns': 4, 'widgets': []},
+    )
+
+    assert selected == {'system_stats_get', 'layout_apply_skin'}
+
+
+@pytest.mark.parametrize('prompt', [
+    'Quero um monitor do sistema com o tema do Homem de Ferro',
+    'Crie um monitor com visual inspirado em GTA 6',
+])
+def test_new_system_monitor_with_named_theme_exposes_creation_and_skin(prompt):
+    schemas = _schemas(
+        'system_stats_get',
+        'layout_apply_skin',
+    )
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': prompt}],
+        {'columns': 2, 'widgets': []},
+    )
+
+    assert selected == {'system_stats_get', 'layout_apply_skin'}
+
+
+@pytest.mark.parametrize('prompt', [
+    'deixe o monitor no modo claro',
+    'deixe o monitor no modo escuro',
+    'mude a cor do monitor',
+])
+def test_native_visual_adjustments_do_not_become_skin_requests(prompt):
+    schemas = _schemas(
+        'layout_apply_skin',
+        'layout_update_widget',
+    )
+    layout = {
+        'columns': 2,
+        'widgets': [{'id': 'system-1', 'type': 'system_monitor', 'label': 'Monitor'}],
+    }
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': prompt}],
+        layout,
+    )
+
+    assert selected == {'layout_update_widget'}
+
+
 def test_short_confirmation_uses_recent_layout_context():
     schemas = _schemas(
         'layout_change_columns',
@@ -300,6 +392,17 @@ def test_clear_conversation_sends_no_tools():
     assert selected == []
 
 
+def test_greeting_after_completed_turn_never_reopens_old_widget_tools():
+    schemas = _schemas('pomodoro_create', 'system_stats_get', 'timer_create')
+    history = [
+        {'role': 'user', 'content': 'crie um timer de 10 minutos'},
+        {'role': 'model', 'content': 'Criei o timer. Posso ajustar conteúdo ou tamanho.'},
+        {'role': 'user', 'content': 'olá'},
+    ]
+
+    assert _selected_names(schemas, history) == set()
+
+
 @pytest.mark.parametrize('prompt', [
     'adicione um controle de mídia',
     'quero um player para o Spotify',
@@ -356,6 +459,20 @@ def test_short_yes_keeps_assistant_recommendation_without_reopening_removed_widg
 
     assert {'system_stats_get', 'pomodoro_create'} <= selected
     assert 'reminder_create' not in selected
+
+
+def test_briefing_after_recommendation_does_not_authorize_extra_pomodoro():
+    schemas = _schemas('ai_dynamic_html_create', 'pomodoro_create')
+    history = [
+        {'role': 'user', 'content': 'quero ajuda para estudar'},
+        {
+            'role': 'model',
+            'content': 'Posso criar um checklist ou um Pomodoro. Qual formato e tamanho você prefere?',
+        },
+        {'role': 'user', 'content': 'quero um checklist interativo com progresso, em 2x2'},
+    ]
+
+    assert _selected_names(schemas, history) == {'ai_dynamic_html_create'}
 
 
 def test_regenere_tela_toda_targets_existing_html_instead_of_creating_another():

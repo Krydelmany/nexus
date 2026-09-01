@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-analyze_metrics.py — Resumo do metrics.jsonl para monografia e debug.
+analyze_metrics.py — Resumo do metrics.v1.jsonl para monografia e debug.
 
 Uso:
     python scripts/analyze_metrics.py
@@ -11,14 +11,14 @@ import json
 import sys
 import argparse
 from pathlib import Path
-from collections import defaultdict
+from collections import defaultdict, deque
 
 # Garante UTF-8 no terminal Windows
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
-LOG_FILE = Path(__file__).parent.parent / "logs" / "metrics.jsonl"
+LOG_FILE = Path(__file__).parent.parent / "logs" / "metrics.v1.jsonl"
 
 
 # --- Utilitários estatísticos (sem dependências externas) ---
@@ -41,22 +41,56 @@ def fmt(value: float, unit: str = "ms") -> str:
 
 # --- Leitura e filtragem ---
 
-def load_events(tail: int | None = None, type_filter: str | None = None) -> list[dict]:
-    if not LOG_FILE.exists():
-        print(f"[ERRO] Arquivo não encontrado: {LOG_FILE}")
+def _normalize_event(raw: dict) -> dict:
+    if raw.get('schema_version') == '1.0.0' and isinstance(raw.get('data'), dict):
+        normalized = dict(raw['data'])
+        normalized.update({
+            'type': raw.get('type'),
+            'ts': raw.get('occurred_at'),
+            '_event_id': raw.get('event_id'),
+            '_source': raw.get('source'),
+            '_correlation_id': raw.get('correlation_id'),
+            '_causation_id': raw.get('causation_id'),
+            '_data_quality': raw.get('data_quality'),
+        })
+        return normalized
+    return raw
+
+
+def load_events(path: Path, tail: int | None = None, type_filter: str | None = None) -> list[dict]:
+    if not path.exists():
+        print(f"[ERRO] Arquivo não encontrado: {path}")
         sys.exit(1)
 
-    lines = LOG_FILE.read_text(encoding="utf-8").splitlines()
-    if tail:
-        lines = lines[-tail:]
+    with path.open(encoding="utf-8") as source:
+        lines = list(source) if tail is None else deque(source, maxlen=tail)
 
     events = []
-    for line in lines:
+    seen_identities: dict[tuple[str, str], str] = {}
+    for line_number, line in enumerate(lines, start=1):
         line = line.strip()
         if not line:
             continue
         try:
-            e = json.loads(line)
+            raw = json.loads(line)
+            if not isinstance(raw, dict):
+                raise ValueError('linha JSON não é objeto')
+            if raw.get("schema_version") == "1.0.0":
+                source = raw.get("source")
+                event_id = raw.get("event_id")
+                if not isinstance(source, str) or not isinstance(event_id, str):
+                    raise ValueError(f"evento v1 incompleto na linha {line_number}")
+                identity = (source, event_id)
+                fingerprint = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                previous = seen_identities.get(identity)
+                if previous is not None:
+                    if previous != fingerprint:
+                        raise ValueError(
+                            f"colisão de identidade v1 para source/event_id na linha {line_number}"
+                        )
+                    continue
+                seen_identities[identity] = fingerprint
+            e = _normalize_event(raw)
             if type_filter and e.get("type") != type_filter:
                 continue
             events.append(e)
@@ -297,16 +331,80 @@ def analyze_layout_applied(events: list[dict]):
     print()
 
 
+def analyze_html_generation(events: list[dict]):
+    data = [event for event in events if event['type'] == 'html_widget_generated']
+    if not data:
+        print("  (nenhum HTML v1 observado)\n")
+        return
+    routes: dict[str, int] = defaultdict(int)
+    estimated = []
+    for event in data:
+        routes[str(event.get('route') or 'unknown')] += 1
+        cost = event.get('cost') or {}
+        if isinstance(cost, dict) and cost.get('status') == 'estimated' and isinstance(cost.get('amount'), (int, float)):
+            estimated.append(float(cost['amount']))
+    print(f"  Artefatos HTML       : {len(data)}")
+    print(f"  Por rota             : {dict(sorted(routes.items()))}")
+    print(f"  Custo estimado (USD) : {sum(estimated):.6f} ({len(estimated)}/{len(data)} cobertos)")
+    print()
+
+
+def analyze_sandbox(events: list[dict]):
+    data = [event for event in events if event['type'] == 'sandbox_verdict']
+    if not data:
+        print("  (nenhum veredito de sandbox v1 observado)\n")
+        return
+    candidates = {str(event.get('candidate_id')) for event in data if event.get('candidate_id')}
+    runs = {str(event.get('sandbox_run_id')) for event in data if event.get('sandbox_run_id')}
+    terminal_by_run: dict[str, int] = defaultdict(int)
+    stages: dict[str, int] = defaultdict(int)
+    outcomes: dict[str, int] = defaultdict(int)
+    for event in data:
+        stages[str(event.get('stage') or 'unknown')] += 1
+        outcomes[str(event.get('outcome') or 'unknown')] += 1
+        if event.get('is_terminal'):
+            terminal_by_run[str(event.get('sandbox_run_id'))] += 1
+    invalid_runs = sum(1 for run_id in runs if terminal_by_run[run_id] != 1)
+    print(f"  Linhas por estágio   : {len(data)}")
+    print(f"  Candidatos distintos : {len(candidates)}")
+    print(f"  Runs distintos       : {len(runs)}")
+    print(f"  Estágios             : {dict(sorted(stages.items()))}")
+    print(f"  Resultados           : {dict(sorted(outcomes.items()))}")
+    print(f"  Runs sem terminal único: {invalid_runs}")
+    print()
+
+
+def analyze_human_decisions(events: list[dict]):
+    data = [event for event in events if event['type'] in {'widget_approved', 'widget_rejected'}]
+    if not data:
+        print("  (nenhuma decisão humana v1 observada)\n")
+        return
+    complete = [event for event in data if not (event.get('_data_quality') or {}).get('unknown_fields')]
+    approved = sum(1 for event in complete if event['type'] == 'widget_approved')
+    latencies = [
+        event['decision_latency_ms']
+        for event in complete
+        if isinstance(event.get('decision_latency_ms'), (int, float))
+    ]
+    print(f"  Decisões registradas : {len(data)}")
+    print(f"  Elegíveis por contexto: {len(complete)}/{len(data)}")
+    print(f"  Aprovações elegíveis : {approved}/{len(complete)}" if complete else "  Aprovações elegíveis : N/D")
+    if latencies:
+        print(f"  Latência de decisão  : média={fmt(mean(latencies))} p95={fmt(percentile(latencies, 95))}")
+    print()
+
+
 # --- Main ---
 
 def main():
-    parser = argparse.ArgumentParser(description="Análise do metrics.jsonl do Nexus")
+    parser = argparse.ArgumentParser(description="Análise do metrics.v1.jsonl do Nexus")
+    parser.add_argument("--input", type=Path, default=LOG_FILE, help="Dataset v1 a analisar")
     parser.add_argument("--tail", type=int, default=None, help="Ler apenas as últimas N linhas")
     parser.add_argument("--type", dest="type_filter", default=None,
                         help="Filtrar por tipo de evento (ex: llm_call)")
     args = parser.parse_args()
 
-    events = load_events(tail=args.tail, type_filter=args.type_filter)
+    events = load_events(args.input, tail=args.tail, type_filter=args.type_filter)
 
     if not events:
         print("Nenhum evento encontrado.")
@@ -334,6 +432,9 @@ def main():
         ("TICK CYCLES", analyze_tick_cycles),
         ("API HEALTH", analyze_api_health),
         ("LAYOUTS APLICADOS", analyze_layout_applied),
+        ("HTML GERADO", analyze_html_generation),
+        ("SANDBOX", analyze_sandbox),
+        ("DECISÕES HUMANAS", analyze_human_decisions),
     ]
 
     for title, fn in sections:

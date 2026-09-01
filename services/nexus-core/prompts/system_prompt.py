@@ -53,7 +53,11 @@ from .core_rules import CORE_RULES
 # painéis de um widget screen.
 # 3.10.0 = pedidos compostos têm cobertura obrigatória; capacidades refletem os plugins
 # realmente carregados e confirmações retomam um plano estruturado sem nova solicitação.
-PROMPT_VERSION = "3.10.0"
+# 3.11.0 = criações compatíveis com skin devem emitir as duas tools no mesmo turno;
+# widgets sem suporte visual não podem prometer uma skin aplicada.
+# 3.12.0 = tema/visual com referência concreta (ex.: "tema do Homem de Ferro")
+# é tratado como skin na criação e alteração de widgets compatíveis.
+PROMPT_VERSION = "3.12.0"
 
 
 # ---------------------------------------------------------------------------

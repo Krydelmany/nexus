@@ -129,6 +129,12 @@ você mesmo.
   → layout_apply_skin descrevendo o tema em 'skin_brief' (um gerador dedicado cria o
   HTML do skin); skin_brief vazio ("") remove o skin e volta ao tema nativo.
   NUNCA recrie o widget nem use layout_update_widget para skins.
+- Pedido composto "crie/adiciona [monitor, mídia ou deck] + skin/tema/visual"
+  (ex.: "monitor com o tema do Homem de Ferro") → retorne a criação E
+  layout_apply_skin no mesmo turno, nesta ordem, usando
+  widget_id="__last_added__". Timer, Pomodoro, clima, lembrete e HTML não aceitam
+  skins: crie somente o widget compatível pedido e explique a limitação, sem fingir
+  que aplicou um tema.
 - NUNCA chame uma tool de criação para recriar um widget que já existe.
 
 ## Criar com posição ou tamanho específico
