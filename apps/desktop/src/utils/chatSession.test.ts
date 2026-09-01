@@ -41,6 +41,25 @@ describe('chat session history', () => {
     expect(keepCompletedTurns(broken)).toEqual(completedTurn)
   })
 
+  it('persists operational warnings without turning them into model text', () => {
+    const messages: ChatMessage[] = [
+      ...completedTurn,
+      {
+        role: 'model',
+        content: 'O controle de mídia não está disponível neste backend.',
+        variant: 'warning',
+        includeInModel: false,
+      },
+    ]
+
+    const stored = prepareStoredMessages(messages, 25)
+
+    expect(stored.at(-1)).toMatchObject({
+      content: 'O controle de mídia não está disponível neste backend.',
+      includeInModel: false,
+    })
+  })
+
   it('formats the timestamp stored on the message instead of the current time', () => {
     expect(formatChatMessageTime('2026-07-22T14:01:00.000Z', 'pt-BR', 'UTC')).toBe('14:01')
     expect(formatChatMessageTime(undefined, 'pt-BR', 'UTC')).toBeNull()

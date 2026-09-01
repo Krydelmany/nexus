@@ -89,6 +89,16 @@ function describeWidget(widget: Widget): string {
   }
 }
 
+function supportsVisualAdjustment(widget: Widget): boolean {
+  return ['html', 'media_player', 'system_monitor', 'button_grid'].includes(widget.type)
+}
+
+function adjustmentOffer(widgets: Widget[]): string {
+  return widgets.every(supportsVisualAdjustment)
+    ? 'Posso ajustar conteúdo, tamanho ou visual.'
+    : 'Posso ajustar conteúdo ou tamanho.'
+}
+
 export function buildWidgetFeedback(
   widgets: Widget[],
   state: 'created' | 'pending' = 'created',
@@ -98,12 +108,12 @@ export function buildWidgetFeedback(
     const items = widgets
       .map(widget => `“${widget.label || widget.type}” (${footprint(widget)})`)
       .join(', ')
-    return `${verb} ${widgets.length} widgets: ${items}. Posso ajustar conteúdo, tamanho ou visual.`
+    return `${verb} ${widgets.length} widgets: ${items}. ${adjustmentOffer(widgets)}`
   }
 
   const widget = widgets[0]
   if (!widget) return state === 'pending' ? 'Preparei a alteração para sua revisão.' : 'Alteração aplicada ao painel.'
-  return `${verb} “${widget.label || widget.type}” em ${footprint(widget)}. ${describeWidget(widget)} Posso ajustar conteúdo, tamanho ou visual.`
+  return `${verb} “${widget.label || widget.type}” em ${footprint(widget)}. ${describeWidget(widget)} ${adjustmentOffer([widget])}`
 }
 
 export function buildWidgetUpdateFeedback(
@@ -119,7 +129,7 @@ export function buildWidgetUpdateFeedback(
   if (changed.length === 1) {
     const widget = changed[0]
     const verb = state === 'pending' ? 'Preparei a atualização de' : 'Atualizei'
-    return `${verb} “${widget.label || widget.type}” em ${footprint(widget)}. ${describeWidget(widget)} Posso ajustar conteúdo, tamanho ou visual.`
+    return `${verb} “${widget.label || widget.type}” em ${footprint(widget)}. ${describeWidget(widget)} ${adjustmentOffer([widget])}`
   }
   if (changed.length > 1) {
     const items = changed.map(widget => `“${widget.label || widget.type}” (${footprint(widget)})`).join(', ')
@@ -133,6 +143,7 @@ export function buildWidgetUpdateFeedback(
 type PendingOutcome =
   | { status: 'approved'; message: string }
   | { status: 'rejected'; actionName: string }
+  | { status: 'discarded'; message: string }
 
 /**
  * Atualiza a própria bolha pendente depois da decisão. Sem isto, remover o item
@@ -156,8 +167,13 @@ export function settlePendingFeedback(
       return settled
     }
 
-    settled.content = `Ação cancelada: ${outcome.actionName}`
-    settled.variant = 'muted'
+    if (outcome.status === 'rejected') {
+      settled.content = `Ação cancelada: ${outcome.actionName}`
+      settled.variant = 'muted'
+    } else {
+      settled.content = outcome.message
+      settled.variant = 'warning'
+    }
     delete settled.type
     delete settled.widgetName
     delete settled.gridPreview

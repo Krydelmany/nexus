@@ -198,34 +198,40 @@ export function useDesktopController() {
 
     if (approved) {
       try {
-        const res = await fetch(`${SERVER_URL}/api/update_config`, {
+        const res = await fetch(`${SERVER_URL}/api/widget-decisions/${encodeURIComponent(action.id)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(action.layoutUpdate)
+          body: JSON.stringify({ decision: 'approved' }),
         })
+        const response = await res.json().catch(() => ({})) as {
+          layout?: { widgets?: WidgetData[] }
+          message?: string
+        }
         if (res.status === 409) {
-          settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
-          addMessage({
-            role: 'model',
-            content: `O painel mudou desde “${action.actionName}”. A proposta antiga foi descartada; faça o pedido novamente.`,
-            variant: 'warning',
+          settlePendingAction(id, {
+            status: 'discarded',
+            message: response.message || `O painel mudou desde “${action.actionName}”. A proposta antiga foi descartada; faça o pedido novamente.`,
           })
           return false
         }
-        if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
+        if (!res.ok) {
+          if (res.status === 410 || res.status >= 500) {
+            settlePendingAction(id, {
+              status: 'discarded',
+              message: response.message || `Não foi possível concluir “${action.actionName}”. Gere a proposta novamente.`,
+            })
+            return false
+          }
+          throw new Error(response.message || `Servidor respondeu ${res.status}`)
+        }
 
-        setDeviceWidgets(action.layoutUpdate.layout.widgets)
+        setDeviceWidgets(response.layout?.widgets ?? action.layoutUpdate.layout.widgets)
         settlePendingAction(id, { status: 'approved', message: action.successMessage })
         addOperation({
           operation: action.operation ?? 'add_widget',
           summary: action.actionName,
           timestamp: new Date().toISOString(),
         })
-        fetch(`${SERVER_URL}/api/telemetry`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'widget_approved', data: { action: action.actionName, operation: action.operation ?? 'add_widget' } }),
-        }).catch(() => {})
         return true
       } catch (error) {
         const reason = error instanceof Error ? error.message : 'Erro desconhecido'
@@ -238,13 +244,26 @@ export function useDesktopController() {
         return false
       }
     } else {
-      settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
-      fetch(`${SERVER_URL}/api/telemetry`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'widget_rejected', data: { action: action.actionName } }),
-      }).catch(() => {})
-      return true
+      try {
+        const res = await fetch(`${SERVER_URL}/api/widget-decisions/${encodeURIComponent(action.id)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision: 'rejected' }),
+        })
+        const response = await res.json().catch(() => ({})) as { message?: string }
+        if (!res.ok) throw new Error(response.message || `Servidor respondeu ${res.status}`)
+        settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
+        return true
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'Erro desconhecido'
+        addMessage({
+          role: 'model',
+          content: `Não consegui registrar a decisão sobre “${action.actionName}”: ${reason}. Você pode tentar novamente.`,
+          isError: true,
+          variant: 'error',
+        })
+        return false
+      }
     }
   }
 

@@ -30,6 +30,9 @@ export type ChatMessage = {
   role: 'user' | 'model'
   content: string
   isError?: boolean
+  // Notas operacionais continuam visíveis e persistidas, mas não são reenviadas
+  // como uma fala do assistente na próxima chamada ao modelo.
+  includeInModel?: boolean
   variant?: ChatMessageVariant
   type?: 'widget' | 'system'
   widgetName?: string

@@ -548,7 +548,7 @@ export function ChatPanel({
           </button>
         )}
         {/* Input */}
-      <div style={{ flexShrink: 0 }}>
+      <div style={{ flexShrink: 0, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
         <div
           className={`input-focus${isGenerating ? ' input-focus--processing' : ''}`}
           style={{

@@ -102,6 +102,7 @@ interface ChatResponseData {
   operation_summary?: string
   auto_approve?: boolean
   changed_widget_ids?: string[]
+  proposal_id?: string
 }
 
 function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null): string {
@@ -205,10 +206,9 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     })
   }
 
-  // Avisos de sistema chegam separados do texto do assistente (data.warnings) e viram
-  // notas discretas no chat. Ficam SEM `type` de propósito: assim continuam no
-  // histórico enviado ao LLM (cleanHistory filtra type==='system'), preservando a
-  // coerência da conversa — o modelo precisa saber que um botão foi ignorado, etc.
+  // Avisos operacionais chegam separados da voz do assistente. Eles permanecem no
+  // histórico visual/persistido, mas não voltam ao modelo como se fossem uma resposta
+  // dele — isso evitava recomendações e limitações antigas contaminarem o próximo turno.
   const pushWarnings = (data: ChatResponseData) => {
     const warnings = data.warnings ?? []
     if (warnings.length === 0) return
@@ -218,6 +218,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         role: 'model' as const,
         content: w,
         variant: 'warning' as const,
+        includeInModel: false,
         timestamp: new Date().toISOString(),
       })),
     ])
@@ -328,7 +329,17 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         ? (allWidgets?.[0] as DynWidget | undefined)
         : undefined
 
-      const actionId = String(Date.now())
+      // Propostas manuais são autoritativas no backend. O ID não é um detalhe
+      // visual local: ele liga o clique humano à proposta e ao layout guardado.
+      const actionId = data.proposal_id
+      if (!actionId) {
+        pushUniqueModelMsg(
+          'Não consegui preparar essa proposta para revisão. Gere a alteração novamente.',
+          { isError: true, variant: 'error' as const },
+        )
+        pushWarnings(data)
+        return
+      }
 
       const feedback = allWidgets && allWidgets.length > 0
         ? buildWidgetFeedback(allWidgets, 'pending')
@@ -393,7 +404,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     abortControllerRef.current = abortController
 
     try {
-      const cleanHistory = [...keepCompletedTurns(chatHistory), userMessage]
+      const cleanHistory = [
+        ...keepCompletedTurns(chatHistory.filter(message => message.includeInModel !== false)),
+        userMessage,
+      ]
         .slice(-CHAT_HISTORY_LIMIT)
 
       const res = await fetch(`${SERVER_URL}/api/chat/stream`, {
@@ -536,7 +550,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
   const settlePendingAction = (
     id: string,
-    outcome: { status: 'approved'; message: string } | { status: 'rejected'; actionName: string },
+    outcome:
+      | { status: 'approved'; message: string }
+      | { status: 'rejected'; actionName: string }
+      | { status: 'discarded'; message: string },
   ) => {
     setPendingActions(prev => prev.filter(a => a.id !== id))
     setChatHistory(prev => settlePendingFeedback(prev, id, outcome))

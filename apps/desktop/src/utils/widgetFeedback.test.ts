@@ -25,6 +25,17 @@ describe('widget feedback', () => {
     expect(buildWidgetFeedback([studyWidget], 'pending')).toContain('Preparei “Estudos Data Science”')
   })
 
+  it('não promete ajuste visual para widgets sem suporte a skins', () => {
+    const timer = {
+      id: 'timer-1', type: 'timer', label: 'Timer de foco', size: 'large', duration: 600,
+    } as Widget
+
+    const feedback = buildWidgetFeedback([timer])
+
+    expect(feedback).toContain('Posso ajustar conteúdo ou tamanho.')
+    expect(feedback).not.toContain('ou visual')
+  })
+
   it('informa o tamanho final ao atualizar para tela cheia', () => {
     const fullscreen = { ...studyWidget, size: 'screen' } as Widget
 
@@ -81,5 +92,26 @@ describe('widget feedback', () => {
     expect(settled[0].pendingId).toBeUndefined()
     expect(settled[0].type).toBeUndefined()
     expect(settled[0].widgetName).toBeUndefined()
+  })
+
+  it('distingue proposta descartada de uma rejeição humana', () => {
+    const pending = [{
+      role: 'model',
+      content: 'Preparei uma alteração.',
+      type: 'widget',
+      pendingId: 'p1',
+      widgetName: 'Atualizar widget',
+    }] as ChatMessage[]
+
+    const settled = settlePendingFeedback(pending, 'p1', {
+      status: 'discarded',
+      message: 'O painel mudou desde a proposta.',
+    })
+
+    expect(settled[0]).toMatchObject({
+      content: 'O painel mudou desde a proposta.',
+      variant: 'warning',
+    })
+    expect(settled[0].pendingId).toBeUndefined()
   })
 })
