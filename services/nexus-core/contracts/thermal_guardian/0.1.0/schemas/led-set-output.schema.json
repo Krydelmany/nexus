@@ -1,0 +1,21 @@
+{
+  "$id": "urn:nexus:schema:led-set-output:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "confirmed": {
+      "title": "Confirmed",
+      "type": "boolean"
+    },
+    "on": {
+      "title": "On",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on",
+    "confirmed"
+  ],
+  "title": "LedSetOutput",
+  "type": "object"
+}

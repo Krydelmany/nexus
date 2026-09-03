@@ -1,0 +1,9 @@
+{
+  "$id": "urn:nexus:schema:thermal-guardian-config:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The experimental threshold is policy, not mutable plugin config.",
+  "properties": {},
+  "title": "ThermalGuardianConfig",
+  "type": "object"
+}

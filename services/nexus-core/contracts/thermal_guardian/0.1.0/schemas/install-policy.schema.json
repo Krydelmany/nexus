@@ -1,0 +1,448 @@
+{
+  "$defs": {
+    "BackendDeclaration": {
+      "additionalProperties": false,
+      "properties": {
+        "entrypoint": {
+          "const": "thermal_guardian.backend:create_plugin",
+          "title": "Entrypoint",
+          "type": "string"
+        },
+        "runtime": {
+          "const": "python",
+          "title": "Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runtime",
+        "entrypoint"
+      ],
+      "title": "BackendDeclaration",
+      "type": "object"
+    },
+    "CapabilityRequirements": {
+      "additionalProperties": false,
+      "properties": {
+        "status_led": {
+          "$ref": "#/$defs/LedCapabilityRequirement"
+        },
+        "temperature_sensor": {
+          "$ref": "#/$defs/Dht22CapabilityRequirement"
+        }
+      },
+      "required": [
+        "temperature_sensor",
+        "status_led"
+      ],
+      "title": "CapabilityRequirements",
+      "type": "object"
+    },
+    "Compatibility": {
+      "additionalProperties": false,
+      "properties": {
+        "backend_api_version": {
+          "const": "0.1.0",
+          "title": "Backend Api Version",
+          "type": "string"
+        },
+        "core_plugin_api_version": {
+          "const": "0.1.0",
+          "title": "Core Plugin Api Version",
+          "type": "string"
+        },
+        "ui_schema_version": {
+          "const": "1.0.0",
+          "title": "Ui Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "core_plugin_api_version",
+        "backend_api_version",
+        "ui_schema_version"
+      ],
+      "title": "Compatibility",
+      "type": "object"
+    },
+    "ConfigurationSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:thermal-guardian-config:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "ConfigurationSchemaReference",
+      "type": "object"
+    },
+    "Dht22CapabilityRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "const": "sensor:dht22",
+          "title": "Capability",
+          "type": "string"
+        },
+        "input_schema": {
+          "$ref": "#/$defs/Dht22ReadInputSchemaReference"
+        },
+        "operation": {
+          "const": "read",
+          "title": "Operation",
+          "type": "string"
+        },
+        "output_schema": {
+          "$ref": "#/$defs/Dht22ReadOutputSchemaReference"
+        },
+        "required": {
+          "const": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "unavailable_at_install": {
+          "const": "reject_installation",
+          "title": "Unavailable At Install",
+          "type": "string"
+        },
+        "unavailable_at_runtime": {
+          "const": "safe_state_and_degrade",
+          "title": "Unavailable At Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability",
+        "operation",
+        "input_schema",
+        "output_schema",
+        "required",
+        "unavailable_at_install",
+        "unavailable_at_runtime"
+      ],
+      "title": "Dht22CapabilityRequirement",
+      "type": "object"
+    },
+    "Dht22ReadInputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:dht22-read-input:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "Dht22ReadInputSchemaReference",
+      "type": "object"
+    },
+    "Dht22ReadOutputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:dht22-read-output:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "Dht22ReadOutputSchemaReference",
+      "type": "object"
+    },
+    "LedCapabilityRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "const": "actuator:led",
+          "title": "Capability",
+          "type": "string"
+        },
+        "input_schema": {
+          "$ref": "#/$defs/LedSetInputSchemaReference"
+        },
+        "operation": {
+          "const": "set",
+          "title": "Operation",
+          "type": "string"
+        },
+        "output_schema": {
+          "$ref": "#/$defs/LedSetOutputSchemaReference"
+        },
+        "required": {
+          "const": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "unavailable_at_install": {
+          "const": "reject_installation",
+          "title": "Unavailable At Install",
+          "type": "string"
+        },
+        "unavailable_at_runtime": {
+          "const": "safe_state_and_degrade",
+          "title": "Unavailable At Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability",
+        "operation",
+        "input_schema",
+        "output_schema",
+        "required",
+        "unavailable_at_install",
+        "unavailable_at_runtime"
+      ],
+      "title": "LedCapabilityRequirement",
+      "type": "object"
+    },
+    "LedSetInputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:led-set-input:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "LedSetInputSchemaReference",
+      "type": "object"
+    },
+    "LedSetOutputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:led-set-output:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "LedSetOutputSchemaReference",
+      "type": "object"
+    },
+    "NoExposedActions": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "NoExposedActions",
+      "type": "object"
+    },
+    "PluginIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin_id": {
+          "const": "thermal-guardian",
+          "title": "Plugin Id",
+          "type": "string"
+        },
+        "plugin_version": {
+          "const": "0.1.0",
+          "title": "Plugin Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin_id",
+        "plugin_version"
+      ],
+      "title": "PluginIdentity",
+      "type": "object"
+    },
+    "StateSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:thermal-guardian-state:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "StateSchemaReference",
+      "type": "object"
+    },
+    "UiDeclaration": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "state_fields": {
+          "items": {
+            "enum": [
+              "actuator_state",
+              "decision",
+              "freshness",
+              "humidity",
+              "temperature",
+              "version"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "title": "State Fields",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "widget_types": {
+          "items": {
+            "enum": [
+              "stat",
+              "text"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Widget Types",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "widget_types",
+        "state_fields"
+      ],
+      "title": "UiDeclaration",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:install-policy:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "$ref": "#/$defs/BackendDeclaration"
+    },
+    "compatibility": {
+      "$ref": "#/$defs/Compatibility"
+    },
+    "configuration_schema": {
+      "$ref": "#/$defs/ConfigurationSchemaReference"
+    },
+    "exposed_actions": {
+      "$ref": "#/$defs/NoExposedActions"
+    },
+    "identity": {
+      "$ref": "#/$defs/PluginIdentity"
+    },
+    "requirements": {
+      "$ref": "#/$defs/CapabilityRequirements"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "state_schema": {
+      "$ref": "#/$defs/StateSchemaReference"
+    },
+    "ui": {
+      "$ref": "#/$defs/UiDeclaration"
+    }
+  },
+  "required": [
+    "schema_version",
+    "identity",
+    "compatibility",
+    "backend",
+    "requirements",
+    "configuration_schema",
+    "state_schema",
+    "ui",
+    "exposed_actions"
+  ],
+  "title": "InstallPolicyV01",
+  "type": "object"
+}

@@ -340,4 +340,11 @@ antes do holdout.
 
 ## Emendas
 
-Nenhuma nesta versão.
+### 2026-09-03 — clarificação pré-piloto do binding
+
+Registrada antes de piloto, holdout ou coleta principal. A regra geral continua sendo
+alterar o spec canônico em B2, mas `binding-stage-swap@1` altera o
+`ProviderBindingV01` canônico e separado, pois detalhes de provider não pertencem ao
+`PluginSpec`. As três fases de B2 recebem esse mesmo binding lógico; em B1 somente a
+visão de instalação é alterada. A clarificação não muda hipótese, direção esperada,
+métrica nem critérios de exclusão.

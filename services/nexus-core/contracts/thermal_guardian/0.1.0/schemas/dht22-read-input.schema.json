@@ -1,0 +1,8 @@
+{
+  "$id": "urn:nexus:schema:dht22-read-input:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Dht22ReadInput",
+  "type": "object"
+}

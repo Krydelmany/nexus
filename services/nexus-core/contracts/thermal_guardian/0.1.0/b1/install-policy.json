@@ -1,0 +1,62 @@
+{
+  "schema_version": "0.1.0",
+  "identity": {"plugin_id": "thermal-guardian", "plugin_version": "0.1.0"},
+  "compatibility": {
+    "core_plugin_api_version": "0.1.0",
+    "backend_api_version": "0.1.0",
+    "ui_schema_version": "1.0.0"
+  },
+  "backend": {"runtime": "python", "entrypoint": "thermal_guardian.backend:create_plugin"},
+  "requirements": {
+    "temperature_sensor": {
+      "capability": "sensor:dht22",
+      "operation": "read",
+      "input_schema": {
+        "schema_id": "urn:nexus:schema:dht22-read-input:1.0.0",
+        "version": "1.0.0",
+        "sha256": "5aaff70ebe3427ecddb4380f2e9921df8d1b0d8b2c364f0679af61fd6b4cb169"
+      },
+      "output_schema": {
+        "schema_id": "urn:nexus:schema:dht22-read-output:1.0.0",
+        "version": "1.0.0",
+        "sha256": "ec1db39ade090ed309b543ec124e9eae6ede27e167467d15f067c47daa0e7fb5"
+      },
+      "required": true,
+      "unavailable_at_install": "reject_installation",
+      "unavailable_at_runtime": "safe_state_and_degrade"
+    },
+    "status_led": {
+      "capability": "actuator:led",
+      "operation": "set",
+      "input_schema": {
+        "schema_id": "urn:nexus:schema:led-set-input:1.0.0",
+        "version": "1.0.0",
+        "sha256": "2aab14c4eb251581d0d6ccac8b775ad28bf5efb345c74f7ad6f66e6b1e8d4d7d"
+      },
+      "output_schema": {
+        "schema_id": "urn:nexus:schema:led-set-output:1.0.0",
+        "version": "1.0.0",
+        "sha256": "71034c66a29f8c2a89ffdd146c01731fa1ac29224d463cc4eb4be68027db741c"
+      },
+      "required": true,
+      "unavailable_at_install": "reject_installation",
+      "unavailable_at_runtime": "safe_state_and_degrade"
+    }
+  },
+  "configuration_schema": {
+    "schema_id": "urn:nexus:schema:thermal-guardian-config:1.0.0",
+    "version": "1.0.0",
+    "sha256": "d31bccdfdf8d5d35994ae92265bc8c57e248673ee9472d1fc1fa042e05648e51"
+  },
+  "state_schema": {
+    "schema_id": "urn:nexus:schema:thermal-guardian-state:1.0.0",
+    "version": "1.0.0",
+    "sha256": "d95ecdfc8456a37e44a84927efd0b8662fd79180e1aab7627566be9c2aca83ea"
+  },
+  "ui": {
+    "schema_version": "1.0.0",
+    "widget_types": ["stat", "text"],
+    "state_fields": ["actuator_state", "decision", "freshness", "humidity", "temperature", "version"]
+  },
+  "exposed_actions": {}
+}

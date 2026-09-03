@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.1.0",
+  "binding_id": "thermal-guardian.physical.v1",
+  "contract_id": "thermal-guardian",
+  "contract_version": "0.1.0",
+  "providers": {
+    "temperature_sensor": {
+      "provider_binding_id": "nexus.local.dht22.v1",
+      "provider_api_version": "1.0.0"
+    },
+    "status_led": {
+      "provider_binding_id": "nexus.local.led.v1",
+      "provider_api_version": "1.0.0"
+    }
+  }
+}

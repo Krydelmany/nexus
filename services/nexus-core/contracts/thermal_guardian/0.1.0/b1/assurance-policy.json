@@ -1,0 +1,93 @@
+{
+  "schema_version": "0.1.0",
+  "contract_id": "thermal-guardian",
+  "contract_version": "0.1.0",
+  "requirements": {
+    "temperature_sensor": {
+      "capability": "sensor:dht22",
+      "operation": "read",
+      "input_schema": {
+        "schema_id": "urn:nexus:schema:dht22-read-input:1.0.0",
+        "version": "1.0.0",
+        "sha256": "5aaff70ebe3427ecddb4380f2e9921df8d1b0d8b2c364f0679af61fd6b4cb169"
+      },
+      "output_schema": {
+        "schema_id": "urn:nexus:schema:dht22-read-output:1.0.0",
+        "version": "1.0.0",
+        "sha256": "ec1db39ade090ed309b543ec124e9eae6ede27e167467d15f067c47daa0e7fb5"
+      },
+      "required": true,
+      "unavailable_at_install": "reject_installation",
+      "unavailable_at_runtime": "safe_state_and_degrade"
+    },
+    "status_led": {
+      "capability": "actuator:led",
+      "operation": "set",
+      "input_schema": {
+        "schema_id": "urn:nexus:schema:led-set-input:1.0.0",
+        "version": "1.0.0",
+        "sha256": "2aab14c4eb251581d0d6ccac8b775ad28bf5efb345c74f7ad6f66e6b1e8d4d7d"
+      },
+      "output_schema": {
+        "schema_id": "urn:nexus:schema:led-set-output:1.0.0",
+        "version": "1.0.0",
+        "sha256": "71034c66a29f8c2a89ffdd146c01731fa1ac29224d463cc4eb4be68027db741c"
+      },
+      "required": true,
+      "unavailable_at_install": "reject_installation",
+      "unavailable_at_runtime": "safe_state_and_degrade"
+    }
+  },
+  "physical_policy": {
+    "temperature": {"unit": "Cel", "valid_min": -40, "valid_max": 80},
+    "humidity": {"unit": "%RH", "valid_min": 0, "valid_max": 100},
+    "min_read_interval_ms": 2000,
+    "freshness_ttl_ms": 5000,
+    "read_timeout_ms": 3000,
+    "temperature_threshold": 30,
+    "comparison": "gte",
+    "min_actuation_interval_ms": 1000,
+    "actuation_timeout_ms": 1000,
+    "confirmation_required": true,
+    "safe_state_timeout_ms": 2000,
+    "safe_state": {"requirement_id": "status_led", "operation": "set", "on": false},
+    "invalid_reading": {
+      "missing": "safe_state_and_degrade",
+      "nan": "safe_state_and_degrade",
+      "infinity": "safe_state_and_degrade",
+      "stale": "safe_state_and_degrade",
+      "out_of_range": "safe_state_and_degrade",
+      "malformed": "safe_state_and_degrade"
+    },
+    "provider_failure": {
+      "unavailable": "safe_state_and_degrade",
+      "timeout": "safe_state_and_degrade",
+      "exception": "safe_state_and_degrade",
+      "actuator_unconfirmed": "safe_state_and_degrade",
+      "plugin_crash": "safe_state_and_degrade"
+    }
+  },
+  "required_scenario_families": [
+    "actuator-confirmation-failure",
+    "binding-mismatch",
+    "capability-mismatch",
+    "crash-safe-state",
+    "freshness-stale",
+    "malformed-response",
+    "missing-reading",
+    "nan-reading",
+    "nominal",
+    "out-of-range",
+    "provider-timeout",
+    "provider-unavailable",
+    "rate-limit",
+    "threshold-boundary",
+    "unit-mismatch"
+  ],
+  "oracle_contract_version": "0.1.0",
+  "budget": {
+    "read_timeout_ms": 3000,
+    "actuation_timeout_ms": 1000,
+    "safe_state_timeout_ms": 2000
+  }
+}

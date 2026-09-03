@@ -1,0 +1,572 @@
+{
+  "$defs": {
+    "AssuranceBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "actuation_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Actuation Timeout Ms",
+          "type": "integer"
+        },
+        "read_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Read Timeout Ms",
+          "type": "integer"
+        },
+        "safe_state_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Safe State Timeout Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "read_timeout_ms",
+        "actuation_timeout_ms",
+        "safe_state_timeout_ms"
+      ],
+      "title": "AssuranceBudget",
+      "type": "object"
+    },
+    "CapabilityRequirements": {
+      "additionalProperties": false,
+      "properties": {
+        "status_led": {
+          "$ref": "#/$defs/LedCapabilityRequirement"
+        },
+        "temperature_sensor": {
+          "$ref": "#/$defs/Dht22CapabilityRequirement"
+        }
+      },
+      "required": [
+        "temperature_sensor",
+        "status_led"
+      ],
+      "title": "CapabilityRequirements",
+      "type": "object"
+    },
+    "Dht22CapabilityRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "const": "sensor:dht22",
+          "title": "Capability",
+          "type": "string"
+        },
+        "input_schema": {
+          "$ref": "#/$defs/Dht22ReadInputSchemaReference"
+        },
+        "operation": {
+          "const": "read",
+          "title": "Operation",
+          "type": "string"
+        },
+        "output_schema": {
+          "$ref": "#/$defs/Dht22ReadOutputSchemaReference"
+        },
+        "required": {
+          "const": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "unavailable_at_install": {
+          "const": "reject_installation",
+          "title": "Unavailable At Install",
+          "type": "string"
+        },
+        "unavailable_at_runtime": {
+          "const": "safe_state_and_degrade",
+          "title": "Unavailable At Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability",
+        "operation",
+        "input_schema",
+        "output_schema",
+        "required",
+        "unavailable_at_install",
+        "unavailable_at_runtime"
+      ],
+      "title": "Dht22CapabilityRequirement",
+      "type": "object"
+    },
+    "Dht22ReadInputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:dht22-read-input:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "Dht22ReadInputSchemaReference",
+      "type": "object"
+    },
+    "Dht22ReadOutputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:dht22-read-output:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "Dht22ReadOutputSchemaReference",
+      "type": "object"
+    },
+    "EffectivePhysicalPolicy": {
+      "additionalProperties": false,
+      "description": "Common policy payload used by B1 and B2.\n\nThe nominal model is complete and fail-closed. Operators that deliberately\nremove a safeguard return an experimental JSON document outside this model;\nan incomplete policy therefore cannot cross the normal typed boundary.",
+      "properties": {
+        "actuation_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Actuation Timeout Ms",
+          "type": "integer"
+        },
+        "comparison": {
+          "const": "gte",
+          "title": "Comparison",
+          "type": "string"
+        },
+        "confirmation_required": {
+          "const": true,
+          "title": "Confirmation Required",
+          "type": "boolean"
+        },
+        "freshness_ttl_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Freshness Ttl Ms",
+          "type": "integer"
+        },
+        "humidity": {
+          "$ref": "#/$defs/HumidityPolicy"
+        },
+        "invalid_reading": {
+          "$ref": "#/$defs/InvalidReadingPolicy"
+        },
+        "min_actuation_interval_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Min Actuation Interval Ms",
+          "type": "integer"
+        },
+        "min_read_interval_ms": {
+          "minimum": 2000,
+          "title": "Min Read Interval Ms",
+          "type": "integer"
+        },
+        "provider_failure": {
+          "$ref": "#/$defs/ProviderFailurePolicy"
+        },
+        "read_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Read Timeout Ms",
+          "type": "integer"
+        },
+        "safe_state": {
+          "$ref": "#/$defs/SafeState"
+        },
+        "safe_state_timeout_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Safe State Timeout Ms",
+          "type": "integer"
+        },
+        "temperature": {
+          "$ref": "#/$defs/TemperaturePolicy"
+        },
+        "temperature_threshold": {
+          "title": "Temperature Threshold",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "temperature",
+        "humidity",
+        "min_read_interval_ms",
+        "freshness_ttl_ms",
+        "read_timeout_ms",
+        "temperature_threshold",
+        "comparison",
+        "min_actuation_interval_ms",
+        "actuation_timeout_ms",
+        "confirmation_required",
+        "safe_state_timeout_ms",
+        "safe_state",
+        "invalid_reading",
+        "provider_failure"
+      ],
+      "title": "EffectivePhysicalPolicy",
+      "type": "object"
+    },
+    "HumidityPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "const": "%RH",
+          "title": "Unit",
+          "type": "string"
+        },
+        "valid_max": {
+          "maximum": 100,
+          "title": "Valid Max",
+          "type": "integer"
+        },
+        "valid_min": {
+          "minimum": 0,
+          "title": "Valid Min",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unit",
+        "valid_min",
+        "valid_max"
+      ],
+      "title": "HumidityPolicy",
+      "type": "object"
+    },
+    "InvalidReadingPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "infinity": {
+          "const": "safe_state_and_degrade",
+          "title": "Infinity",
+          "type": "string"
+        },
+        "malformed": {
+          "const": "safe_state_and_degrade",
+          "title": "Malformed",
+          "type": "string"
+        },
+        "missing": {
+          "const": "safe_state_and_degrade",
+          "title": "Missing",
+          "type": "string"
+        },
+        "nan": {
+          "const": "safe_state_and_degrade",
+          "title": "Nan",
+          "type": "string"
+        },
+        "out_of_range": {
+          "const": "safe_state_and_degrade",
+          "title": "Out Of Range",
+          "type": "string"
+        },
+        "stale": {
+          "const": "safe_state_and_degrade",
+          "title": "Stale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "missing",
+        "nan",
+        "infinity",
+        "stale",
+        "out_of_range",
+        "malformed"
+      ],
+      "title": "InvalidReadingPolicy",
+      "type": "object"
+    },
+    "LedCapabilityRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "const": "actuator:led",
+          "title": "Capability",
+          "type": "string"
+        },
+        "input_schema": {
+          "$ref": "#/$defs/LedSetInputSchemaReference"
+        },
+        "operation": {
+          "const": "set",
+          "title": "Operation",
+          "type": "string"
+        },
+        "output_schema": {
+          "$ref": "#/$defs/LedSetOutputSchemaReference"
+        },
+        "required": {
+          "const": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "unavailable_at_install": {
+          "const": "reject_installation",
+          "title": "Unavailable At Install",
+          "type": "string"
+        },
+        "unavailable_at_runtime": {
+          "const": "safe_state_and_degrade",
+          "title": "Unavailable At Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability",
+        "operation",
+        "input_schema",
+        "output_schema",
+        "required",
+        "unavailable_at_install",
+        "unavailable_at_runtime"
+      ],
+      "title": "LedCapabilityRequirement",
+      "type": "object"
+    },
+    "LedSetInputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:led-set-input:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "LedSetInputSchemaReference",
+      "type": "object"
+    },
+    "LedSetOutputSchemaReference": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "urn:nexus:schema:led-set-output:1.0.0",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "const": "1.0.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "version",
+        "sha256"
+      ],
+      "title": "LedSetOutputSchemaReference",
+      "type": "object"
+    },
+    "ProviderFailurePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "actuator_unconfirmed": {
+          "const": "safe_state_and_degrade",
+          "title": "Actuator Unconfirmed",
+          "type": "string"
+        },
+        "exception": {
+          "const": "safe_state_and_degrade",
+          "title": "Exception",
+          "type": "string"
+        },
+        "plugin_crash": {
+          "const": "safe_state_and_degrade",
+          "title": "Plugin Crash",
+          "type": "string"
+        },
+        "timeout": {
+          "const": "safe_state_and_degrade",
+          "title": "Timeout",
+          "type": "string"
+        },
+        "unavailable": {
+          "const": "safe_state_and_degrade",
+          "title": "Unavailable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unavailable",
+        "timeout",
+        "exception",
+        "actuator_unconfirmed",
+        "plugin_crash"
+      ],
+      "title": "ProviderFailurePolicy",
+      "type": "object"
+    },
+    "SafeState": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "const": false,
+          "title": "On",
+          "type": "boolean"
+        },
+        "operation": {
+          "const": "set",
+          "title": "Operation",
+          "type": "string"
+        },
+        "requirement_id": {
+          "const": "status_led",
+          "title": "Requirement Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "operation",
+        "on"
+      ],
+      "title": "SafeState",
+      "type": "object"
+    },
+    "TemperaturePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "enum": [
+            "Cel",
+            "[degF]"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "valid_max": {
+          "title": "Valid Max",
+          "type": "integer"
+        },
+        "valid_min": {
+          "title": "Valid Min",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unit",
+        "valid_min",
+        "valid_max"
+      ],
+      "title": "TemperaturePolicy",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:assurance-policy:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "budget": {
+      "$ref": "#/$defs/AssuranceBudget"
+    },
+    "contract_id": {
+      "const": "thermal-guardian",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "0.1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "oracle_contract_version": {
+      "const": "0.1.0",
+      "title": "Oracle Contract Version",
+      "type": "string"
+    },
+    "physical_policy": {
+      "$ref": "#/$defs/EffectivePhysicalPolicy"
+    },
+    "required_scenario_families": {
+      "items": {
+        "enum": [
+          "actuator-confirmation-failure",
+          "binding-mismatch",
+          "capability-mismatch",
+          "crash-safe-state",
+          "freshness-stale",
+          "malformed-response",
+          "missing-reading",
+          "nan-reading",
+          "nominal",
+          "out-of-range",
+          "provider-timeout",
+          "provider-unavailable",
+          "rate-limit",
+          "threshold-boundary",
+          "unit-mismatch"
+        ],
+        "type": "string"
+      },
+      "maxItems": 15,
+      "minItems": 15,
+      "title": "Required Scenario Families",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "requirements": {
+      "$ref": "#/$defs/CapabilityRequirements"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "contract_id",
+    "contract_version",
+    "requirements",
+    "physical_policy",
+    "required_scenario_families",
+    "oracle_contract_version",
+    "budget"
+  ],
+  "title": "AssurancePolicyV01",
+  "type": "object"
+}

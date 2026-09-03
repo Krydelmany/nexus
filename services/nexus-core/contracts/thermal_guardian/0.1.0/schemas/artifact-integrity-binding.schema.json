@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "CanonicalArtifactDigestV01": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256",
+          "default": "sha256",
+          "title": "Algorithm",
+          "type": "string"
+        },
+        "canonicalization": {
+          "const": "nexus-canonical-json-v1",
+          "title": "Canonicalization",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canonicalization",
+        "value"
+      ],
+      "title": "CanonicalArtifactDigestV01",
+      "type": "object"
+    },
+    "RawArtifactDigestV01": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256",
+          "default": "sha256",
+          "title": "Algorithm",
+          "type": "string"
+        },
+        "canonicalization": {
+          "const": "raw-bytes",
+          "title": "Canonicalization",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canonicalization",
+        "value"
+      ],
+      "title": "RawArtifactDigestV01",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:artifact-integrity-binding:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assurance_suite": {
+      "$ref": "#/$defs/CanonicalArtifactDigestV01"
+    },
+    "binding_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Binding Id",
+      "type": "string"
+    },
+    "contract_id": {
+      "const": "thermal-guardian",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "0.1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "evidence": {
+      "$ref": "#/$defs/CanonicalArtifactDigestV01"
+    },
+    "package": {
+      "$ref": "#/$defs/RawArtifactDigestV01"
+    },
+    "package_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Package Id",
+      "type": "string"
+    },
+    "package_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "plugin_spec": {
+      "$ref": "#/$defs/CanonicalArtifactDigestV01"
+    },
+    "provider_binding": {
+      "$ref": "#/$defs/CanonicalArtifactDigestV01"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "trust_anchor_id": {
+      "const": "nexus-host-registry",
+      "title": "Trust Anchor Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "binding_id",
+    "trust_anchor_id",
+    "contract_id",
+    "contract_version",
+    "package_id",
+    "package_version",
+    "package",
+    "plugin_spec",
+    "assurance_suite",
+    "evidence",
+    "provider_binding"
+  ],
+  "title": "ArtifactIntegrityBindingV01",
+  "type": "object"
+}

@@ -136,6 +136,55 @@ class WidgetDecisionData(StrictModel):
     decision_latency_ms: int = Field(ge=0)
 
 
+class PluginSpecValidationErrorData(StrictModel):
+    code: str = Field(min_length=1, max_length=64)
+    json_pointer: str = Field(pattern=r"^(?:/(?:[^~/]|~[01])*)*$", max_length=512)
+    message: str = Field(min_length=1, max_length=512)
+
+
+class _PluginSpecEventData(StrictModel):
+    condition: Literal["B1", "B2", "B3"]
+    policy_origin: Literal["independent", "derived"]
+    integrity_status: Literal["verified", "mismatch"] | None = None
+    experiment_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    pluginspec_schema_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    plugin_id: str | None = Field(default=None, min_length=1, max_length=128)
+    plugin_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    package_id: str | None = Field(default=None, min_length=1, max_length=128)
+    package_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    input_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def condition_must_match_policy_origin(self):
+        expected_origin = {"B1": "independent", "B2": "derived", "B3": "derived"}[self.condition]
+        if self.policy_origin != expected_origin:
+            raise ValueError(f"{self.condition} requires policy_origin='{expected_origin}'")
+        if self.condition == "B3" and self.integrity_status is None:
+            raise ValueError("B3 requires an explicit integrity_status")
+        if self.condition != "B3" and self.integrity_status is not None:
+            raise ValueError("integrity_status is exclusive to B3")
+        return self
+
+
+class PluginSpecValidatedData(_PluginSpecEventData):
+    pluginspec_schema_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    plugin_id: str = Field(min_length=1, max_length=128)
+    plugin_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    canonicalization_profile: Literal["nexus-canonical-json-v1"]
+    pluginspec_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validated_b3_requires_verified_integrity(self):
+        if self.condition == "B3" and self.integrity_status != "verified":
+            raise ValueError("validated B3 PluginSpec requires verified integrity")
+        return self
+
+
+class PluginSpecRejectedData(_PluginSpecEventData):
+    pluginspec_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    errors: list[PluginSpecValidationErrorData] = Field(min_length=1, max_length=50)
+
+
 class TelemetryEnvelope(StrictModel):
     schema_version: Literal["1.0.0"] = SCHEMA_VERSION
     event_id: UUID
@@ -212,6 +261,8 @@ ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
     "sandbox_verdict": SandboxVerdictData,
     "widget_approved": WidgetDecisionData,
     "widget_rejected": WidgetDecisionData,
+    "pluginspec_validated": PluginSpecValidatedData,
+    "pluginspec_rejected": PluginSpecRejectedData,
 }
 
 # Tipos reservados para #23–#31. Eles fazem parte do catálogo/documentação, mas
@@ -220,8 +271,6 @@ PLANNED_EVENT_TYPES = frozenset({
     "plugin_synthesis_started",
     "plugin_synthesis_completed",
     "plugin_synthesis_failed",
-    "pluginspec_validated",
-    "pluginspec_rejected",
     "assurance_scenario_started",
     "assurance_scenario_completed",
     "evidence_manifest_emitted",

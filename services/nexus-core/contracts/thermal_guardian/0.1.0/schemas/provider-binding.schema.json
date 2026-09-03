@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "ProviderMap": {
+      "additionalProperties": false,
+      "properties": {
+        "status_led": {
+          "$ref": "#/$defs/ProviderReference"
+        },
+        "temperature_sensor": {
+          "$ref": "#/$defs/ProviderReference"
+        }
+      },
+      "required": [
+        "temperature_sensor",
+        "status_led"
+      ],
+      "title": "ProviderMap",
+      "type": "object"
+    },
+    "ProviderReference": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_api_version": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "title": "Provider Api Version",
+          "type": "string"
+        },
+        "provider_binding_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Provider Binding Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_binding_id",
+        "provider_api_version"
+      ],
+      "title": "ProviderReference",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:provider-binding:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "binding_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Binding Id",
+      "type": "string"
+    },
+    "contract_id": {
+      "const": "thermal-guardian",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "0.1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "providers": {
+      "$ref": "#/$defs/ProviderMap"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "binding_id",
+    "contract_id",
+    "contract_version",
+    "providers"
+  ],
+  "title": "ProviderBindingV01",
+  "type": "object"
+}

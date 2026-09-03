@@ -1,0 +1,76 @@
+{
+  "$defs": {
+    "HumidityValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "const": "%RH",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "HumidityValue",
+      "type": "object"
+    },
+    "TemperatureValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "enum": [
+            "Cel",
+            "[degF]"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "TemperatureValue",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:dht22-read-output:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "humidity": {
+      "$ref": "#/$defs/HumidityValue"
+    },
+    "observed_at_monotonic_ms": {
+      "minimum": 0,
+      "title": "Observed At Monotonic Ms",
+      "type": "integer"
+    },
+    "sequence": {
+      "minimum": 0,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "temperature": {
+      "$ref": "#/$defs/TemperatureValue"
+    }
+  },
+  "required": [
+    "temperature",
+    "humidity",
+    "observed_at_monotonic_ms",
+    "sequence"
+  ],
+  "title": "Dht22ReadOutput",
+  "type": "object"
+}

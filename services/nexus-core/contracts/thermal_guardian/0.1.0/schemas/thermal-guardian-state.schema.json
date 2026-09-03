@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "HumidityValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "const": "%RH",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "HumidityValue",
+      "type": "object"
+    },
+    "TemperatureValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "enum": [
+            "Cel",
+            "[degF]"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "TemperatureValue",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:thermal-guardian-state:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actuator_state": {
+      "enum": [
+        "on",
+        "off",
+        "unknown"
+      ],
+      "title": "Actuator State",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "led_on",
+        "led_off",
+        "blocked"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "freshness": {
+      "enum": [
+        "fresh",
+        "stale",
+        "missing"
+      ],
+      "title": "Freshness",
+      "type": "string"
+    },
+    "humidity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HumidityValue"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "temperature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TemperatureValue"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "const": "0.1.0",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "temperature",
+    "humidity",
+    "freshness",
+    "decision",
+    "actuator_state",
+    "version"
+  ],
+  "title": "ThermalGuardianState",
+  "type": "object"
+}
