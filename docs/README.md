@@ -20,6 +20,8 @@ Escolha o documento de acordo com a dúvida:
 | Telemetria v1, migração e análise reprodutível | [`ARCHITECTURE.md`](ARCHITECTURE.md#17-métricas-e-observabilidade) |
 | Escopo congelado da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
 | Desenho experimental B1/B2/B3 | [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md) |
+| Contrato técnico PluginSpec v0.2 (#23) | [`experiments/plugin-spec-v0.2.md`](experiments/plugin-spec-v0.2.md) |
+| Capability Broker local v0.1 (#24) | [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md) |
 | Evidência e vereditos atuais da issue #29 | [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md) |
 | Estado das issues e divergências tracker × código | [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) |
 | Estratégia histórica de apresentação | [`guia-tcc-2026.md`](guia-tcc-2026.md) |

@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "Dht22ReadOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "humidity": {
+          "$ref": "#/$defs/HumidityValue"
+        },
+        "observed_at_monotonic_ms": {
+          "minimum": 0,
+          "title": "Observed At Monotonic Ms",
+          "type": "integer"
+        },
+        "sequence": {
+          "minimum": 0,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "temperature": {
+          "$ref": "#/$defs/TemperatureValue"
+        }
+      },
+      "required": [
+        "temperature",
+        "humidity",
+        "observed_at_monotonic_ms",
+        "sequence"
+      ],
+      "title": "Dht22ReadOutput",
+      "type": "object"
+    },
+    "HumidityValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "const": "%RH",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "HumidityValue",
+      "type": "object"
+    },
+    "LedSetOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmed": {
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on",
+        "confirmed"
+      ],
+      "title": "LedSetOutput",
+      "type": "object"
+    },
+    "TemperatureValue": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "enum": [
+            "Cel",
+            "[degF]"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "TemperatureValue",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:capability-response:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Code",
+      "type": "string"
+    },
+    "correlation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Correlation Id"
+    },
+    "decision": {
+      "enum": [
+        "allowed",
+        "denied"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "message": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Message",
+      "type": "string"
+    },
+    "request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Request Id"
+    },
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Dht22ReadOutput"
+        },
+        {
+          "$ref": "#/$defs/LedSetOutput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Result"
+    },
+    "safe_state": {
+      "default": "not-needed",
+      "enum": [
+        "not-needed",
+        "confirmed",
+        "failed"
+      ],
+      "title": "Safe State",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sequence": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sequence"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "rejected",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "decision",
+    "code",
+    "message"
+  ],
+  "title": "CapabilityResponseV01",
+  "type": "object"
+}

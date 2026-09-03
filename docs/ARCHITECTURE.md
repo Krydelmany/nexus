@@ -208,6 +208,18 @@ estado mudou?
 
 Chamadas de plugin no tick são isoladas com timeout para impedir que uma integração lenta bloqueie indefinidamente o ciclo.
 
+### Capability Broker experimental
+
+`services/nexus-core/capability_broker/` contém a fronteira local criada para o caso
+`thermal-guardian`. Ela ainda não é chamada pelo tick loop legado: um futuro subprocesso
+de pacote enviará bytes JSON `CapabilityRequestV01` a uma instância ligada ao grant ativo.
+O broker resolve apenas o `ProviderBindingV01` aprovado, aplica a `RuntimePolicyV01` e
+devolve `CapabilityResponseV01`; objetos de adapter permanecem no host.
+
+Fake adapters, schemas, decisões de safe state e limites estão documentados em
+[`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md). O canal
+concreto e a criação/revogação do grant pertencem ao lifecycle da #25.
+
 ---
 
 ## 8. Ações vindas do device
@@ -404,6 +416,8 @@ novos são validados contra o envelope v1 e entram em `logs/metrics.v1.jsonl` po
 drain explícito no shutdown; o arquivo histórico `logs/metrics.jsonl` não recebe novas escritas.
 Entre os eventos usados pelo sistema estão chamadas ao LLM, geração HTML, vereditos de sandbox,
 decisões humanas, ações do usuário, ciclos de tick, saúde de APIs e mudanças de layout.
+O fluxo experimental também ativa `pluginspec_validated`, `pluginspec_rejected` e
+`capability_request_decided`; este último nunca inclui argumentos ou resultados do provider.
 
 A observabilidade serve para:
 
@@ -417,6 +431,8 @@ Ferramentas relacionadas:
 
 - `MetricsPanel.tsx`: dashboard no desktop;
 - `scripts/analyze_metrics.py`: análise por CLI;
+- `scripts/benchmark_capability_broker.py`: benchmark local/fake do broker, com ambiente
+  explicitamente rotulado;
 - `scripts/migrate_metrics_v1.py`: migração determinística do legado para um dataset separado,
   com hash e relatório de qualidade;
 - `scripts/eval_prompt.py`: regressão de comportamento do prompt com LLM real.

@@ -113,6 +113,18 @@ original — registradas aqui para não perder o porquê das escolhas:
   VS Code / disparam o webhook / trocam perfil — o diferencial "Pi com lógica local" já
   demonstrável.
 
+### Broker experimental de pacotes
+
+O Command Registry acima continua sendo o caminho das ações curadas do produto atual. A
+issue #24 acrescenta uma fronteira separada para futuros pacotes não confiáveis:
+`capability_broker/` aceita somente JSON versionado, liga cada sessão a um grant/hash ativo
+e resolve adapters locais exclusivamente pelo registry Tier 2. Capability, operação,
+binding, argumentos, rate, timeout, freshness e safe state são verificados no host.
+
+Essa fundação já funciona com FakeDht22/FakeLed, mas ainda não está conectada ao lifecycle,
+ao pacote em subprocesso ou ao GPIO físico. O desenho e os limites estão em
+[`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md).
+
 ## 6. Referência de configuração (env)
 
 | Var | Onde | Default | Função |

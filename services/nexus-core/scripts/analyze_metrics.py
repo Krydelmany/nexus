@@ -394,6 +394,37 @@ def analyze_human_decisions(events: list[dict]):
     print()
 
 
+def analyze_capability_broker(events: list[dict]):
+    data = [event for event in events if event['type'] == 'capability_request_decided']
+    if not data:
+        print("  (nenhuma decisão do Capability Broker observada)\n")
+        return
+    decisions: dict[str, int] = defaultdict(int)
+    reasons: dict[str, int] = defaultdict(int)
+    safe_states: dict[str, int] = defaultdict(int)
+    latencies = []
+    for event in data:
+        decisions[str(event.get('decision') or 'unknown')] += 1
+        reasons[str(event.get('reason_code') or 'unknown')] += 1
+        safe_states[str(event.get('safe_state') or 'unknown')] += 1
+        if isinstance(event.get('duration_ms'), (int, float)):
+            latencies.append(event['duration_ms'])
+    quarantine_signals = sum(1 for event in data if event.get('quarantine_signaled'))
+    print(f"  Requests             : {len(data)}")
+    print(f"  Decisões             : {dict(sorted(decisions.items()))}")
+    print(f"  Razões               : {dict(sorted(reasons.items()))}")
+    print(f"  Safe state           : {dict(sorted(safe_states.items()))}")
+    print(f"  Sinais de quarentena : {quarantine_signals}")
+    if latencies:
+        print(
+            "  Latência             : "
+            f"média={fmt(mean(latencies))} "
+            f"p50={fmt(percentile(latencies, 50))} "
+            f"p95={fmt(percentile(latencies, 95))}"
+        )
+    print()
+
+
 # --- Main ---
 
 def main():
@@ -435,6 +466,7 @@ def main():
         ("HTML GERADO", analyze_html_generation),
         ("SANDBOX", analyze_sandbox),
         ("DECISÕES HUMANAS", analyze_human_decisions),
+        ("CAPABILITY REQUEST DECIDED (BROKER)", analyze_capability_broker),
     ]
 
     for title, fn in sections:

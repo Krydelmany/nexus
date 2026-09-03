@@ -185,6 +185,46 @@ class PluginSpecRejectedData(_PluginSpecEventData):
     errors: list[PluginSpecValidationErrorData] = Field(min_length=1, max_length=50)
 
 
+class CapabilityRequestDecidedData(StrictModel):
+    request_id: UUID | None
+    grant_id: UUID
+    sequence: int | None = Field(default=None, ge=1)
+    package_id: str = Field(min_length=1, max_length=128)
+    package_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    package_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    contract_id: str = Field(min_length=1, max_length=128)
+    contract_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    pluginspec_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    provider_binding_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    request_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    capability: str | None = Field(default=None, max_length=128)
+    operation: str | None = Field(default=None, max_length=64)
+    provider_binding_id: str | None = Field(default=None, max_length=128)
+    decision: Literal["allowed", "denied"]
+    result_status: Literal["ok", "rejected", "error", "cancelled"]
+    reason_code: str = Field(min_length=1, max_length=64)
+    safe_state: Literal["not-needed", "confirmed", "failed"]
+    quarantine_signaled: bool
+    violation_count: int = Field(ge=0)
+    request_bytes: int = Field(ge=0)
+    response_bytes: int = Field(ge=0, le=65_536)
+    duration_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def decision_matches_result(self):
+        if self.result_status == "ok" and self.decision != "allowed":
+            raise ValueError("successful capability requests require decision='allowed'")
+        if self.result_status != "ok" and self.decision != "denied":
+            raise ValueError("failed capability requests require decision='denied'")
+        if self.request_id is None and (self.sequence is not None or self.capability is not None):
+            raise ValueError("unparsed requests cannot contain parsed request fields")
+        if self.request_id is not None and (
+            self.sequence is None or self.capability is None or self.operation is None
+        ):
+            raise ValueError("parsed requests require sequence, capability and operation")
+        return self
+
+
 class TelemetryEnvelope(StrictModel):
     schema_version: Literal["1.0.0"] = SCHEMA_VERSION
     event_id: UUID
@@ -263,6 +303,7 @@ ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
     "widget_rejected": WidgetDecisionData,
     "pluginspec_validated": PluginSpecValidatedData,
     "pluginspec_rejected": PluginSpecRejectedData,
+    "capability_request_decided": CapabilityRequestDecidedData,
 }
 
 # Tipos reservados para #23–#31. Eles fazem parte do catálogo/documentação, mas
@@ -283,7 +324,6 @@ PLANNED_EVENT_TYPES = frozenset({
     "package_degraded",
     "package_quarantined",
     "package_rolled_back",
-    "capability_request_decided",
     "agent_connected",
     "agent_disconnected",
     "agent_reconnected",

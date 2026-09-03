@@ -42,7 +42,8 @@ estruturada, adaptação por perfil e software gerado/validado em hardware físi
 
 ## Escopo acadêmico ativo
 
-O TCC passa a estudar um mecanismo específico, ainda não implementado no sistema atual:
+O TCC passa a estudar um mecanismo específico cuja fundação contratual está implementada,
+mas ainda não está integrada ao runtime atual:
 
 > comparar políticas duplicadas entre predeploy/runtime com políticas derivadas de um
 > `PluginSpec` canônico, sob drift deliberado, num `thermal-guardian` com DHT22 e LED no
@@ -53,9 +54,12 @@ apenas descritivo. Haverá um pacote humano e um pacote produzido uma vez por LL
 congelados. Marketplace, PC Agent, múltiplos plugins, múltiplos LLMs e UI generativa como
 claim ficam fora do caminho crítico.
 
-O produto abaixo descreve o que já existe. `PluginSpec`, broker, pacote instalável,
-EvidenceManifest, rollback de executável e adapters DHT22/LED pertencem à extensão futura
-das issues #23–#30 e não devem ser apresentados como implementados.
+O produto abaixo descreve o que já existe. A #23 entrega modelos e schemas do `PluginSpec`,
+fixtures B1, derivações B2, binding B3 e operadores experimentais. A fundação local da #24
+entrega protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state e telemetria,
+mas ainda não conecta um pacote em subprocesso. Pacote instalável, EvidenceManifest,
+persistência de lifecycle/rollback e adapters físicos DHT22/LED pertencem às próximas
+extensões e não devem ser apresentados como implementados.
 
 ---
 

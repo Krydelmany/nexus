@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from scripts.analyze_metrics import analyze_sandbox, load_events
+from scripts.analyze_metrics import analyze_capability_broker, analyze_sandbox, load_events
 
 
 def _envelope(*, event_id: str, source: str = 'nexus-core.tests', **data):
@@ -60,3 +60,30 @@ def test_sandbox_summary_counts_runs_without_a_terminal_verdict(capsys):
     ])
 
     assert 'Runs sem terminal único: 1' in capsys.readouterr().out
+
+
+def test_capability_broker_summary_reports_decisions_safety_and_latency(capsys):
+    analyze_capability_broker([
+        {
+            'type': 'capability_request_decided',
+            'decision': 'allowed',
+            'reason_code': 'allowed',
+            'safe_state': 'not-needed',
+            'quarantine_signaled': False,
+            'duration_ms': 2,
+        },
+        {
+            'type': 'capability_request_decided',
+            'decision': 'denied',
+            'reason_code': 'reading-stale',
+            'safe_state': 'confirmed',
+            'quarantine_signaled': True,
+            'duration_ms': 4,
+        },
+    ])
+
+    output = capsys.readouterr().out
+    assert "Decisões             : {'allowed': 1, 'denied': 1}" in output
+    assert "Safe state           : {'confirmed': 1, 'not-needed': 1}" in output
+    assert "Sinais de quarentena : 1" in output
+    assert "p95=4ms" in output

@@ -1,0 +1,96 @@
+{
+  "$id": "urn:nexus:schema:capability-request:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "arguments": {
+      "additionalProperties": true,
+      "title": "Arguments",
+      "type": "object"
+    },
+    "capability": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Capability",
+      "type": "string"
+    },
+    "contract_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "correlation_id": {
+      "title": "Correlation Id",
+      "type": "string"
+    },
+    "grant_id": {
+      "title": "Grant Id",
+      "type": "string"
+    },
+    "operation": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Operation",
+      "type": "string"
+    },
+    "package_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Package Id",
+      "type": "string"
+    },
+    "package_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Package Sha256",
+      "type": "string"
+    },
+    "package_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "pluginspec_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Pluginspec Sha256",
+      "type": "string"
+    },
+    "request_id": {
+      "title": "Request Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "correlation_id",
+    "grant_id",
+    "sequence",
+    "package_id",
+    "package_version",
+    "package_sha256",
+    "contract_id",
+    "contract_version",
+    "pluginspec_sha256",
+    "capability",
+    "operation",
+    "arguments"
+  ],
+  "title": "CapabilityRequestV01",
+  "type": "object"
+}
