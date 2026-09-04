@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -49,6 +51,22 @@ _CRITICAL_VIOLATIONS = frozenset({
     "sequence-violation",
 })
 
+_PACKAGE_FAILURES = frozenset({
+    "package-integrity-mismatch",
+    "package-output-limit",
+    "package-protocol-violation",
+    "package-runtime-error",
+    "package-start-failed",
+    "package-timeout",
+    "package-unavailable",
+})
+
+_CRITICAL_PACKAGE_FAILURES = frozenset({
+    "package-integrity-mismatch",
+    "package-output-limit",
+    "package-protocol-violation",
+})
+
 
 class CapabilityBroker:
     """A transport-neutral broker bound to one active package grant.
@@ -75,6 +93,7 @@ class CapabilityBroker:
         self._quarantine_sink = quarantine_sink
         self._execution_lock = asyncio.Lock()
         self._state_lock = asyncio.Lock()
+        self._package_session_lock = asyncio.Lock()
         self._next_sequence = 1
         self._accepted_envelopes = 0
         self._seen_request_ids: OrderedDict[str, None] = OrderedDict()
@@ -97,11 +116,63 @@ class CapabilityBroker:
     def quarantined(self) -> bool:
         return self._quarantined
 
+    async def expected_sequence(self) -> int:
+        """Return the host-owned next sequence for a serialized package session."""
+        async with self._state_lock:
+            return self._next_sequence
+
+    @asynccontextmanager
+    async def package_session(self):
+        """Serialize child sessions that share this broker and sequence space."""
+        async with self._package_session_lock:
+            yield
+
     async def handle_bytes(self, raw: bytes, *, cycle_id: str) -> bytes:
         """Validate, authorize and execute one plugin request."""
         cycle_id = self._validate_cycle_id(cycle_id)
         async with self._execution_lock:
             return await self._handle_bytes_locked(raw, cycle_id=cycle_id)
+
+    async def report_package_failure(self, reason_code: str) -> SafeStateStatus:
+        """Fail safe when the host observes a subprocess-level package failure.
+
+        ``reason_code`` is selected by the host transport, never by package
+        output. Integrity and protocol boundary failures quarantine immediately;
+        operational crashes/timeouts follow the configured recurrence threshold.
+        """
+        if reason_code not in _PACKAGE_FAILURES:
+            raise ValueError("unsupported package failure reason")
+        started_at = time.perf_counter()
+        async with self._execution_lock:
+            signal = await self._register_violation(
+                reason_code,
+                critical=reason_code in _CRITICAL_PACKAGE_FAILURES,
+            )
+            safe_state = await self._apply_safe_state()
+            if signal is not None:
+                await self._deliver_quarantine_signal(signal)
+            fingerprint = hashlib.sha256(
+                f"package-failure:{reason_code}".encode("ascii")
+            ).hexdigest()
+            self._emit_telemetry(
+                request=None,
+                input_sha256=fingerprint,
+                request_bytes=0,
+                response_bytes=0,
+                duration_ms=int((time.perf_counter() - started_at) * 1_000),
+                status="error",
+                decision="denied",
+                reason_code=reason_code,
+                safe_state=safe_state,
+                provider_binding_id=None,
+                quarantine_signaled=signal is not None,
+            )
+            return safe_state
+
+    async def ensure_safe_state(self) -> SafeStateStatus:
+        """Ask the host-owned actuator adapter to confirm the configured safe state."""
+        async with self._execution_lock:
+            return await self._apply_safe_state()
 
     async def _handle_bytes_locked(self, raw: bytes, *, cycle_id: str) -> bytes:
         started_at = time.perf_counter()
@@ -182,7 +253,7 @@ class CapabilityBroker:
                 code="rate-limit-exceeded",
                 message="Capability call violates the active minimum interval",
                 status="rejected",
-                enforce_safe_state=False,
+                enforce_safe_state=True,
             )
 
         if request.capability == "actuator:led" and arguments.on:

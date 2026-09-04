@@ -121,8 +121,10 @@ issue #24 acrescenta uma fronteira separada para futuros pacotes não confiávei
 e resolve adapters locais exclusivamente pelo registry Tier 2. Capability, operação,
 binding, argumentos, rate, timeout, freshness e safe state são verificados no host.
 
-Essa fundação já funciona com FakeDht22/FakeLed, mas ainda não está conectada ao lifecycle,
-ao pacote em subprocesso ou ao GPIO físico. O desenho e os limites estão em
+Essa fundação já funciona com o pacote humano em subprocesso e FakeDht22/FakeLed, mas
+ainda não está conectada ao lifecycle, à UI ou ao GPIO físico. O subprocesso continua no
+mesmo usuário e não deve ser descrito como isolamento forte de SO. O desenho e os limites
+estão em
 [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md).
 
 ## 6. Referência de configuração (env)

@@ -121,10 +121,10 @@ O Nexus atual fornece orquestração Gemini, plugins estáticos, UI 800×480, sa
 AST/RestrictedPython/subprocesso, aprovação humana, ações allow-listed, métricas e rollback
 de layout. A fundação contratual da #23 já existe: `PluginSpec` v0.2, fixtures independentes
 B1, derivações B2, modelo isolado B3 e operadores de drift. A fundação local da #24 também
-existe com protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state e
-telemetria, ainda sem um pacote em subprocesso conectado. Pacote instalável,
-EvidenceManifest, persistência de lifecycle/rollback e adapters físicos DHT22/LED continuam
-pendentes.
+existe com protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state,
+telemetria e o pacote humano executado em subprocesso por ciclo. Pacote instalável,
+EvidenceManifest, persistência de lifecycle/rollback, UI integrada e adapters físicos
+DHT22/LED continuam pendentes.
 
 As issues descrevem a extensão experimental; não devem ser usadas para afirmar que Nexus
 Guard já está implementado.

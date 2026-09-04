@@ -211,14 +211,17 @@ Chamadas de plugin no tick são isoladas com timeout para impedir que uma integr
 ### Capability Broker experimental
 
 `services/nexus-core/capability_broker/` contém a fronteira local criada para o caso
-`thermal-guardian`. Ela ainda não é chamada pelo tick loop legado: um futuro subprocesso
-de pacote enviará bytes JSON `CapabilityRequestV01` a uma instância ligada ao grant ativo.
+`thermal-guardian`. Ela ainda não é chamada pelo tick loop legado: o runner experimental
+em `package_runtime/` executa o pacote humano por ciclo e envia seus bytes JSON
+`CapabilityRequestV01` a uma instância ligada ao grant ativo.
 O broker resolve apenas o `ProviderBindingV01` aprovado, aplica a `RuntimePolicyV01` e
 devolve `CapabilityResponseV01`; objetos de adapter permanecem no host.
 
 Fake adapters, schemas, decisões de safe state e limites estão documentados em
 [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md). O canal
-concreto e a criação/revogação do grant pertencem ao lifecycle da #25.
+concreto está em
+[`experiments/thermal-guardian-human-v0.1.md`](experiments/thermal-guardian-human-v0.1.md);
+a criação/revogação persistente do grant pertence ao lifecycle da #25.
 
 ---
 

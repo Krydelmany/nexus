@@ -1,7 +1,7 @@
 # Capability Broker v0.1 — fundação de runtime da issue #24
 
-**Status:** fluxo local executável com fake adapters; integração ao lifecycle e ao pacote
-em subprocesso ainda pendente
+**Status:** fluxo local executável com pacote humano em subprocesso e fake adapters;
+integração ao lifecycle e hardware ainda pendente
 
 **Issue:** [#24 — Capability Broker e monitor de políticas em runtime](https://github.com/Krydelmany/Nexus/issues/24)
 
@@ -9,7 +9,7 @@ em subprocesso ainda pendente
 
 ## Escopo desta implementação
 
-O broker implementa a fronteira host-side entre um futuro subprocesso de pacote e os
+O broker implementa a fronteira host-side entre um subprocesso de pacote e os
 providers Tier 2. Ele recebe e devolve somente bytes JSON. A instância é ligada a um
 `ActiveGrantV01` selecionado pelo host; o pacote nunca recebe adapter, GPIO, token, socket,
 filesystem ou outro objeto interno.
@@ -26,17 +26,20 @@ Esta fatia inclui:
 - freshness, unidade, faixa física, sequência do provider e decisão do LED;
 - safe state direto no adapter do LED, sem passar pelo código do pacote;
 - sinal idempotente de quarentena e telemetria `capability_request_decided`;
-- benchmark local reproduzível com fake adapters.
+- benchmark local reproduzível com fake adapters;
+- runner de subprocesso por ciclo, com snapshot do artefato verificado por hash;
+- pacote manual `thermal-guardian-human@0.1.0` usando o protocolo do broker;
+- ambiente mínimo, limites de processo/saída, deadline com kill e safe state em falha.
 
-Não inclui instalação/ativação de pacotes, processo do `thermal-guardian`, persistência de
-quarentena, adapters GPIO físicos ou providers remotos. Esses encaixes pertencem,
-respectivamente, às issues #25, #19 e #31. Portanto, esta fundação não deve ser descrita
-como integração física concluída.
+Não inclui instalação/ativação de pacotes, persistência de quarentena, UI do pacote,
+adapters GPIO físicos ou providers remotos. Esses encaixes pertencem, respectivamente, às
+issues #25, #26, #19 Fase B e #31. Portanto, esta fundação não deve ser descrita como
+integração física concluída.
 
 ## Fluxo e fronteiras
 
 ```text
-canal do pacote identificado pelo host
+pacote em subprocesso identificado pelo host
   → bytes JSON limitados
   → parser estrito do protocolo
   → identidade/hash/grant + sequence/replay/budget
@@ -48,10 +51,25 @@ canal do pacote identificado pelo host
   → resposta JSON limitada e telemetria sem argumentos/resultados
 ```
 
-`cycle_id` não vem do pacote. O runtime host deverá fornecê-lo a `handle_bytes()` para que
+`cycle_id` não vem do pacote. O runner host fornece-o a `handle_bytes()` para que
 o plugin não consiga escapar do budget inventando ciclos. A API do broker também não
 depende de Socket.IO, pipe ou outro transporte; a integração futura pode trocar o canal
 sem alterar o protocolo lógico.
+
+## Canal do pacote humano
+
+`package_runtime/SubprocessPackageRunner` nunca importa o backend no Core. Ele confere os
+bytes do artefato contra o hash do grant, executa um snapshot temporário e troca frames
+JSON Lines limitados com um bootstrap stdlib-only. Requests de capability são entregues ao
+broker sem expor adapters ou bindings ao filho. O contexto contém somente identidade,
+hashes, a próxima sequência host-owned e a decisão derivada necessária ao baseline. O host
+reconcilia o resultado final com as respostas de sensor/atuador efetivamente observadas.
+
+Cada ciclo usa um processo novo. Isso favorece término e recuperação determinísticos neste
+checkpoint; overhead de spawn deve ser medido separadamente do overhead puro do broker.
+Crash, timeout, excesso de saída e protocolo inválido acionam safe state no host. Detalhes,
+limites e comando de demonstração estão em
+[`thermal-guardian-human-v0.1.md`](thermal-guardian-human-v0.1.md).
 
 ## Request e grant ativo
 
@@ -128,10 +146,11 @@ Após uma execução instrumentada, as decisões também aparecem no resumo de m
 
 ## Próximo gate
 
-Antes de considerar a #24 integrada de ponta a ponta:
+O gate local #19-A — pacote humano → protocolo → broker → FakeAdapters — está concluído.
+Antes de considerar a extensão integrada ao produto e ao experimento:
 
-1. #19-A deve executar o pacote humano contra estes FakeAdapters;
-2. #30 deve reutilizar o mesmo protocolo e semântica no runner;
-3. #25 deve criar/revogar grants e persistir a quarentena;
+1. #30 deve reutilizar o mesmo protocolo e semântica no runner;
+2. #25 deve criar/revogar grants e persistir a quarentena;
+3. #26 deve expor o estado tipado na UI;
 4. #19-B deve trocar somente os providers por adapters físicos;
 5. o benchmark deve ser coletado no Raspberry Pi.
