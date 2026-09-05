@@ -38,6 +38,9 @@ class EvaluableRequirementsV01(StrictFrozenModel):
     temperature_sensor: CapabilityRequirement
     status_led: CapabilityRequirement
 
+    def items(self):
+        return (("temperature_sensor", self.temperature_sensor), ("status_led", self.status_led))
+
 
 class EvaluableInvalidReadingPolicyV01(StrictFrozenModel):
     missing: FailureAction | None = None

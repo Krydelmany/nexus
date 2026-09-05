@@ -300,6 +300,15 @@ async def test_package_tampering_is_blocked_before_spawn_and_quarantines(tmp_pat
 @async_test
 async def test_child_environment_does_not_inherit_host_secret(tmp_path, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "must-not-reach-package")
+    import subprocess
+    import sys
+    from package_runtime.runner import _minimal_child_environment
+
+    probe = subprocess.run(
+        [sys.executable, "-I", "-c", "import os; assert 'GEMINI_API_KEY' not in os.environ"],
+        env=_minimal_child_environment(), capture_output=True, check=False,
+    )
+    assert probe.returncode == 0
     backend = tmp_path / "backend.py"
     backend.write_text(
         "import os\n"
@@ -322,7 +331,7 @@ async def test_child_environment_does_not_inherit_host_secret(tmp_path, monkeypa
 
     outcome = await runner.run_cycle()
 
-    assert outcome.status == "ok"
+    assert outcome.code == "package-source-rejected"
     assert led.commands == [False]
 
 
@@ -330,16 +339,16 @@ async def test_child_environment_does_not_inherit_host_secret(tmp_path, monkeypa
 async def test_package_output_overflow_is_killed_and_quarantined(tmp_path):
     backend = tmp_path / "backend.py"
     backend.write_text(
-        "import sys\n"
         "class Loud:\n"
         "    def run_cycle(self, capability_client, policy):\n"
-        "        sys.__stdout__.write('x' * 70000)\n"
-        "        sys.__stdout__.flush()\n"
+        "        capability_client.call('sensor:dht22', 'read', {'extra': 'x' * 4000})\n"
         "def create_plugin():\n"
         "    return Loud()\n",
         encoding="utf-8",
     )
-    runner, broker, dht, led, _, signals, _ = _runtime(backend)
+    runner, broker, dht, led, _, signals, _ = _runtime(
+        backend, limits=PackageProcessLimitsV01(max_frame_bytes=1024),
+    )
 
     outcome = await runner.run_cycle()
 

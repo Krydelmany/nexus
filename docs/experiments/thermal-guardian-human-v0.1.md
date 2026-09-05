@@ -58,7 +58,8 @@ stale, inválida, ausente, timeout ou falha de confirmação nunca é apresentad
 
 O subprocesso, o diretório temporário, o ambiente mínimo e os `rlimits` são defesa em
 profundidade, não uma fronteira forte de privilégio. O filho ainda roda como o mesmo usuário
-do Core e Python padrão não impede por si só acesso ao filesystem ou à rede. O experimento
+do Core. A #30 adicionou uma política AST restrita e builtins mínimos, com imports e
+reflexão bloqueados, sem transformar Python em isolamento forte de SO. O experimento
 prova mediação dos efeitos que passam pelo broker; não prova confinamento universal de
 código hostil. Uma fronteira de SO mais forte permanece trabalho futuro.
 
@@ -87,7 +88,7 @@ ambiente do host, crash, timeout, tampering, excesso de saída e quarentena idem
 
 ## Próximos gates
 
-- #30 reutiliza `SubprocessPackageRunner` e o protocolo do broker para fault injection;
+- #30 reutiliza `SubprocessPackageRunner` e o protocolo para [fault injection e evidência](assurance-runner-v0.1.md);
 - #25 substitui o grant efêmero pelo lifecycle persistente e pacote instalável;
 - #26 projeta `ThermalGuardianState` na UI 800×480;
 - #19 Fase B troca somente os providers fake pelos adapters físicos e mede no Raspberry Pi.

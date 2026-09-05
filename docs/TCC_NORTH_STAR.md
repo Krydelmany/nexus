@@ -122,8 +122,10 @@ AST/RestrictedPython/subprocesso, aprovação humana, ações allow-listed, mét
 de layout. A fundação contratual da #23 já existe: `PluginSpec` v0.2, fixtures independentes
 B1, derivações B2, modelo isolado B3 e operadores de drift. A fundação local da #24 também
 existe com protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state,
-telemetria e o pacote humano executado em subprocesso por ciclo. Pacote instalável,
-EvidenceManifest, persistência de lifecycle/rollback, UI integrada e adapters físicos
+telemetria e o pacote humano executado em subprocesso por ciclo. A #30 fornece runner
+local nas etapas assurance/runtime, B1 independente/B2 derivado, fault injection,
+oráculos humanos e EvidenceManifest com hashes e observações. Pacote instalável,
+persistência de lifecycle/rollback, UI integrada e adapters físicos
 DHT22/LED continuam pendentes.
 
 As issues descrevem a extensão experimental; não devem ser usadas para afirmar que Nexus

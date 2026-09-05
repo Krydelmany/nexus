@@ -149,8 +149,9 @@ Após uma execução instrumentada, as decisões também aparecem no resumo de m
 O gate local #19-A — pacote humano → protocolo → broker → FakeAdapters — está concluído.
 Antes de considerar a extensão integrada ao produto e ao experimento:
 
-1. #30 deve reutilizar o mesmo protocolo e semântica no runner;
+1. #30 reutiliza o protocolo no [runner local B1/B2](assurance-runner-v0.1.md), com evidência e oráculos;
 2. #25 deve criar/revogar grants e persistir a quarentena;
-3. #26 deve expor o estado tipado na UI;
-4. #19-B deve trocar somente os providers por adapters físicos;
-5. o benchmark deve ser coletado no Raspberry Pi.
+3. #19-B deve trocar somente os providers por adapters físicos;
+4. o benchmark deve ser coletado no Raspberry Pi.
+
+A #26 pode expor o estado tipado na UI como ramo de apresentação, sem bloquear o experimento.

@@ -171,15 +171,19 @@ async def _metric_writer() -> None:
                 _queue.task_done()
 
 
-def start_writer() -> asyncio.Task:
+def start_writer(*, output_path: Path | None = None) -> asyncio.Task:
     """
     Inicia o writer assíncrono de métricas.
     Deve ser chamado a partir de um contexto async (ex: lifespan do servidor).
     Retorna a Task para que o chamador possa cancelá-la no shutdown.
     """
-    global _writer_task
+    global _writer_task, _LOG_FILE
     if _writer_task and not _writer_task.done():
+        if output_path is not None and output_path != _LOG_FILE:
+            raise ValueError("cannot change output of an active metrics writer")
         return _writer_task
+    if output_path is not None:
+        _LOG_FILE = Path(output_path)
     _writer_task = asyncio.create_task(_metric_writer(), name="metrics-writer")
     return _writer_task
 

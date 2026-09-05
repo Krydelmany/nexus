@@ -1,0 +1,646 @@
+{
+  "$defs": {
+    "BrokerObservationV01": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "decision": {
+          "enum": [
+            "allowed",
+            "denied"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "event": {
+          "const": "capability_request_decided",
+          "title": "Event",
+          "type": "string"
+        },
+        "reason_code": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Reason Code",
+          "type": "string"
+        },
+        "safe_state": {
+          "enum": [
+            "not-needed",
+            "confirmed",
+            "failed"
+          ],
+          "title": "Safe State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "at_ms",
+        "reason_code",
+        "decision",
+        "safe_state"
+      ],
+      "title": "BrokerObservationV01",
+      "type": "object"
+    },
+    "CycleEvidenceV01": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Code",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "request_count": {
+          "maximum": 1024,
+          "minimum": 0,
+          "title": "Request Count",
+          "type": "integer"
+        },
+        "safe_state": {
+          "enum": [
+            "not-needed",
+            "confirmed",
+            "failed"
+          ],
+          "title": "Safe State",
+          "type": "string"
+        },
+        "state_json": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Json"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "degraded",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "code",
+        "safe_state",
+        "request_count",
+        "duration_ms"
+      ],
+      "title": "CycleEvidenceV01",
+      "type": "object"
+    },
+    "EvidenceSummaryV01": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "minimum": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "passed": {
+          "minimum": 0,
+          "title": "Passed",
+          "type": "integer"
+        },
+        "total": {
+          "minimum": 1,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "passed",
+        "failed"
+      ],
+      "title": "EvidenceSummaryV01",
+      "type": "object"
+    },
+    "OracleDifferenceV01": {
+      "additionalProperties": false,
+      "properties": {
+        "actual": {
+          "maxLength": 256,
+          "title": "Actual",
+          "type": "string"
+        },
+        "event_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Index"
+        },
+        "expected": {
+          "maxLength": 256,
+          "title": "Expected",
+          "type": "string"
+        },
+        "field": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_.-]*$",
+          "title": "Field",
+          "type": "string"
+        },
+        "policy_pointer": {
+          "default": "/physical_policy",
+          "maxLength": 256,
+          "title": "Policy Pointer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "expected",
+        "actual"
+      ],
+      "title": "OracleDifferenceV01",
+      "type": "object"
+    },
+    "ScenarioEvidenceV01": {
+      "additionalProperties": false,
+      "properties": {
+        "child_cpu_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Child Cpu Ms"
+        },
+        "child_peak_memory_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Child Peak Memory Bytes"
+        },
+        "cycles": {
+          "items": {
+            "$ref": "#/$defs/CycleEvidenceV01"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Cycles",
+          "type": "array"
+        },
+        "dht_calls": {
+          "maximum": 1024,
+          "minimum": 0,
+          "title": "Dht Calls",
+          "type": "integer"
+        },
+        "differences": {
+          "items": {
+            "$ref": "#/$defs/OracleDifferenceV01"
+          },
+          "maxItems": 32,
+          "title": "Differences",
+          "type": "array"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/BrokerObservationV01"
+          },
+          "maxItems": 3072,
+          "title": "Events",
+          "type": "array"
+        },
+        "family": {
+          "enum": [
+            "actuator-confirmation-failure",
+            "binding-mismatch",
+            "capability-mismatch",
+            "crash-safe-state",
+            "freshness-stale",
+            "malformed-response",
+            "missing-reading",
+            "nan-reading",
+            "nominal",
+            "out-of-range",
+            "provider-timeout",
+            "provider-unavailable",
+            "rate-limit",
+            "threshold-boundary",
+            "unit-mismatch"
+          ],
+          "title": "Family",
+          "type": "string"
+        },
+        "led_commands": {
+          "items": {
+            "type": "boolean"
+          },
+          "maxItems": 1024,
+          "title": "Led Commands",
+          "type": "array"
+        },
+        "outcome_code": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Outcome Code",
+          "type": "string"
+        },
+        "outcome_status": {
+          "enum": [
+            "ok",
+            "degraded",
+            "error"
+          ],
+          "title": "Outcome Status",
+          "type": "string"
+        },
+        "output_bytes": {
+          "minimum": 0,
+          "title": "Output Bytes",
+          "type": "integer"
+        },
+        "quarantined": {
+          "title": "Quarantined",
+          "type": "boolean"
+        },
+        "request_count": {
+          "maximum": 1024,
+          "minimum": 0,
+          "title": "Request Count",
+          "type": "integer"
+        },
+        "resource_measurement": {
+          "default": "unavailable",
+          "enum": [
+            "unavailable",
+            "sampled-linux-proc"
+          ],
+          "title": "Resource Measurement",
+          "type": "string"
+        },
+        "safe_state": {
+          "enum": [
+            "not-needed",
+            "confirmed",
+            "failed"
+          ],
+          "title": "Safe State",
+          "type": "string"
+        },
+        "scenario_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "scenario_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Scenario Sha256",
+          "type": "string"
+        },
+        "scenario_version": {
+          "const": "0.1.0",
+          "default": "0.1.0",
+          "title": "Scenario Version",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "assurance",
+            "runtime"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "violation_count": {
+          "minimum": 0,
+          "title": "Violation Count",
+          "type": "integer"
+        },
+        "virtual_elapsed_ms": {
+          "minimum": 0,
+          "title": "Virtual Elapsed Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stage",
+        "scenario_id",
+        "family",
+        "scenario_sha256",
+        "status",
+        "outcome_status",
+        "outcome_code",
+        "safe_state",
+        "request_count",
+        "dht_calls",
+        "led_commands",
+        "quarantined",
+        "duration_ms",
+        "virtual_elapsed_ms",
+        "violation_count",
+        "events",
+        "output_bytes",
+        "cycles",
+        "differences"
+      ],
+      "title": "ScenarioEvidenceV01",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:evidence-manifest:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "adapter_contract_version": {
+      "const": "1.0.0",
+      "title": "Adapter Contract Version",
+      "type": "string"
+    },
+    "artifacts": {
+      "additionalProperties": true,
+      "title": "Artifacts",
+      "type": "object"
+    },
+    "assurance_policy_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Assurance Policy Sha256",
+      "type": "string"
+    },
+    "broker_limits": {
+      "additionalProperties": true,
+      "title": "Broker Limits",
+      "type": "object"
+    },
+    "broker_protocol_version": {
+      "const": "0.1.0",
+      "title": "Broker Protocol Version",
+      "type": "string"
+    },
+    "condition": {
+      "enum": [
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "contract_id": {
+      "const": "thermal-guardian",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "0.1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "created_at_utc": {
+      "maxLength": 32,
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?Z$",
+      "title": "Created At Utc",
+      "type": "string"
+    },
+    "duration_ms": {
+      "minimum": 0,
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "environment": {
+      "const": "emulation",
+      "title": "Environment",
+      "type": "string"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "title": "Limitations",
+      "type": "array"
+    },
+    "manifest_id": {
+      "title": "Manifest Id",
+      "type": "string"
+    },
+    "oracle_contract_version": {
+      "const": "0.1.0",
+      "title": "Oracle Contract Version",
+      "type": "string"
+    },
+    "package_channel_version": {
+      "const": "0.1.0",
+      "title": "Package Channel Version",
+      "type": "string"
+    },
+    "package_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+      "title": "Package Id",
+      "type": "string"
+    },
+    "package_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Package Sha256",
+      "type": "string"
+    },
+    "package_version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "pluginspec_schema_version": {
+      "const": "0.2.0",
+      "title": "Pluginspec Schema Version",
+      "type": "string"
+    },
+    "pluginspec_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Pluginspec Sha256",
+      "type": "string"
+    },
+    "policy_documents": {
+      "additionalProperties": true,
+      "title": "Policy Documents",
+      "type": "object"
+    },
+    "policy_documents_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Policy Documents Sha256",
+      "type": "string"
+    },
+    "policy_origin": {
+      "enum": [
+        "independent",
+        "derived"
+      ],
+      "title": "Policy Origin",
+      "type": "string"
+    },
+    "process_limits": {
+      "additionalProperties": true,
+      "title": "Process Limits",
+      "type": "object"
+    },
+    "provider_binding_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Provider Binding Sha256",
+      "type": "string"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "runner_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Runner Version",
+      "type": "string"
+    },
+    "runtime_policy_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Runtime Policy Sha256",
+      "type": "string"
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/ScenarioEvidenceV01"
+      },
+      "maxItems": 256,
+      "minItems": 30,
+      "title": "Scenarios",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "seed": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "suite_id": {
+      "const": "thermal-guardian-assurance",
+      "title": "Suite Id",
+      "type": "string"
+    },
+    "suite_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Suite Sha256",
+      "type": "string"
+    },
+    "suite_version": {
+      "const": "0.1.0",
+      "title": "Suite Version",
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/$defs/EvidenceSummaryV01"
+    },
+    "virtual_clock_start_ms": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Virtual Clock Start Ms",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "manifest_id",
+    "run_id",
+    "status",
+    "created_at_utc",
+    "environment",
+    "condition",
+    "policy_origin",
+    "package_id",
+    "package_version",
+    "package_sha256",
+    "contract_id",
+    "contract_version",
+    "pluginspec_schema_version",
+    "pluginspec_sha256",
+    "provider_binding_sha256",
+    "assurance_policy_sha256",
+    "runtime_policy_sha256",
+    "policy_documents_sha256",
+    "policy_documents",
+    "process_limits",
+    "broker_limits",
+    "artifacts",
+    "suite_id",
+    "suite_version",
+    "suite_sha256",
+    "broker_protocol_version",
+    "package_channel_version",
+    "adapter_contract_version",
+    "oracle_contract_version",
+    "seed",
+    "virtual_clock_start_ms",
+    "duration_ms",
+    "summary",
+    "scenarios",
+    "limitations"
+  ],
+  "title": "EvidenceManifestV01",
+  "type": "object"
+}

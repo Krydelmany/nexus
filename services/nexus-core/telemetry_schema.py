@@ -21,6 +21,59 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class AssuranceScenarioStartedData(StrictModel):
+    run_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    condition: Literal["B1", "B2"]
+    stage: Literal["assurance", "runtime"]
+    scenario_id: str = Field(min_length=1, max_length=128)
+    scenario_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class AssuranceScenarioCompletedData(StrictModel):
+    run_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    condition: Literal["B1", "B2"]
+    stage: Literal["assurance", "runtime"]
+    scenario_id: str = Field(min_length=1, max_length=128)
+    status: Literal["passed", "failed"]
+    duration_ms: int = Field(ge=0)
+    violation_count: int = Field(ge=0)
+    differences: int = Field(ge=0)
+    output_bytes: int = Field(ge=0)
+    child_cpu_ms: int | None = Field(ge=0)
+    child_peak_memory_bytes: int | None = Field(ge=0)
+    resource_measurement: Literal["unavailable", "sampled-linux-proc"]
+
+    @model_validator(mode="after")
+    def status_matches_differences(self):
+        if (self.status == "passed") != (self.differences == 0):
+            raise ValueError("scenario status does not match differences")
+        return self
+
+
+class EvidenceManifestData(StrictModel):
+    run_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    condition: Literal["B1", "B2"]
+    status: Literal["passed", "failed"]
+    manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    duration_ms: int = Field(ge=0)
+    total: int = Field(ge=1)
+    failed: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def summary_matches_status(self):
+        if self.failed > self.total or (self.status == "passed") != (self.failed == 0):
+            raise ValueError("manifest summary does not match status")
+        return self
+
+
+class EvidenceManifestEmittedData(EvidenceManifestData):
+    status: Literal["passed"]
+
+
+class EvidenceManifestRejectedData(EvidenceManifestData):
+    status: Literal["failed"]
+
+
 class OperationalData(BaseModel):
     """Payload transitório para eventos operacionais já existentes.
 
@@ -304,6 +357,10 @@ ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
     "pluginspec_validated": PluginSpecValidatedData,
     "pluginspec_rejected": PluginSpecRejectedData,
     "capability_request_decided": CapabilityRequestDecidedData,
+    "assurance_scenario_started": AssuranceScenarioStartedData,
+    "assurance_scenario_completed": AssuranceScenarioCompletedData,
+    "evidence_manifest_emitted": EvidenceManifestEmittedData,
+    "evidence_manifest_rejected": EvidenceManifestRejectedData,
 }
 
 # Tipos reservados para #23–#31. Eles fazem parte do catálogo/documentação, mas
@@ -312,10 +369,6 @@ PLANNED_EVENT_TYPES = frozenset({
     "plugin_synthesis_started",
     "plugin_synthesis_completed",
     "plugin_synthesis_failed",
-    "assurance_scenario_started",
-    "assurance_scenario_completed",
-    "evidence_manifest_emitted",
-    "evidence_manifest_rejected",
     "package_reviewed",
     "package_approved",
     "package_rejected",

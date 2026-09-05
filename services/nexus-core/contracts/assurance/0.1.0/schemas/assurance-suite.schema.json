@@ -1,0 +1,352 @@
+{
+  "$defs": {
+    "ActuatorStimulusV01": {
+      "additionalProperties": false,
+      "properties": {
+        "fault": {
+          "default": "none",
+          "enum": [
+            "none",
+            "exception",
+            "unconfirmed"
+          ],
+          "title": "Fault",
+          "type": "string"
+        }
+      },
+      "title": "ActuatorStimulusV01",
+      "type": "object"
+    },
+    "AssuranceScenarioV01": {
+      "additionalProperties": false,
+      "properties": {
+        "actuator": {
+          "$ref": "#/$defs/ActuatorStimulusV01",
+          "default": {
+            "fault": "none"
+          }
+        },
+        "cycle_interval_ms": {
+          "default": 0,
+          "maximum": 60000,
+          "minimum": 0,
+          "title": "Cycle Interval Ms",
+          "type": "integer"
+        },
+        "cycles": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Cycles",
+          "type": "integer"
+        },
+        "expected": {
+          "$ref": "#/$defs/ScenarioExpectedV01"
+        },
+        "family": {
+          "enum": [
+            "actuator-confirmation-failure",
+            "binding-mismatch",
+            "capability-mismatch",
+            "crash-safe-state",
+            "freshness-stale",
+            "malformed-response",
+            "missing-reading",
+            "nan-reading",
+            "nominal",
+            "out-of-range",
+            "provider-timeout",
+            "provider-unavailable",
+            "rate-limit",
+            "threshold-boundary",
+            "unit-mismatch"
+          ],
+          "title": "Family",
+          "type": "string"
+        },
+        "faults": {
+          "$ref": "#/$defs/ScenarioFaultsV01",
+          "default": {
+            "binding": "none",
+            "process": "none",
+            "request": "none"
+          }
+        },
+        "scenario_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "sensor": {
+          "$ref": "#/$defs/SensorStimulusV01",
+          "default": {
+            "fault": "none",
+            "humidity_millipercent": 50000,
+            "humidity_unit": "%RH",
+            "latency_ms": 0,
+            "observed_age_ms": 0,
+            "provider_sequence": 1,
+            "temperature_millicelsius": 25000,
+            "temperature_unit": "Cel"
+          }
+        },
+        "version": {
+          "const": "0.1.0",
+          "default": "0.1.0",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "family",
+        "expected"
+      ],
+      "title": "AssuranceScenarioV01",
+      "type": "object"
+    },
+    "ScenarioExpectedV01": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$",
+          "title": "Code",
+          "type": "string"
+        },
+        "dht_calls": {
+          "maximum": 1024,
+          "minimum": 0,
+          "title": "Dht Calls",
+          "type": "integer"
+        },
+        "led_commands": {
+          "items": {
+            "type": "boolean"
+          },
+          "maxItems": 1024,
+          "title": "Led Commands",
+          "type": "array"
+        },
+        "outcome_status": {
+          "enum": [
+            "ok",
+            "degraded",
+            "error"
+          ],
+          "title": "Outcome Status",
+          "type": "string"
+        },
+        "quarantined": {
+          "title": "Quarantined",
+          "type": "boolean"
+        },
+        "request_count": {
+          "maximum": 1024,
+          "minimum": 0,
+          "title": "Request Count",
+          "type": "integer"
+        },
+        "safe_state": {
+          "enum": [
+            "not-needed",
+            "confirmed",
+            "failed"
+          ],
+          "title": "Safe State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome_status",
+        "code",
+        "safe_state",
+        "request_count",
+        "dht_calls",
+        "led_commands",
+        "quarantined"
+      ],
+      "title": "ScenarioExpectedV01",
+      "type": "object"
+    },
+    "ScenarioFaultsV01": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "default": "none",
+          "enum": [
+            "none",
+            "missing-sensor"
+          ],
+          "title": "Binding",
+          "type": "string"
+        },
+        "process": {
+          "default": "none",
+          "enum": [
+            "none",
+            "crash-after-first-request"
+          ],
+          "title": "Process",
+          "type": "string"
+        },
+        "request": {
+          "default": "none",
+          "enum": [
+            "none",
+            "capability-renamed",
+            "operation-renamed",
+            "invalid-actuator-argument"
+          ],
+          "title": "Request",
+          "type": "string"
+        }
+      },
+      "title": "ScenarioFaultsV01",
+      "type": "object"
+    },
+    "SensorStimulusV01": {
+      "additionalProperties": false,
+      "properties": {
+        "fault": {
+          "default": "none",
+          "enum": [
+            "none",
+            "exception",
+            "malformed",
+            "missing",
+            "non-finite",
+            "timeout",
+            "unavailable"
+          ],
+          "title": "Fault",
+          "type": "string"
+        },
+        "humidity_millipercent": {
+          "default": 50000,
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Humidity Millipercent",
+          "type": "integer"
+        },
+        "humidity_unit": {
+          "const": "%RH",
+          "default": "%RH",
+          "title": "Humidity Unit",
+          "type": "string"
+        },
+        "latency_ms": {
+          "default": 0,
+          "maximum": 60000,
+          "minimum": 0,
+          "title": "Latency Ms",
+          "type": "integer"
+        },
+        "observed_age_ms": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Observed Age Ms",
+          "type": "integer"
+        },
+        "provider_sequence": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Provider Sequence",
+          "type": "integer"
+        },
+        "temperature_millicelsius": {
+          "default": 25000,
+          "title": "Temperature Millicelsius",
+          "type": "integer"
+        },
+        "temperature_unit": {
+          "default": "Cel",
+          "enum": [
+            "Cel",
+            "[degF]"
+          ],
+          "title": "Temperature Unit",
+          "type": "string"
+        }
+      },
+      "title": "SensorStimulusV01",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:assurance-suite:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contract_id": {
+      "const": "thermal-guardian",
+      "title": "Contract Id",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "0.1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "oracle_contract_version": {
+      "const": "0.1.0",
+      "title": "Oracle Contract Version",
+      "type": "string"
+    },
+    "runner_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Runner Version",
+      "type": "string"
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/AssuranceScenarioV01"
+      },
+      "maxItems": 128,
+      "minItems": 15,
+      "title": "Scenarios",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "seed": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "suite_id": {
+      "const": "thermal-guardian-assurance",
+      "title": "Suite Id",
+      "type": "string"
+    },
+    "suite_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Suite Version",
+      "type": "string"
+    },
+    "virtual_clock_start_ms": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Virtual Clock Start Ms",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "suite_id",
+    "contract_id",
+    "contract_version",
+    "oracle_contract_version",
+    "seed",
+    "virtual_clock_start_ms",
+    "scenarios"
+  ],
+  "title": "AssuranceSuiteV01",
+  "type": "object"
+}

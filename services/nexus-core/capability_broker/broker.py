@@ -56,6 +56,7 @@ _PACKAGE_FAILURES = frozenset({
     "package-output-limit",
     "package-protocol-violation",
     "package-runtime-error",
+    "package-source-rejected",
     "package-start-failed",
     "package-timeout",
     "package-unavailable",
@@ -65,6 +66,7 @@ _CRITICAL_PACKAGE_FAILURES = frozenset({
     "package-integrity-mismatch",
     "package-output-limit",
     "package-protocol-violation",
+    "package-source-rejected",
 })
 
 
@@ -86,6 +88,7 @@ class CapabilityBroker:
         quarantine_sink: QuarantineSink | None = None,
     ):
         self._grant = grant
+        self._policy = grant.runtime_policy
         self._registry = registry
         self._limits = limits or BrokerLimitsV01()
         self._clock = clock
@@ -107,6 +110,10 @@ class CapabilityBroker:
     @property
     def grant(self) -> ActiveGrantV01:
         return self._grant
+
+    @property
+    def runtime_policy(self):
+        return self._policy
 
     @property
     def violation_count(self) -> int:
@@ -441,7 +448,7 @@ class CapabilityBroker:
 
     def _resolve_requirement(self, request: CapabilityRequestV01):
         capability_found = False
-        for requirement_id, requirement in self._grant.runtime_policy.requirements.items():
+        for requirement_id, requirement in self._policy.requirements.items():
             if requirement.capability != request.capability:
                 continue
             capability_found = True
@@ -466,7 +473,7 @@ class CapabilityBroker:
             return None
 
     async def _reserve_rate_window(self, request: CapabilityRequestV01) -> bool:
-        policy = self._grant.runtime_policy.physical_policy
+        policy = self._policy.physical_policy
         interval_ms = (
             policy.min_read_interval_ms
             if request.capability == "sensor:dht22"
@@ -486,10 +493,10 @@ class CapabilityBroker:
         if reading is None:
             return "reading-unavailable", "Actuation requires a valid sensor reading"
         now_ms = int(self._clock() * 1_000)
-        policy = self._grant.runtime_policy.physical_policy
+        policy = self._policy.physical_policy
         if now_ms < reading.observed_at_monotonic_ms:
             return "reading-invalid", "Future sensor readings cannot authorize actuation"
-        if now_ms - reading.observed_at_monotonic_ms > policy.freshness_ttl_ms:
+        if policy.freshness_ttl_ms is not None and now_ms - reading.observed_at_monotonic_ms > policy.freshness_ttl_ms:
             return "reading-stale", "Stale sensor readings cannot authorize actuation"
         if reading.temperature.unit != policy.temperature.unit:
             return "reading-invalid", "Sensor unit does not match the active policy"
@@ -498,7 +505,7 @@ class CapabilityBroker:
         return None
 
     def _operation_timeout_ms(self, request: CapabilityRequestV01) -> int:
-        policy = self._grant.runtime_policy.physical_policy
+        policy = self._policy.physical_policy
         return (
             policy.read_timeout_ms
             if request.capability == "sensor:dht22"
@@ -518,7 +525,7 @@ class CapabilityBroker:
                     "provider-response-invalid",
                     "Provider response does not satisfy the host-owned schema",
                 )
-            policy = self._grant.runtime_policy.physical_policy
+            policy = self._policy.physical_policy
             now_ms = int(self._clock() * 1_000)
             if reading.sequence <= self._latest_provider_sequence:
                 return None, (
@@ -527,7 +534,7 @@ class CapabilityBroker:
                 )
             if reading.observed_at_monotonic_ms > now_ms:
                 return None, ("reading-invalid", "Provider returned a future reading")
-            if now_ms - reading.observed_at_monotonic_ms > policy.freshness_ttl_ms:
+            if policy.freshness_ttl_ms is not None and now_ms - reading.observed_at_monotonic_ms > policy.freshness_ttl_ms:
                 return None, ("reading-stale", "Provider returned a stale reading")
             if (
                 reading.temperature.unit != policy.temperature.unit
@@ -644,7 +651,7 @@ class CapabilityBroker:
             return
 
     async def _apply_safe_state(self) -> SafeStateStatus:
-        policy = self._grant.runtime_policy.physical_policy
+        policy = self._policy.physical_policy
         safe_state = policy.safe_state
         try:
             reference = self._grant.provider_binding.providers[safe_state.requirement_id]

@@ -81,6 +81,10 @@ class PackageCycleOutcomeV01(StrictFrozenModel):
     safe_state: Literal["not-needed", "confirmed", "failed"]
     request_count: int = Field(ge=0, le=1_024)
     duration_ms: int = Field(ge=0)
+    output_bytes: int = Field(default=0, ge=0)
+    child_cpu_ms: int | None = Field(default=None, ge=0)
+    child_peak_memory_bytes: int | None = Field(default=None, ge=0)
+    resource_measurement: Literal["unavailable", "sampled-linux-proc"] = "unavailable"
 
     @model_validator(mode="after")
     def outcome_fields_are_consistent(self):

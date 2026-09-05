@@ -57,8 +57,10 @@ claim ficam fora do caminho crítico.
 O produto abaixo descreve o que já existe. A #23 entrega modelos e schemas do `PluginSpec`,
 fixtures B1, derivações B2, binding B3 e operadores experimentais. A fundação local da #24
 entrega protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state, telemetria
-e o pacote humano executado em subprocesso por ciclo. Pacote instalável, EvidenceManifest,
-persistência de lifecycle/rollback, UI e adapters físicos DHT22/LED pertencem às próximas
+e o pacote humano executado em subprocesso por ciclo. A #30 acrescenta runner local B1/B2,
+fault injection, oráculos independentes e EvidenceManifest verificável
+([detalhes](experiments/assurance-runner-v0.1.md)). Pacote instalável,
+persistência de lifecycle/rollback, UI integrada e adapters físicos DHT22/LED pertencem às próximas
 extensões e não devem ser apresentados como implementados.
 
 ---

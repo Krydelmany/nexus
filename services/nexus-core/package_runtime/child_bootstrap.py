@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib.util
 import json
 import sys
 import uuid
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+
+# -I deliberately excludes the script directory. Add only this trusted host
+# directory, never the package directory or the caller's working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from source_policy import validate_package_source
 
 
 MAX_FRAME_BYTES = 65_536
@@ -183,12 +187,21 @@ def _write_json_line(value: dict[str, Any], output) -> None:
 
 
 def _load_factory(backend_path: Path, factory_name: str):
-    spec = importlib.util.spec_from_file_location("_nexus_package_backend", backend_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("package backend could not be loaded")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    factory = getattr(module, factory_name, None)
+    source = backend_path.read_bytes()
+    validation = validate_package_source(source)
+    if not validation.safe or validation.compiled_code is None:
+        raise RuntimeError("package source was rejected")
+    namespace = {
+        "__name__": "nexus_package",
+        "__builtins__": {
+            "__build_class__": __build_class__,
+            "Exception": Exception,
+            "RuntimeError": RuntimeError,
+            "ValueError": ValueError,
+        }
+    }
+    exec(validation.compiled_code, namespace, namespace)
+    factory = namespace.get(factory_name)
     if not callable(factory):
         raise RuntimeError("package entrypoint is not callable")
     return factory
@@ -216,7 +229,7 @@ def main() -> int:
         with contextlib.redirect_stdout(null_output), contextlib.redirect_stderr(null_output):
             factory = _load_factory(Path(args.backend), args.factory)
             plugin = factory()
-            run_cycle = getattr(plugin, "run_cycle", None)
+            run_cycle = plugin if callable(plugin) else getattr(plugin, "run_cycle", None)
             if not callable(run_cycle):
                 raise RuntimeError("package does not implement run_cycle")
             result = run_cycle(client, policy)

@@ -124,8 +124,25 @@ class FakeDht22Adapter(CuratedAdapter):
         if isinstance(item, FakeAdapterFault):
             if item.kind == "unavailable":
                 raise ConnectionError("fake provider unavailable")
+            if item.kind == "timeout":
+                raise asyncio.TimeoutError
+            if item.kind == "exception":
+                raise RuntimeError("fake provider failure")
             if item.kind == "malformed":
                 return {"malformed": True}
+            if item.kind == "missing":
+                return {
+                    "temperature": {"value": 25.0, "unit": "Cel"},
+                    "observed_at_monotonic_ms": int(self._clock() * 1_000),
+                    "sequence": self.calls,
+                }
+            if item.kind == "non-finite":
+                return {
+                    "temperature": {"value": float("nan"), "unit": "Cel"},
+                    "humidity": {"value": 50.0, "unit": "%RH"},
+                    "observed_at_monotonic_ms": int(self._clock() * 1_000),
+                    "sequence": self.calls,
+                }
             raise RuntimeError("fake provider failure")
         return dict(item)
 

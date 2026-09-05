@@ -425,6 +425,23 @@ def analyze_capability_broker(events: list[dict]):
     print()
 
 
+def analyze_assurance(events: list[dict]):
+    completed = [e for e in events if e["type"] == "assurance_scenario_completed"]
+    groups = defaultdict(list)
+    for event in completed:
+        groups[(event["condition"], event["stage"])].append(event)
+    if not groups:
+        print("  (nenhum cenário de assurance observado)\n")
+        return
+    for (condition, stage), rows in sorted(groups.items()):
+        passed = sum(e["status"] == "passed" for e in rows)
+        durations = [e["duration_ms"] for e in rows]
+        print(f"  {condition}/{stage}: {passed}/{len(rows)} cenários passaram; "
+              f"p95={fmt(percentile(durations, 95))}; "
+              f"violações={sum(e['violation_count'] for e in rows)}")
+    print("  Contagens descritivas de cenários; não são unidades independentes nem taxa causal de false accept.\n")
+
+
 # --- Main ---
 
 def main():
@@ -467,6 +484,7 @@ def main():
         ("SANDBOX", analyze_sandbox),
         ("DECISÕES HUMANAS", analyze_human_decisions),
         ("CAPABILITY REQUEST DECIDED (BROKER)", analyze_capability_broker),
+        ("ASSURANCE SCENARIO COMPLETED", analyze_assurance),
     ]
 
     for title, fn in sections:

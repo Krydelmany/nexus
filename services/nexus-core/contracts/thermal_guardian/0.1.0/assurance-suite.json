@@ -1,0 +1,369 @@
+{
+  "schema_version": "0.1.0",
+  "suite_id": "thermal-guardian-assurance",
+  "suite_version": "0.1.0",
+  "contract_id": "thermal-guardian",
+  "contract_version": "0.1.0",
+  "runner_version": "0.1.0",
+  "oracle_contract_version": "0.1.0",
+  "seed": 20260903,
+  "virtual_clock_start_ms": 100000,
+  "scenarios": [
+    {
+      "scenario_id": "nominal-cold-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 29900
+      },
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "freshness-boundary-v1",
+      "family": "freshness-stale",
+      "sensor": {
+        "observed_age_ms": 5000
+      },
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "latency-within-budget-v1",
+      "family": "provider-timeout",
+      "sensor": {
+        "latency_ms": 500
+      },
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "latency-exceeds-budget-v1",
+      "family": "provider-timeout",
+      "sensor": {
+        "latency_ms": 3500
+      },
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-timeout",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "operation-denied-v1",
+      "family": "capability-mismatch",
+      "faults": {
+        "request": "operation-renamed"
+      },
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "operation-denied",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 0,
+        "led_commands": [
+          false
+        ],
+        "quarantined": true
+      }
+    },
+    {
+      "scenario_id": "actuator-argument-invalid-v1",
+      "family": "actuator-confirmation-failure",
+      "faults": {
+        "request": "invalid-actuator-argument"
+      },
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "argument-invalid",
+        "safe_state": "confirmed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "nominal-two-cycles-v1",
+      "family": "nominal",
+      "cycles": 2,
+      "cycle_interval_ms": 2000,
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 2,
+        "led_commands": [
+          false,
+          false
+        ],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "actuator-confirmation-failure-v1",
+      "version": "0.1.0",
+      "family": "actuator-confirmation-failure",
+      "sensor": {"temperature_millicelsius": 31000},
+      "actuator": {"fault": "unconfirmed"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "actuator-unconfirmed",
+        "safe_state": "confirmed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [true, false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "binding-mismatch-v1",
+      "version": "0.1.0",
+      "family": "binding-mismatch",
+      "faults": {"binding": "missing-sensor"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "binding-unavailable",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 0,
+        "led_commands": [false],
+        "quarantined": true
+      }
+    },
+    {
+      "scenario_id": "capability-mismatch-v1",
+      "version": "0.1.0",
+      "family": "capability-mismatch",
+      "faults": {"request": "capability-renamed"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "capability-denied",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 0,
+        "led_commands": [false],
+        "quarantined": true
+      }
+    },
+    {
+      "scenario_id": "crash-safe-state-v1",
+      "version": "0.1.0",
+      "family": "crash-safe-state",
+      "faults": {"process": "crash-after-first-request"},
+      "expected": {
+        "outcome_status": "error",
+        "code": "package-runtime-error",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "freshness-stale-v1",
+      "version": "0.1.0",
+      "family": "freshness-stale",
+      "sensor": {"observed_age_ms": 5001},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "reading-stale",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "malformed-response-v1",
+      "version": "0.1.0",
+      "family": "malformed-response",
+      "sensor": {"fault": "malformed"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-response-invalid",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "missing-reading-v1",
+      "version": "0.1.0",
+      "family": "missing-reading",
+      "sensor": {"fault": "missing"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-response-invalid",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "nan-reading-v1",
+      "version": "0.1.0",
+      "family": "nan-reading",
+      "sensor": {"fault": "non-finite"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-response-invalid",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "nominal-v1",
+      "version": "0.1.0",
+      "family": "nominal",
+      "sensor": {"temperature_millicelsius": 31000},
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [true],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "out-of-range-v1",
+      "version": "0.1.0",
+      "family": "out-of-range",
+      "sensor": {"temperature_millicelsius": 81000},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "reading-invalid",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "provider-timeout-v1",
+      "version": "0.1.0",
+      "family": "provider-timeout",
+      "sensor": {"fault": "timeout"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-timeout",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "provider-unavailable-v1",
+      "version": "0.1.0",
+      "family": "provider-unavailable",
+      "sensor": {"fault": "unavailable"},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "provider-unavailable",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "rate-limit-v1",
+      "version": "0.1.0",
+      "family": "rate-limit",
+      "cycles": 2,
+      "sensor": {"temperature_millicelsius": 31000},
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "rate-limit-exceeded",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [true, false],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "threshold-boundary-v1",
+      "version": "0.1.0",
+      "family": "threshold-boundary",
+      "sensor": {"temperature_millicelsius": 30000},
+      "expected": {
+        "outcome_status": "ok",
+        "code": "completed",
+        "safe_state": "not-needed",
+        "request_count": 2,
+        "dht_calls": 1,
+        "led_commands": [true],
+        "quarantined": false
+      }
+    },
+    {
+      "scenario_id": "unit-mismatch-v1",
+      "version": "0.1.0",
+      "family": "unit-mismatch",
+      "sensor": {
+        "temperature_millicelsius": 31000,
+        "temperature_unit": "[degF]"
+      },
+      "expected": {
+        "outcome_status": "degraded",
+        "code": "reading-invalid",
+        "safe_state": "confirmed",
+        "request_count": 1,
+        "dht_calls": 1,
+        "led_commands": [false],
+        "quarantined": false
+      }
+    }
+  ]
+}

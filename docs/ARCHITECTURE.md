@@ -223,6 +223,13 @@ concreto está em
 [`experiments/thermal-guardian-human-v0.1.md`](experiments/thermal-guardian-human-v0.1.md);
 a criação/revogação persistente do grant pertence ao lifecycle da #25.
 
+`assurance/` reutiliza esse canal com snapshots únicos, cenários host-owned e fakes locais.
+O harness executa as políticas de pré-instalação e runtime separadamente: B1 carrega cópias
+independentes e B2 deriva do spec. O caminho normal de grants continua exigindo a derivação;
+políticas experimentais nunca entram por endpoint/tick. Evidências, oráculos, telemetria e
+limites de medição estão em
+[`experiments/assurance-runner-v0.1.md`](experiments/assurance-runner-v0.1.md).
+
 ---
 
 ## 8. Ações vindas do device

@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,15 +32,19 @@ from .models import (
     PackageGrantContextV01,
     PackageProcessLimitsV01,
 )
+from .source_policy import validate_package_source
 
 
 _BOOTSTRAP_PATH = Path(__file__).with_name("child_bootstrap.py")
 _SUPPORTED_ENTRYPOINT = "thermal_guardian.backend:create_plugin"
 
+RequestTransform = Callable[[bytes, int], bytes]
+
 _FAILURE_MESSAGES = {
     "package-integrity-mismatch": "Package bytes do not match the active grant",
     "package-unavailable": "Package artifact is unavailable",
     "package-start-failed": "Package subprocess could not be started",
+    "package-source-rejected": "Package source violates the restricted backend policy",
     "package-timeout": "Package cycle exceeded the host deadline",
     "package-runtime-error": "Package process failed during the cycle",
     "package-protocol-violation": "Package process violated the control protocol",
@@ -122,10 +127,20 @@ class SubprocessPackageRunner:
         package_path: Path | str,
         *,
         limits: PackageProcessLimitsV01 | None = None,
+        request_transform: RequestTransform | None = None,
+        terminate_after_requests: int | None = None,
     ):
+        if terminate_after_requests is not None and terminate_after_requests < 1:
+            raise ValueError("terminate_after_requests must be positive")
         self._broker = broker
         self._package_path = Path(package_path)
         self._limits = limits or PackageProcessLimitsV01()
+        self._request_transform = request_transform
+        self._terminate_after_requests = terminate_after_requests
+        self._active_request_count = 0
+        self._active_output_bytes = 0
+        self._child_cpu_ms = None
+        self._child_peak_memory_bytes = None
 
     async def run_cycle(self) -> PackageCycleOutcomeV01:
         async with self._broker.package_session():
@@ -134,6 +149,10 @@ class SubprocessPackageRunner:
     async def _run_cycle_locked(self) -> PackageCycleOutcomeV01:
         started_at = time.perf_counter()
         request_count = 0
+        self._active_request_count = 0
+        self._active_output_bytes = 0
+        self._child_cpu_ms = None
+        self._child_peak_memory_bytes = None
         grant = self._broker.grant
         if self._broker.quarantined:
             safe_state = await self._broker.ensure_safe_state()
@@ -184,6 +203,18 @@ class SubprocessPackageRunner:
             )
         _, factory_name = entrypoint.split(":", maxsplit=1)
 
+        source_validation = validate_package_source(source)
+        if not source_validation.safe:
+            safe_state = await self._broker.report_package_failure(
+                "package-source-rejected"
+            )
+            return self._error_outcome(
+                "package-source-rejected",
+                safe_state=safe_state,
+                request_count=0,
+                started_at=started_at,
+            )
+
         cycle_id = str(uuid4())
         initial_sequence = await self._broker.expected_sequence()
         start_frame = PackageCycleStartV01(
@@ -197,9 +228,9 @@ class SubprocessPackageRunner:
                 pluginspec_sha256=grant.pluginspec_sha256,
                 initial_sequence=initial_sequence,
                 temperature_threshold=(
-                    grant.runtime_policy.physical_policy.temperature_threshold
+                    self._broker.runtime_policy.physical_policy.temperature_threshold
                 ),
-                comparison=grant.runtime_policy.physical_policy.comparison,
+                comparison=self._broker.runtime_policy.physical_policy.comparison,
             )
         )
 
@@ -232,18 +263,25 @@ class SubprocessPackageRunner:
                     env=_minimal_child_environment(),
                     limit=self._limits.max_frame_bytes + 1,
                 )
-                result_frame, request_count = await asyncio.wait_for(
-                    self._exchange(process, start_frame, cycle_id=cycle_id),
-                    timeout=self._limits.cycle_timeout_ms / 1_000,
-                )
+                monitor = asyncio.create_task(self._sample_resources(process))
+                try:
+                    result_frame, request_count = await asyncio.wait_for(
+                        self._exchange(process, start_frame, cycle_id=cycle_id),
+                        timeout=self._limits.cycle_timeout_ms / 1_000,
+                    )
+                finally:
+                    monitor.cancel()
+                    await asyncio.gather(monitor, return_exceptions=True)
         except asyncio.TimeoutError:
             await self._terminate(process)
+            request_count = self._active_request_count
             code = "package-timeout"
         except (OSError, PermissionError):
             await self._terminate(process)
             code = "package-start-failed"
         except _PackageTransportError as exc:
             await self._terminate(process)
+            request_count = self._active_request_count
             code = exc.code
         except asyncio.CancelledError:
             await self._terminate(process)
@@ -263,6 +301,7 @@ class SubprocessPackageRunner:
                 safe_state=result_frame.safe_state,
                 request_count=request_count,
                 duration_ms=int((time.perf_counter() - started_at) * 1_000),
+                **self._resource_observation(),
             )
 
         safe_state = await self._broker.report_package_failure(code)
@@ -297,6 +336,7 @@ class SubprocessPackageRunner:
             if not raw_line:
                 raise _PackageTransportError("package-runtime-error")
             output_bytes += len(raw_line)
+            self._active_output_bytes = output_bytes
             if output_bytes > self._limits.max_output_bytes:
                 raise _PackageTransportError("package-output-limit")
             if len(raw_line) > self._limits.max_frame_bytes or not raw_line.endswith(b"\n"):
@@ -325,6 +365,14 @@ class SubprocessPackageRunner:
                 return result, request_count
 
             request_count += 1
+            self._active_request_count = request_count
+            if self._request_transform is not None:
+                try:
+                    raw = self._request_transform(raw, request_count)
+                except Exception as exc:
+                    raise _PackageTransportError("package-protocol-violation") from exc
+                if not isinstance(raw, bytes):
+                    raise _PackageTransportError("package-protocol-violation")
             response = await self._broker.handle_bytes(raw, cycle_id=cycle_id)
             parsed_request = parse_capability_request(raw)
             request = (
@@ -340,6 +388,10 @@ class SubprocessPackageRunner:
             except ValidationError as exc:
                 raise _PackageTransportError("package-protocol-violation") from exc
             exchanges.append((request, parsed_response))
+            if self._terminate_after_requests == request_count:
+                process.kill()
+                await process.wait()
+                raise _PackageTransportError("package-runtime-error")
             process.stdin.write(response + b"\n")
             await process.stdin.drain()
 
@@ -459,6 +511,35 @@ class SubprocessPackageRunner:
         except asyncio.TimeoutError:
             return
 
+    async def _sample_resources(self, process):
+        """Host samples only the child's /proc counters; unavailable off Linux.
+
+        Values are sampled lower bounds, not exact peak RSS or CPU accounting.
+        """
+        if not sys.platform.startswith("linux"):
+            return
+        try:
+            ticks = os.sysconf("SC_CLK_TCK")
+            page_bytes = os.sysconf("SC_PAGE_SIZE")
+            while process.returncode is None:
+                raw = Path(f"/proc/{process.pid}/stat").read_text()
+                fields = raw.rsplit(")", 1)[1].split()
+                cpu_ms = (int(fields[11]) + int(fields[12])) * 1000 // ticks
+                rss = max(0, int(fields[21])) * page_bytes
+                self._child_cpu_ms = max(self._child_cpu_ms or 0, cpu_ms)
+                self._child_peak_memory_bytes = max(self._child_peak_memory_bytes or 0, rss)
+                await asyncio.sleep(0.005)
+        except (OSError, ValueError, IndexError):
+            return
+
+    def _resource_observation(self):
+        return {
+            "output_bytes": self._active_output_bytes,
+            "child_cpu_ms": self._child_cpu_ms,
+            "child_peak_memory_bytes": self._child_peak_memory_bytes,
+            "resource_measurement": "sampled-linux-proc" if self._child_cpu_ms is not None else "unavailable",
+        }
+
     def _error_outcome(
         self,
         code: str,
@@ -477,4 +558,5 @@ class SubprocessPackageRunner:
             safe_state=safe_state,
             request_count=request_count,
             duration_ms=int((time.perf_counter() - started_at) * 1_000),
+            **self._resource_observation(),
         )
