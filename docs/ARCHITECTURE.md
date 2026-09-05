@@ -230,6 +230,14 @@ políticas experimentais nunca entram por endpoint/tick. Evidências, oráculos,
 limites de medição estão em
 [`experiments/assurance-runner-v0.1.md`](experiments/assurance-runner-v0.1.md).
 
+`package_lifecycle/` implementa os checkpoints C1/C2 da #25: inventário exato do pacote,
+captura segura de dois arquivos e armazenamento local recuperável em `generated_plugins/`.
+SQLite mantém registros e journal transacional; staging é sincronizado antes da publicação
+por hash e do commit. A abertura reconcilia integridade e preserva órfãos. A CLI local
+expõe apenas armazenamento, verificação e retirada (`draft/quarantined/retired`): não há
+aprovação, grants persistentes, ativação ou integração com o tick/API neste checkpoint.
+Detalhes e testes em [`experiments/package-lifecycle-v0.1.md`](experiments/package-lifecycle-v0.1.md).
+
 ---
 
 ## 8. Ações vindas do device

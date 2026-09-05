@@ -36,3 +36,6 @@ __pycache__/
 # Local/experimental
 experimental/
 Nexus Control Center.html
+
+# Host-owned lifecycle database, artifacts and recovery orphans
+services/nexus-core/generated_plugins/

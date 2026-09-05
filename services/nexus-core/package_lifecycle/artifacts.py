@@ -93,7 +93,7 @@ def inspect_artifact_files(
 ) -> ArtifactInspectionV01:
     """Build a host-calculated manifest from an already captured byte snapshot.
 
-    The caller of the future staging layer must reject filesystem symlinks and
+    The caller in the staging layer must reject filesystem symlinks and
     capture bounded regular files. This pure function takes no filesystem paths.
     Inspection does not establish evidence, approval, grants or activation.
     """
