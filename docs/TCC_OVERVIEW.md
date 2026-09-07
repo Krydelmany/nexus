@@ -59,9 +59,15 @@ fixtures B1, derivações B2, binding B3 e operadores experimentais. A fundaçã
 entrega protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state, telemetria
 e o pacote humano executado em subprocesso por ciclo. A #30 acrescenta runner local B1/B2,
 fault injection, oráculos independentes e EvidenceManifest verificável
-([detalhes](experiments/assurance-runner-v0.1.md)). Pacote instalável,
-persistência de lifecycle/rollback, UI integrada e adapters físicos DHT22/LED pertencem às próximas
-extensões e não devem ser apresentados como implementados.
+([detalhes](experiments/assurance-runner-v0.1.md)). C1/C2 da #25 já entregam inventário,
+hashes e armazenamento transacional recuperável de versões em `draft`
+([lifecycle](experiments/package-lifecycle-v0.1.md)). Isso não concede aprovação ou
+ativação. Gate de evidência/grants (C3), ativação/rollback (C4), fluxo integrado (C5),
+UI de instalação e adapters físicos DHT22/LED continuam pendentes.
+
+O runner registra também rejeições pré-suíte e erros do harness (#33). Seu analisador
+audita cobertura e pareamento; contagens de cenários aprovados não são taxas causais de
+false accept. A sequência atual está no [mapa das issues](GITHUB_ISSUES_OVERVIEW.md).
 
 ---
 

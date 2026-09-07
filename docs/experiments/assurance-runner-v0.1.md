@@ -30,11 +30,76 @@ cd services/nexus-core
 ```
 
 Não há chamada a Gemini, rede ou GPIO. Stdout contém JSON; código de saída 0 significa
-suíte aprovada, 1 significa falha/rejeição e 2 significa entrada inválida. O manifesto
+suíte aprovada, 1 significa falha/rejeição, 2 significa erro de entrada/harness/persistência
+e 130 significa cancelamento tratado. O manifesto
 inclui os documentos de spec, suíte, binding e políticas, hashes e observações por ciclo;
 preserve também o backend exato para repetir o trial. `--package` e `--package-id`
 permitem avaliar outro candidato. `--metrics-output` seleciona um dataset JSONL separado;
 o padrão é `logs/assurance.v1.jsonl`, com flush antes de encerrar.
+
+## Registro de tentativas e pareamento
+
+Cada invocação com argumentos válidos emite `assurance_trial_started` e um único
+`assurance_trial_completed`, mesmo quando o spec, binding, suíte ou operador são
+rejeitados antes do runner. Esses registros pertencem ao host, usam o envelope de
+telemetria v1 e têm payload próprio `trial_schema_version=0.1.0`. São separados do
+`EvidenceManifest`: rejeição pré-suíte não inventa manifesto, grant ou aprovação.
+Erro de sintaxe da CLI ocorre antes de iniciar uma tentativa; encerramento abrupto
+do processo pode deixar apenas o início, que o analisador sinaliza como incompleto.
+
+| `outcome` | Interpretação |
+|---|---|
+| `suite_passed` | As observações das duas etapas concordaram com o oráculo |
+| `suite_failed` | Houve discordância em pelo menos uma etapa |
+| `contract_rejected` | Validação estrutural/semântica rejeitou a entrada antes da suíte |
+| `input_invalid` | Entrada indisponível ou ilegível |
+| `harness_error` | Falha na execução do harness |
+| `cancelled` | Cancelamento capturado; não é resultado do mecanismo |
+
+`trial_id` identifica uma tentativa. `pair_id` associa exatamente uma B1 e uma B2;
+repetir uma tentativa exige outro trial ID e um novo par. `--code-ref` registra o SHA
+completo auditado; quando omitido fica `null`, não uma versão inferida. O operador
+tem versão no próprio ID. Ambiente registra Python, Pydantic, plataforma e arquitetura.
+O conjunto de estímulos, seed e expectativas está na suíte identificada por hash.
+
+Os hashes de bytes de spec/binding/suíte descrevem as entradas **antes** da mutação,
+inclusive se forem inválidas. Hashes canônicos efetivos descrevem o que foi validado.
+Documentos acima do limite de leitura do contrato são rejeitados com hash indisponível;
+um prefixo truncado nunca é apresentado como hash do documento original.
+O hash do backend efetivamente executado vem do manifesto quando existe; numa rejeição
+antecipada é o arquivo capturado para identificar a tentativa. Código e leituras
+não são copiados para esses eventos. Os artefatos originais devem ser preservados
+separadamente pelo responsável pelo experimento.
+
+Exemplo de um par de desenvolvimento (use um arquivo novo e substitua `CODE_REF` pelo
+SHA completo da versão que está realmente executando; os UUIDs abaixo são ilustrativos):
+
+```bash
+python scripts/run_assurance_suite.py --condition B1 --operator ttl-omitted@1 --pair-id 94adce70-6af6-48ad-9567-d342b28d3300 --code-ref CODE_REF --metrics-output logs/paired-dev.jsonl
+python scripts/run_assurance_suite.py --condition B2 --operator ttl-omitted@1 --pair-id 94adce70-6af6-48ad-9567-d342b28d3300 --code-ref CODE_REF --metrics-output logs/paired-dev.jsonl
+python scripts/analyze_assurance_trials.py --input logs/paired-dev.jsonl --require-pairs
+```
+
+As duas execuções de TTL têm saída 1 esperada; execute ambas mesmo assim. O analisador
+retorna 0 para registros/pares completos, 1 para cobertura incompleta e 2 para entrada
+ilegível. Uma rejeição válida não é falha de cobertura. Ele verifica início/fim único,
+contexto, condições, operador, versão, ambiente e hashes de entrada compatíveis; também
+mostra tentativas sem par ou sem versão e linhas JSONL inválidas/truncadas.
+
+`trials_observed` conta IDs observados, não a matriz planejada: um par nunca iniciado
+só pode ser identificado confrontando o relatório com o plano congelado da #28.
+`coverage_status=complete` não aprova a metodologia, a origem declarada de `code_ref`
+ou o holdout. Registros antigos sem eventos de trial exigem reexecução para esta auditoria.
+
+Os totais por etapa são diagnósticos do oráculo. O runner executa `runtime` mesmo
+quando `assurance` discorda, para inspecionar comportamento contrafactual; isso não
+prova ativação após admissão no produto. O analisador não calcula taxas causais de
+false accept. A classificação de drift, erro canônico compartilhado, rejeição de
+schema e proteção comum e o fluxo realmente admitido dependem da análise #28/#25.
+
+Se o writer rejeitar/perder eventos ou falhar ao persistir, a CLI retorna 2 com
+`assurance-telemetry-incomplete`; não anuncia sucesso com um dataset incompleto.
+Falha do disco não pode ser registrada com garantia no próprio disco que falhou.
 
 No frontend ainda não há um fluxo de instalação deste pacote. A #26 pode apresentar
 versão, evidência, decisão e estado com componentes existentes após a integração #25.
@@ -106,5 +171,6 @@ Comando/confirmacão do fake LED não significa efeito físico observado.
 ```
 
 Schemas versionados ficam em `contracts/assurance/0.1.0/schemas/`. A telemetria ativa
-`assurance_scenario_started/completed` e `evidence_manifest_emitted/rejected`; registra
+`assurance_trial_started/completed`, `assurance_scenario_started/completed` e
+`evidence_manifest_emitted/rejected`; registra
 condição, etapa, IDs, resultado, violações, duração e recursos sem código nem leituras.

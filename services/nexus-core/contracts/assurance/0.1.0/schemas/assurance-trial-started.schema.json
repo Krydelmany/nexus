@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "TrialEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "machine": {
+          "maxLength": 64,
+          "title": "Machine",
+          "type": "string"
+        },
+        "platform": {
+          "maxLength": 32,
+          "title": "Platform",
+          "type": "string"
+        },
+        "pydantic": {
+          "maxLength": 32,
+          "title": "Pydantic",
+          "type": "string"
+        },
+        "python": {
+          "maxLength": 32,
+          "title": "Python",
+          "type": "string"
+        }
+      },
+      "required": [
+        "python",
+        "pydantic",
+        "platform",
+        "machine"
+      ],
+      "title": "TrialEnvironment",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:assurance-trial-started:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{40}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Code Ref"
+    },
+    "condition": {
+      "enum": [
+        "B1",
+        "B2"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "environment": {
+      "$ref": "#/$defs/TrialEnvironment"
+    },
+    "experiment_version": {
+      "const": "v0.1-implementation-freeze",
+      "default": "v0.1-implementation-freeze",
+      "title": "Experiment Version",
+      "type": "string"
+    },
+    "operator_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9@-]+$",
+      "title": "Operator Id",
+      "type": "string"
+    },
+    "package_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "title": "Package Id",
+      "type": "string"
+    },
+    "package_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "pair_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pair Id"
+    },
+    "trial_id": {
+      "title": "Trial Id",
+      "type": "string"
+    },
+    "trial_schema_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Trial Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "trial_id",
+    "condition",
+    "operator_id",
+    "package_id",
+    "environment"
+  ],
+  "title": "AssuranceTrialStartedData",
+  "type": "object"
+}

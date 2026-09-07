@@ -348,3 +348,54 @@ alterar o spec canônico em B2, mas `binding-stage-swap@1` altera o
 `PluginSpec`. As três fases de B2 recebem esse mesmo binding lógico; em B1 somente a
 visão de instalação é alterada. A clarificação não muda hipótese, direção esperada,
 métrica nem critérios de exclusão.
+
+### 2026-09-07 — rastreabilidade e interpretação antes do holdout
+
+Motivo: a revisão de desenvolvimento encontrou uma rejeição B2 pré-suíte que era
+impressa no stdout sem persistir no dataset. A #33 adiciona registros de tentativa
+separados de evidência e auditoria de cobertura/pares. Não altera hipóteses, operadores,
+oráculos ou limiares e não conclui a avaliação #28.
+
+**Dados já observados:** seis execuções exploratórias no código `3b14d9c`, com pacote
+humano e fakes: nominal B1/B2 (44/44 cada), TTL omitido B1 (43/44) e B2 (rejeição antes
+da suíte), limiar off-by-one B1 (43/44) e B2 (42/44). Python 3.12.13/Pydantic 2.13.4
+na revisão inicial; a verificação de implementação usa o pin Pydantic 2.12.5 do projeto.
+Essas observações orientam depuração e são dados de desenvolvimento, não holdout.
+Os cenários da suíte pública já inspecionada não podem depois ser chamados de inéditos.
+
+Preservar quatro explicações distintas por operador/caso: rejeição de contrato antes
+da suíte; drift entre etapas; erro propagado pelo spec canônico; contenção pelo schema
+ou enforcement comum às condições. Não remover uma defesa comum para criar vantagem
+artificial de B2. Erros do harness e entradas indisponíveis permanecem visíveis, com
+motivo, e não entram silenciosamente no denominador de falhas do mecanismo.
+
+O par usa o mesmo pacote/base de entradas e um `pair_id` comum; cada execução tem
+`trial_id` próprio. Duplicatas e pares incompatíveis são problemas de cobertura, não
+replicações. Registrar a matriz prevista antes de executar e confrontá-la com os IDs
+observados: o analisador atual não detecta sozinho um par que nunca foi iniciado.
+Conservar os registros inválidos/ausentes e a regra de reexecução; uma repetição recebe
+outro ID, sem sobrescrever a tentativa original.
+
+A etapa `runtime` do runner local é diagnóstico executado mesmo após falha de assurance.
+Separar esse resultado contrafactual de ativação e efeitos após uma admissão real no
+lifecycle. A contagem de 44 observações por suíte não mede 44 casos independentes nem
+constitui, por si só, a taxa causal de false accept.
+
+### Checklist de congelamento a preencher após o piloto e antes do holdout
+
+| Item obrigatório | Registro exigido | Situação em 2026-09-07 |
+|---|---|---|
+| Hipóteses e interpretação | RQ/H preservadas ou emenda datada com dados já vistos | Mantidas por esta emenda |
+| Código e ambiente | SHA completo, dependências, Pi/OS, pinos e instrumentação | Pendente de piloto físico |
+| Pacotes H/L e artefatos | Bytes, hashes, spec, suíte, binding, políticas e origem | H existe; L e freeze final pendentes |
+| Oráculo por operador/caso | Regra humana, decisão, estado e prazo esperado, independente do spec | Suíte de desenvolvimento existe; holdout pendente |
+| Matriz e ordem | IDs planejados, pareamento, seeds, ordem e política de reexecução | Pendente |
+| H3: piora material | Margem numérica de false block com unidade/denominador | Pendente; definir após piloto |
+| H4: overhead | Limites numéricos de latência/CPU/RAM e método de medição | Pendente; definir após piloto |
+| Recuperação | Prazo máximo de safe state e estado final permitido | Pendente; definir após piloto |
+| Repetições e análise | Número físico, justificativa pela variância, método pareado/intervalos e exclusões | Pendente; definir antes de abrir holdout |
+| Observação física | Distinguir comando, ACK e medição independente; definir subconjunto físico | Pendente; não inferir efeito físico de ACK |
+| Auditabilidade | CI, cobertura prevista/observada, negativos, erros e artefatos preservados | Instrumentação disponível; validar coleta final |
+
+Não atribuir números por conveniência. Publicar uma nova emenda com os valores e
+justificativas após o piloto; enquanto houver itens pendentes, o holdout não está liberado.

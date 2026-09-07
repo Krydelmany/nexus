@@ -27,7 +27,11 @@ __pycache__/
 
 # Claude Code memory (local, não versionar)
 .claude/
-.github/
+# Keep local GitHub agent files private; version the reviewed CI workflow.
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/assurance.yml
 
 # Superpowers (skill de brainstorming) - estado de sessão local (servers, previews)
 .superpowers/

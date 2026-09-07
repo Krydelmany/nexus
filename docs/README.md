@@ -24,6 +24,8 @@ Escolha o documento de acordo com a dúvida:
 | Capability Broker local v0.1 (#24) | [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md) |
 | Pacote humano e canal em subprocesso (#19-A/#24) | [`experiments/thermal-guardian-human-v0.1.md`](experiments/thermal-guardian-human-v0.1.md) |
 | Runner B1/B2, falhas e evidências locais (#30) | [`experiments/assurance-runner-v0.1.md`](experiments/assurance-runner-v0.1.md) |
+| Tentativas rejeitadas, cobertura e pares B1/B2 (#33) | [`experiments/assurance-runner-v0.1.md#registro-de-tentativas-e-pareamento`](experiments/assurance-runner-v0.1.md#registro-de-tentativas-e-pareamento) |
+| Verificação automática de contratos e testes (#34) | [`DEVELOPMENT.md#verificação-do-núcleo-experimental`](DEVELOPMENT.md#verificação-do-núcleo-experimental) |
 | Artefato instalável e checkpoints do lifecycle (#25) | [`experiments/package-lifecycle-v0.1.md`](experiments/package-lifecycle-v0.1.md) |
 | Evidência e vereditos atuais da issue #29 | [`research/sms/wave-2-assessment.md`](research/sms/wave-2-assessment.md) |
 | Estado das issues e divergências tracker × código | [`GITHUB_ISSUES_OVERVIEW.md`](GITHUB_ISSUES_OVERVIEW.md) |

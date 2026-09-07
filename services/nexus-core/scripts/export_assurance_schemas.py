@@ -10,9 +10,12 @@ CORE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CORE_ROOT))
 
 from assurance.models import AssuranceSuiteV01, EvidenceManifestV01
+from assurance_trial_schema import AssuranceTrialStartedData, AssuranceTrialCompletedData
 
 ROOT = CORE_ROOT / "contracts/assurance/0.1.0/schemas"
-MODELS = {"assurance-suite": AssuranceSuiteV01, "evidence-manifest": EvidenceManifestV01}
+MODELS = {"assurance-suite": AssuranceSuiteV01, "evidence-manifest": EvidenceManifestV01,
+          "assurance-trial-started": AssuranceTrialStartedData,
+          "assurance-trial-completed": AssuranceTrialCompletedData}
 
 
 def main():

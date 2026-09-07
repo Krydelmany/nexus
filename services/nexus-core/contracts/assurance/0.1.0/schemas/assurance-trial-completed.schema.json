@@ -1,0 +1,367 @@
+{
+  "$defs": {
+    "TrialEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "machine": {
+          "maxLength": 64,
+          "title": "Machine",
+          "type": "string"
+        },
+        "platform": {
+          "maxLength": 32,
+          "title": "Platform",
+          "type": "string"
+        },
+        "pydantic": {
+          "maxLength": 32,
+          "title": "Pydantic",
+          "type": "string"
+        },
+        "python": {
+          "maxLength": 32,
+          "title": "Python",
+          "type": "string"
+        }
+      },
+      "required": [
+        "python",
+        "pydantic",
+        "platform",
+        "machine"
+      ],
+      "title": "TrialEnvironment",
+      "type": "object"
+    },
+    "TrialProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "backend_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backend Sha256"
+        },
+        "base_spec_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Spec Sha256"
+        },
+        "binding_bytes_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Binding Bytes Sha256"
+        },
+        "effective_binding_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Binding Sha256"
+        },
+        "effective_spec_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Spec Sha256"
+        },
+        "policy_documents_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Documents Sha256"
+        },
+        "spec_bytes_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Spec Bytes Sha256"
+        },
+        "suite_bytes_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suite Bytes Sha256"
+        }
+      },
+      "title": "TrialProvenance",
+      "type": "object"
+    },
+    "TrialStageSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "minimum": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "passed": {
+          "minimum": 0,
+          "title": "Passed",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "assurance",
+            "runtime"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "total": {
+          "minimum": 1,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stage",
+        "total",
+        "passed",
+        "failed"
+      ],
+      "title": "TrialStageSummary",
+      "type": "object"
+    }
+  },
+  "$id": "urn:nexus:schema:assurance-trial-completed:0.1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{40}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Code Ref"
+    },
+    "condition": {
+      "enum": [
+        "B1",
+        "B2"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "duration_ms": {
+      "minimum": 0,
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "environment": {
+      "$ref": "#/$defs/TrialEnvironment"
+    },
+    "experiment_version": {
+      "const": "v0.1-implementation-freeze",
+      "default": "v0.1-implementation-freeze",
+      "title": "Experiment Version",
+      "type": "string"
+    },
+    "final_stage": {
+      "enum": [
+        "inputs",
+        "package",
+        "spec",
+        "binding",
+        "operator",
+        "suite",
+        "assurance"
+      ],
+      "title": "Final Stage",
+      "type": "string"
+    },
+    "manifest_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Manifest Id"
+    },
+    "manifest_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Manifest Sha256"
+    },
+    "operator_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9@-]+$",
+      "title": "Operator Id",
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "suite_passed",
+        "suite_failed",
+        "contract_rejected",
+        "input_invalid",
+        "harness_error",
+        "cancelled"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "package_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "title": "Package Id",
+      "type": "string"
+    },
+    "package_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "pair_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pair Id"
+    },
+    "provenance": {
+      "$ref": "#/$defs/TrialProvenance"
+    },
+    "reason_code": {
+      "maxLength": 128,
+      "pattern": "^[a-z0-9-]+$",
+      "title": "Reason Code",
+      "type": "string"
+    },
+    "rejection_codes": {
+      "items": {
+        "maxLength": 128,
+        "pattern": "^[a-z0-9-]+$",
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Rejection Codes",
+      "type": "array"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    },
+    "stage_summaries": {
+      "items": {
+        "$ref": "#/$defs/TrialStageSummary"
+      },
+      "maxItems": 2,
+      "title": "Stage Summaries",
+      "type": "array"
+    },
+    "trial_id": {
+      "title": "Trial Id",
+      "type": "string"
+    },
+    "trial_schema_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Trial Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "trial_id",
+    "condition",
+    "operator_id",
+    "package_id",
+    "environment",
+    "outcome",
+    "final_stage",
+    "reason_code",
+    "provenance",
+    "duration_ms"
+  ],
+  "title": "AssuranceTrialCompletedData",
+  "type": "object"
+}

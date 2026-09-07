@@ -124,9 +124,16 @@ B1, derivações B2, modelo isolado B3 e operadores de drift. A fundação local
 existe com protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe state,
 telemetria e o pacote humano executado em subprocesso por ciclo. A #30 fornece runner
 local nas etapas assurance/runtime, B1 independente/B2 derivado, fault injection,
-oráculos humanos e EvidenceManifest com hashes e observações. Pacote instalável,
-persistência de lifecycle/rollback, UI integrada e adapters físicos
-DHT22/LED continuam pendentes.
+oráculos humanos e EvidenceManifest com hashes e observações. C1/C2 da #25 já fornecem
+inventário e armazenamento transacional recuperável em `draft`; aprovação, grants e
+ativação ainda não existem nesse fluxo. C3–C5, UI de instalação e adapters físicos
+DHT22/LED continuam pendentes. Consulte os
+[checkpoints do lifecycle](experiments/package-lifecycle-v0.1.md).
+
+Os refinamentos #33/#34 preservam tentativas rejeitadas, auditam pares B1/B2 e verificam
+automaticamente contratos/testes. São suporte à reprodução; não concluem a coleta #28.
+A atualização documental #35 não altera as hipóteses nem acrescenta funcionalidades
+ao caminho crítico. O [mapa das issues](GITHUB_ISSUES_OVERVIEW.md) registra as prioridades.
 
 As issues descrevem a extensão experimental; não devem ser usadas para afirmar que Nexus
 Guard já está implementado.
