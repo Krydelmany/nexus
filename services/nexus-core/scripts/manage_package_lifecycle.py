@@ -14,6 +14,7 @@ from package_lifecycle import PackageRepository, PackageLifecycleGate, PackageEx
 from capability_broker import FakeDht22Adapter, FakeLedAdapter, ProviderRegistry
 from metrics import start_writer, stop_writer, telemetry_health
 from package_lifecycle.repository import DEFAULT_ROOT
+from package_lifecycle.catalog import read_catalog
 
 
 def main() -> int:
@@ -21,6 +22,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
+    commands.add_parser("catalog")
     commands.add_parser("reconcile")
     commands.add_parser("migrate")
     for name in ("activate", "deactivate", "rollback", "run-fake"):
@@ -41,6 +43,10 @@ def main() -> int:
             command.add_argument("--review-sha256", required=True)
     args = parser.parse_args()
     repository = PackageRepository(args.root)
+    if args.command == "catalog":
+        result = read_catalog(repository)
+        print(result.model_dump_json(indent=2))
+        return 0 if result.status == "ok" else 1
     result = repository.open(migrate=args.command == "migrate")
     gate = PackageLifecycleGate(repository)
     if result.status == "ok":
