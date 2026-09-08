@@ -153,7 +153,7 @@ python -m venv .venv
 .venv/bin/python scripts/export_plugin_contracts.py --check
 .venv/bin/python scripts/export_capability_broker_schemas.py --check
 .venv/bin/python scripts/export_assurance_schemas.py --check
-.venv/bin/python -m pytest -q tests/test_plugin_contracts.py tests/test_capability_broker.py tests/test_package_runtime.py tests/test_assurance.py tests/test_assurance_trials.py tests/test_package_artifacts.py tests/test_package_repository.py tests/test_telemetry_schema.py tests/test_metrics.py
+.venv/bin/python -m pytest -q tests/test_plugin_contracts.py tests/test_capability_broker.py tests/test_package_runtime.py tests/test_assurance.py tests/test_assurance_trials.py tests/test_package_artifacts.py tests/test_package_repository.py tests/test_package_gate.py tests/test_package_migration.py tests/test_telemetry_schema.py tests/test_metrics.py
 ```
 
 Os testes usam fakes e subprocessos locais, sem chave Gemini, GPIO ou chamadas LLM.

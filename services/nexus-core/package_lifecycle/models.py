@@ -1,14 +1,15 @@
-"""Host-owned C2 records. A stored draft confers no execution authority."""
+"""Host-owned lifecycle records. Approval is distinct from activation."""
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from plugin_contracts.models import StrictFrozenModel
 from .artifacts import PackageArtifactManifestV01
+from .authorization import HostApproval, PackageReview
 
 
-PackageState = Literal["draft", "quarantined", "retired"]
+PackageState = Literal["draft", "tested", "approved", "quarantined", "retired"]
 
 
 class PackageRecord(StrictFrozenModel):
@@ -18,6 +19,16 @@ class PackageRecord(StrictFrozenModel):
     created_at: str
     updated_at: str
     last_reason: str
+    assessment_id: str | None = None
+    approval_id: str | None = None
+
+    @model_validator(mode="after")
+    def authority_references(self):
+        if self.state in {"tested", "approved"} and self.assessment_id is None:
+            raise ValueError("reviewable states require evidence")
+        if (self.state == "approved") != (self.approval_id is not None):
+            raise ValueError("only approved state carries an approval reference")
+        return self
 
 
 class PackageEvent(StrictFrozenModel):
@@ -27,6 +38,8 @@ class PackageEvent(StrictFrozenModel):
     state: PackageState
     reason: str
     occurred_at: str
+    assessment_id: str | None = None
+    approval_id: str | None = None
 
 
 class LifecycleResult(StrictFrozenModel):
@@ -37,6 +50,10 @@ class LifecycleResult(StrictFrozenModel):
     records: tuple[PackageRecord, ...] = ()
     events: tuple[PackageEvent, ...] = ()
     orphan_ids: tuple[str, ...] = ()
+    review: PackageReview | None = None
+    review_sha256: str | None = None
+    approval: HostApproval | None = None
+    verification_codes: tuple[str, ...] = ()
 
 
 class LifecycleError(Exception):

@@ -1,6 +1,6 @@
 # Lifecycle local v0.1 — implementação da #25
 
-Status: checkpoints C1/C2 implementados; instalação/ativação ainda não disponíveis.
+Status em 2026-09-08: checkpoints C1–C3 implementados; ativação/rollback ainda não disponíveis.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -43,7 +43,7 @@ e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 |---|---|---|
 | C1 — concluído | Identidade, inventário e hashes do artefato | Mesmo snapshot gera mesmo hash; alteração de um byte invalida; arquivos não listados rejeitados; backend nunca importado |
 | C2 — concluído | Staging, repositório transacional e estados de armazenamento | Reinício/interrupção recuperáveis; conflitos não sobrescrevem versões; path traversal/symlinks bloqueados na captura; sem transição pública para aprovação/ativação |
-| C3 — próximo | Gate de evidência, revisão e grants persistentes | Evidência vem do host; B1 não autoriza produto; pacote/spec/suíte incompatíveis rejeitados; aprovação pertence à versão exata |
+| C3 — implementado | Gate de evidência, revisão e grants persistentes | Evidência produzida pelo host; aprovação da revisão exata; revalidação de bytes, suíte e binding; migração C2 explícita |
 | C4 | Ativação, safe state, quarentena e rollback | Slots atualizados atomicamente; snapshot verificado executado; cancelamento, sinal duplicado, crash e anterior corrompido cobertos |
 | C5 | Catálogo/API, telemetria e ensaio local integrado | Estados/versões sem dados sensíveis; operações idempotentes; reuso sem Gemini; pacote humano percorre fluxo completo |
 
@@ -68,7 +68,7 @@ descreve implementação, motivo e casos de falha. Antes de avançar:
   decisão/estado e confirmar reuso sem LLM. `draft`, rejeição pré-suíte e manifesto
   diagnóstico não contam como instalação, ativação ou efeito pós-admissão.
 
-São critérios pendentes, não entregas concluídas pela instrumentação #33. Binding
+O C3 é detalhado abaixo; C4/C5 seguem pendentes e não são entregas da instrumentação #33. Binding
 B3 integral segue opcional; não ampliar estes checkpoints para rede ou UI genérica.
 
 ## Gate para avançar ao hardware
@@ -88,7 +88,7 @@ cd services/nexus-core
 Implementação em `package_lifecycle/artifacts.py`. C1 recebe exclusivamente um snapshot
 em memória; C2 é responsável pela captura segura e pelos efeitos persistentes.
 
-## C2 — armazenamento recuperável
+## C2 — armazenamento recuperável (histórico do schema 1)
 
 `PackageRepository` em `package_lifecycle/repository.py` expõe `open`, `stage`, `get`,
 `list`, `verify`, `retire`, `history` e `reconcile`. Retorna modelos estruturados com
@@ -152,7 +152,8 @@ inclusive symlinks sem seguir seus alvos. Não existe exclusão/coleta automáti
 Pacotes registrados são revalidados; corrupção causa quarentena, mas erro operacional
 de leitura não é rotulado como prova de adulteração. `retired` é terminal e não precisa
 virar quarentena para continuar impedido de executar. C2 não oferece `set_state`,
-`approve` nem `activate`. Os estados de teste/aprovação/execução entram em C3/C4 com gates.
+`approve` nem `activate` nesse checkpoint. C3 acrescenta teste/aprovação por um gate
+separado; execução continua reservada ao C4.
 
 ### Testar pela CLI local
 
@@ -204,5 +205,113 @@ Resultado local do checkpoint: **115 testes focados e 744 testes do backend apro
 80 avisos de depreciação preexistentes na suíte completa. `git diff --check` e compilação
 Python dos módulos/CLI sem erros. Sem chamada ao Gemini ou ensaio físico neste checkpoint.
 
-Próximo checkpoint: **C3**, integrar evidência do host e revisão/grants vinculados à
-identidade exata, sem habilitar ativação antes de C4. A #25 permanece aberta.
+O checkpoint seguinte, C3, está implementado abaixo. A #25 permanece aberta para C4/C5.
+
+## C3 — evidência do host, revisão explícita e grants persistentes
+
+`PackageLifecycleGate` usa `PackageRepository` e expõe `assess`, `review`, `approve`
+e `authorization`. A CLI local oferece os mesmos comandos. O gate não importa o
+backend no host e não aceita upload de EvidenceManifest, digest, suíte ou condição
+escolhidos pelo candidato. Ele executa `AssuranceRunner` em B2 com a suíte e binding
+fake selecionados pelo host em `contracts/thermal_guardian/0.1.0`.
+
+### Fluxo e limites da autorização
+
+1. Capturar e conferir o artefato C1/C2 e obter revisão, spec e perfil do host. Registrar
+   `assurance-started` e voltar a `draft`, invalidando a revisão anterior imediatamente.
+2. Executar os bytes capturados em diretório temporário privado. O teste acontece
+   fora da transação SQLite; outras operações não ficam presas ao tempo dos subprocessos.
+3. Na conclusão, comparar novamente revisão, bytes e perfil. Uma conclusão antiga
+   não sobrescreve retirada, nova avaliação ou alteração concorrente. Persistir o
+   manifesto e seu digest recebido diretamente do runner do host, junto ao perfil
+   usado e aos motivos de inelegibilidade. Resultado sem elegibilidade mantém `draft`.
+4. Só evidência verificada por `verify_evidence_manifest` produz `tested`. O gate
+   também confere identidade/versão, hash do artefato, seed e identidade da suíte.
+   B1 e suítes reprovadas permanecem diagnósticos e não geram grants.
+5. `review` fornece a revisão exata: código identificado por hash, spec/capabilities,
+   binding, suíte, avaliação, versão do pacote e revisão do registro. O operador
+   inspeciona também os bytes armazenados de `backend.py`. O hash dessa revisão
+   precisa ser informado explicitamente em `approve`, junto ao identificador do revisor.
+6. `approve` recaptura/verifica os bytes e a evidência e compara a revisão atual.
+   Aprovação e grant são gravados na mesma transação que o estado `approved` e o journal.
+   Repetir a mesma decisão/revisor é idempotente; revisão antiga ou diferente é recusada.
+
+`testing` é uma operação transitória, não um estado persistido em C3. Antes de concluir
+o teste, o pacote permanece `draft`, com início auditado e sem revisão aprovável.
+Cancelamento/erro tratado deixa motivo no journal; morte abrupta durante o runner deixa
+esse draft, sem reutilizar uma revisão antiga. A integração completa de telemetria/estados
+operacionais é do C5.
+
+`ActiveGrantV01.package_sha256` continua sendo o hash dos bytes do backend.
+`artifact_sha256` identifica inventário e identidade completos; ambos são conferidos.
+O tipo se chama ActiveGrant por compatibilidade com o broker, mas armazená-lo em C3
+**não cria sessão, não ativa pacote e não produz atuação física**.
+
+`authorization` revalida a concessão antes de retorná-la. `get`/`list` continuam sendo
+consultas de metadados, não gates para execução. C4 precisará executar um snapshot
+verificado, governar sessões e slots e tratar safe state/rollback. O runner local ainda
+faz diagnóstico nas duas etapas, sem implementar o fluxo pós-admissão do produto.
+
+### Migração e recuperação
+
+O schema SQLite **2** acrescenta referências de avaliação/aprovação a packages/events
+e as tabelas privadas `assessments`/`approvals`. Registros completos e digests ficam no
+host; não entram no inventário do candidato. Avaliações anteriores e aprovações retiradas
+permanecem no histórico. Os payloads são validados e têm limite de armazenamento de 8 Mi
+caracteres, além dos limites internos dos contratos.
+
+Repositório C2 não é migrado silenciosamente: `open()` retorna
+`database-migration-required`. Executar `migrate` valida estrutura e journal do schema 1,
+copia metadados, troca as tabelas e atualiza a versão dentro de **uma transação**. Não há
+recriação de dados, promoção de estados ou remoção dos bytes de pacote. Versão desconhecida,
+estrutura/journal inválidos ou corrupção continuam bloqueando o acesso. Guardar uma cópia
+consistente do diretório do repositório antes da atualização; o código C2 não lê o schema 2.
+
+Ao abrir/reconciliar, o host confere os hashes e modelos dos registros, integridade do
+artefato e a aprovação corrente. Alterar suíte/binding válidos leva a `draft` e exige
+nova avaliação/revisão; alterar bytes leva a `quarantined`. Perfil do host inválido ou
+falha de I/O bloqueia o repositório, sem alegar adulteração como causa comprovada.
+`retire` encerra a autorização dessa versão e preserva os registros. Reativação,
+revogação de sessões em andamento e recuperação para `previous` ficam no C4.
+
+Os testes de interrupção de processo verificam atomicidade/recuperação do SQLite.
+Não equivalem a corte físico de energia ou garantia contra um atacante que controla
+o usuário do host/SQLite. O identificador do revisor é um registro de auditoria da CLI,
+não uma identidade autenticada nem prova criptográfica de presença humana. C5 deve
+proteger qualquer endpoint futuro e não expor `approve` como ferramenta do LLM.
+
+### Uso local
+
+Em `services/nexus-core`, use uma raiz de teste nova ou migre explicitamente uma raiz C2.
+`PATH_DO_PACOTE` deve conter exatamente `backend.py` e `plugin-spec.json`.
+
+```bash
+python scripts/manage_package_lifecycle.py --root generated_plugins migrate
+python scripts/manage_package_lifecycle.py stage --package-id thermal-guardian-human --version 0.1.0 --source PATH_DO_PACOTE
+python scripts/manage_package_lifecycle.py assess --package-id thermal-guardian-human --version 0.1.0
+python scripts/manage_package_lifecycle.py review --package-id thermal-guardian-human --version 0.1.0
+```
+
+Após inspecionar os dados e o código exato, substituir `HASH_DA_REVISAO` pelo
+`review_sha256` retornado, sem encadear aprovação automática ao teste:
+
+```bash
+python scripts/manage_package_lifecycle.py approve --package-id thermal-guardian-human --version 0.1.0 --reviewer operador-local --review-sha256 HASH_DA_REVISAO
+python scripts/manage_package_lifecycle.py authorization --package-id thermal-guardian-human --version 0.1.0
+```
+
+Não há comando `activate`. O stdout contém resultado estruturado; 0 significa sucesso
+da operação e 1 significa recusa/erro. `assess` drena a telemetria; em falha de escrita,
+informa que a evidência pode já estar armazenada, mas o log não foi completado. Isso não
+aprova nem ativa o pacote. Nenhum comando chama Gemini ou acessa GPIO.
+
+### Verificação do C3
+
+```bash
+python -m pytest tests/test_package_gate.py tests/test_package_migration.py tests/test_package_repository.py -q
+```
+
+A CI inclui esses testes: fluxo real humano/fake pela CLI, B1 inelegível, suíte realmente
+reprovada, versões/hashes/spec/suíte/binding incompatíveis, revisão antiga, alteração durante
+o teste, cancelamento, concorrência, commit interrompido, reabertura e migração de schema 1.
+O próximo checkpoint é **C4**, mantendo a #25 aberta.

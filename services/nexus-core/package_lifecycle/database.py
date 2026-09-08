@@ -1,0 +1,75 @@
+"""Explicit, transactional C2 -> C3 migration. No executescript implicit commit."""
+
+from .models import LifecycleError
+
+SCHEMA_VERSION = 2
+LEGACY_COLUMNS = {
+    "packages": ("package_id", "package_version", "manifest", "state", "revision", "created_at", "updated_at", "last_reason"),
+    "events": ("package_id", "package_version", "revision", "state", "reason", "occurred_at"),
+}
+TABLE_COLUMNS = {
+    **{name: columns + ("assessment_id", "approval_id") for name, columns in LEGACY_COLUMNS.items()},
+    "assessments": ("id", "package_id", "package_version", "payload", "sha256"),
+    "approvals": ("id", "package_id", "package_version", "payload", "sha256"),
+}
+STATES = "'draft','tested','approved','quarantined','retired'"
+
+
+def validate_structure(connection, expected):
+    objects = {(row[0], row[1]) for row in connection.execute(
+        "SELECT name,type FROM sqlite_master WHERE type IN ('table','view','trigger')")}
+    if objects != {(name, "table") for name in expected} or any(
+            tuple(row[1] for row in connection.execute(f"PRAGMA table_info({table})")) != columns
+            for table, columns in expected.items()):
+        raise LifecycleError("database-invalid", "Invalid lifecycle database structure", unavailable=True)
+
+
+def _create_state_tables(connection, suffix=""):
+    connection.execute(f"""CREATE TABLE packages{suffix} (
+        package_id TEXT NOT NULL, package_version TEXT NOT NULL,
+        manifest TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ({STATES})),
+        revision INTEGER NOT NULL CHECK(revision >= 1), created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, last_reason TEXT NOT NULL,
+        assessment_id TEXT, approval_id TEXT, PRIMARY KEY(package_id, package_version))""")
+    connection.execute(f"""CREATE TABLE events{suffix} (
+        package_id TEXT NOT NULL, package_version TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK(revision >= 1), state TEXT NOT NULL CHECK(state IN ({STATES})),
+        reason TEXT NOT NULL, occurred_at TEXT NOT NULL, assessment_id TEXT, approval_id TEXT,
+        PRIMARY KEY(package_id, package_version, revision),
+        FOREIGN KEY(package_id, package_version) REFERENCES packages{suffix}(package_id, package_version))""")
+
+
+def _create_host_tables(connection):
+    for name in ("assessments", "approvals"):
+        connection.execute(f"""CREATE TABLE {name} (
+            id TEXT PRIMARY KEY NOT NULL, package_id TEXT NOT NULL, package_version TEXT NOT NULL,
+            payload TEXT NOT NULL, sha256 TEXT NOT NULL,
+            FOREIGN KEY(package_id, package_version) REFERENCES packages(package_id, package_version))""")
+
+
+def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if new:
+        _create_state_tables(connection)
+        _create_host_tables(connection)
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    elif version == 1:
+        validate_structure(connection, LEGACY_COLUMNS)
+        if not migrate:
+            raise LifecycleError("database-migration-required", "Explicit C2 to C3 migration required", unavailable=True)
+        validate_legacy(connection)
+        _create_state_tables(connection, "_c3")
+        for table in ("packages", "events"):
+            columns = ",".join(LEGACY_COLUMNS[table])
+            connection.execute(f"INSERT INTO {table}_c3 ({columns}) SELECT {columns} FROM {table}")
+        checkpoint("migration-copied")
+        connection.execute("DROP TABLE events")
+        connection.execute("DROP TABLE packages")
+        connection.execute("ALTER TABLE packages_c3 RENAME TO packages")
+        connection.execute("ALTER TABLE events_c3 RENAME TO events")
+        _create_host_tables(connection)
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        checkpoint("migration-ready")
+    elif version != SCHEMA_VERSION:
+        raise LifecycleError("database-schema-unsupported", "Unknown lifecycle database schema", unavailable=True)
+    validate_structure(connection, TABLE_COLUMNS)

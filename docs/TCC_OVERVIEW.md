@@ -61,9 +61,10 @@ e o pacote humano executado em subprocesso por ciclo. A #30 acrescenta runner lo
 fault injection, oráculos independentes e EvidenceManifest verificável
 ([detalhes](experiments/assurance-runner-v0.1.md)). C1/C2 da #25 já entregam inventário,
 hashes e armazenamento transacional recuperável de versões em `draft`
-([lifecycle](experiments/package-lifecycle-v0.1.md)). Isso não concede aprovação ou
-ativação. Gate de evidência/grants (C3), ativação/rollback (C4), fluxo integrado (C5),
-UI de instalação e adapters físicos DHT22/LED continuam pendentes.
+([lifecycle](experiments/package-lifecycle-v0.1.md)). C3 acrescenta avaliação pelo host
+e revisão explícita para persistir aprovação/grants da versão exata. Armazenar ou testar
+não aprova automaticamente. Ativação/rollback (C4), fluxo integrado (C5), UI de instalação
+e adapters físicos DHT22/LED continuam pendentes.
 
 O runner registra também rejeições pré-suíte e erros do harness (#33). Seu analisador
 audita cobertura e pareamento; contagens de cenários aprovados não são taxas causais de

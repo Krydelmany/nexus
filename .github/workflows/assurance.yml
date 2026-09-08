@@ -52,5 +52,7 @@ jobs:
           tests/test_assurance_trials.py
           tests/test_package_artifacts.py
           tests/test_package_repository.py
+          tests/test_package_gate.py
+          tests/test_package_migration.py
           tests/test_telemetry_schema.py
           tests/test_metrics.py

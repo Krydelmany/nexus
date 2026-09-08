@@ -1,4 +1,4 @@
-"""Recoverable C2 repository; no approval, grants, imports or runtime integration."""
+"""Recoverable local storage and host-owned C3 authorization records."""
 
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -7,17 +7,22 @@ from pathlib import Path
 import sqlite3
 
 from pydantic import ValidationError
+from capability_broker.grants import create_active_grant
+from plugin_contracts.canonical import canonical_sha256
 
 from .artifacts import PackageArtifactManifestV01, inspect_artifact_files
+from .authorization import DEFAULT_HOST_PROFILE, HostAssessment, HostApproval, evidence_codes, load_profile, make_review, parse_snapshot_spec
+from .database import SCHEMA_VERSION, ensure_schema
 from .filesystem import capture, check_platform, prepare_root, preserve_orphans, publish, validate_database_paths
 from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord, PackageState
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "generated_plugins"
-SCHEMA_VERSION = 1
-_TABLE_COLUMNS = {
-    "packages": ("package_id", "package_version", "manifest", "state", "revision", "created_at", "updated_at", "last_reason"),
-    "events": ("package_id", "package_version", "revision", "state", "reason", "occurred_at"),
+TRANSITIONS = {
+    ("draft", "draft"), ("draft", "tested"), ("tested", "tested"), ("tested", "draft"),
+    ("tested", "approved"), ("approved", "tested"), ("approved", "draft"),
+    *((state, target) for state in ("draft", "tested", "approved") for target in ("quarantined", "retired")),
+    ("quarantined", "retired"),
 }
 
 
@@ -37,12 +42,14 @@ class PackageRepository:
     `_checkpoint` is a host test seam, never a candidate-supplied callback.
     """
 
-    def __init__(self, root: Path = DEFAULT_ROOT, *, _checkpoint: Callable[[str], None] | None = None):
+    def __init__(self, root: Path = DEFAULT_ROOT, *, host_profile_root: Path = DEFAULT_HOST_PROFILE,
+                 _checkpoint: Callable[[str], None] | None = None):
         self.root = Path(root).absolute()
         self._ready = False
         self._checkpoint = _checkpoint or (lambda name: None)
+        self.host_profile_root = Path(host_profile_root)
 
-    def _connect(self, *, initialize: bool) -> sqlite3.Connection:
+    def _connect(self, *, initialize: bool, migrate: bool = False) -> sqlite3.Connection:
         validate_database_paths(self.root)
         database_path = self.root / "lifecycle.sqlite3"
         exists = database_path.exists()
@@ -64,39 +71,19 @@ class PackageRepository:
             connection.execute("BEGIN IMMEDIATE")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            # A concurrent opener may already have initialized the newly created file.
-            if not exists and not tables and version == 0:
-                connection.execute("""CREATE TABLE packages (
-                    package_id TEXT NOT NULL, package_version TEXT NOT NULL,
-                    manifest TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('draft','quarantined','retired')),
-                    revision INTEGER NOT NULL CHECK(revision >= 1), created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL, last_reason TEXT NOT NULL,
-                    PRIMARY KEY(package_id, package_version))""")
-                connection.execute("""CREATE TABLE events (
-                    package_id TEXT NOT NULL, package_version TEXT NOT NULL,
-                    revision INTEGER NOT NULL CHECK(revision >= 1),
-                    state TEXT NOT NULL CHECK(state IN ('draft','quarantined','retired')),
-                    reason TEXT NOT NULL, occurred_at TEXT NOT NULL,
-                    PRIMARY KEY(package_id, package_version, revision),
-                    FOREIGN KEY(package_id, package_version) REFERENCES packages(package_id, package_version))""")
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            else:
-                if version != SCHEMA_VERSION:
-                    raise LifecycleError("database-schema-unsupported", "Unknown lifecycle database schema", unavailable=True)
-                if tables != set(_TABLE_COLUMNS) or any(
-                        tuple(row[1] for row in connection.execute(f"PRAGMA table_info({table})")) != columns
-                        for table, columns in _TABLE_COLUMNS.items()):
-                    raise LifecycleError("database-invalid", "Invalid lifecycle database structure", unavailable=True)
             if (connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
                     or connection.execute("PRAGMA foreign_key_check").fetchone() is not None):
                 raise LifecycleError("database-invalid", "Lifecycle database integrity check failed", unavailable=True)
+            ensure_schema(connection, new=not exists and not tables and version == 0,
+                          migrate=migrate, checkpoint=self._checkpoint,
+                          validate_legacy=lambda conn: self._validate_history(conn, legacy=True))
             return connection
         except BaseException:
             connection.close()
             raise
 
     def _run(self, action: Callable[[sqlite3.Connection], LifecycleResult], *, opening: bool = False,
-             staging: bool = False) -> LifecycleResult:
+             staging: bool = False, migrate: bool = False, transaction: str | None = None) -> LifecycleResult:
         if not opening and not self._ready:
             return _error("repository-unavailable", "Open and reconcile the repository before use")
         connection = None
@@ -105,13 +92,17 @@ class PackageRepository:
                 check_platform()
                 self._ready = False
                 prepare_root(self.root)
-            connection = self._connect(initialize=opening)
+            connection = self._connect(initialize=opening, migrate=migrate)
             result = action(connection)
             if staging:
                 self._checkpoint("before-commit")
+            if transaction:
+                self._checkpoint(f"before-{transaction}-commit")
             connection.commit()
             if staging:
                 self._checkpoint("after-commit")
+            if transaction:
+                self._checkpoint(f"after-{transaction}-commit")
             if opening:
                 self._ready = True
             return result
@@ -144,7 +135,9 @@ class PackageRepository:
             if (manifest.package_id, manifest.package_version) != (row["package_id"], row["package_version"]):
                 raise ValueError("Manifest identity mismatch")
             return PackageRecord(manifest=manifest, **{name: row[name] for name in
-                ("state", "revision", "created_at", "updated_at", "last_reason")})
+                ("state", "revision", "created_at", "updated_at", "last_reason")},
+                assessment_id=row["assessment_id"] if "assessment_id" in row.keys() else None,
+                approval_id=row["approval_id"] if "approval_id" in row.keys() else None)
         except (ValidationError, ValueError) as exc:
             raise LifecycleError("database-invalid", "Invalid persisted package record", unavailable=True) from exc
 
@@ -158,26 +151,93 @@ class PackageRepository:
     @staticmethod
     def _save(connection: sqlite3.Connection, record: PackageRecord) -> None:
         manifest = record.manifest
-        connection.execute("""INSERT INTO packages VALUES (?,?,?,?,?,?,?,?)
+        connection.execute("""INSERT INTO packages VALUES (?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(package_id,package_version) DO UPDATE SET state=excluded.state,
-            revision=excluded.revision, updated_at=excluded.updated_at, last_reason=excluded.last_reason""",
+            revision=excluded.revision, updated_at=excluded.updated_at, last_reason=excluded.last_reason,
+            assessment_id=excluded.assessment_id, approval_id=excluded.approval_id""",
             (manifest.package_id, manifest.package_version, manifest.model_dump_json(), record.state,
-             record.revision, record.created_at, record.updated_at, record.last_reason))
-        connection.execute("INSERT INTO events VALUES (?,?,?,?,?,?)",
+             record.revision, record.created_at, record.updated_at, record.last_reason,
+             record.assessment_id, record.approval_id))
+        connection.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
             (manifest.package_id, manifest.package_version, record.revision, record.state,
-             record.last_reason, record.updated_at))
+             record.last_reason, record.updated_at, record.assessment_id, record.approval_id))
+
+    def _revise(self, connection, record, state, reason, *, assessment_id=None, approval_id=None):
+        if (record.state, state) not in TRANSITIONS:
+            raise LifecycleError("transition-invalid", "Package transition is not permitted")
+        updated = PackageRecord(**{**record.model_dump(), "manifest": record.manifest,
+            "state": state, "revision": record.revision + 1,
+            "updated_at": datetime.now(timezone.utc).isoformat(), "last_reason": reason,
+            "assessment_id": assessment_id, "approval_id": approval_id})
+        self._save(connection, updated)
+        return updated
 
     def _transition(self, connection: sqlite3.Connection, record: PackageRecord,
                     state: PackageState, reason: str) -> PackageRecord:
         # Retired is terminal. Quarantine never silently becomes a draft again.
         if record.state == state or record.state == "retired":
             return record
-        if (record.state, state) not in {("draft", "quarantined"), ("draft", "retired"), ("quarantined", "retired")}:
-            raise LifecycleError("transition-invalid", "Package transition is not permitted")
-        updated = record.model_copy(update={"state": state, "revision": record.revision + 1,
-            "updated_at": datetime.now(timezone.utc).isoformat(), "last_reason": reason})
-        self._save(connection, updated)
-        return updated
+        return self._revise(connection, record, state, reason, assessment_id=record.assessment_id)
+
+    @staticmethod
+    def _host_record(connection, table, record_id):
+        model = {"assessments": HostAssessment, "approvals": HostApproval}[table]
+        row = connection.execute(f"SELECT * FROM {table} WHERE id=?", (record_id,)).fetchone()
+        try:
+            if row is None or len(row["payload"]) > 8_388_608:
+                raise ValueError("missing or oversized host record")
+            result = model.model_validate_json(row["payload"])
+            identity = result if table == "assessments" else result.review
+            if (canonical_sha256(result).value != row["sha256"]
+                    or getattr(result, "assessment_id" if table == "assessments" else "approval_id") != record_id
+                    or (identity.package_id, identity.package_version) != (row["package_id"], row["package_version"])):
+                raise ValueError("host record identity or digest mismatch")
+            return result
+        except (ValueError, ValidationError) as exc:
+            raise LifecycleError("database-invalid", "Invalid host evidence or approval record", unavailable=True) from exc
+
+    @staticmethod
+    def _save_host(connection, table, record):
+        if table not in {"assessments", "approvals"}:
+            raise ValueError("invalid host record table")
+        identity = record if table == "assessments" else record.review
+        key = record.assessment_id if table == "assessments" else record.approval_id
+        payload = record.model_dump_json()
+        if len(payload) > 8_388_608:
+            raise LifecycleError("host-record-too-large", "Host evidence exceeds the storage budget")
+        connection.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?)", (key, identity.package_id,
+            identity.package_version, payload, canonical_sha256(record).value))
+
+    def _verify_authority(self, connection, record, snapshot):
+        if record.assessment_id is None:
+            return record
+        assessment = self._host_record(connection, "assessments", record.assessment_id)
+        if (assessment.package_id, assessment.package_version, assessment.artifact_sha256) != (
+                record.manifest.package_id, record.manifest.package_version, record.manifest.artifact_sha256):
+            raise LifecycleError("database-invalid", "Evidence does not belong to the stored artifact", unavailable=True)
+        if record.state not in {"tested", "approved"}:
+            return record
+        codes = evidence_codes(assessment, record.manifest, snapshot)
+        if assessment.verification_codes or codes:
+            return self._transition(connection, record, "draft", "evidence-invalidated")
+        try:
+            current_profile = load_profile(self.host_profile_root, parse_snapshot_spec(snapshot))
+        except ValueError as exc:
+            raise LifecycleError("host-profile-invalid", "Host suite or binding is invalid", unavailable=True) from exc
+        if current_profile != assessment.profile:
+            return self._transition(connection, record, "draft", "host-profile-changed")
+        if record.state == "approved":
+            approval = self._host_record(connection, "approvals", record.approval_id)
+            reviewed_record = record.model_copy(update={"revision": record.revision - 1})
+            review = make_review(reviewed_record, assessment, snapshot)
+            expected_grant = create_active_grant(package_id=review.package_id,
+                package_version=review.package_version, package_sha256=review.backend_sha256,
+                plugin_spec=review.plugin_spec, provider_binding=review.profile.binding,
+                grant_id=approval.grant.grant_id)
+            if (approval.review != review or approval.review_sha256 != canonical_sha256(review).value
+                    or approval.grant != expected_grant):
+                raise LifecycleError("database-invalid", "Approval does not match the reviewed package", unavailable=True)
+        return record
 
     def _verify(self, connection: sqlite3.Connection, record: PackageRecord) -> LifecycleResult:
         manifest = record.manifest
@@ -192,10 +252,13 @@ class PackageRepository:
         if not valid:
             record = self._transition(connection, record, "quarantined", "artifact-integrity-failed")
             return _error("artifact-integrity-failed", "Artifact is missing or modified; execution remains forbidden", record=record)
-        return _ok("integrity-verified", "Exact artifact bytes verified; no execution authority granted", record=record)
+        verified = self._verify_authority(connection, record, snapshot)
+        if verified != record:
+            return _error(verified.last_reason, "Evidence or approval invalidated; reassessment required", record=verified)
+        return _ok("integrity-verified", "Exact artifact and host records verified; activation is separate", record=record)
 
-    def _reconcile(self, connection: sqlite3.Connection) -> LifecycleResult:
-        records = []
+    def _validate_history(self, connection, *, legacy=False):
+        transitions = {("draft", "quarantined"), ("draft", "retired"), ("quarantined", "retired")} if legacy else TRANSITIONS
         for row in connection.execute("SELECT * FROM packages ORDER BY package_id, package_version").fetchall():
             record = self._record(row)
             events = self._events(connection, record)
@@ -203,20 +266,30 @@ class PackageRepository:
                     or any(event.revision != index for index, event in enumerate(events, 1))
                     or (events[0].state, events[0].reason, events[0].occurred_at) !=
                     ("draft", "package-staged", record.created_at)
-                    or any((before.state, after.state) not in {
-                        ("draft", "quarantined"), ("draft", "retired"), ("quarantined", "retired")
-                    } for before, after in zip(events, events[1:]))
+                    or any((before.state, after.state) not in transitions for before, after in zip(events, events[1:]))
                     or (events[-1].state, events[-1].reason, events[-1].occurred_at) !=
-                    (record.state, record.last_reason, record.updated_at)):
+                    (record.state, record.last_reason, record.updated_at)
+                    or (events[-1].assessment_id, events[-1].approval_id) != (record.assessment_id, record.approval_id)):
                 raise LifecycleError("database-invalid", "Package journal does not match record", unavailable=True)
+
+    def _reconcile(self, connection: sqlite3.Connection) -> LifecycleResult:
+        self._validate_history(connection)
+        # Even historical host records must remain parseable and match their stored digests.
+        for table in ("assessments", "approvals"):
+            for row in connection.execute(f"SELECT id FROM {table}").fetchall():
+                self._host_record(connection, table, row["id"])
+        records = []
+        for row in connection.execute("SELECT * FROM packages ORDER BY package_id, package_version").fetchall():
+            record = self._record(row)
             records.append(self._verify(connection, record).record)
         orphans = preserve_orphans(self.root, {record.manifest.artifact_sha256 for record in records})
         return _ok("reconciled", "Repository reconciled; blocked states are never restored automatically",
                    records=tuple(records), orphan_ids=orphans)
 
-    def open(self) -> LifecycleResult:
-        """Initialize only a new DB; validate existing schema and reconcile before use."""
-        return self._run(self._reconcile, opening=True)
+    def open(self, *, migrate: bool = False) -> LifecycleResult:
+        """Reconcile before use; migrate schema 1 only when explicitly requested."""
+        return self._run(self._reconcile, opening=True, migrate=migrate,
+                         transaction="migration" if migrate else None)
 
     def reconcile(self) -> LifecycleResult:
         return self._run(self._reconcile)
