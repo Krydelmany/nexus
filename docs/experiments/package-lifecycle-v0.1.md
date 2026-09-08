@@ -51,6 +51,26 @@ Não expor uma API de ativação antes de C3/C4. O checkpoint C1 é uma inspeç�
 um resultado `ok` não significa código seguro, evidência aprovada, grant ou instalação.
 Os testes de assurance da #30 continuam responsáveis pela avaliação do candidato.
 
+### Refinamento dos critérios C3–C5 — 2026-09-07
+
+O [plano detalhado da #25](https://github.com/Krydelmany/nexus/issues/25#issuecomment-5576724562)
+descreve implementação, motivo e casos de falha. Antes de avançar:
+
+- **C3:** persistir a evidência e seu digest confiável no host; validar bytes do backend,
+  identidade do artefato, spec, suíte, binding e elegibilidade B2; vincular revisão
+  explícita/grants à versão exata. Migrar o schema SQLite de forma transacional e
+  testada. Aprovação de layout do `ai_dynamic` não aprova esse pacote.
+- **C4:** executar o snapshot verificado; bloquear novas sessões após falha de
+  persistência; processar recuperação fora do lock do callback do broker; revalidar
+  a versão anterior e manter desativado/safe state quando ela for inválida. Cobrir
+  reinício, cancelamento, corrupção, sinal duplicado e ausência de versão anterior.
+- **C5:** demonstrar o fluxo completo com pacote humano e fakes, registrar cada
+  decisão/estado e confirmar reuso sem LLM. `draft`, rejeição pré-suíte e manifesto
+  diagnóstico não contam como instalação, ativação ou efeito pós-admissão.
+
+São critérios pendentes, não entregas concluídas pela instrumentação #33. Binding
+B3 integral segue opcional; não ampliar estes checkpoints para rede ou UI genérica.
+
 ## Gate para avançar ao hardware
 
 Demonstrar com fakes: candidato → teste → revisão/concessão → staging → active → falha →

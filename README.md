@@ -4,6 +4,25 @@ Interface IoT reconfigurável via LLM. Um backend Python orquestra plugins/widge
 
 Projeto de TCC em Engenharia da Computação.
 
+## Recorte atual do TCC
+
+O experimento compara políticas independentes (B1) com políticas derivadas de um
+`PluginSpec` canônico (B2), sob drift deliberado, no plugin `thermal-guardian`.
+A UI reconfigurável é a plataforma de demonstração. A pergunta e os limites das
+conclusões estão no [North Star](docs/TCC_NORTH_STAR.md) e no
+[pré-registro](docs/experiments/policy-drift-preregistration.md).
+
+Já existem contratos, broker local, pacote humano, adapters fake, runner B1/B2,
+evidências verificáveis e armazenamento de pacotes em `draft` (C1/C2 da #25).
+Rejeições antecipadas também são registradas como tentativas; há análise de cobertura
+e pares e uma rotina de CI para o núcleo determinístico. Aprovação/ativação persistente,
+rollback integrado, confirmação no Raspberry Pi e coleta principal continuam pendentes.
+
+Para começar sem Gemini ou hardware, veja o
+[runner local](docs/experiments/assurance-runner-v0.1.md) e os
+[testes determinísticos](docs/DEVELOPMENT.md#verificação-do-núcleo-experimental).
+O [mapa das issues](docs/GITHUB_ISSUES_OVERVIEW.md) separa o próximo passo das extensões futuras.
+
 ---
 
 ## Pré-requisitos

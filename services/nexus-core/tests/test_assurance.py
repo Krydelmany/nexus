@@ -258,5 +258,7 @@ def test_cli_runs_without_external_llm(condition, operator, expected, tmp_path):
     assert json.loads(result.stdout)["status"] == expected
     if expected == "passed":
         events = [json.loads(line) for line in metrics_path.read_text().splitlines()]
-        assert events[-1]["type"] == "evidence_manifest_emitted"
+        assert events[-1]["type"] == "assurance_trial_completed"
+        assert sum(e["type"] == "evidence_manifest_emitted" for e in events) == 1
+        assert sum(e["type"] == "assurance_trial_started" for e in events) == 1
         assert events[-1]["data"]["condition"] == condition

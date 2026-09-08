@@ -13,6 +13,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from assurance_trial_schema import AssuranceTrialStartedData, AssuranceTrialCompletedData
+
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -349,6 +351,8 @@ _OPERATIONAL_EVENT_TYPES = frozenset({
 
 
 ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
+    "assurance_trial_started": AssuranceTrialStartedData,
+    "assurance_trial_completed": AssuranceTrialCompletedData,
     **{event_type: OperationalData for event_type in _OPERATIONAL_EVENT_TYPES},
     "html_widget_generated": HtmlWidgetGeneratedData,
     "sandbox_verdict": SandboxVerdictData,

@@ -136,6 +136,32 @@ python -m pytest tests/test_chat_service.py -v
 
 Os testes fazem parte do repositório e devem acompanhar mudanças relevantes.
 
+### Verificação do núcleo experimental
+
+O workflow `.github/workflows/assurance.yml` usa Ubuntu 24.04 e Python 3.12 em PRs,
+pushes na `main` que alterem o núcleo e execução manual. As dependências diretas
+estão fixadas: `requirements-dev.txt` inclui produção e `pytest==8.4.2`; o export
+de schemas usa `pydantic==2.12.5`. Dependências transitivas ainda não têm lockfile.
+As actions são referenciadas por commit. Este job não configura proteção de branch.
+
+Para reproduzir a seleção localmente, em um ambiente Python 3.12:
+
+```bash
+cd services/nexus-core
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python scripts/export_plugin_contracts.py --check
+.venv/bin/python scripts/export_capability_broker_schemas.py --check
+.venv/bin/python scripts/export_assurance_schemas.py --check
+.venv/bin/python -m pytest -q tests/test_plugin_contracts.py tests/test_capability_broker.py tests/test_package_runtime.py tests/test_assurance.py tests/test_assurance_trials.py tests/test_package_artifacts.py tests/test_package_repository.py tests/test_telemetry_schema.py tests/test_metrics.py
+```
+
+Os testes usam fakes e subprocessos locais, sem chave Gemini, GPIO ou chamadas LLM.
+Não executar `scripts/eval_prompt.py` como substituto desta verificação. O job cobre
+o núcleo experimental e sua telemetria, não o frontend nem o ensaio físico. Tempo e
+UUID variam; o que se verifica é o comportamento e os contratos determinísticos.
+Só considerar a execução remota aprovada quando o próprio GitHub Actions reportar sucesso.
+
 ---
 
 ## 6. Estratégia de verificação
