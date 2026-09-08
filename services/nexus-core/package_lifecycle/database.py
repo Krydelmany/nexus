@@ -1,16 +1,21 @@
-"""Explicit, transactional C2 -> C3 migration. No executescript implicit commit."""
+"""Explicit, transactional lifecycle migrations. No executescript implicit commit."""
 
 from .models import LifecycleError
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 LEGACY_COLUMNS = {
     "packages": ("package_id", "package_version", "manifest", "state", "revision", "created_at", "updated_at", "last_reason"),
     "events": ("package_id", "package_version", "revision", "state", "reason", "occurred_at"),
 }
-TABLE_COLUMNS = {
+C3_COLUMNS = {
     **{name: columns + ("assessment_id", "approval_id") for name, columns in LEGACY_COLUMNS.items()},
     "assessments": ("id", "package_id", "package_version", "payload", "sha256"),
     "approvals": ("id", "package_id", "package_version", "payload", "sha256"),
+}
+TABLE_COLUMNS = {**C3_COLUMNS,
+    "deployments": ("package_id", "revision", "payload", "sha256"),
+    "deployment_events": ("package_id", "revision", "payload", "sha256"),
+    "execution_grants": ("approval_id", "violation_count"),
 }
 STATES = "'draft','tested','approved','quarantined','retired'"
 
@@ -47,16 +52,30 @@ def _create_host_tables(connection):
             FOREIGN KEY(package_id, package_version) REFERENCES packages(package_id, package_version))""")
 
 
+def _create_execution_tables(connection):
+    connection.execute("""CREATE TABLE deployments (
+        package_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision >= 1),
+        payload TEXT NOT NULL, sha256 TEXT NOT NULL)""")
+    connection.execute("""CREATE TABLE deployment_events (
+        package_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision >= 1),
+        payload TEXT NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(package_id,revision),
+        FOREIGN KEY(package_id) REFERENCES deployments(package_id))""")
+    connection.execute("""CREATE TABLE execution_grants (
+        approval_id TEXT PRIMARY KEY NOT NULL, violation_count INTEGER NOT NULL CHECK(violation_count >= 0),
+        FOREIGN KEY(approval_id) REFERENCES approvals(id))""")
+
+
 def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if new:
         _create_state_tables(connection)
         _create_host_tables(connection)
+        _create_execution_tables(connection)
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     elif version == 1:
         validate_structure(connection, LEGACY_COLUMNS)
         if not migrate:
-            raise LifecycleError("database-migration-required", "Explicit C2 to C3 migration required", unavailable=True)
+            raise LifecycleError("database-migration-required", "Explicit lifecycle migration required", unavailable=True)
         validate_legacy(connection)
         _create_state_tables(connection, "_c3")
         for table in ("packages", "events"):
@@ -68,6 +87,15 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
         connection.execute("ALTER TABLE packages_c3 RENAME TO packages")
         connection.execute("ALTER TABLE events_c3 RENAME TO events")
         _create_host_tables(connection)
+        _create_execution_tables(connection)
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        checkpoint("migration-ready")
+    elif version == 2:
+        validate_structure(connection, C3_COLUMNS)
+        if not migrate:
+            raise LifecycleError("database-migration-required", "Explicit C3 to C4 migration required", unavailable=True)
+        _create_execution_tables(connection)
+        checkpoint("migration-copied")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         checkpoint("migration-ready")
     elif version != SCHEMA_VERSION:

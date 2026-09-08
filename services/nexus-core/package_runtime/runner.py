@@ -124,16 +124,22 @@ class SubprocessPackageRunner:
     def __init__(
         self,
         broker: CapabilityBroker,
-        package_path: Path | str,
+        package_path: Path | str | None = None,
         *,
+        package_bytes: bytes | None = None,
         limits: PackageProcessLimitsV01 | None = None,
         request_transform: RequestTransform | None = None,
         terminate_after_requests: int | None = None,
     ):
         if terminate_after_requests is not None and terminate_after_requests < 1:
             raise ValueError("terminate_after_requests must be positive")
+        if (package_path is None) == (package_bytes is None):
+            raise ValueError("provide exactly one source: path or captured bytes")
+        if package_bytes is not None and type(package_bytes) is not bytes:
+            raise ValueError("captured package source must be immutable bytes")
         self._broker = broker
-        self._package_path = Path(package_path)
+        self._package_path = Path(package_path) if package_path is not None else None
+        self._package_bytes = package_bytes
         self._limits = limits or PackageProcessLimitsV01()
         self._request_transform = request_transform
         self._terminate_after_requests = terminate_after_requests
@@ -164,10 +170,11 @@ class SubprocessPackageRunner:
             )
 
         try:
-            source = _read_package_bytes(
-                self._package_path,
-                max_bytes=self._limits.max_package_bytes,
-            )
+            source = self._package_bytes
+            if source is None:
+                source = _read_package_bytes(self._package_path, max_bytes=self._limits.max_package_bytes)
+            if not source or len(source) > self._limits.max_package_bytes:
+                raise _PackageTransportError("package-unavailable")
         except _PackageTransportError as exc:
             safe_state = await self._broker.report_package_failure(exc.code)
             return self._error_outcome(
@@ -287,6 +294,10 @@ class SubprocessPackageRunner:
             await self._terminate(process)
             await self._broker.report_package_failure("package-timeout")
             raise
+        except Exception:
+            # An unexpected transport failure must not leave an unsupervised child.
+            await self._terminate(process)
+            code = "package-runtime-error"
         else:
             return PackageCycleOutcomeV01(
                 status=result_frame.status,

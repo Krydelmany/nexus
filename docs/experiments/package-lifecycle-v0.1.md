@@ -1,6 +1,7 @@
 # Lifecycle local v0.1 — implementação da #25
 
-Status em 2026-09-08: checkpoints C1–C3 implementados; ativação/rollback ainda não disponíveis.
+Status em 2026-09-08: checkpoints C1–C4 implementados nesta linha de desenvolvimento;
+C5 pendente. Os checkpoints são PRs separados; implementação não significa merge na main.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -44,7 +45,7 @@ e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 | C1 — concluído | Identidade, inventário e hashes do artefato | Mesmo snapshot gera mesmo hash; alteração de um byte invalida; arquivos não listados rejeitados; backend nunca importado |
 | C2 — concluído | Staging, repositório transacional e estados de armazenamento | Reinício/interrupção recuperáveis; conflitos não sobrescrevem versões; path traversal/symlinks bloqueados na captura; sem transição pública para aprovação/ativação |
 | C3 — implementado | Gate de evidência, revisão e grants persistentes | Evidência produzida pelo host; aprovação da revisão exata; revalidação de bytes, suíte e binding; migração C2 explícita |
-| C4 | Ativação, safe state, quarentena e rollback | Slots atualizados atomicamente; snapshot verificado executado; cancelamento, sinal duplicado, crash e anterior corrompido cobertos |
+| C4 — implementado | Ativação, safe state, quarentena e rollback local | Slots atualizados atomicamente; snapshot verificado executado; cancelamento, sinal duplicado, crash e anterior corrompido cobertos |
 | C5 | Catálogo/API, telemetria e ensaio local integrado | Estados/versões sem dados sensíveis; operações idempotentes; reuso sem Gemini; pacote humano percorre fluxo completo |
 
 Não expor uma API de ativação antes de C3/C4. O checkpoint C1 é uma inspeção de inventário:
@@ -68,7 +69,7 @@ descreve implementação, motivo e casos de falha. Antes de avançar:
   decisão/estado e confirmar reuso sem LLM. `draft`, rejeição pré-suíte e manifesto
   diagnóstico não contam como instalação, ativação ou efeito pós-admissão.
 
-O C3 é detalhado abaixo; C4/C5 seguem pendentes e não são entregas da instrumentação #33. Binding
+Os checkpoints C3/C4 são detalhados abaixo; C5 segue pendente e não é entrega da instrumentação #33. Binding
 B3 integral segue opcional; não ampliar estes checkpoints para rede ou UI genérica.
 
 ## Gate para avançar ao hardware
@@ -205,7 +206,7 @@ Resultado local do checkpoint: **115 testes focados e 744 testes do backend apro
 80 avisos de depreciação preexistentes na suíte completa. `git diff --check` e compilação
 Python dos módulos/CLI sem erros. Sem chamada ao Gemini ou ensaio físico neste checkpoint.
 
-O checkpoint seguinte, C3, está implementado abaixo. A #25 permanece aberta para C4/C5.
+Os checkpoints seguintes, C3/C4, estão implementados abaixo. A #25 permanece aberta para C5.
 
 ## C3 — evidência do host, revisão explícita e grants persistentes
 
@@ -248,8 +249,8 @@ O tipo se chama ActiveGrant por compatibilidade com o broker, mas armazená-lo e
 **não cria sessão, não ativa pacote e não produz atuação física**.
 
 `authorization` revalida a concessão antes de retorná-la. `get`/`list` continuam sendo
-consultas de metadados, não gates para execução. C4 precisará executar um snapshot
-verificado, governar sessões e slots e tratar safe state/rollback. O runner local ainda
+consultas de metadados, não gates para execução. O host C4 abaixo executa um snapshot
+verificado, governa sessões e slots e trata safe state/rollback. O runner experimental ainda
 faz diagnóstico nas duas etapas, sem implementar o fluxo pós-admissão do produto.
 
 ### Migração e recuperação
@@ -271,8 +272,9 @@ Ao abrir/reconciliar, o host confere os hashes e modelos dos registros, integrid
 artefato e a aprovação corrente. Alterar suíte/binding válidos leva a `draft` e exige
 nova avaliação/revisão; alterar bytes leva a `quarantined`. Perfil do host inválido ou
 falha de I/O bloqueia o repositório, sem alegar adulteração como causa comprovada.
-`retire` encerra a autorização dessa versão e preserva os registros. Reativação,
-revogação de sessões em andamento e recuperação para `previous` ficam no C4.
+`retire` encerra a autorização dessa versão e preserva os registros. Com C4, a versão
+selecionada precisa ser desativada antes da retirada; uma sessão em andamento impede
+mutações concorrentes do repositório. Recuperação para `previous` é descrita abaixo.
 
 Os testes de interrupção de processo verificam atomicidade/recuperação do SQLite.
 Não equivalem a corte físico de energia ou garantia contra um atacante que controla
@@ -314,4 +316,130 @@ python -m pytest tests/test_package_gate.py tests/test_package_migration.py test
 A CI inclui esses testes: fluxo real humano/fake pela CLI, B1 inelegível, suíte realmente
 reprovada, versões/hashes/spec/suíte/binding incompatíveis, revisão antiga, alteração durante
 o teste, cancelamento, concorrência, commit interrompido, reabertura e migração de schema 1.
-O próximo checkpoint é **C4**, mantendo a #25 aberta.
+O checkpoint C4 é descrito abaixo; a #25 permanece aberta para C5.
+
+## C4 — execução governada e recuperação local
+
+`PackageExecutionHost` recebe o repositório aberto e um `ProviderRegistry` controlado
+pelo host. Expõe `open`, `activate`, `run_cycle`, `deactivate`, `rollback`, `status` e
+`history` assíncronos. Não é registrado como ferramenta do Gemini, não cria endpoint
+HTTP, não importa o backend no processo principal e não inicia um loop automático.
+
+### Aprovação não é execução
+
+O `PackageRecord` continua `approved` enquanto sua autorização for válida. Um
+`DeploymentRecord` separado seleciona `active` e `previous`, com versão, hash completo
+do artefato e ID da aprovação. Essa separação mantém a revisão C3 estável ao ativar ou
+desativar. A UI futura deverá combinar os dois registros; nunca interpretar somente
+o estado `approved` ou um ponteiro `active` como autorização para executar.
+
+| Estado da seleção | Significado |
+|---|---|
+| `active` | Versão selecionada; cada ciclo ainda exige revalidação |
+| `degraded` | Versão selecionada com falha operacional; efeitos dependem de nova verificação |
+| `recovering` | Intenção ou sessão pendente; nenhuma nova execução antes da recuperação |
+| `disabled` | Nenhuma versão selecionada |
+
+A ativação verifica bytes, evidência, revisão/grant e adapters reais do registro do
+host. A tentativa de usar providers já selecionados por outro pacote é recusada. Antes
+de trocar versões, o host confirma o estado seguro. Os slots e o evento correspondente
+são confirmados na mesma transação. Repetir uma ativação da mesma revisão não troca
+slots; rollback consome `previous`, sem colocá-lo em um ciclo de alternância.
+
+### Sessões e fronteira de concorrência
+
+O schema SQLite **3** adiciona `deployments`, `deployment_events` e `execution_grants`.
+Os quatro conjuntos de dados C3 permanecem intactos. Bancos 1/2 exigem o comando
+`migrate`; a migração inteira é transacional, incluindo a validação posterior. Não há
+recriação silenciosa de banco inválido nem ativação durante migração.
+
+`execution.lock` é um arquivo privado com `flock` Linux: operações curtas de repositório
+usam lock compartilhado; uma operação do host de execução mantém lock exclusivo até
+terminar seus efeitos e recuperação. Outra instância, processo ou chamada de `retire`
+recebe `lifecycle-busy`. O lock não é removido ao terminar e é liberado pelo SO se o
+processo morrer. Todas as transações SQLite continuam curtas, sem esperar adapters ou
+subprocessos com a transação aberta. A exclusão é cooperativa, não proteção contra um
+processo adversário com o mesmo UID que altere arquivos/banco diretamente.
+
+Antes de iniciar o filho, o host persiste uma intenção `cycle` com UUID e captura o
+snapshot exato. O runner recebe `bytes` imutáveis, recalcula o hash contra o grant e
+escreve sua própria cópia temporária para execução isolada. Mudar o arquivo armazenado
+depois da captura não substitui os bytes executados; a verificação ao concluir detecta
+a alteração e inicia recuperação. O spec e perfil também são revalidados.
+
+O broker pode permanecer em memória entre ciclos do mesmo host, preservando limites,
+sequências e leituras. Contagens de violações são persistidas por aprovação, inclusive
+entre instâncias/reinícios, e conferidas contra o journal de ciclos. Contextos IPC e
+relógios monotônicos não são reaproveitados após reinício; não há canal externo para
+enviar mensagens de uma sessão antiga. Timers e orçamento por sessão não são um
+agendador persistente: a confirmação de frequência/timing no Pi continua em #19-B.
+
+### Falhas e recuperação
+
+- O callback do broker somente enfileira sinais associados ao grant da sessão atual,
+  deduplicados por ID. Não acessa SQLite nem chama o broker novamente sob seu lock.
+  Depois que a sessão termina, o host persiste quarentena e processa o retorno.
+- O broker já tenta o estado seguro antes do sinal. Uma confirmação aproveitável
+  evita repetir esse efeito apenas por receber o mesmo sinal de quarentena.
+- `previous` precisa manter bytes, evidência, aprovação e adapters compatíveis. Versão
+  corrompida, retirada ou incompatível nunca é ativada por existir um ponteiro.
+  Se não houver anterior elegível, a seleção fica `disabled`.
+- Estado seguro não confirmado mantém `recovering`, sem iniciar outro ciclo nem
+  ativar a versão anterior. Uma tentativa posterior precisa confirmar o estado seguro.
+- Falha de persistência bloqueia o host, tenta o estado seguro ainda sob a exclusão
+  de execução e exige `repository.open()` seguido de `host.open()` para retomar.
+- Reinício revalida o repositório e aplica estado seguro antes de tornar uma seleção
+  executável. Uma intenção de ciclo não concluída leva a quarentena conservadora da
+  versão interrompida, com rollback condicionado. Intenções de desativação/rollback
+  são concluídas; uma troca de versão não confirmada recupera a seleção anterior.
+- Cancelamento espera recuperação antes de liberar o lock. O transporte encerra e
+  aguarda o subprocesso. A versão de uma sessão interrompida fica em quarentena;
+  cancelamento não é anunciado como execução bem-sucedida.
+- Provider indisponível, timeout ou erro operacional de provider produzem degradação
+  e tentativa de estado seguro, sem acumular acusações contra o pacote. Binding
+  incompatível continua sendo violação crítica. Esse ajuste é comum ao broker B1/B2,
+  não uma vantagem introduzida apenas em uma condição.
+
+O resultado inclui `deployment`, `cycle` e `safe_state`. Falha de ciclo continua com
+`status=error` mesmo se a recuperação conseguir selecionar uma versão anterior.
+Histórico de aprovação, inventário e decisões de recuperação são preservados.
+
+### CLI com fakes
+
+Depois de `stage`, `assess`, `review` e `approve` do C3:
+
+```bash
+python scripts/manage_package_lifecycle.py migrate
+python scripts/manage_package_lifecycle.py activate --package-id thermal-guardian-human --version 0.1.0
+python scripts/manage_package_lifecycle.py run-fake --package-id thermal-guardian-human --temperature 31
+python scripts/manage_package_lifecycle.py deactivate --package-id thermal-guardian-human
+python scripts/manage_package_lifecycle.py retire --package-id thermal-guardian-human --version 0.1.0
+```
+
+`activate` seleciona uma versão, mas não inicia ciclos automaticamente. Todos esses
+comandos de execução montam exclusivamente `FakeDht22Adapter`/`FakeLedAdapter`. Cada
+invocação tem adapters fake novos; o JSON descreve aquela execução, não estado físico
+mantido entre processos. Para exercitar estado em memória, usar a mesma instância de
+`PackageExecutionHost`, como nos testes. Não há GPIO, Pi, rede nem chamada de LLM.
+
+Para testar rollback, preparar e aprovar duas versões, ativar a primeira e depois a
+segunda; chamar `rollback --package-id thermal-guardian-human`. A versão retirada no
+exemplo acima é terminal: usar outra versão para esse teste.
+
+### Verificação e próximo checkpoint
+
+```bash
+python -m pytest tests/test_package_execution.py tests/test_package_execution_migration.py -q
+```
+
+Os testes usam duas versões com evidência B2 real produzida pelo runner, subprocessos
+reais e faults selecionados pelo host. Incluem recuperação sem anterior, anterior
+inválida, sinal duplicado, corrupção durante execução, falha de commit, disputa de
+sessões e `os._exit` antes/depois dos pontos de commit. Isso valida queda de processo,
+não corte físico de energia, temporização no Pi ou sucesso de atuação física.
+
+**C5 permanece pendente:** catálogo mínimo sem dados sensíveis, endpoints protegidos
+se necessários, eventos operacionais tipados e ensaio pareado que use o lifecycle real.
+O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao produto.
+Também faltam agendamento/integração com o runtime da aplicação e monitoramento contínuo
+fora dos ciclos explícitos. Só depois avançar para #19-B, #27 e coleta principal #28.

@@ -86,7 +86,10 @@ class CapabilityBroker:
         clock: Callable[[], float] = time.monotonic,
         telemetry_emitter: TelemetryEmitter = log_event,
         quarantine_sink: QuarantineSink | None = None,
+        initial_violation_count: int = 0,
     ):
+        if type(initial_violation_count) is not int or initial_violation_count < 0:
+            raise ValueError("initial_violation_count must be a nonnegative host counter")
         self._grant = grant
         self._policy = grant.runtime_policy
         self._registry = registry
@@ -104,8 +107,8 @@ class CapabilityBroker:
         self._last_call_ms: dict[str, int] = {}
         self._latest_reading: Dht22ReadOutput | None = None
         self._latest_provider_sequence = -1
-        self._violation_count = 0
-        self._quarantined = False
+        self._violation_count = initial_violation_count
+        self._quarantined = initial_violation_count >= self._limits.quarantine_after_violations
 
     @property
     def grant(self) -> ActiveGrantV01:
@@ -583,7 +586,8 @@ class CapabilityBroker:
         provider_binding_id: str | None = None,
     ) -> bytes:
         signal = None
-        if code != "package-quarantined":
+        # Availability is an operational condition, not evidence of package abuse.
+        if code not in {"package-quarantined", "provider-unavailable", "provider-timeout", "provider-error"}:
             signal = await self._register_violation(
                 code,
                 critical=code in _CRITICAL_VIOLATIONS,

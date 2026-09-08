@@ -16,8 +16,10 @@ Já existem contratos, broker local, pacote humano, adapters fake, runner B1/B2,
 evidências verificáveis e armazenamento de pacotes em `draft` (C1/C2 da #25).
 Rejeições antecipadas também são registradas como tentativas; há análise de cobertura
 e pares e uma rotina de CI para o núcleo determinístico. C3 acrescenta avaliação pelo
-host, revisão explícita e aprovação/grants persistentes pela CLI local. Ativação,
-rollback integrado, confirmação no Raspberry Pi e coleta principal continuam pendentes.
+host, revisão explícita e aprovação/grants persistentes pela CLI local. C4 acrescenta
+seleção ativa/anterior, execução governada do snapshot e recuperação com fakes.
+Catálogo/API e ensaio experimental integrado (C5), confirmação no Raspberry Pi e coleta
+principal continuam pendentes. Veja os [comandos do lifecycle](docs/experiments/package-lifecycle-v0.1.md#c4--execução-governada-e-recuperação-local).
 
 Para começar sem Gemini ou hardware, veja o
 [runner local](docs/experiments/assurance-runner-v0.1.md) e os

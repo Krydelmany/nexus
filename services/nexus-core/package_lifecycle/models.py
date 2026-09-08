@@ -7,6 +7,8 @@ from pydantic import Field, model_validator
 from plugin_contracts.models import StrictFrozenModel
 from .artifacts import PackageArtifactManifestV01
 from .authorization import HostApproval, PackageReview
+from .execution_models import DeploymentRecord, DeploymentEvent
+from package_runtime.models import PackageCycleOutcomeV01
 
 
 PackageState = Literal["draft", "tested", "approved", "quarantined", "retired"]
@@ -54,6 +56,11 @@ class LifecycleResult(StrictFrozenModel):
     review_sha256: str | None = None
     approval: HostApproval | None = None
     verification_codes: tuple[str, ...] = ()
+    deployment: DeploymentRecord | None = None
+    deployments: tuple[DeploymentRecord, ...] = ()
+    deployment_events: tuple[DeploymentEvent, ...] = ()
+    cycle: PackageCycleOutcomeV01 | None = None
+    safe_state: Literal["not-needed", "confirmed", "failed"] = "not-needed"
 
 
 class LifecycleError(Exception):

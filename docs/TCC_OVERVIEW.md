@@ -63,8 +63,9 @@ fault injection, oráculos independentes e EvidenceManifest verificável
 hashes e armazenamento transacional recuperável de versões em `draft`
 ([lifecycle](experiments/package-lifecycle-v0.1.md)). C3 acrescenta avaliação pelo host
 e revisão explícita para persistir aprovação/grants da versão exata. Armazenar ou testar
-não aprova automaticamente. Ativação/rollback (C4), fluxo integrado (C5), UI de instalação
-e adapters físicos DHT22/LED continuam pendentes.
+não aprova automaticamente. C4 acrescenta ativação, snapshot em subprocesso, quarentena
+e rollback condicionado com fakes. Catálogo/API, fluxo experimental integrado (C5), UI
+de instalação e adapters físicos DHT22/LED continuam pendentes.
 
 O runner registra também rejeições pré-suíte e erros do harness (#33). Seu analisador
 audita cobertura e pareamento; contagens de cenários aprovados não são taxas causais de
