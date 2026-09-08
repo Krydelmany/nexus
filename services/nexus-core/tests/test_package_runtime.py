@@ -438,3 +438,29 @@ async def test_repeated_package_crashes_signal_quarantine_once(tmp_path):
     assert signals[0].violation_count == 3
     assert led.commands == [False, False, False, False]
     assert blocked.code == "package-quarantined"
+
+
+@async_test
+async def test_captured_backend_bytes_do_not_require_a_source_path():
+    _, broker, sensor, _, _, _, _ = _runtime()
+    runner = SubprocessPackageRunner(broker, package_bytes=REFERENCE_BACKEND.read_bytes())
+    outcome = await runner.run_cycle()
+    assert outcome.status == "ok" and sensor.calls == 1
+
+
+@async_test
+async def test_captured_bytes_are_still_checked_against_the_grant():
+    _, broker, sensor, led, _, signals, _ = _runtime()
+    runner = SubprocessPackageRunner(broker, package_bytes=REFERENCE_BACKEND.read_bytes() + b"\n")
+    outcome = await runner.run_cycle()
+    assert outcome.code == "package-integrity-mismatch"
+    assert sensor.calls == 0 and led.commands == [False]
+    assert len(signals) == 1
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"package_path": REFERENCE_BACKEND, "package_bytes": b"source"},
+                                    {"package_bytes": bytearray(b"source")}])
+def test_runner_requires_one_immutable_source(kwargs):
+    _, broker, *_ = _runtime()
+    with pytest.raises(ValueError):
+        SubprocessPackageRunner(broker, **kwargs)

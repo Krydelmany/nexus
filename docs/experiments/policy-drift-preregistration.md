@@ -381,6 +381,24 @@ Separar esse resultado contrafactual de ativação e efeitos após uma admissão
 lifecycle. A contagem de 44 observações por suíte não mede 44 casos independentes nem
 constitui, por si só, a taxa causal de false accept.
 
+### 2026-09-08 — execução governada e disponibilidade no broker
+
+O checkpoint C4 da #25 conecta a aprovação B2 a sessões reais do lifecycle com fakes,
+seleção ativa/anterior e recuperação. Esse fluxo não substitui a etapa runtime
+diagnóstica do runner B1/B2 nem conclui o ensaio pareado integrado de C5.
+
+Durante a implementação, indisponibilidade/timeout/erro de provider foi separado de
+violação atribuível ao pacote: continua produzindo degradação e tentativa de estado
+seguro, mas não acumula por si só o contador que dispara quarentena. O ajuste ocorre
+no broker comum às condições; não modifica contratos, oráculos, operadores de drift
+ou limiares. Binding incompatível e violação de autorização continuam críticos.
+
+Os testes de implementação usam suíte pública, pacote humano e faults explícitos do
+host, incluindo quedas de processo. São desenvolvimento, não holdout nem piloto
+físico. Preservar as execuções anteriores com seus próprios SHAs e congelar o commit
+do broker/lifecycle antes de qualquer comparação principal; não misturar versões de
+enforcement no mesmo par. Nenhum valor da tabela quantitativa abaixo foi preenchido.
+
 ### Checklist de congelamento a preencher após o piloto e antes do holdout
 
 | Item obrigatório | Registro exigido | Situação em 2026-09-07 |

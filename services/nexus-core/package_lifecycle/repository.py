@@ -1,6 +1,7 @@
 """Recoverable local storage and host-owned C3 authorization records."""
 
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import errno
 from pathlib import Path
@@ -15,6 +16,8 @@ from .authorization import DEFAULT_HOST_PROFILE, HostAssessment, HostApproval, e
 from .database import SCHEMA_VERSION, ensure_schema
 from .filesystem import capture, check_platform, prepare_root, preserve_orphans, publish, validate_database_paths
 from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord, PackageState
+from .lease import execution_lease
+from .deployments import find_deployment, validate_deployments
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "generated_plugins"
@@ -83,15 +86,22 @@ class PackageRepository:
             raise
 
     def _run(self, action: Callable[[sqlite3.Connection], LifecycleResult], *, opening: bool = False,
-             staging: bool = False, migrate: bool = False, transaction: str | None = None) -> LifecycleResult:
+             staging: bool = False, migrate: bool = False, transaction: str | None = None,
+             _lease=None) -> LifecycleResult:
         if not opening and not self._ready:
             return _error("repository-unavailable", "Open and reconcile the repository before use")
         connection = None
+        locks = ExitStack()
         try:
             if opening:
                 check_platform()
-                self._ready = False
                 prepare_root(self.root)
+            if _lease is None:
+                locks.enter_context(execution_lease(self.root))
+            elif not (_lease.active and _lease.exclusive and _lease.root == self.root):
+                raise LifecycleError("execution-lease-invalid", "Invalid host execution lease", unavailable=True)
+            if opening:
+                self._ready = False
             connection = self._connect(initialize=opening, migrate=migrate)
             result = action(connection)
             if staging:
@@ -107,7 +117,7 @@ class PackageRepository:
                 self._ready = True
             return result
         except LifecycleError as exc:
-            if exc.unavailable or opening:
+            if exc.unavailable or (opening and exc.code != "lifecycle-busy"):
                 self._ready = False
             return _error(exc.code, exc.message)
         except sqlite3.Error as exc:
@@ -127,6 +137,7 @@ class PackageRepository:
             if connection is not None:
                 # close rolls back any uncommitted changes, including on abrupt test exceptions.
                 connection.close()
+            locks.close()
 
     @staticmethod
     def _record(row: sqlite3.Row) -> PackageRecord:
@@ -177,6 +188,10 @@ class PackageRepository:
         # Retired is terminal. Quarantine never silently becomes a draft again.
         if record.state == state or record.state == "retired":
             return record
+        if state == "retired":
+            deployment = find_deployment(connection, record.manifest.package_id)
+            if deployment and deployment.active and deployment.active.package_version == record.manifest.package_version:
+                raise LifecycleError("package-in-use", "Deactivate the selected version before retiring it")
         return self._revise(connection, record, state, reason, assessment_id=record.assessment_id)
 
     @staticmethod
@@ -274,6 +289,7 @@ class PackageRepository:
 
     def _reconcile(self, connection: sqlite3.Connection) -> LifecycleResult:
         self._validate_history(connection)
+        validate_deployments(connection, self)
         # Even historical host records must remain parseable and match their stored digests.
         for table in ("assessments", "approvals"):
             for row in connection.execute(f"SELECT id FROM {table}").fetchall():
@@ -287,7 +303,7 @@ class PackageRepository:
                    records=tuple(records), orphan_ids=orphans)
 
     def open(self, *, migrate: bool = False) -> LifecycleResult:
-        """Reconcile before use; migrate schema 1 only when explicitly requested."""
+        """Reconcile before use; migrate old schemas only when explicitly requested."""
         return self._run(self._reconcile, opening=True, migrate=migrate,
                          transaction="migration" if migrate else None)
 
