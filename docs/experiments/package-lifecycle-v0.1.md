@@ -2,7 +2,8 @@
 
 Status em 2026-09-08: checkpoints C1–C4 integrados na main pelos PRs #36, #37 e #38;
 CI Assurance aprovada em `768c6c225ca5004a8a11f6e5c5d8db4ca0308ece`.
-C5 iniciado localmente pelo catálogo somente leitura abaixo, ainda não concluído nem publicado.
+C5 iniciado pelo catálogo somente leitura abaixo, ainda não concluído. O snapshot
+temporário `7a5b7f0` foi publicado em `codex/validate-lifecycle-c5-linux`, sem merge.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -467,6 +468,14 @@ O retorno contém somente campos permitidos: identidade, versão, estado/revisã
 pacote, estado/revisão da seleção, versões ativa/anterior e motivos de decisão. Não
 expõe caminhos, código, evidência, grants, revisor ou IDs privados de sessão/aprovação.
 
+A correção local da integridade também verifica registros privados de avaliação e
+aprovação, inclusive quando o pacote não ocupa um slot. A leitura confere digests,
+identidade, vínculos com a revisão e o grant derivado, sem chamar `evidence_codes`,
+que cria arquivos temporários, nem os métodos mutantes de revalidação. Ausência ou
+inconsistência retorna `database-invalid` sem resultado parcial. Uma avaliação
+rejeitada legitimamente preservada como `draft` continua sendo histórico válido,
+não corrupção do banco. Nenhuma migração é necessária para essa correção.
+
 **Semântica de observação, não de autorização:** `approved` não significa executando;
 `active_version` é um slot persistido, não prova de execução em curso. `host_availability`
 vale `not-observed` na CLI, pois outro processo pode estar operando a raiz. No método do
@@ -493,4 +502,10 @@ fakes não valida GPIO, Pi, corte de energia ou atuação física.
 **Ainda pendente em C5:** coordenador/agendamento por intervalo do spec, parada/reinício,
 telemetria operacional correlacionada ao journal e ensaio pareado sobre o motor real de
 sessões/recuperação, com B1 exclusivo do harness. A #25 permanece aberta e esta fatia
-não libera #19-B. A validação Linux da nova integração também permanece pendente.
+não libera #19-B.
+
+O [run Linux do snapshot `7a5b7f0`](https://github.com/Krydelmany/nexus/actions/runs/34238452812)
+aprovou 335 testes com um skip esperado em Ubuntu 24.04/Python 3.12, incluindo os dois
+testes Linux do catálogo e o fluxo C4 com fakes. Essa execução não contém a correção
+local de integridade descrita acima; ela exige nova validação no SHA que a publicar.
+WSL local não é pré-requisito: o GitHub Actions pode executar essa validação.

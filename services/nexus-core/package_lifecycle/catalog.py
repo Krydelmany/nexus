@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import Field
 
+from capability_broker.grants import create_active_grant
+from plugin_contracts.canonical import canonical_sha256
 from plugin_contracts.models import StrictFrozenModel
 from .authorization import Identifier
 from .database import SCHEMA_VERSION, TABLE_COLUMNS, validate_structure
@@ -43,6 +45,48 @@ class CatalogResult(StrictFrozenModel):
     packages: tuple[CatalogPackage, ...] = ()
 
 
+def _validate_authority(connection, repository, record):
+    """Check stored relationships, not current files, providers or host profile."""
+    if record.assessment_id is None:
+        return
+    artifact = record.manifest
+    assessment = repository._host_record(connection, "assessments", record.assessment_id)
+    evidence = assessment.manifest
+    if ((assessment.package_id, assessment.package_version, assessment.artifact_sha256)
+            != (artifact.package_id, artifact.package_version, artifact.artifact_sha256)
+            or assessment.manifest_sha256 != canonical_sha256(evidence).value):
+        raise LifecycleError("database-invalid", "Stored evidence does not match package metadata")
+    # A rejected assessment is legitimate history, not database corruption. Only
+    # states claiming eligibility require its observed contract to have passed.
+    if record.state in {"tested", "approved"} and (
+            assessment.verification_codes or evidence.status != "passed"
+            or evidence.condition != "B2" or evidence.policy_origin != "derived"
+            or (evidence.package_id, evidence.package_version, evidence.package_sha256)
+            != (artifact.package_id, artifact.package_version, artifact.backend_sha256)
+            or evidence.provider_binding_sha256 != canonical_sha256(assessment.profile.binding).value
+            or evidence.suite_sha256 != canonical_sha256(assessment.profile.suite).value):
+        raise LifecycleError("database-invalid", "Stored package state requires eligible host evidence")
+    if record.approval_id is None:
+        return
+    approval = repository._host_record(connection, "approvals", record.approval_id)
+    review = approval.review
+    if ((review.package_id, review.package_version, review.artifact_sha256, review.backend_sha256)
+            != (artifact.package_id, artifact.package_version, artifact.artifact_sha256, artifact.backend_sha256)
+            or review.package_revision != record.revision - 1
+            or review.assessment_id != assessment.assessment_id
+            or review.manifest_sha256 != assessment.manifest_sha256
+            or review.profile != assessment.profile
+            or review.profile_sha256 != canonical_sha256(assessment.profile).value
+            or approval.review_sha256 != canonical_sha256(review).value
+            or evidence.pluginspec_sha256 != canonical_sha256(review.plugin_spec).value):
+        raise LifecycleError("database-invalid", "Stored approval does not match its review and evidence")
+    expected = create_active_grant(package_id=artifact.package_id, package_version=artifact.package_version,
+        package_sha256=artifact.backend_sha256, plugin_spec=review.plugin_spec,
+        provider_binding=review.profile.binding, grant_id=approval.grant.grant_id)
+    if approval.grant != expected:
+        raise LifecycleError("database-invalid", "Stored grant does not match the approved review")
+
+
 def project_catalog(connection, repository) -> tuple[CatalogPackage, ...]:
     """Validate one caller-owned SQLite read snapshot and allowlist public fields."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]
@@ -55,9 +99,13 @@ def project_catalog(connection, repository) -> tuple[CatalogPackage, ...]:
         raise LifecycleError("database-invalid", "Lifecycle database integrity check failed")
     repository._validate_history(connection)
     validate_deployments(connection, repository)
+    for table in ("assessments", "approvals"):
+        for row in connection.execute(f"SELECT id FROM {table}"):
+            repository._host_record(connection, table, row[0])
     grouped = {}
     for row in connection.execute("SELECT * FROM packages ORDER BY package_id,package_version"):
         record = repository._record(row)
+        _validate_authority(connection, repository, record)
         grouped.setdefault(record.manifest.package_id, []).append(CatalogVersion(
             version=record.manifest.package_version, state=record.state,
             revision=record.revision, last_reason=record.last_reason))

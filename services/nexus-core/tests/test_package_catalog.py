@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
 
@@ -17,6 +18,10 @@ from package_lifecycle.database import ensure_schema
 from package_lifecycle.deployments import save_deployment
 from package_lifecycle.execution_models import DeploymentRecord
 from package_lifecycle.models import PackageRecord
+from package_lifecycle.authorization import HostAssessment, HostApproval, HostProfile, make_review
+from capability_broker.grants import create_active_grant
+from plugin_contracts.canonical import canonical_sha256
+from tests.test_assurance import artifacts, run as run_assurance
 
 # These existing fixtures produce genuine B2 evidence and exact human approvals.
 from tests.test_package_execution import approved_store, setup, activate_pair, mutate
@@ -24,6 +29,13 @@ from tests.test_package_execution import approved_store, setup, activate_pair, m
 
 CORE = Path(__file__).resolve().parents[1]
 PACKAGE = "thermal-guardian-human"
+
+
+@pytest.fixture(scope="module")
+def catalog_evidence(artifacts):
+    outcome = run_assurance(artifacts, package_id=PACKAGE, package_version="0.1.0")
+    assert outcome.status == "passed"
+    return outcome, artifacts
 
 
 @pytest.fixture
@@ -36,7 +48,7 @@ def metadata_store(tmp_path):
     ensure_schema(connection, new=True, migrate=False, checkpoint=lambda _: None,
                   validate_legacy=lambda _: None)
     manifest = inspect_artifact_files(package_id=PACKAGE, package_version="0.1.0", files={
-        "backend.py": b"raise RuntimeError('catalog must not execute candidates')",
+        "backend.py": (CORE / "reference_packages/thermal_guardian_human/thermal_guardian/backend.py").read_bytes(),
         "plugin-spec.json": (CORE / "contracts/thermal_guardian/0.1.0/plugin-spec.json").read_bytes(),
     }).manifest
     record = PackageRecord(manifest=manifest, state="draft", revision=1,
@@ -46,6 +58,29 @@ def metadata_store(tmp_path):
     connection.commit()
     yield repository, connection, record
     connection.close()
+
+
+def store_authority(metadata_store, catalog_evidence, *, approved=True):
+    repository, connection, record = metadata_store
+    outcome, (spec, binding, suite) = catalog_evidence
+    assessment = HostAssessment(assessment_id=str(uuid4()), package_id=PACKAGE, package_version="0.1.0",
+        artifact_sha256=record.manifest.artifact_sha256, created_at=record.created_at,
+        profile=HostProfile(suite=suite, binding=binding), manifest=outcome.manifest,
+        manifest_sha256=outcome.manifest_sha256, verification_codes=())
+    repository._save_host(connection, "assessments", assessment)
+    record = repository._revise(connection, record, "tested", "assurance-passed",
+                                assessment_id=assessment.assessment_id)
+    if approved:
+        review = make_review(record, assessment, {"plugin-spec.json": spec.model_dump_json().encode()})
+        approval = HostApproval(approval_id=str(uuid4()), reviewer="catalog-test-operator",
+            approved_at=record.updated_at, review=review, review_sha256=canonical_sha256(review).value,
+            grant=create_active_grant(package_id=PACKAGE, package_version="0.1.0",
+                package_sha256=record.manifest.backend_sha256, plugin_spec=spec, provider_binding=binding))
+        repository._save_host(connection, "approvals", approval)
+        record = repository._revise(connection, record, "approved", "host-approved",
+                                    assessment_id=assessment.assessment_id, approval_id=approval.approval_id)
+    connection.commit()
+    return record
 
 
 @pytest.fixture
@@ -75,14 +110,10 @@ def test_snapshot_contains_only_allowlisted_metadata(metadata_store, metadata_re
 
 
 @pytest.mark.parametrize("state", ["tested", "approved", "quarantined", "retired"])
-def test_storage_state_does_not_imply_activation(metadata_store, metadata_reader, state):
+def test_storage_state_does_not_imply_activation(metadata_store, metadata_reader, catalog_evidence, state):
     repository, connection, record = metadata_store
-    # Synthetic metadata tests the projection, not the C3 authorization gate.
     if state in {"tested", "approved"}:
-        record = repository._revise(connection, record, "tested", "assurance-passed", assessment_id="private-evidence")
-        if state == "approved":
-            repository._revise(connection, record, state, "host-approved",
-                               assessment_id="private-evidence", approval_id="private-approval")
+        store_authority(metadata_store, catalog_evidence, approved=state == "approved")
     else:
         repository._transition(connection, record, state, "host-retired" if state == "retired" else "artifact-integrity-failed")
     connection.commit()
@@ -91,6 +122,107 @@ def test_storage_state_does_not_imply_activation(metadata_store, metadata_reader
     assert result.packages[0].versions[0].state == state
     assert result.packages[0].deployment is None
     assert "private-" not in result.model_dump_json()
+
+
+@pytest.mark.parametrize("table", ["assessments", "approvals"])
+@pytest.mark.parametrize("damage", ["missing", "payload", "digest"])
+def test_unselected_authority_corruption_is_not_a_healthy_catalog(
+        metadata_store, metadata_reader, catalog_evidence, table, damage):
+    repository, connection, _ = metadata_store
+    store_authority(metadata_store, catalog_evidence)
+    if damage == "missing":
+        connection.execute(f"DELETE FROM {table}")
+    else:
+        column, value = ("payload", "{}") if damage == "payload" else ("sha256", "0" * 64)
+        connection.execute(f"UPDATE {table} SET {column}=?", (value,))
+    connection.commit()
+    before = (repository.root / "lifecycle.sqlite3").read_bytes()
+    result = metadata_reader(repository)
+    assert result.code == "database-invalid" and result.packages == ()
+    assert (repository.root / "lifecycle.sqlite3").read_bytes() == before
+
+
+@pytest.mark.parametrize("damage", ["artifact", "manifest-digest", "review-digest", "revision", "grant-package"])
+def test_rehashed_but_inconsistent_authority_is_rejected(
+        metadata_store, metadata_reader, catalog_evidence, damage):
+    repository, connection, _ = metadata_store
+    record = store_authority(metadata_store, catalog_evidence)
+    table = "assessments" if damage in {"artifact", "manifest-digest"} else "approvals"
+    key = record.assessment_id if table == "assessments" else record.approval_id
+    stored = repository._host_record(connection, table, key)
+    if damage == "artifact":
+        stored = stored.model_copy(update={"artifact_sha256": "0" * 64})
+    elif damage == "manifest-digest":
+        stored = stored.model_copy(update={"manifest_sha256": "0" * 64})
+    elif damage == "review-digest":
+        stored = stored.model_copy(update={"review_sha256": "0" * 64})
+    elif damage == "revision":
+        review = stored.review.model_copy(update={"package_revision": 1})
+        stored = stored.model_copy(update={"review": review, "review_sha256": canonical_sha256(review).value})
+    else:
+        stored = stored.model_copy(update={"grant": stored.grant.model_copy(update={"package_id": "another-package"})})
+    connection.execute(f"UPDATE {table} SET payload=?,sha256=? WHERE id=?",
+        (stored.model_dump_json(), canonical_sha256(stored).value, key))
+    connection.commit()
+    result = metadata_reader(repository)
+    assert result.code == "database-invalid" and result.packages == ()
+
+
+def test_approved_observation_never_revalidates_or_executes_files(
+        metadata_store, metadata_reader, catalog_evidence, monkeypatch):
+    repository, _, _ = metadata_store
+    store_authority(metadata_store, catalog_evidence)
+    def forbidden(*args, **kwargs):
+        pytest.fail("Catalog observation entered an effectful path")
+    for method in ("open", "_verify", "_verify_authority", "_reconcile"):
+        monkeypatch.setattr(repository, method, forbidden)
+    from package_lifecycle import authorization
+    monkeypatch.setattr(authorization, "evidence_codes", forbidden)
+    monkeypatch.setattr(authorization, "load_profile", forbidden)
+    result = metadata_reader(repository)
+    assert result.status == "ok" and result.packages[0].versions[0].state == "approved"
+    assert "catalog-test-operator" not in result.model_dump_json()
+
+
+def test_rejected_evidence_is_history_not_database_corruption(
+        metadata_store, metadata_reader, catalog_evidence):
+    repository, connection, _ = metadata_store
+    record = store_authority(metadata_store, catalog_evidence, approved=False)
+    assessment = repository._host_record(connection, "assessments", record.assessment_id)
+    evidence = assessment.manifest.model_copy(update={"package_id": "wrong-candidate"})
+    rejected = assessment.model_copy(update={"manifest": evidence,
+        "manifest_sha256": canonical_sha256(evidence).value,
+        "verification_codes": ("evidence-package-mismatch",)})
+    connection.execute("UPDATE assessments SET payload=?,sha256=? WHERE id=?",
+        (rejected.model_dump_json(), canonical_sha256(rejected).value, record.assessment_id))
+    repository._revise(connection, record, "draft", "assurance-failed", assessment_id=record.assessment_id)
+    connection.commit()
+    result = metadata_reader(repository)
+    assert result.status == "ok"
+    assert result.packages[0].versions[0].state == "draft"
+
+
+@pytest.mark.parametrize("damage", ["package", "binding", "suite", "verification-codes"])
+def test_tested_state_requires_consistent_evidence(
+        metadata_store, metadata_reader, catalog_evidence, damage):
+    repository, connection, _ = metadata_store
+    record = store_authority(metadata_store, catalog_evidence, approved=False)
+    assessment = repository._host_record(connection, "assessments", record.assessment_id)
+    evidence = assessment.manifest
+    if damage == "verification-codes":
+        assessment = assessment.model_copy(update={"verification_codes": ("suite-mismatch",)})
+    else:
+        changes = {"package": {"package_id": "wrong-candidate"},
+                   "binding": {"provider_binding_sha256": "0" * 64},
+                   "suite": {"suite_sha256": "0" * 64}}
+        evidence = evidence.model_copy(update=changes[damage])
+        assessment = assessment.model_copy(update={"manifest": evidence,
+            "manifest_sha256": canonical_sha256(evidence).value})
+    connection.execute("UPDATE assessments SET payload=?,sha256=? WHERE id=?",
+        (assessment.model_dump_json(), canonical_sha256(assessment).value, record.assessment_id))
+    connection.commit()
+    result = metadata_reader(repository)
+    assert result.code == "database-invalid" and result.packages == ()
 
 
 @pytest.mark.parametrize("state", ["disabled", "recovering"])
