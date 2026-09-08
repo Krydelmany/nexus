@@ -125,8 +125,9 @@ existe com protocolo, grants, monitor de políticas, FakeDht22/FakeLed, safe sta
 telemetria e o pacote humano executado em subprocesso por ciclo. A #30 fornece runner
 local nas etapas assurance/runtime, B1 independente/B2 derivado, fault injection,
 oráculos humanos e EvidenceManifest com hashes e observações. C1/C2 da #25 já fornecem
-inventário e armazenamento transacional recuperável em `draft`; aprovação, grants e
-ativação ainda não existem nesse fluxo. C3–C5, UI de instalação e adapters físicos
+inventário e armazenamento transacional recuperável em `draft`. C3 acrescenta evidência
+produzida pelo host, revisão explícita e grants persistentes, com migração controlada do
+banco. C4/C5 (ativação, recuperação e integração), UI de instalação e adapters físicos
 DHT22/LED continuam pendentes. Consulte os
 [checkpoints do lifecycle](experiments/package-lifecycle-v0.1.md).
 

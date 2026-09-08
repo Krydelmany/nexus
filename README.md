@@ -15,7 +15,8 @@ conclusões estão no [North Star](docs/TCC_NORTH_STAR.md) e no
 Já existem contratos, broker local, pacote humano, adapters fake, runner B1/B2,
 evidências verificáveis e armazenamento de pacotes em `draft` (C1/C2 da #25).
 Rejeições antecipadas também são registradas como tentativas; há análise de cobertura
-e pares e uma rotina de CI para o núcleo determinístico. Aprovação/ativação persistente,
+e pares e uma rotina de CI para o núcleo determinístico. C3 acrescenta avaliação pelo
+host, revisão explícita e aprovação/grants persistentes pela CLI local. Ativação,
 rollback integrado, confirmação no Raspberry Pi e coleta principal continuam pendentes.
 
 Para começar sem Gemini ou hardware, veja o
