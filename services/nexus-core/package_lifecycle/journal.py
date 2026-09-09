@@ -16,15 +16,16 @@ from plugin_contracts.models import StrictFrozenModel
 from telemetry_schema import LifecycleEventData, TelemetryEnvelope, validate_event_payload
 
 from .artifacts import PackageArtifactManifestV01
-from .authorization import HostApproval
+from .authorization import HostApproval, HostAssessment
+from .execution_models import DeploymentEvent
 from .models import LifecycleError, PackageRecord
 
 
 _PROCESS_RUN_ID = uuid4()
 _operation_id: ContextVar[UUID | None] = ContextVar("lifecycle_operation_id", default=None)
 
-#: Shared bound for one persisted/exported journal line, enforced on write,
-#: read validation and JSONL export alike.
+#: Shared bound for one persisted/exported JSONL line, including its one trailing
+#: LF byte.  The SQLite payload itself deliberately has no trailing newline.
 MAX_JOURNAL_EVENT_BYTES = 131_072
 
 
@@ -265,7 +266,7 @@ def _append(connection, event_type: str, data: LifecycleEventData) -> TelemetryE
         data=validate_event_payload(event_type, data.model_dump(mode="python")),
     )
     payload = envelope.model_dump_json()
-    if len(payload) > MAX_JOURNAL_EVENT_BYTES:
+    if _journal_event_bytes(payload) > MAX_JOURNAL_EVENT_BYTES:
         raise LifecycleError("journal-event-too-large", "Lifecycle journal event exceeds its size limit", unavailable=True)
     connection.execute(
         "INSERT INTO lifecycle_journal VALUES (?,?,?,?,?,?,?)",
@@ -276,11 +277,16 @@ def _append(connection, event_type: str, data: LifecycleEventData) -> TelemetryE
     return envelope
 
 
+def _journal_event_bytes(payload: str) -> int:
+    """Return UTF-8 bytes for the JSONL representation stored without its LF."""
+    return len((payload + "\n").encode("utf-8"))
+
+
 def journal_events(connection) -> tuple[TelemetryEnvelope, ...]:
     events = []
     for row in connection.execute("SELECT * FROM lifecycle_journal ORDER BY sequence"):
         try:
-            if len(row["payload"]) > MAX_JOURNAL_EVENT_BYTES:
+            if _journal_event_bytes(row["payload"]) > MAX_JOURNAL_EVENT_BYTES:
                 raise ValueError("oversized journal event")
             event = TelemetryEnvelope.model_validate_json(row["payload"])
             hydrated = LifecycleEventData.model_validate_json(
@@ -318,35 +324,156 @@ def validate_journal(connection):
         for event in grouped[1:]:
             if event.causation_id is None or str(event.causation_id) != first_id:
                 raise LifecycleError("database-invalid", "Lifecycle journal causation must reference its operation", unavailable=True)
-    package_revisions: dict[tuple, int] = {}
-    deployment_revisions: dict[tuple, int] = {}
+    package_authority = {}
+    package_manifests = {}
+    for row in connection.execute("SELECT * FROM packages"):
+        try:
+            package_manifests[(row["package_id"], row["package_version"])] = (
+                PackageArtifactManifestV01.model_validate_json(row["manifest"]))
+        except ValidationError as exc:
+            raise LifecycleError("database-invalid", "Invalid package identity in lifecycle journal", unavailable=True) from exc
+    for row in connection.execute("SELECT * FROM events"):
+        package_authority[(row["package_id"], row["package_version"], row["revision"])] = row
+
+    deployment_authority = {}
+    for row in connection.execute("SELECT * FROM deployment_events"):
+        try:
+            authority = DeploymentEvent.model_validate_json(row["payload"])
+            if (canonical_sha256(authority).value != row["sha256"]
+                    or authority.deployment.package_id != row["package_id"]
+                    or authority.deployment.revision != row["revision"]):
+                raise ValueError("deployment authority digest mismatch")
+            deployment_authority[(row["package_id"], row["revision"])] = authority
+        except (ValueError, ValidationError) as exc:
+            raise LifecycleError("database-invalid", "Invalid deployment authority in lifecycle journal", unavailable=True) from exc
+
+    def host_reference(table, record_id, package_id, package_version):
+        row = connection.execute(f"SELECT * FROM {table} WHERE id=?", (record_id,)).fetchone()
+        model = HostAssessment if table == "assessments" else HostApproval
+        try:
+            if row is None:
+                raise ValueError("missing host reference")
+            reference = model.model_validate_json(row["payload"])
+            identity = reference if table == "assessments" else reference.review
+            identifier = reference.assessment_id if table == "assessments" else reference.approval_id
+            if (canonical_sha256(reference).value != row["sha256"] or identifier != record_id
+                    or (identity.package_id, identity.package_version) != (row["package_id"], row["package_version"])
+                    or (identity.package_id, identity.package_version) != (package_id, package_version)):
+                raise ValueError("host reference mismatch")
+            return reference
+        except (ValueError, ValidationError) as exc:
+            raise LifecycleError("database-invalid", "Invalid lifecycle journal host reference", unavailable=True) from exc
+
+    def validate_identity(data):
+        if data["package_version"] is None:
+            if any(data[name] is not None for name in (
+                    "artifact_sha256", "backend_sha256", "pluginspec_sha256", "assessment_id", "approval_id", "grant_id")):
+                raise LifecycleError("database-invalid", "Lifecycle journal has incomplete package identity", unavailable=True)
+            return
+        manifest = package_manifests.get((data["package_id"], data["package_version"]))
+        if manifest is None or (data["artifact_sha256"], data["backend_sha256"], data["pluginspec_sha256"]) != (
+                manifest.artifact_sha256, manifest.backend_sha256, manifest.pluginspec_sha256):
+            raise LifecycleError("database-invalid", "Lifecycle journal package identity does not match authority", unavailable=True)
+        if data["assessment_id"] is not None:
+            assessment = host_reference("assessments", data["assessment_id"], data["package_id"], data["package_version"])
+            if assessment.artifact_sha256 != manifest.artifact_sha256:
+                raise LifecycleError("database-invalid", "Lifecycle journal assessment does not match artifact", unavailable=True)
+        if data["approval_id"] is not None:
+            approval = host_reference("approvals", data["approval_id"], data["package_id"], data["package_version"])
+            if (approval.review.artifact_sha256, approval.review.backend_sha256) != (
+                    manifest.artifact_sha256, manifest.backend_sha256):
+                raise LifecycleError("database-invalid", "Lifecycle journal approval does not match artifact", unavailable=True)
+            if data["grant_id"] != approval.grant.grant_id:
+                raise LifecycleError("database-invalid", "Lifecycle journal grant does not match approval", unavailable=True)
+        elif data["grant_id"] is not None:
+            raise LifecycleError("database-invalid", "Lifecycle journal grant has no approval", unavailable=True)
+
+    journal_package = set()
+    journal_deployment = set()
+    package_revisions: dict[tuple[str, str], int] = {}
+    deployment_revisions: dict[str, int] = {}
     for event in events:
         data = event.data
-        if data["reason_code"] == "safe-state-unconfirmed" and (
-                event.type != "package_safe_state_failed" or data["safe_state"] != "failed"):
-            raise LifecycleError("database-invalid", "Lifecycle journal misclassifies a safe-state failure", unavailable=True)
+        if (data["repository_id"] != str(metadata.repository_id)
+                or data["operation_id"] != str(event.correlation_id)):
+            raise LifecycleError("database-invalid", "Lifecycle journal envelope does not match its data", unavailable=True)
+        if data["domain"] == "deployment":
+            if event.session_id != str(data["operation_id"]):
+                raise LifecycleError("database-invalid", "Lifecycle journal deployment session is invalid", unavailable=True)
+        elif event.session_id is not None:
+            raise LifecycleError("database-invalid", "Lifecycle journal package event has a session", unavailable=True)
+        validate_identity(data)
         if data["domain"] == "package":
             key = (data["package_id"], data["package_version"])
-            if data["package_revision"] is None or data["package_revision"] <= package_revisions.get(key, 0):
+            authority = package_authority.get((*key, data["package_revision"]))
+            if authority is None or (data["state"], data["reason_code"], data["assessment_id"], data["approval_id"]) != (
+                    authority["state"], authority["reason"], authority["assessment_id"], authority["approval_id"]):
+                raise LifecycleError("database-invalid", "Lifecycle journal package transition does not match authority", unavailable=True)
+            expected_type = ("package_quarantined" if authority["state"] == "quarantined"
+                             else _PACKAGE_EVENTS.get(authority["reason"], "package_assessed"))
+            assessing = authority["reason"] == "assurance-started"
+            if (event.type != expected_type or data["phase"] != ("intent" if assessing else "transition")
+                    or data["pending_action"] != ("assessment" if assessing else None)):
+                raise LifecycleError("database-invalid", "Lifecycle journal package classification does not match authority", unavailable=True)
+            revision = data["package_revision"]
+            if revision <= package_revisions.get(key, 0):
                 raise LifecycleError("database-invalid", "Lifecycle journal package revision is not monotonic", unavailable=True)
-            package_revisions[key] = data["package_revision"]
+            package_revisions[key] = revision
+            journal_package.add((*key, revision))
         else:
             key = (data["package_id"],)
-            if data["deployment_revision"] is None or data["deployment_revision"] <= deployment_revisions.get(key, 0):
+            authority = deployment_authority.get((key[0], data["deployment_revision"]))
+            if authority is None:
+                raise LifecycleError("database-invalid", "Lifecycle journal deployment transition is missing authority", unavailable=True)
+            deployment = authority.deployment
+            legacy_safety = (deployment.last_reason == "safe-state-unconfirmed" and event.type == "package_operation_started"
+                             and data["phase"] == "intent" and data["pending_action"] == deployment.pending_action)
+            current_safety = (deployment.last_reason == "safe-state-unconfirmed" and event.type == "package_safe_state_failed"
+                              and data["phase"] == "result" and data["pending_action"] is None)
+            if deployment.last_reason == "safe-state-unconfirmed":
+                if not (deployment.safe_state == "failed" and data["safe_state"] == "failed" and (legacy_safety or current_safety)):
+                    raise LifecycleError("database-invalid", "Lifecycle journal misclassifies a safe-state failure", unavailable=True)
+            elif (event.type != _deployment_event_type(deployment, authority.cycle_code)
+                  or data["phase"] != ("intent" if deployment.pending_session is not None else "result")
+                  or data["pending_action"] != deployment.pending_action):
+                raise LifecycleError("database-invalid", "Lifecycle journal deployment classification does not match authority", unavailable=True)
+            if (data["state"], data["reason_code"], data["active_version"], data["previous_version"], data["safe_state"],
+                    tuple(str(value) for value in data["signal_ids"]), data["cycle_code"], data["violation_count"],
+                    data["observation_scope"]) != (
+                    deployment.state, deployment.last_reason,
+                    deployment.active.package_version if deployment.active else None,
+                    deployment.previous.package_version if deployment.previous else None,
+                    deployment.safe_state, authority.signal_ids, authority.cycle_code, authority.violation_count,
+                    "adapter-ack" if deployment.safe_state != "not-needed" else "host-state"):
+                raise LifecycleError("database-invalid", "Lifecycle journal deployment transition does not match authority", unavailable=True)
+            revision = data["deployment_revision"]
+            if revision <= deployment_revisions.get(key[0], 0):
                 raise LifecycleError("database-invalid", "Lifecycle journal deployment revision is not monotonic", unavailable=True)
-            deployment_revisions[key] = data["deployment_revision"]
-    journal_package = {(event.data["package_id"], event.data["package_version"], event.data["package_revision"])
-                       for event in events if event.data["domain"] == "package"}
-    journal_deployment = {(event.data["package_id"], event.data["deployment_revision"])
-                          for event in events if event.data["domain"] == "deployment"}
-    for row in connection.execute("SELECT package_id,package_version,revision FROM events"):
-        baseline = metadata.package_revisions.get(f"{row[0]}@{row[1]}", 0)
-        if row[2] > baseline and (row[0], row[1], row[2]) not in journal_package:
-            raise LifecycleError("database-invalid", "Package transition is missing from lifecycle journal", unavailable=True)
-    for row in connection.execute("SELECT package_id,revision FROM deployment_events"):
-        baseline = metadata.deployment_revisions.get(row[0], 0)
-        if row[1] > baseline and (row[0], row[1]) not in journal_deployment:
-            raise LifecycleError("database-invalid", "Deployment transition is missing from lifecycle journal", unavailable=True)
+            deployment_revisions[key[0]] = revision
+            journal_deployment.add((key[0], revision))
+    expected_package = set()
+    for key in package_authority:
+        baseline = metadata.package_revisions.get(f"{key[0]}@{key[1]}", 0)
+        if key[2] > baseline:
+            expected_package.add(key)
+    expected_deployment = set()
+    for key in deployment_authority:
+        if key[1] > metadata.deployment_revisions.get(key[0], 0):
+            expected_deployment.add(key)
+    if journal_package != expected_package or journal_deployment != expected_deployment:
+        raise LifecycleError("database-invalid", "Lifecycle journal coverage does not match authority", unavailable=True)
+    for key, baseline in metadata.package_revisions.items():
+        try:
+            package_id, package_version = key.rsplit("@", 1)
+        except ValueError as exc:
+            raise LifecycleError("database-invalid", "Lifecycle journal package baseline is impossible", unavailable=True) from exc
+        revisions = [revision for identifier, version, revision in package_authority if (identifier, version) == (package_id, package_version)]
+        if not revisions or baseline < 0 or baseline > max(revisions):
+            raise LifecycleError("database-invalid", "Lifecycle journal package baseline is impossible", unavailable=True)
+    for package_id, baseline in metadata.deployment_revisions.items():
+        revisions = [revision for identifier, revision in deployment_authority if identifier == package_id]
+        if not revisions or baseline < 0 or baseline > max(revisions):
+            raise LifecycleError("database-invalid", "Lifecycle journal deployment baseline is impossible", unavailable=True)
     for row in connection.execute("SELECT * FROM lifecycle_exports"):
         last_sequence = row["last_sequence"]
         if type(last_sequence) is not int or not 0 <= last_sequence <= len(events):

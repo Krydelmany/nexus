@@ -289,6 +289,8 @@ def test_missing_catalog_does_not_create_a_repository(tmp_path, metadata_reader)
 
 def test_empty_catalog_is_not_a_storage_failure(metadata_store, metadata_reader):
     repository, connection, _ = metadata_store
+    # Model a freshly empty repository, not orphaned durable history.
+    connection.execute("DELETE FROM lifecycle_journal")
     connection.execute("DELETE FROM events")
     connection.execute("DELETE FROM packages")
     connection.commit()

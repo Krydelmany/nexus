@@ -1,4 +1,4 @@
-"""C3 schema and authority records survive the explicit C4 upgrade."""
+"""Explicit C3/C4 upgrades preserve authority, selections and pending recovery."""
 
 import asyncio
 import hashlib
@@ -99,6 +99,32 @@ def c4(tmp_path, approved_store):
     return root, before
 
 
+@pytest.fixture(params=["active", "recovering"])
+def c4_deployment(tmp_path, approved_store, request):
+    """Real C4 execution authority, captured before the additive C5 tables vanish."""
+    root = tmp_path / f"c4-{request.param}"
+    shutil.copytree(approved_store, root)
+    database = root / "lifecycle.sqlite3"
+    repository = PackageRepository(root)
+    assert repository.open().status == "ok"
+    host, *_ = runtime(repository)
+
+    async def prepare():
+        await activate_pair(host)
+        if request.param == "recovering":
+            from package_lifecycle.lease import execution_lease
+            with execution_lease(root, exclusive=True) as lease:
+                host._begin(lease, PACKAGE, "cycle")
+
+    asyncio.run(prepare())
+    with sqlite3.connect(database) as conn:
+        for table in ("lifecycle_exports", "lifecycle_journal", "journal_metadata"):
+            conn.execute(f"DROP TABLE {table}")
+        conn.execute("PRAGMA user_version=3")
+        before = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C4_COLUMNS}
+    return root, before, request.param
+
+
 def test_explicit_c4_migration_baselines_history_and_preserves_authority(c4):
     root, before = c4
     database = root / "lifecycle.sqlite3"
@@ -139,6 +165,50 @@ def test_c4_migrated_store_runs_governed_cycles(c4):
     with sqlite3.connect(root / "lifecycle.sqlite3") as conn:
         conn.row_factory = sqlite3.Row
         assert conn.execute("SELECT COUNT(*) FROM lifecycle_journal").fetchone()[0] > 0
+
+
+def test_c4_migration_preserves_active_and_pending_execution_authority(c4_deployment):
+    root, before, state = c4_deployment
+    database = root / "lifecycle.sqlite3"
+    repository = PackageRepository(root)
+    assert repository.open(migrate=True).status == "ok"
+    with sqlite3.connect(database) as conn:
+        assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C4_COLUMNS} == before
+        conn.row_factory = sqlite3.Row
+        metadata = read_metadata(conn)
+        assert metadata.deployment_revisions[PACKAGE] == before["deployments"][0][1]
+        assert metadata.package_revisions[f"{PACKAGE}@{V1}"] >= 1
+        deployment = conn.execute("SELECT payload FROM deployments WHERE package_id=?", (PACKAGE,)).fetchone()
+        assert deployment is not None and state in deployment["payload"]
+
+    host, sensor, led, _ = runtime(repository)
+    result = asyncio.run(host.open())
+    assert result.status == "ok"
+    selected = result.deployments[0]
+    assert selected.active.package_version == (V1 if state == "recovering" else V2)
+    assert selected.pending_session is None and sensor.calls == 0
+    assert all(command is False for command in led.commands)
+
+
+@pytest.mark.parametrize("point,version", [
+    ("before-migration-commit", 3), ("after-migration-commit", 4),
+])
+def test_c4_execution_authority_migration_crash_is_atomic(c4_deployment, point, version):
+    root, before, _ = c4_deployment
+    program = """
+import os, sys
+from pathlib import Path
+from package_lifecycle import PackageRepository
+root, point = sys.argv[1:]
+repository = PackageRepository(Path(root), _checkpoint=lambda name: os._exit(73) if name == point else None)
+repository.open(migrate=True)
+"""
+    result = subprocess.run([sys.executable, "-c", program, str(root), point],
+                            cwd=CORE, capture_output=True, timeout=30)
+    assert result.returncode == 73, result.stderr
+    with sqlite3.connect(root / "lifecycle.sqlite3") as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+        assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C4_COLUMNS} == before
 
 
 @pytest.mark.parametrize("point,version", [
