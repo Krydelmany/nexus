@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
@@ -148,11 +148,15 @@ class SubprocessPackageRunner:
         self._child_cpu_ms = None
         self._child_peak_memory_bytes = None
 
-    async def run_cycle(self) -> PackageCycleOutcomeV01:
+    async def run_cycle(self, *, cycle_id: str | None = None) -> PackageCycleOutcomeV01:
+        cycle_id = cycle_id or str(uuid4())
+        parsed_cycle_id = UUID(cycle_id)
+        if str(parsed_cycle_id) != cycle_id:
+            raise ValueError("cycle_id must use its canonical lowercase UUID representation")
         async with self._broker.package_session():
-            return await self._run_cycle_locked()
+            return await self._run_cycle_locked(cycle_id)
 
-    async def _run_cycle_locked(self) -> PackageCycleOutcomeV01:
+    async def _run_cycle_locked(self, cycle_id: str) -> PackageCycleOutcomeV01:
         started_at = time.perf_counter()
         request_count = 0
         self._active_request_count = 0
@@ -176,7 +180,7 @@ class SubprocessPackageRunner:
             if not source or len(source) > self._limits.max_package_bytes:
                 raise _PackageTransportError("package-unavailable")
         except _PackageTransportError as exc:
-            safe_state = await self._broker.report_package_failure(exc.code)
+            safe_state = await self._broker.report_package_failure(exc.code, cycle_id=cycle_id)
             return self._error_outcome(
                 exc.code,
                 safe_state=safe_state,
@@ -187,7 +191,7 @@ class SubprocessPackageRunner:
         package_sha256 = hashlib.sha256(source).hexdigest()
         if package_sha256 != grant.package_sha256:
             safe_state = await self._broker.report_package_failure(
-                "package-integrity-mismatch"
+                "package-integrity-mismatch", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-integrity-mismatch",
@@ -200,7 +204,7 @@ class SubprocessPackageRunner:
         entrypoint = grant.plugin_spec.backend.entrypoint
         if entrypoint != _SUPPORTED_ENTRYPOINT:
             safe_state = await self._broker.report_package_failure(
-                "package-protocol-violation"
+                "package-protocol-violation", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-protocol-violation",
@@ -213,7 +217,7 @@ class SubprocessPackageRunner:
         source_validation = validate_package_source(source)
         if not source_validation.safe:
             safe_state = await self._broker.report_package_failure(
-                "package-source-rejected"
+                "package-source-rejected", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-source-rejected",
@@ -222,7 +226,6 @@ class SubprocessPackageRunner:
                 started_at=started_at,
             )
 
-        cycle_id = str(uuid4())
         initial_sequence = await self._broker.expected_sequence()
         start_frame = PackageCycleStartV01(
             context=PackageGrantContextV01(
@@ -292,7 +295,7 @@ class SubprocessPackageRunner:
             code = exc.code
         except asyncio.CancelledError:
             await self._terminate(process)
-            await self._broker.report_package_failure("package-timeout")
+            await self._broker.report_package_failure("package-timeout", cycle_id=cycle_id)
             raise
         except Exception:
             # An unexpected transport failure must not leave an unsupervised child.
@@ -315,7 +318,7 @@ class SubprocessPackageRunner:
                 **self._resource_observation(),
             )
 
-        safe_state = await self._broker.report_package_failure(code)
+        safe_state = await self._broker.report_package_failure(code, cycle_id=cycle_id)
         return self._error_outcome(
             code,
             safe_state=safe_state,

@@ -243,6 +243,7 @@ async def test_package_exception_is_redacted_and_forces_safe_state(tmp_path):
     assert events[-1][1]["reason_code"] == "package-runtime-error"
     telemetry = dict(events[-1][1])
     telemetry.pop("correlation_id")
+    assert telemetry.pop("session_id")
     assert validate_event_payload(events[-1][0], telemetry)["request_id"] is None
 
 

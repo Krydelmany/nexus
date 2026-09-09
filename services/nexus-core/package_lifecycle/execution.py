@@ -54,8 +54,9 @@ class PackageExecutionHost:
         self._brokers = {}
         self._session = None
 
-    def _tx(self, lease, action, *, transaction=None):
-        result = self.repository._run(action, _lease=lease, transaction=transaction)
+    def _tx(self, lease, action, *, transaction=None, operation_id=None):
+        result = self.repository._run(action, _lease=lease, transaction=transaction,
+                                      _operation_id=operation_id)
         if not self.repository._ready:
             raise LifecycleError(result.code, result.message, unavailable=True)
         return result
@@ -69,7 +70,7 @@ class PackageExecutionHost:
             deployments=tuple(find_deployment(conn, row[0]) for row in
                               conn.execute("SELECT package_id FROM deployments ORDER BY package_id"))))
 
-    def _eligible(self, lease, package_id, version, *, expected=None):
+    def _eligible(self, lease, package_id, version, *, expected=None, operation_id=None):
         captured = {}
 
         def action(conn):
@@ -101,7 +102,7 @@ class PackageExecutionHost:
             return _ok("execution-eligible", "Exact bytes, approval and host adapters verified",
                        record=record, approval=approval)
 
-        return self._tx(lease, action), captured
+        return self._tx(lease, action, operation_id=operation_id), captured
 
     def _broker(self, lease, target):
         captured = {}
@@ -135,19 +136,26 @@ class PackageExecutionHost:
             return "not-needed"
         return await self._broker(lease, target).ensure_safe_state()
 
-    def _begin(self, lease, package_id, action):
+    def _begin(self, lease, package_id, action, *, event_target=None):
+        operation_id = str(uuid4())
+
         def write(conn):
             current = find_deployment(conn, package_id)
+            target = event_target or (
+                current.previous if current and action == "rollback" else
+                current.active if current else None
+            )
             record = DeploymentRecord(package_id=package_id, revision=1 if current is None else current.revision + 1,
                 state="recovering", active=current.active if current else None,
-                previous=current.previous if current else None, pending_session=str(uuid4()),
+                previous=current.previous if current else None, pending_session=operation_id,
                 pending_action=action, last_reason=f"{action}-started", updated_at=now())
-            save_deployment(conn, record)
+            save_deployment(conn, record, operation_id=operation_id, event_target=target)
             return _ok("operation-started", "Durable intent stored before effects", deployment=record)
-        return self._tx(lease, write, transaction=f"{action}-start").deployment
+        return self._tx(lease, write, transaction=f"{action}-start",
+                        operation_id=operation_id).deployment
 
     def _finish(self, lease, pending, *, active, previous, state, reason, safe_state,
-                signal_ids=(), cycle=None):
+                signal_ids=(), cycle=None, event_target=None):
         def write(conn):
             current = find_deployment(conn, pending.package_id)
             if current != pending:
@@ -156,12 +164,16 @@ class PackageExecutionHost:
                 state=state, active=active, previous=previous, safe_state=safe_state,
                 last_reason=reason, updated_at=now())
             save_deployment(conn, record, signal_ids=signal_ids, cycle_code=cycle.code if cycle else None,
+                cycle_status=cycle.status if cycle else None,
                 cycle_approval_id=pending.active.approval_id if cycle else None,
-                violation_count=violation_count(conn, pending.active.approval_id) if cycle else None)
+                violation_count=violation_count(conn, pending.active.approval_id) if cycle else None,
+                operation_id=pending.pending_session,
+                event_target=event_target or active or pending.active or pending.previous)
             result = _error if cycle and (cycle.status != "ok" or reason != "cycle-completed") else _ok
             return result(reason, "Deployment decision persisted; inspect the cycle result separately",
                           deployment=record, cycle=cycle, safe_state=safe_state)
-        return self._tx(lease, write, transaction=pending.pending_action)
+        return self._tx(lease, write, transaction=pending.pending_action,
+                        operation_id=pending.pending_session)
 
     def _unsafe(self, lease, pending, *, signal_ids=(), cycle=None):
         def write(conn):
@@ -170,24 +182,28 @@ class PackageExecutionHost:
             record = DeploymentRecord(**{**pending.model_dump(), "revision": pending.revision + 1,
                 "safe_state": "failed", "last_reason": "safe-state-unconfirmed", "updated_at": now()})
             save_deployment(conn, record, signal_ids=signal_ids, cycle_code=cycle.code if cycle else None,
+                cycle_status=cycle.status if cycle else None,
                 cycle_approval_id=pending.active.approval_id if cycle else None,
-                violation_count=violation_count(conn, pending.active.approval_id) if cycle else None)
+                violation_count=violation_count(conn, pending.active.approval_id) if cycle else None,
+                operation_id=pending.pending_session, event_target=pending.active or pending.previous)
             return _error("safe-state-unconfirmed", "Execution and rollback blocked until safe state is confirmed",
                           deployment=record, safe_state="failed", cycle=cycle)
-        return self._tx(lease, write, transaction="safety")
+        return self._tx(lease, write, transaction="safety",
+                        operation_id=pending.pending_session)
 
-    def _quarantine(self, lease, package_id, target, reason):
+    def _quarantine(self, lease, package_id, target, reason, *, operation_id=None):
         def write(conn):
             record = self.repository._find(conn, package_id, target.package_version)
             record = self.repository._transition(conn, record, "quarantined", reason)
             return _ok("package-quarantined", "Version blocked; approval history preserved", record=record)
-        return self._tx(lease, write, transaction="quarantine")
+        return self._tx(lease, write, transaction="quarantine", operation_id=operation_id)
 
     async def _recover_one(self, lease, current, *, interrupted=True, safe_state=None, signal_ids=(), cycle=None):
         was_interrupted_cycle = current.pending_action == "cycle" and interrupted
         pending = current if current.pending_session else self._begin(lease, current.package_id, "recovery")
         if was_interrupted_cycle and current.active is not None:
-            self._quarantine(lease, current.package_id, current.active, "session-interrupted")
+            self._quarantine(lease, current.package_id, current.active, "session-interrupted",
+                             operation_id=pending.pending_session)
         safe_state = safe_state if safe_state == "confirmed" else await self._safe(lease, current.active)
         if safe_state == "failed":
             return self._unsafe(lease, pending, signal_ids=signal_ids, cycle=cycle)
@@ -205,7 +221,8 @@ class PackageExecutionHost:
             if eligible.status == "ok":
                 selected, state, reason = current.previous, "active", "deployment-rolled-back"
         return self._finish(lease, pending, active=selected, previous=previous, state=state,
-                            reason=reason, safe_state=safe_state, signal_ids=signal_ids, cycle=cycle)
+                            reason=reason, safe_state=safe_state, signal_ids=signal_ids, cycle=cycle,
+                            event_target=selected or current.active or current.previous)
 
     async def _reconcile(self, lease, *, boot=False):
         reconciled = self._tx(lease, self.repository._reconcile)
@@ -299,7 +316,7 @@ class PackageExecutionHost:
                     grant = self._broker(lease, other.active).grant
                     if bindings.intersection(ref.provider_binding_id for _, ref in grant.provider_binding.providers.items()):
                         return _error("provider-in-use", "Another deployment owns the selected providers")
-            pending = self._begin(lease, package_id, "activation")
+            pending = self._begin(lease, package_id, "activation", event_target=target)
             safe = await self._safe(lease, pending.active or target)
             if safe == "failed":
                 return self._unsafe(lease, pending)
@@ -322,7 +339,8 @@ class PackageExecutionHost:
             if safe == "failed":
                 return self._unsafe(lease, pending)
             return self._finish(lease, pending, active=None, previous=None, state="disabled",
-                                reason="deployment-disabled", safe_state=safe)
+                                reason="deployment-disabled", safe_state=safe,
+                                event_target=pending.active)
         return await self._operate(action)
 
     async def rollback(self, package_id):
@@ -351,26 +369,29 @@ class PackageExecutionHost:
                 return eligible
             broker = self._broker(lease, current.active)
             pending = self._begin(lease, package_id, "cycle")
-            session = {"broker": broker, "signals": {}}
+            session = {"broker": broker, "signals": {}, "operation_id": pending.pending_session}
             self._session = session
             self.repository._checkpoint("snapshot-captured")
             runner = SubprocessPackageRunner(broker, package_bytes=captured["snapshot"]["backend.py"],
                                              limits=self._process_limits)
-            cycle = await runner.run_cycle()
+            cycle = await runner.run_cycle(cycle_id=pending.pending_session)
             self._session = None
             self.repository._checkpoint("cycle-returned")
 
             def observe(conn):
                 save_violations(conn, current.active.approval_id, broker.violation_count)
                 return _ok("cycle-observed", "Runtime violation count persisted")
-            self._tx(lease, observe, transaction="observation")
+            self._tx(lease, observe, transaction="observation",
+                     operation_id=pending.pending_session)
             signals = session["signals"]
             if signals or broker.quarantined:
                 reason = next(iter(signals.values())).reason_code if signals else "runtime-violation-limit"
-                self._quarantine(lease, package_id, current.active, reason)
+                self._quarantine(lease, package_id, current.active, reason,
+                                 operation_id=pending.pending_session)
                 return await self._recover_one(lease, pending, interrupted=False,
                     safe_state=cycle.safe_state, signal_ids=tuple(signals), cycle=cycle)
-            eligible, _ = self._eligible(lease, package_id, current.active.package_version, expected=current.active)
+            eligible, _ = self._eligible(lease, package_id, current.active.package_version,
+                                         expected=current.active, operation_id=pending.pending_session)
             if eligible.status != "ok" and eligible.code != "provider-unavailable":
                 return await self._recover_one(lease, pending, interrupted=False, cycle=cycle)
             if cycle.safe_state == "failed":

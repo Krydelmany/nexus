@@ -53,6 +53,7 @@ class PackageLifecycleGate:
     async def assess(self, package_id, package_version):
         repository = self.repository
         prepared = {}
+        operation_id = str(uuid4())
 
         def prepare(connection):
             record = repository._find(connection, package_id, package_version)
@@ -68,7 +69,7 @@ class PackageLifecycleGate:
             prepared.update(record=record, snapshot=snapshot, spec=spec, profile=profile)
             return _ok("assessment-prepared", "Verified snapshot prepared; no authority granted", record=record)
 
-        result = repository._run(prepare)
+        result = repository._run(prepare, _operation_id=operation_id)
         if result.status != "ok":
             return result
         original = prepared["record"]
@@ -118,7 +119,8 @@ class PackageLifecycleGate:
                               verification_codes=codes)
             return _ok("package-tested", "Evidence stored; explicit review is required", record=record)
 
-        return repository._run(complete, transaction="assessment")
+        return repository._run(complete, transaction="assessment",
+                               _operation_id=operation_id)
 
     def review(self, package_id, package_version):
         repository = self.repository

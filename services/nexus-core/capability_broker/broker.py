@@ -109,6 +109,7 @@ class CapabilityBroker:
         self._latest_provider_sequence = -1
         self._violation_count = initial_violation_count
         self._quarantined = initial_violation_count >= self._limits.quarantine_after_violations
+        self._active_cycle_id: str | None = None
 
     @property
     def grant(self) -> ActiveGrantV01:
@@ -141,9 +142,13 @@ class CapabilityBroker:
         """Validate, authorize and execute one plugin request."""
         cycle_id = self._validate_cycle_id(cycle_id)
         async with self._execution_lock:
-            return await self._handle_bytes_locked(raw, cycle_id=cycle_id)
+            self._active_cycle_id = cycle_id
+            try:
+                return await self._handle_bytes_locked(raw, cycle_id=cycle_id)
+            finally:
+                self._active_cycle_id = None
 
-    async def report_package_failure(self, reason_code: str) -> SafeStateStatus:
+    async def report_package_failure(self, reason_code: str, *, cycle_id: str | None = None) -> SafeStateStatus:
         """Fail safe when the host observes a subprocess-level package failure.
 
         ``reason_code`` is selected by the host transport, never by package
@@ -152,32 +157,38 @@ class CapabilityBroker:
         """
         if reason_code not in _PACKAGE_FAILURES:
             raise ValueError("unsupported package failure reason")
+        if cycle_id is not None:
+            cycle_id = self._validate_cycle_id(cycle_id)
         started_at = time.perf_counter()
         async with self._execution_lock:
-            signal = await self._register_violation(
-                reason_code,
-                critical=reason_code in _CRITICAL_PACKAGE_FAILURES,
-            )
-            safe_state = await self._apply_safe_state()
-            if signal is not None:
-                await self._deliver_quarantine_signal(signal)
-            fingerprint = hashlib.sha256(
-                f"package-failure:{reason_code}".encode("ascii")
-            ).hexdigest()
-            self._emit_telemetry(
-                request=None,
-                input_sha256=fingerprint,
-                request_bytes=0,
-                response_bytes=0,
-                duration_ms=int((time.perf_counter() - started_at) * 1_000),
-                status="error",
-                decision="denied",
-                reason_code=reason_code,
-                safe_state=safe_state,
-                provider_binding_id=None,
-                quarantine_signaled=signal is not None,
-            )
-            return safe_state
+            self._active_cycle_id = cycle_id
+            try:
+                signal = await self._register_violation(
+                    reason_code,
+                    critical=reason_code in _CRITICAL_PACKAGE_FAILURES,
+                )
+                safe_state = await self._apply_safe_state()
+                if signal is not None:
+                    await self._deliver_quarantine_signal(signal)
+                fingerprint = hashlib.sha256(
+                    f"package-failure:{reason_code}".encode("ascii")
+                ).hexdigest()
+                self._emit_telemetry(
+                    request=None,
+                    input_sha256=fingerprint,
+                    request_bytes=0,
+                    response_bytes=0,
+                    duration_ms=int((time.perf_counter() - started_at) * 1_000),
+                    status="error",
+                    decision="denied",
+                    reason_code=reason_code,
+                    safe_state=safe_state,
+                    provider_binding_id=None,
+                    quarantine_signaled=signal is not None,
+                )
+                return safe_state
+            finally:
+                self._active_cycle_id = None
 
     async def ensure_safe_state(self) -> SafeStateStatus:
         """Ask the host-owned actuator adapter to confirm the configured safe state."""
@@ -764,6 +775,7 @@ class CapabilityBroker:
             self._telemetry_emitter(
                 "capability_request_decided",
                 correlation_id=UUID(request.correlation_id) if request else None,
+                session_id=self._active_cycle_id,
                 request_id=UUID(request.request_id) if request else None,
                 grant_id=UUID(self._grant.grant_id),
                 sequence=request.sequence if request else None,

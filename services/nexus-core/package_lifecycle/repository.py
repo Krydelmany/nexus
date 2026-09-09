@@ -18,6 +18,7 @@ from .filesystem import capture, check_platform, prepare_root, preserve_orphans,
 from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord, PackageState
 from .lease import execution_lease
 from .deployments import find_deployment, validate_deployments
+from .journal import append_package_event, operation_context, validate_journal
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "generated_plugins"
@@ -87,7 +88,7 @@ class PackageRepository:
 
     def _run(self, action: Callable[[sqlite3.Connection], LifecycleResult], *, opening: bool = False,
              staging: bool = False, migrate: bool = False, transaction: str | None = None,
-             _lease=None) -> LifecycleResult:
+             _lease=None, _operation_id=None) -> LifecycleResult:
         if not opening and not self._ready:
             return _error("repository-unavailable", "Open and reconcile the repository before use")
         connection = None
@@ -103,12 +104,13 @@ class PackageRepository:
             if opening:
                 self._ready = False
             connection = self._connect(initialize=opening, migrate=migrate)
-            result = action(connection)
-            if staging:
-                self._checkpoint("before-commit")
-            if transaction:
-                self._checkpoint(f"before-{transaction}-commit")
-            connection.commit()
+            with operation_context(_operation_id):
+                result = action(connection)
+                if staging:
+                    self._checkpoint("before-commit")
+                if transaction:
+                    self._checkpoint(f"before-{transaction}-commit")
+                connection.commit()
             if staging:
                 self._checkpoint("after-commit")
             if transaction:
@@ -172,6 +174,7 @@ class PackageRepository:
         connection.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
             (manifest.package_id, manifest.package_version, record.revision, record.state,
              record.last_reason, record.updated_at, record.assessment_id, record.approval_id))
+        append_package_event(connection, record)
 
     def _revise(self, connection, record, state, reason, *, assessment_id=None, approval_id=None):
         if (record.state, state) not in TRANSITIONS:
@@ -290,6 +293,7 @@ class PackageRepository:
     def _reconcile(self, connection: sqlite3.Connection) -> LifecycleResult:
         self._validate_history(connection)
         validate_deployments(connection, self)
+        validate_journal(connection)
         # Even historical host records must remain parseable and match their stored digests.
         for table in ("assessments", "approvals"):
             for row in connection.execute(f"SELECT id FROM {table}").fetchall():

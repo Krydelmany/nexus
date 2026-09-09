@@ -20,7 +20,8 @@ def c3(tmp_path, approved_store):
     with sqlite3.connect(root / "lifecycle.sqlite3") as conn:
         # These four tables have exactly the published C3 definitions and real approvals.
         # Remove the additive C4 tables, not merely the database version number.
-        for table in ("deployment_events", "deployments", "execution_grants"):
+        for table in ("lifecycle_exports", "lifecycle_journal", "journal_metadata",
+                      "deployment_events", "deployments", "execution_grants"):
             conn.execute(f"DROP TABLE {table}")
         conn.execute("PRAGMA user_version=2")
         before = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C3_COLUMNS}
@@ -40,14 +41,14 @@ def test_explicit_c3_migration_preserves_all_host_authority(c3):
     assert repository.open(migrate=True).status == "ok"
     with sqlite3.connect(database) as conn:
         assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C3_COLUMNS} == before
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         assert conn.execute("SELECT * FROM deployments").fetchall() == []
 
 
 @pytest.mark.parametrize("point,version", [
     ("migration-copied", 2), ("migration-ready", 2),
-    ("before-migration-commit", 2), ("after-migration-commit", 3),
+    ("before-migration-commit", 2), ("after-migration-commit", 4),
 ])
 def test_c3_upgrade_process_exit_is_atomic(c3, point, version):
     root, before = c3

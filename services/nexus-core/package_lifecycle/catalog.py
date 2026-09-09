@@ -13,6 +13,7 @@ from .database import SCHEMA_VERSION, TABLE_COLUMNS, validate_structure
 from .deployments import find_deployment, validate_deployments
 from .filesystem import check_platform, validate_database_paths
 from .models import LifecycleError, PackageState
+from .journal import validate_journal
 
 
 class CatalogVersion(StrictFrozenModel):
@@ -91,7 +92,7 @@ def project_catalog(connection, repository) -> tuple[CatalogPackage, ...]:
     """Validate one caller-owned SQLite read snapshot and allowlist public fields."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if version != SCHEMA_VERSION:
-        code = "database-migration-required" if version in (1, 2) else "database-schema-unsupported"
+        code = "database-migration-required" if version in (1, 2, 3) else "database-schema-unsupported"
         raise LifecycleError(code, "Catalog requires the current lifecycle schema")
     validate_structure(connection, TABLE_COLUMNS)
     if (connection.execute("PRAGMA quick_check").fetchone()[0] != "ok"
@@ -99,6 +100,7 @@ def project_catalog(connection, repository) -> tuple[CatalogPackage, ...]:
         raise LifecycleError("database-invalid", "Lifecycle database integrity check failed")
     repository._validate_history(connection)
     validate_deployments(connection, repository)
+    validate_journal(connection)
     for table in ("assessments", "approvals"):
         for row in connection.execute(f"SELECT id FROM {table}"):
             repository._host_record(connection, table, row[0])

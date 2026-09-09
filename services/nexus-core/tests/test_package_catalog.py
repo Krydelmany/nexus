@@ -230,7 +230,7 @@ def test_pending_selection_is_visible_without_recovery(metadata_store, metadata_
     repository, connection, _ = metadata_store
     pending = state == "recovering"
     save_deployment(connection, DeploymentRecord(package_id=PACKAGE, state=state, revision=1,
-        pending_session="private-session" if pending else None,
+        pending_session=str(uuid4()) if pending else None,
         pending_action="activation" if pending else None, last_reason="activation-started" if pending else "deployment-disabled",
         updated_at="2026-09-08T12:00:00+00:00"))
     connection.commit()
