@@ -121,7 +121,10 @@ def export_lifecycle_journal(repository, destination: Path | str, *, batch_size:
     """Export one bounded committed batch and advance its cursor after fsync."""
     if type(batch_size) is not int or not 1 <= batch_size <= 1_000:
         return _error("export-batch-invalid", "Lifecycle export batch must be between 1 and 1000")
-    path = _resolve_destination(Path(destination).absolute())
+    raw = Path(destination).absolute()
+    if raw.is_symlink():
+        return _error("export-destination-invalid", "Lifecycle export must be a regular non-symlink file")
+    path = _resolve_destination(raw)
     try:
         path.relative_to(Path(os.path.realpath(repository.root)).absolute())
     except ValueError:

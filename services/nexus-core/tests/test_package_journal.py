@@ -191,9 +191,12 @@ def test_mid_batch_crash_recovers_without_duplicate_lines(setup, tmp_path):
     missing = [event.model_dump_json() for event in events[first.cursor : first.cursor + 3]]
     with destination.open("a", encoding="utf-8") as stream:
         stream.write("\n".join(missing) + "\n")
-    before = destination.read_bytes()
 
     second = export_lifecycle_journal(repository, destination)
-    assert second.status == "ok" and second.exported == 0
-    assert destination.read_bytes() == before
-    assert json.loads(before.splitlines()[0])["sequence"] == 1
+    assert second.status == "ok"
+    assert second.exported == len(events) - first.cursor - len(missing)
+    assert second.deduplicated == len(missing)
+    assert second.backlog == 0 and second.cursor == len(events)
+    lines = destination.read_bytes().splitlines()
+    assert len(lines) == len(events) == len({line for line in lines})
+    assert json.loads(lines[0])["sequence"] == 1
