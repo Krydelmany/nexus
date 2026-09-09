@@ -463,8 +463,9 @@ operação compartilham `operation_id`, inclusive em quarentena, recuperação e
 journal em JSONL fora da raiz de autoridade do repositório, com fsync antes de avançar
 o cursor persistido em `lifecycle_exports`. Repetições deduplicam por `event_id` com
 digest; destino adulterado, evento desconhecido, linha truncada, ausência atrás do
-cursor e cursor perdido são recusados com códigos próprios em vez de reescrever
-silenciosamente. O CLI ganhou `export`:
+cursor são recusados com códigos próprios em vez de reescrever silenciosamente.
+Cursor perdido pode ser reconstruído por deduplicação após validar e sincronizar o
+arquivo; dados existentes por si só não provam durabilidade. O CLI ganhou `export`:
 
 ```bash
 python scripts/manage_package_lifecycle.py export --destination ./lifecycle-journal.jsonl --batch-size 100
@@ -534,8 +535,8 @@ após adulteração não quarentena nem atua; a reconciliação explícita poste
 recupera a versão anterior. Ambos entram no workflow Assurance. Executar testes com
 fakes não valida GPIO, Pi, corte de energia ou atuação física.
 
-**Ainda pendente em C5:** coordenador/agendamento por intervalo do spec, parada/reinício,
-telemetria operacional correlacionada ao journal e ensaio pareado sobre o motor real de
+**Ainda pendente em C5:** proprietário residente, administração online pela CLI local,
+coordenador/agendamento por intervalo do spec, parada/reinício e ensaio pareado sobre o motor real de
 sessões/recuperação, com B1 exclusivo do harness. A #25 permanece aberta e esta fatia
 não libera #19-B.
 
@@ -544,3 +545,56 @@ aprovou 335 testes com um skip esperado em Ubuntu 24.04/Python 3.12, incluindo o
 testes Linux do catálogo e o fluxo C4 com fakes. Essa execução não contém a correção
 local de integridade descrita acima; ela exige nova validação no SHA que a publicar.
 WSL local não é pré-requisito: o GitHub Actions pode executar essa validação.
+
+## Revisão da fundação C5 — 2026-09-09
+
+Base do lote: PR #39 em `ca88924`. A branch isolada
+`codex/c5-foundation-hardening` contém as correções; não representa merge na main.
+O snapshot `24340fd` passou no [run 34310186913](https://github.com/Krydelmany/nexus/actions/runs/34310186913),
+mas a revisão posterior identificou lacunas não exercitadas pelos testes daquele SHA.
+A validação dessas correções deve ser conferida no novo SHA e no artefato JUnit do
+workflow Assurance, não inferida do resultado anterior.
+
+### Avaliação e correções
+
+- **Compatibilidade:** o primeiro hardening rejeitava eventos schema 4 legítimos de
+  `safe-state-unconfirmed` classificados como `package_operation_started/intent`.
+  O leitor aceita exatamente essa forma legada quando concorda com a autoridade
+  de deployment. Novas escritas usam `package_safe_state_failed/result`, sem
+  `pending_action` no evento; a operação continua `recovering` no deployment.
+  Não há regravação de eventos/digests antigos nem nova migração.
+- **Integridade:** o journal verifica repositório, operação, sessão, causalidade,
+  identidade imutável e referências de avaliação/aprovação/grant; estados, motivos,
+  slots e observações são comparados com os registros autoritativos correspondentes.
+  Cobertura posterior ao baseline deve ser exata, sem revisão órfã ou duplicada.
+- **Exportação:** parent traversal, symlinks em qualquer componente, arquivos não
+  regulares, hardlinks e arquivos sem privacidade/proprietário adequados são recusados.
+  Leitura e append usam o mesmo descriptor, protegido por lock de destino, com
+  verificação de identidade antes de gravar e confirmar. O limite de linha é em bytes
+  UTF-8 incluindo LF; a leitura é limitada antes da alocação de uma linha completa.
+- **Durabilidade:** arquivo e diretório são sincronizados mesmo quando todo o lote
+  foi deduplicado. O cursor só é confirmado depois; falha de sync deixa backlog
+  recuperável. Linha parcial é recusada sem truncamento ou reparo silencioso.
+- **Concorrência:** o lock do destino cobre leitura, escrita e confirmação. O lease
+  de execução cobre somente captura/validação e confirmação no banco; não permanece
+  retido durante I/O do JSONL. Ordem: destino → lease curto. Revalidação do prefixo
+  exportado e comparação do cursor evitam confirmação de um snapshot substituído.
+- **Testes:** exportação e journal entram na CI; regressões incluem corrupção
+  re-hasheada, compatibilidade legada, escrita curta, falha de `fsync`, queda real de
+  processo, troca de destino e migração C4 com seleção ativa e recuperação pendente.
+
+### Limites mantidos explícitos
+
+`batch_size` limita escritas, não a complexidade total: journal e export existente
+ainda passam por validação integral O(N), com memória proporcional ao histórico.
+A parte de banco ainda pode bloquear brevemente operações pelo lease enquanto valida.
+Streaming completo exige desenho que preserve a validação global; não foi simulado
+por retirar verificações. Não usar o export síncrono diretamente no futuro loop async.
+
+O modelo de filesystem continua local/POSIX e cooperativo; não protege contra um
+processo arbitrário com o UID do host, que também pode substituir o código/banco.
+Fakes e `os._exit` não demonstram GPIO, corte de energia nem confirmação física.
+
+Próxima entrega especificada em [C5: proprietário do runtime](c5-runtime-owner-next.md).
+Nenhum controlador residente, IPC, scheduler ou bypass experimental foi adicionado
+por este lote. A #25 permanece aberta.
