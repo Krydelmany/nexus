@@ -312,3 +312,29 @@ def test_deployment_journal_fields_match_authority(metadata_store, field, value)
     with pytest.raises(LifecycleError) as error:
         validate_journal(connection)
     assert error.value.code == "database-invalid"
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_operation_identity_matches_persisted_session(metadata_store, finished):
+    from uuid import uuid4
+    from package_lifecycle.deployments import save_deployment
+
+    repository, connection, _ = metadata_store
+    operation_id = str(uuid4())
+    pending = _deployment(active=None, revision=1, pending_action="activation",
+                          pending_session=operation_id, last_reason="activation-started")
+    save_deployment(connection, pending, operation_id=operation_id)
+    if finished:
+        result = pending.model_copy(update={"revision": 2, "state": "disabled", "pending_session": None,
+            "pending_action": None, "last_reason": "deployment-disabled"})
+        save_deployment(connection, result, operation_id=operation_id)
+    connection.commit()
+    sequence = validate_journal(connection)[-1].sequence
+    impostor = uuid4()
+    _rewrite_event(repository, sequence, lambda event: event.model_copy(update={
+        "correlation_id": impostor, "causation_id": None, "session_id": str(impostor),
+        "data": {**event.data, "operation_id": str(impostor)},
+    }))
+    with pytest.raises(LifecycleError) as error:
+        validate_journal(connection)
+    assert error.value.code == "database-invalid"

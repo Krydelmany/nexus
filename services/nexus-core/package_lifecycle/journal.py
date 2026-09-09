@@ -426,6 +426,12 @@ def validate_journal(connection):
             if authority is None:
                 raise LifecycleError("database-invalid", "Lifecycle journal deployment transition is missing authority", unavailable=True)
             deployment = authority.deployment
+            previous = deployment_authority.get((key[0], deployment.revision - 1))
+            session = deployment.pending_session
+            if session is None and previous is not None:
+                session = previous.deployment.pending_session
+            if session is not None and data["operation_id"] != session:
+                raise LifecycleError("database-invalid", "Lifecycle journal operation does not match persisted session", unavailable=True)
             legacy_safety = (deployment.last_reason == "safe-state-unconfirmed" and event.type == "package_operation_started"
                              and data["phase"] == "intent" and data["pending_action"] == deployment.pending_action)
             current_safety = (deployment.last_reason == "safe-state-unconfirmed" and event.type == "package_safe_state_failed"
