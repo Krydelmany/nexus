@@ -441,11 +441,46 @@ inválida, sinal duplicado, corrupção durante execução, falha de commit, dis
 sessões e `os._exit` antes/depois dos pontos de commit. Isso valida queda de processo,
 não corte físico de energia, temporização no Pi ou sucesso de atuação física.
 
-**C5 permanece pendente:** catálogo mínimo sem dados sensíveis, endpoints protegidos
-se necessários, eventos operacionais tipados e ensaio pareado que use o lifecycle real.
-O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao produto.
-Também faltam agendamento/integração com o runtime da aplicação e monitoramento contínuo
-fora dos ciclos explícitos. Só depois avançar para #19-B, #27 e coleta principal #28.
+### Journal durável e eventos operacionais tipados
+
+Cada transição autoritativa em SQLite grava agora, na mesma transação, um evento
+tipado em `lifecycle_journal` (`package_lifecycle/journal.py`). O schema 4 migra bases
+C2–C4 preservando metadados; `journal_metadata` registra a cobertura inicial para que
+transições anteriores à migração não sejam exigidas do journal. A leitura revalida
+digest, identidade, sequência e envelope de cada evento (`validate_journal`), e a
+abertura recusa bases com transição autoritativa ausente do journal.
+
+Os eventos usam `LifecycleEventData` (`telemetry_schema.py`) com 14 tipos ativos, de
+`package_staged` a `package_safe_state_failed`, preservando o envelope
+`TelemetryEnvelope` e a validação idempotente de payload. Ciclos persistem
+`cycle_status`/`cycle_code` fiéis ao contrato do runner (`ok|degraded|error`), os
+sinais de quarentena e a contagem de violações. Intenção e resultado de uma mesma
+operação compartilham `operation_id`, inclusive em quarentena, recuperação e rollback.
+
+### Exportação JSONL idempotente
+
+`export_lifecycle_journal` (`package_lifecycle/export.py`) exporta lotes limitados do
+journal em JSONL fora da raiz de autoridade do repositório, com fsync antes de avançar
+o cursor persistido em `lifecycle_exports`. Repetições deduplicam por `event_id` com
+digest; destino adulterado, evento desconhecido, linha truncada, ausência atrás do
+cursor e cursor perdido são recusados com códigos próprios em vez de reescrever
+silenciosamente. O CLI ganhou `export`:
+
+```bash
+python scripts/manage_package_lifecycle.py export --destination ./lifecycle-journal.jsonl --batch-size 100
+```
+
+```bash
+python -m pytest tests/test_package_export.py tests/test_package_execution.py tests/test_package_execution_migration.py -q
+```
+
+**C5 permanece pendente:** catálogo mínimo, eventos tipados e exportação JSONL estão
+entregues; falta o ensaio pareado integrado que use o lifecycle real, a exposição de
+estado/versão/decisão necessária à UI existente e, se surgirem endpoints, sua
+proteção. O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao
+produto. Também faltam agendamento/integração com o runtime da aplicação e
+monitoramento contínuo fora dos ciclos explícitos. Só depois avançar para #19-B, #27
+e coleta principal #28.
 
 ## C5 — primeira fatia local: catálogo somente leitura
 
