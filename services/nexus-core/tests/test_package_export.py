@@ -261,13 +261,8 @@ def test_export_rejects_destination_resolving_inside_repository_root(setup, tmp_
     link.symlink_to(inside, target_is_directory=True)
     destination = link / "journal.jsonl"
 
-    try:
-        result = export_lifecycle_journal(repository, destination)
-        assert result.status == "error" and result.code == "export-destination-invalid"
-    finally:
-        if destination.exists() and not destination.is_symlink():
-            destination.unlink()
-        link.unlink()
+    result = export_lifecycle_journal(repository, destination)
+    assert result.status == "error" and result.code == "export-destination-invalid"
     assert not (inside / "journal.jsonl").exists()
 
 
