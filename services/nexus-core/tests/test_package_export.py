@@ -250,21 +250,25 @@ def test_export_rejects_hardlink_destination(setup, tmp_path):
 
 
 @_pytest.mark.skipif(_os.name != "posix", reason="Hardlink and symlink destination checks require Linux primitives")
-def test_export_rejects_symlinked_parent_inside_repository_root(setup, tmp_path):
+def test_export_rejects_destination_resolving_inside_repository_root(setup, tmp_path):
+    # Appears outside the root but resolves inside: an unresolved relative_to
+    # check would have missed it and written authority-adjacent data.
     populate(setup)
     repository, *_ = setup
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    link = repository.root / "linked-exports"
-    link.symlink_to(outside, target_is_directory=True)
+    inside = repository.root / "exports"
+    inside.mkdir(exist_ok=True)
+    link = tmp_path / "linked"
+    link.symlink_to(inside, target_is_directory=True)
     destination = link / "journal.jsonl"
 
     try:
         result = export_lifecycle_journal(repository, destination)
         assert result.status == "error" and result.code == "export-destination-invalid"
     finally:
+        if destination.exists() and not destination.is_symlink():
+            destination.unlink()
         link.unlink()
-    assert not (outside / "journal.jsonl").exists()
+    assert not (inside / "journal.jsonl").exists()
 
 
 @_pytest.mark.skipif(_os.name != "posix", reason="Hardlink and symlink destination checks require Linux primitives")

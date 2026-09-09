@@ -110,10 +110,11 @@ def test_explicit_c4_migration_baselines_history_and_preserves_authority(c4):
     assert repository.get(PACKAGE, V1).record.state == "approved"
     assert repository.open(migrate=True).status == "ok"
     with sqlite3.connect(database) as conn:
-        conn.row_factory = sqlite3.Row
         assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C4_COLUMNS} == before
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    with sqlite3.connect(database) as conn:
+        conn.row_factory = sqlite3.Row
         metadata = read_metadata(conn)
         assert metadata.legacy_schema_version == 3
         assert metadata.package_revisions.get(f"{PACKAGE}@{V1}", 0) >= 1

@@ -18,7 +18,7 @@ from package_lifecycle.models import LifecycleError
 from plugin_contracts.canonical import canonical_sha256
 from telemetry_schema import TelemetryEnvelope
 
-from tests.test_package_execution import PACKAGE, activate_pair, setup  # noqa: F401
+from tests.test_package_execution import PACKAGE, approved_store, setup, activate_pair  # noqa: F401
 
 
 def _deployment(**overrides):
@@ -59,14 +59,15 @@ def test_journal_and_export_share_one_size_bound():
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Lifecycle journal integration requires Linux primitives")
-def test_failed_safe_state_journal_entry_is_a_result(setup):
-    from unittest.mock import AsyncMock
+def test_failed_safe_state_journal_entry_is_a_result(setup, monkeypatch):
+    from tests.test_package_execution import install_fault
 
-    repository, host, *_ = setup
+    repository, host, _sensor, led, _clock = setup
+    install_fault(monkeypatch, critical=True)
 
     async def scenario():
         await activate_pair(host)
-        host._safe = AsyncMock(return_value="failed")
+        led._failure = ConnectionError("private provider failure")
         failed = await host.run_cycle(PACKAGE)
         assert failed.code == "safe-state-unconfirmed"
         with sqlite3.connect(repository.root / "lifecycle.sqlite3") as connection:

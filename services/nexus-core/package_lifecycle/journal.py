@@ -217,16 +217,21 @@ def append_deployment_event(
     operation_id = _coerce_uuid(operation_id) if operation_id is not None else current_operation_id()
     target = event_target or deployment.active or deployment.previous
     identity = _target_identity(connection, deployment.package_id, target)
+    # A safe-state failure is a result of the safety attempt, but the operation
+    # itself stays pending in the deployment record (state recovering). The schema
+    # reserves pending_action for intent events, so this result links back to its
+    # intent via operation_id/causation_id instead of repeating the pending action.
+    failed_safety = deployment.last_reason == "safe-state-unconfirmed"
     return _append(connection, _deployment_event_type(deployment, cycle_code), LifecycleEventData(
         repository_id=read_metadata(connection).repository_id,
         domain="deployment",
-        phase="result" if deployment.pending_session is None or deployment.last_reason == "safe-state-unconfirmed" else "intent",
+        phase="result" if deployment.pending_session is None or failed_safety else "intent",
         operation_id=operation_id,
         package_id=deployment.package_id,
         deployment_revision=deployment.revision,
         state=deployment.state,
         reason_code=deployment.last_reason,
-        pending_action=deployment.pending_action,
+        pending_action=None if failed_safety else deployment.pending_action,
         active_version=deployment.active.package_version if deployment.active else None,
         previous_version=deployment.previous.package_version if deployment.previous else None,
         safe_state=deployment.safe_state,
