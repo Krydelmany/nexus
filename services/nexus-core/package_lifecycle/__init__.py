@@ -5,7 +5,8 @@ from .models import LifecycleResult, PackageEvent, PackageRecord
 from .repository import PackageRepository
 from .gate import PackageLifecycleGate
 from .execution import PackageExecutionHost
+from .export import LifecycleExportResult, export_lifecycle_journal
 
 __all__ = ["ArtifactInspectionV01", "PackageArtifactManifestV01", "inspect_artifact_files",
            "LifecycleResult", "PackageEvent", "PackageRecord", "PackageRepository", "PackageLifecycleGate",
-           "PackageExecutionHost"]
+           "PackageExecutionHost", "LifecycleExportResult", "export_lifecycle_journal"]

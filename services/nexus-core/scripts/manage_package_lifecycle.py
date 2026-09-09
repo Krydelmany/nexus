@@ -11,6 +11,7 @@ CORE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CORE_ROOT))
 
 from package_lifecycle import PackageRepository, PackageLifecycleGate, PackageExecutionHost
+from package_lifecycle import export_lifecycle_journal
 from capability_broker import FakeDht22Adapter, FakeLedAdapter, ProviderRegistry
 from metrics import start_writer, stop_writer, telemetry_health
 from package_lifecycle.repository import DEFAULT_ROOT
@@ -25,6 +26,9 @@ def main() -> int:
     commands.add_parser("catalog")
     commands.add_parser("reconcile")
     commands.add_parser("migrate")
+    export_command = commands.add_parser("export")
+    export_command.add_argument("--destination", type=Path, required=True)
+    export_command.add_argument("--batch-size", type=int, default=100)
     for name in ("activate", "deactivate", "rollback", "run-fake"):
         command = commands.add_parser(name)
         command.add_argument("--package-id", required=True)
@@ -60,6 +64,8 @@ def main() -> int:
             result = asyncio.run(_execute(repository, args))
         elif args.command == "approve":
             result = gate.approve(args.package_id, args.version, reviewer=args.reviewer, review_sha256=args.review_sha256)
+        elif args.command == "export":
+            result = export_lifecycle_journal(repository, args.destination, batch_size=args.batch_size)
         elif args.command in {"review", "authorization"}:
             result = getattr(gate, args.command)(args.package_id, args.version)
         elif args.command not in {"reconcile", "migrate"}:
