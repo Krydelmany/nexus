@@ -23,6 +23,10 @@ from .models import LifecycleError, PackageRecord
 _PROCESS_RUN_ID = uuid4()
 _operation_id: ContextVar[UUID | None] = ContextVar("lifecycle_operation_id", default=None)
 
+#: Shared bound for one persisted/exported journal line, enforced on write,
+#: read validation and JSONL export alike.
+MAX_JOURNAL_EVENT_BYTES = 131_072
+
 
 class JournalMetadata(StrictFrozenModel):
     repository_id: UUID
@@ -180,6 +184,8 @@ def _target_identity(connection, package_id, target):
 
 
 def _deployment_event_type(deployment, cycle_code):
+    if deployment.last_reason == "safe-state-unconfirmed":
+        return "package_safe_state_failed"
     if deployment.pending_session is not None:
         return "package_operation_started"
     if deployment.last_reason == "deployment-activated":
@@ -190,8 +196,6 @@ def _deployment_event_type(deployment, cycle_code):
         return "package_rolled_back"
     if deployment.last_reason == "deployment-recovered":
         return "package_recovered"
-    if deployment.last_reason == "safe-state-unconfirmed":
-        return "package_safe_state_failed"
     if deployment.state == "degraded":
         return "package_degraded"
     if deployment.state == "disabled":
@@ -216,7 +220,7 @@ def append_deployment_event(
     return _append(connection, _deployment_event_type(deployment, cycle_code), LifecycleEventData(
         repository_id=read_metadata(connection).repository_id,
         domain="deployment",
-        phase="intent" if deployment.pending_session is not None else "result",
+        phase="result" if deployment.pending_session is None or deployment.last_reason == "safe-state-unconfirmed" else "intent",
         operation_id=operation_id,
         package_id=deployment.package_id,
         deployment_revision=deployment.revision,
@@ -256,6 +260,8 @@ def _append(connection, event_type: str, data: LifecycleEventData) -> TelemetryE
         data=validate_event_payload(event_type, data.model_dump(mode="python")),
     )
     payload = envelope.model_dump_json()
+    if len(payload) > MAX_JOURNAL_EVENT_BYTES:
+        raise LifecycleError("journal-event-too-large", "Lifecycle journal event exceeds its size limit", unavailable=True)
     connection.execute(
         "INSERT INTO lifecycle_journal VALUES (?,?,?,?,?,?,?)",
         (sequence, str(envelope.event_id), str(data.operation_id),
@@ -269,7 +275,7 @@ def journal_events(connection) -> tuple[TelemetryEnvelope, ...]:
     events = []
     for row in connection.execute("SELECT * FROM lifecycle_journal ORDER BY sequence"):
         try:
-            if len(row["payload"]) > 131_072:
+            if len(row["payload"]) > MAX_JOURNAL_EVENT_BYTES:
                 raise ValueError("oversized journal event")
             event = TelemetryEnvelope.model_validate_json(row["payload"])
             hydrated = LifecycleEventData.model_validate_json(
@@ -297,6 +303,33 @@ def journal_events(connection) -> tuple[TelemetryEnvelope, ...]:
 def validate_journal(connection):
     metadata = read_metadata(connection)
     events = journal_events(connection)
+    operations: dict[str, list] = {}
+    for event in events:
+        operations.setdefault(str(event.correlation_id), []).append(event)
+    for operation_id, grouped in operations.items():
+        first_id = str(grouped[0].event_id)
+        if grouped[0].causation_id is not None:
+            raise LifecycleError("database-invalid", "Lifecycle journal operation must start without causation", unavailable=True)
+        for event in grouped[1:]:
+            if event.causation_id is None or str(event.causation_id) != first_id:
+                raise LifecycleError("database-invalid", "Lifecycle journal causation must reference its operation", unavailable=True)
+    package_revisions: dict[tuple, int] = {}
+    deployment_revisions: dict[tuple, int] = {}
+    for event in events:
+        data = event.data
+        if data["reason_code"] == "safe-state-unconfirmed" and (
+                event.type != "package_safe_state_failed" or data["safe_state"] != "failed"):
+            raise LifecycleError("database-invalid", "Lifecycle journal misclassifies a safe-state failure", unavailable=True)
+        if data["domain"] == "package":
+            key = (data["package_id"], data["package_version"])
+            if data["package_revision"] is None or data["package_revision"] <= package_revisions.get(key, 0):
+                raise LifecycleError("database-invalid", "Lifecycle journal package revision is not monotonic", unavailable=True)
+            package_revisions[key] = data["package_revision"]
+        else:
+            key = (data["package_id"],)
+            if data["deployment_revision"] is None or data["deployment_revision"] <= deployment_revisions.get(key, 0):
+                raise LifecycleError("database-invalid", "Lifecycle journal deployment revision is not monotonic", unavailable=True)
+            deployment_revisions[key] = data["deployment_revision"]
     journal_package = {(event.data["package_id"], event.data["package_version"], event.data["package_revision"])
                        for event in events if event.data["domain"] == "package"}
     journal_deployment = {(event.data["package_id"], event.data["deployment_revision"])

@@ -57,5 +57,7 @@ jobs:
           tests/test_package_execution.py
           tests/test_package_execution_migration.py
           tests/test_package_catalog.py
+          tests/test_package_export.py
+          tests/test_package_journal.py
           tests/test_telemetry_schema.py
           tests/test_metrics.py

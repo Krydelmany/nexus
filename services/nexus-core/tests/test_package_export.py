@@ -216,3 +216,67 @@ def test_export_cli_writes_journal_outside_repository_root(setup, tmp_path):
     events = journal(repository)
     assert destination.read_bytes().splitlines() == [
         event.model_dump_json().encode() for event in events]
+
+import os as _os
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("batch_size", [0, -1, 1001, "3", 3.0, True, None])
+def test_export_validates_batch_size_types(tmp_path, batch_size):
+    from types import SimpleNamespace
+
+    repository = SimpleNamespace(root=tmp_path / "store")
+    result = export_lifecycle_journal(repository, tmp_path / "journal.jsonl", batch_size=batch_size)
+    assert result.status == "error" and result.code == "export-batch-invalid"
+    assert not (tmp_path / "journal.jsonl").exists()
+
+
+@_pytest.mark.skipif(_os.name != "posix", reason="Hardlink and symlink destination checks require Linux primitives")
+def test_export_rejects_hardlink_destination(setup, tmp_path):
+    populate(setup)
+    repository, *_ = setup
+    destination = destination_for(tmp_path)
+    drain(repository, destination)
+    before = destination.read_bytes()
+    alias = tmp_path / "exports" / "alias.jsonl"
+    _os.link(destination, alias)
+
+    try:
+        result = export_lifecycle_journal(repository, destination)
+        assert result.status == "error" and result.code == "export-destination-invalid"
+    finally:
+        _os.unlink(alias)
+    assert destination.read_bytes() == before
+
+
+@_pytest.mark.skipif(_os.name != "posix", reason="Hardlink and symlink destination checks require Linux primitives")
+def test_export_rejects_symlinked_parent_inside_repository_root(setup, tmp_path):
+    populate(setup)
+    repository, *_ = setup
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = repository.root / "linked-exports"
+    link.symlink_to(outside, target_is_directory=True)
+    destination = link / "journal.jsonl"
+
+    try:
+        result = export_lifecycle_journal(repository, destination)
+        assert result.status == "error" and result.code == "export-destination-invalid"
+    finally:
+        link.unlink()
+    assert not (outside / "journal.jsonl").exists()
+
+
+@_pytest.mark.skipif(_os.name != "posix", reason="Hardlink and symlink destination checks require Linux primitives")
+def test_export_rejects_fifo_destination(setup, tmp_path):
+    populate(setup)
+    repository, *_ = setup
+    destination = tmp_path / "exports" / "pipe.jsonl"
+    destination.parent.mkdir(exist_ok=True)
+    _os.mkfifo(destination)
+
+    try:
+        result = export_lifecycle_journal(repository, destination)
+        assert result.status == "error" and result.code == "export-destination-invalid"
+    finally:
+        destination.unlink()

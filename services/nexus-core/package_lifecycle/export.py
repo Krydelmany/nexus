@@ -16,13 +16,14 @@ from plugin_contracts.canonical import canonical_sha256
 from plugin_contracts.models import StrictFrozenModel
 from telemetry_schema import LifecycleEventData, TelemetryEnvelope, validate_event_payload
 
-from .journal import validate_journal
+from .journal import MAX_JOURNAL_EVENT_BYTES, validate_journal
 from .lease import execution_lease
 from .models import LifecycleError
 from .repository import _ok
 
 
-MAX_EXPORT_LINE_BYTES = 131_072
+#: Historical alias; the journal and its JSONL projection share one bound.
+MAX_EXPORT_LINE_BYTES = MAX_JOURNAL_EVENT_BYTES
 
 
 class LifecycleExportResult(StrictFrozenModel):
@@ -43,14 +44,19 @@ def _error(code, message, *, cursor=0, backlog=0):
 
 
 def _destination_id(path: Path) -> str:
-    return hashlib.sha256(os.fsencode(path.absolute())).hexdigest()
+    return hashlib.sha256(os.fsencode(Path(os.path.realpath(path)).absolute())).hexdigest()
+
+
+def _resolve_destination(path: Path) -> Path:
+    """Resolve symlinked parents so inside-root checks cannot be bypassed."""
+    return Path(os.path.realpath(path)).absolute()
 
 
 def _read_destination(path: Path):
     if not path.exists():
         return {}, 0
     info = path.lstat()
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise LifecycleError("export-destination-invalid", "Lifecycle export must be a regular non-symlink file")
     events = {}
     duplicates = 0
@@ -90,7 +96,7 @@ def _append_destination(path: Path, payloads: list[str]):
     descriptor = os.open(path, flags, 0o600)
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode):
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise LifecycleError("export-destination-invalid", "Lifecycle export must be a regular file")
         for payload in payloads:
             encoded = payload.encode("utf-8") + b"\n"
@@ -115,9 +121,9 @@ def export_lifecycle_journal(repository, destination: Path | str, *, batch_size:
     """Export one bounded committed batch and advance its cursor after fsync."""
     if type(batch_size) is not int or not 1 <= batch_size <= 1_000:
         return _error("export-batch-invalid", "Lifecycle export batch must be between 1 and 1000")
-    path = Path(destination).absolute()
+    path = _resolve_destination(Path(destination).absolute())
     try:
-        path.relative_to(repository.root)
+        path.relative_to(Path(os.path.realpath(repository.root)).absolute())
     except ValueError:
         pass
     else:
