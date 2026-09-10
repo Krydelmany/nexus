@@ -1,6 +1,7 @@
 # C5 — próximo passo: proprietário único do runtime
 
-Status: especificação de implementação, **não implementado** por este lote.
+Status: implementação e revisão na branch `codex/c5-runtime-owner`, a partir de
+`143a76d`. Verificar CI Linux no novo SHA antes de integrar; não representa merge na main.
 Origem: revisão da fundação do PR #39, branch `codex/c5-foundation-hardening`.
 Fonte de estado e limites: [lifecycle v0.1](package-lifecycle-v0.1.md).
 

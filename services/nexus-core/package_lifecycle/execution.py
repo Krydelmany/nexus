@@ -6,6 +6,7 @@ The broker callback only queues a signal; recovery runs after its session ends.
 
 import asyncio
 import time
+from contextlib import ExitStack
 from uuid import uuid4
 
 from capability_broker import CapabilityBroker
@@ -19,7 +20,7 @@ from .deployments import (deployment_history, find_deployment, save_deployment,
                           save_violations, violation_count)
 from .execution_models import DeploymentRecord, ExecutionTarget
 from .gate import PackageLifecycleGate
-from .lease import execution_lease
+from .lease import execution_lease, runtime_owner, validate_lease
 from .models import LifecycleError
 from .repository import _ok, _error
 
@@ -53,6 +54,16 @@ class PackageExecutionHost:
         self._ready = False
         self._brokers = {}
         self._session = None
+        # Resident mode is explicit. Legacy one-shot hosts still reject overlaps.
+        self._owner_stack = None
+        self._owner_lease = None
+        self._resident = False
+        self._op_lock = asyncio.Lock()
+        self._closed = False
+        self._closing = False
+        self._close_task = None
+        self._current_task = None
+        self._runners = set()
 
     def _tx(self, lease, action, *, transaction=None, operation_id=None):
         result = self.repository._run(action, _lease=lease, transaction=transaction,
@@ -136,7 +147,7 @@ class PackageExecutionHost:
             return "not-needed"
         return await self._broker(lease, target).ensure_safe_state()
 
-    def _begin(self, lease, package_id, action, *, event_target=None):
+    def _begin(self, lease, package_id, action, *, event_target=None, reason=None):
         operation_id = str(uuid4())
 
         def write(conn):
@@ -148,7 +159,7 @@ class PackageExecutionHost:
             record = DeploymentRecord(package_id=package_id, revision=1 if current is None else current.revision + 1,
                 state="recovering", active=current.active if current else None,
                 previous=current.previous if current else None, pending_session=operation_id,
-                pending_action=action, last_reason=f"{action}-started", updated_at=now())
+                pending_action=action, last_reason=reason or f"{action}-started", updated_at=now())
             save_deployment(conn, record, operation_id=operation_id, event_target=target)
             return _ok("operation-started", "Durable intent stored before effects", deployment=record)
         return self._tx(lease, write, transaction=f"{action}-start",
@@ -242,36 +253,75 @@ class PackageExecutionHost:
         return self._all(lease)
 
     async def _operate(self, action, *, opening=False):
+        if self._closing or self._closed:
+            return _error("runtime-owner-closed", "Runtime owner is stopping or closed")
+        if not self._resident and self._op_lock.locked():
+            return _error("lifecycle-busy", "Another lifecycle operation owns this host")
+        try:
+            async with self._op_lock:
+                # A queued operation must recheck after close/startup wins the lock.
+                if self._closing or self._closed:
+                    return _error("runtime-owner-closed", "Runtime owner is stopping or closed")
+                if ((not opening and not self._ready)
+                        or (not self.repository._ready and not self._brokers)):
+                    return _error("execution-host-unavailable", "Open and reconcile the execution host before use")
+                if any(not runner.child_stopped for runner in self._runners):
+                    self._ready = False
+                    return _error("runtime-child-unconfirmed", "Prior candidate termination is not confirmed")
+                self._current_task = asyncio.current_task()
+                try:
+                    if self._resident:
+                        if self._owner_lease is None:
+                            return _error("execution-host-unavailable", "Acquire runtime ownership before use")
+                        validate_lease(self._owner_lease, self.repository.root)
+                        return await self._operate_with(self._owner_lease, action, opening=opening)
+                    with execution_lease(self.repository.root, exclusive=True) as lease:
+                        return await self._operate_with(lease, action, opening=opening)
+                finally:
+                    self._current_task = None
+        except LifecycleError as exc:
+            if exc.unavailable:
+                self._ready = False
+            return _error(exc.code, exc.message)
+        except (OSError, ValueError):
+            self._ready = False
+            return _error("execution-host-error", "Host operation failed; reopen to reconcile")
+
+    async def _operate_with(self, lease, action, *, opening=False):
         if ((not opening and not self._ready)
                 or (not self.repository._ready and not self._brokers)):
             return _error("execution-host-unavailable", "Open and reconcile the execution host before use")
         try:
-            with execution_lease(self.repository.root, exclusive=True) as lease:
-                try:
-                    if not self.repository._ready:
-                        self._ready = False
-                        for broker in self._brokers.values():
-                            await _settle(broker.ensure_safe_state())
-                        return _error("execution-host-unavailable", "Repository unavailable; reopen before execution")
-                    reconciled = await self._reconcile(lease, boot=opening)
-                    if reconciled.status != "ok":
-                        return reconciled
-                    self._ready = True
-                    return await action(lease)
-                except asyncio.CancelledError:
-                    self._session = None
+            try:
+                if not self.repository._ready:
+                    self._ready = False
+                    for broker in self._brokers.values():
+                        await _settle(broker.ensure_safe_state())
+                    return _error("execution-host-unavailable", "Repository unavailable; reopen before execution")
+                reconciled = await self._reconcile(lease, boot=opening)
+                if reconciled.status != "ok":
+                    return reconciled
+                self._ready = not self._closing
+                return await action(lease)
+            except asyncio.CancelledError:
+                self._session = None
+                if any(not runner.child_stopped for runner in self._runners):
+                    self._ready = False
+                    for broker in self._brokers.values():
+                        await _settle(broker.ensure_safe_state())
+                else:
                     recovered = await _settle(self._reconcile(lease))
                     if recovered.status != "ok":
                         self._ready = False
-                    raise
-                except Exception as exc:
-                    if not isinstance(exc, LifecycleError) or exc.unavailable:
-                        self._ready = False
-                        for broker in self._brokers.values():
-                            await _settle(broker.ensure_safe_state())
-                    raise
-                finally:
-                    self._session = None
+                raise
+            except Exception as exc:
+                if not isinstance(exc, LifecycleError) or exc.unavailable:
+                    self._ready = False
+                    for broker in self._brokers.values():
+                        await _settle(broker.ensure_safe_state())
+                raise
+            finally:
+                self._session = None
         except LifecycleError as exc:
             if exc.unavailable:
                 self._ready = False
@@ -284,6 +334,124 @@ class PackageExecutionHost:
         async def action(lease):
             return self._all(lease)
         return await self._operate(action, opening=True)
+
+    async def acquire(self):
+        """Become the resident runtime owner for the repository root.
+
+        Holds the exclusive execution lock for this host's whole life, including
+        between cycles, then initializes and recovers under that lease. Repeated
+        acquire is observational; a successfully closed host is terminal.
+        """
+        if self._closing or self._closed:
+            return _error("runtime-owner-closed", "Runtime owner is stopping or closed")
+        self._resident = True
+        async with self._op_lock:
+            if self._closing or self._closed:
+                return _error("runtime-owner-closed", "Runtime owner is stopping or closed")
+            stack = ExitStack()
+            keep = False
+            try:
+                if self._owner_lease is not None:
+                    validate_lease(self._owner_lease, self.repository.root)
+                    if not self._ready:
+                        return _error("execution-host-unavailable", "Owned host requires safe close before replacement")
+                    return _ok("runtime-owner-active", "This host already governs the repository",
+                               deployments=self._all(self._owner_lease).deployments)
+                lease = stack.enter_context(runtime_owner(self.repository.root))
+                self._owner_stack, self._owner_lease = stack, lease
+                opened = self.repository._run(self.repository._reconcile, opening=True, _lease=lease)
+                if opened.status != "ok":
+                    return opened
+
+                async def observe(held):
+                    return self._all(held)
+
+                result = await self._operate_with(lease, observe, opening=True)
+                if result.status != "ok":
+                    return result
+                keep = True
+                if self._closing:
+                    self._ready = False
+                    return _error("runtime-owner-closed", "Runtime owner is stopping")
+                return _ok("runtime-owner-acquired", "This host governs the repository until close",
+                           deployments=result.deployments)
+            except LifecycleError as exc:
+                return _error(exc.code, exc.message)
+            except (OSError, ValueError):
+                return _error("storage-error", "Runtime ownership storage is unavailable")
+            finally:
+                if not keep:
+                    stack.close()
+                    if self._owner_stack is stack:
+                        self._owner_stack = self._owner_lease = None
+                        self._ready = False
+
+    async def close(self):
+        """Release runtime ownership without changing any selection or approval.
+
+        Drain the current operation instead of marking graceful shutdown as a
+        cancelled/abusive cycle. Shield one shared cleanup task from callers'
+        cancellation. Failure retains ownership; explicit close retries cleanup.
+        """
+        if not self._resident:
+            return _ok("runtime-owner-absent", "This host holds no runtime ownership")
+        if self._current_task is asyncio.current_task():
+            return _error("runtime-owner-reentrant-close", "Close cannot await its own active operation")
+        self._closing = True
+        self._ready = False
+        if self._close_task is None or (self._close_task.done() and not self._closed):
+            self._close_task = asyncio.create_task(self._close_owner())
+        task = self._close_task
+
+        async def wait():
+            return await asyncio.shield(task)
+
+        return await _settle(wait())
+
+    async def _close_owner(self):
+        async with self._op_lock:
+            lease = self._owner_lease
+            if lease is None:
+                self._closed = True
+                return _ok("runtime-owner-absent", "No runtime ownership remains")
+            try:
+                validate_lease(lease, self.repository.root)
+                for runner in tuple(self._runners):
+                    if not await runner.stop() or not runner.child_stopped:
+                        for broker in self._brokers.values():
+                            await _settle(broker.ensure_safe_state())
+                        return _error("runtime-child-unconfirmed", "Candidate termination is unconfirmed; ownership retained")
+                    self._runners.discard(runner)
+                if not self.repository._ready:
+                    reopened = self.repository._run(self.repository._reconcile, opening=True, _lease=lease)
+                    if reopened.status != "ok":
+                        return reopened
+                for current in self._all(lease).deployments:
+                    if current.pending_session:
+                        recovered = await self._recover_one(lease, current)
+                        if recovered.status != "ok":
+                            return recovered
+                        current = recovered.deployment
+                    if current.active is None:
+                        continue
+                    pending = self._begin(lease, current.package_id, "recovery", reason="runtime-stop-started")
+                    safe = await self._safe(lease, current.active)
+                    if safe == "failed":
+                        return self._unsafe(lease, pending)
+                    finished = self._finish(lease, pending, active=current.active, previous=current.previous,
+                        state=current.state, reason="runtime-stopped", safe_state=safe)
+                    if finished.status != "ok":
+                        return finished
+                self._owner_stack.close()
+                self._owner_stack = self._owner_lease = None
+                self._closed = True
+                return _ok("runtime-owner-released", "Ownership released after safe state; selections preserved")
+            except LifecycleError as exc:
+                return _error(exc.code, exc.message)
+            except Exception:
+                return _error("runtime-owner-close-failed", "Safe close failed; ownership retained for retry")
+            finally:
+                self._ready = False
 
     async def status(self):
         async def action(lease):
@@ -374,7 +542,14 @@ class PackageExecutionHost:
             self.repository._checkpoint("snapshot-captured")
             runner = SubprocessPackageRunner(broker, package_bytes=captured["snapshot"]["backend.py"],
                                              limits=self._process_limits)
-            cycle = await runner.run_cycle(cycle_id=pending.pending_session)
+            self._runners.add(runner)
+            try:
+                cycle = await runner.run_cycle(cycle_id=pending.pending_session)
+            finally:
+                if runner.child_stopped:
+                    self._runners.discard(runner)
+            if not runner.child_stopped:
+                raise LifecycleError("runtime-child-unconfirmed", "Candidate termination is not confirmed", unavailable=True)
             self._session = None
             self.repository._checkpoint("cycle-returned")
 

@@ -598,3 +598,60 @@ Fakes e `os._exit` não demonstram GPIO, corte de energia nem confirmação fís
 Próxima entrega especificada em [C5: proprietário do runtime](c5-runtime-owner-next.md).
 Nenhum controlador residente, IPC, scheduler ou bypass experimental foi adicionado
 por este lote. A #25 permanece aberta.
+
+## C5 — proprietário residente do runtime
+
+`PackageExecutionHost.acquire()` torna o host o governador exclusivo da raiz até
+`close()`, mantendo o mesmo `flock` exclusivo entre ciclos
+(`package_lifecycle/lease.py:runtime_owner`). Operações internas reutilizam o
+lease residente e serializam num lock async do processo; um segundo proprietário
+é recusado com `lifecycle-busy` sem qualquer atuação, em qualquer processo.
+Chamadas externas mutantes (inclusive a CLI e o export) recebem ocupação
+enquanto o proprietário vive; o catálogo continua observando sem efeitos.
+
+`acquire()` abre também um repositório novo sob o lease já adquirido, sem janela de
+reconciliação desprotegida. Aquisição repetida é observacional. O caminho pontual
+`open()` continua disponível quando não há proprietário, com erros estruturados e
+recusa de sobreposição, preservando o comportamento C4.
+
+`close()` recusa novos trabalhos e espera a operação em voo terminar normalmente;
+não cancela um ciclo saudável nem o classifica como abuso. Uma tarefa compartilhada
+de cleanup é protegida inclusive contra cancelamentos repetidos dos chamadores.
+Cada seleção ativa recebe intenção durável `runtime-stop-started` (ação de
+recuperação existente), tentativa de safe state e resultado `runtime-stopped`,
+preservando versão ativa/anterior e aprovação. Isso não exige novo schema.
+
+Falha de safety, persistência ou confirmação de término do filho retorna erro e
+mantém a propriedade. Uma chamada explícita posterior a `close()` tenta recuperar;
+depois de sucesso, close repetido não atua novamente e o objeto é terminal. Aquisição
+malsucedida pode ser repetida; encerrar explicitamente o objeto termina seu uso mesmo
+que ele ainda não tenha adquirido a raiz. Não há fallback silencioso para modo pontual.
+
+O lease é imutável e precisa ter sido emitido para um descriptor vigente, na mesma
+raiz e processo; construir/copiar um objeto não concede ownership. O descriptor é
+não herdável e o spawn usa `close_fds=True`. O runner acompanha spawn pendente,
+espera o cleanup após cancelamentos repetidos e expõe `child_stopped`/`stop()`.
+Timeout ao reap do filho não é confirmação: o resultado é
+`package-termination-unconfirmed` e outro ciclo no mesmo runner é recusado. O host
+mantém intenção pendente/propriedade até resolver, em vez de restaurar outra versão
+enquanto a terminação é incerta. Após queda, o sucessor só executa depois de recuperar.
+
+Verificação:
+
+```bash
+python -m pytest tests/test_package_runtime_owner.py tests/test_package_owner_state.py tests/test_package_runner_cleanup.py -q -ra
+```
+
+Testes multiprocessos Linux cobrem recusa entre ciclos, ocupação externa/CLI,
+independência de raízes, falha de aquisição sem lock abandonado, não herança do
+descriptor, serialização de ciclos, close idempotente e sucessão após queda.
+Esta unidade não implementa scheduler, IPC, rede, UI ou renovação de budgets.
+
+### Revisão do primeiro rascunho
+
+O rascunho não estava validado por seus 12 skips locais: `acquire()` aguardava uma
+função síncrona e não inicializava o banco, erros de lock escapavam, trabalho
+enfileirado podia executar depois de close, e close ignorava falhas sem aplicar
+safety ao deployment ocioso. Esses caminhos foram corrigidos com testes portáveis
+de máquina de estados, cleanup do runner e integração Linux. A CI do novo SHA deve
+ser conferida no workflow e artefato JUnit, não inferida da fundação `143a76d`.

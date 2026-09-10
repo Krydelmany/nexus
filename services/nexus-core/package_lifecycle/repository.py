@@ -16,7 +16,7 @@ from .authorization import DEFAULT_HOST_PROFILE, HostAssessment, HostApproval, e
 from .database import SCHEMA_VERSION, ensure_schema
 from .filesystem import capture, check_platform, prepare_root, preserve_orphans, publish, validate_database_paths
 from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord, PackageState
-from .lease import execution_lease
+from .lease import execution_lease, validate_lease
 from .deployments import find_deployment, validate_deployments
 from .journal import append_package_event, operation_context, validate_journal
 
@@ -96,11 +96,14 @@ class PackageRepository:
         try:
             if opening:
                 check_platform()
-                prepare_root(self.root)
+                if _lease is None:
+                    prepare_root(self.root)
             if _lease is None:
                 locks.enter_context(execution_lease(self.root))
-            elif not (_lease.active and _lease.exclusive and _lease.root == self.root):
-                raise LifecycleError("execution-lease-invalid", "Invalid host execution lease", unavailable=True)
+            else:
+                validate_lease(_lease, self.root)
+                if opening:
+                    prepare_root(self.root)
             if opening:
                 self._ready = False
             connection = self._connect(initialize=opening, migrate=migrate)
