@@ -11,7 +11,7 @@ from capability_broker import ProviderRegistry
 from package_lifecycle.execution import PackageExecutionHost
 from package_lifecycle import execution as execution_module
 from package_lifecycle.models import LifecycleError
-from package_lifecycle.repository import _ok
+from package_lifecycle.repository import _ok, _error
 
 
 @pytest.fixture
@@ -160,3 +160,21 @@ def test_close_during_startup_prevents_admission(owner):
         assert (await opening).code == "runtime-owner-closed"
         assert (await stopping).status == "ok" and not issued[-1].active
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_unavailable_storage_still_attempts_cached_safety(owner):
+    host, issued = owner
+
+    async def scenario():
+        assert (await host.acquire()).status == "ok"
+        initialize = host.repository._run
+        safety = AsyncMock(return_value="confirmed")
+        host._brokers["known-grant"] = SimpleNamespace(ensure_safe_state=safety)
+        host.repository._ready = False
+        host.repository._run = lambda *args, **kwargs: _error("storage-error", "injected storage failure")
+        failed = await host.close()
+        assert failed.code == "storage-error" and issued[-1].active
+        assert safety.await_count == 1 and not host._ready
+        host.repository._run = initialize
+        assert (await host.close()).status == "ok"
+    asyncio.run(scenario())

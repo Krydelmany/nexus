@@ -45,7 +45,12 @@ def validate_lease(lease, root, *, exclusive=True):
 
 @contextmanager
 def execution_lease(root, *, exclusive=False):
-    check_platform()
+    # Publication capabilities (e.g. rename) are checked when opening the
+    # repository, not on every lease. Faults there remain storage failures.
+    if (os.name != "posix" or not all(hasattr(os, name) for name in
+            ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK"))
+            or not {os.open, os.stat} <= os.supports_dir_fd):
+        raise LifecycleError("unsupported-platform", "Secure execution lock primitives unavailable", unavailable=True)
     import fcntl
 
     root = Path(root).absolute()

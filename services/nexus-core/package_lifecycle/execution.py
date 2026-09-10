@@ -425,7 +425,9 @@ class PackageExecutionHost:
                 if not self.repository._ready:
                     reopened = self.repository._run(self.repository._reconcile, opening=True, _lease=lease)
                     if reopened.status != "ok":
-                        return reopened
+                        fallback = await self._safe_cached_brokers(lease)
+                        return _error(reopened.code, reopened.message + ("" if fallback else "; cached safety unconfirmed"),
+                                      safe_state="failed")
                 for current in self._all(lease).deployments:
                     if current.pending_session:
                         recovered = await self._recover_one(lease, current)
@@ -447,11 +449,32 @@ class PackageExecutionHost:
                 self._closed = True
                 return _ok("runtime-owner-released", "Ownership released after safe state; selections preserved")
             except LifecycleError as exc:
-                return _error(exc.code, exc.message)
+                fallback = await self._safe_cached_brokers(lease)
+                return _error(exc.code, exc.message + ("" if fallback else "; cached safety unconfirmed"), safe_state="failed")
             except Exception:
-                return _error("runtime-owner-close-failed", "Safe close failed; ownership retained for retry")
+                fallback = await self._safe_cached_brokers(lease)
+                return _error("runtime-owner-close-failed", "Safe close failed; ownership retained for retry"
+                              + ("" if fallback else "; cached safety unconfirmed"), safe_state="failed")
             finally:
                 self._ready = False
+
+    async def _safe_cached_brokers(self, lease):
+        """Storage failure cannot prevent a best-effort stop of known adapters.
+
+        This does not confirm safety for uncached deployments or release the
+        owner. The original close error remains visible even when all ACKs pass.
+        """
+        try:
+            validate_lease(lease, self.repository.root)
+        except LifecycleError:
+            return False
+        confirmed = True
+        for broker in self._brokers.values():
+            try:
+                confirmed = (await _settle(broker.ensure_safe_state()) != "failed") and confirmed
+            except Exception:
+                confirmed = False
+        return confirmed
 
     async def status(self):
         async def action(lease):

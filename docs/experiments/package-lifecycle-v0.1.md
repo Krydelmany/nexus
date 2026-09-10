@@ -623,7 +623,9 @@ preservando versão ativa/anterior e aprovação. Isso não exige novo schema.
 
 Falha de safety, persistência ou confirmação de término do filho retorna erro e
 mantém a propriedade. Uma chamada explícita posterior a `close()` tenta recuperar;
-depois de sucesso, close repetido não atua novamente e o objeto é terminal. Aquisição
+se o armazenamento falhar, os brokers já conhecidos ainda recebem tentativa de
+safe state, sem transformar esses ACKs em sucesso global de close.
+Depois de sucesso, close repetido não atua novamente e o objeto é terminal. Aquisição
 malsucedida pode ser repetida; encerrar explicitamente o objeto termina seu uso mesmo
 que ele ainda não tenha adquirido a raiz. Não há fallback silencioso para modo pontual.
 

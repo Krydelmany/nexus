@@ -225,17 +225,20 @@ def test_failed_safe_close_retains_owner_until_explicit_retry(setup):
     asyncio.run(scenario())
 
 
-def test_close_commit_failure_never_reports_release(setup):
-    repository, host, *_ = setup
+@pytest.mark.parametrize("fault_point", ["before-recovery-start-commit", "before-recovery-commit"])
+def test_close_commit_failure_never_reports_release(setup, fault_point):
+    repository, host, _, led, _ = setup
 
     async def scenario():
         assert (await host.acquire()).status == "ok"
         await activate_pair(host)
+        commands = len(led.commands)
         def fail(point):
-            if point == "before-recovery-commit":
+            if point == fault_point:
                 raise OSError("injected stop commit failure")
         repository._checkpoint = fail
         assert (await host.close()).status == "error"
+        assert len(led.commands) > commands and led.commands[-1] is False
         other, *_ = runtime(repository)
         assert (await other.acquire()).code == "lifecycle-busy"
         repository._checkpoint = lambda _: None
