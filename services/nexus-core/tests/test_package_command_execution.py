@@ -45,6 +45,8 @@ def test_activate_deactivate_and_rollback_are_durable_and_idempotent(owned):
     repository, host, _, led, _ = owned
     activate_v1 = command(repository, "activate", 0, version=V1)
     activate_v2 = command(repository, "activate", 2, version=V2)
+    rollback = command(repository, "rollback", 4, version=V1)
+    deactivate = command(repository, "deactivate", 6)
 
     async def scenario():
         assert (await host.acquire()).status == "ok"
@@ -60,12 +62,10 @@ def test_activate_deactivate_and_rollback_are_durable_and_idempotent(owned):
         second = await host.execute_command(activate_v2, caller_uid=1000)
         assert second.status == "ok" and second.code == "deployment-activated"
         assert second.receipt.result.deployment.active.package_version == V2
-        rollback = command(repository, "rollback", 4, version=V1)
         rolled = await host.execute_command(rollback, caller_uid=1000)
         assert rolled.status == "ok" and rolled.code == "deployment-rolled-back"
         assert rolled.receipt.result.deployment.active.package_version == V1
 
-        deactivate = command(repository, "deactivate", 6)
         disabled = await host.execute_command(deactivate, caller_uid=1000)
         assert disabled.status == "ok" and disabled.code == "deployment-disabled"
         assert disabled.receipt.result.deployment.state == "disabled"
