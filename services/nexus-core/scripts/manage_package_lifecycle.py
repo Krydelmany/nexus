@@ -135,6 +135,7 @@ async def _serve(repository, args):
         except (NotImplementedError, RuntimeError):
             pass
     await control.wait_closed()
+    await control.close_endpoint()
     return 0
 
 

@@ -216,6 +216,12 @@ class ResidentControl:
     async def wait_closed(self):
         await self._stopped.wait()
 
+    async def close_endpoint(self):
+        """Stop accepting connections after the shutdown response has been sent."""
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+
     async def shutdown(self):
         if self._shutdown_task is None or (self._shutdown_task.done() and self._close_error is not None):
             self._shutdown_task = asyncio.create_task(self._close_host())
@@ -228,8 +234,6 @@ class ResidentControl:
             return result
         self._close_error = None
         self._stopped.set()
-        self._server.close()
-        await self._server.wait_closed()
         return result
 
     async def _handle(self, reader, writer):

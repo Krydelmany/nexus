@@ -72,6 +72,7 @@ def test_status_and_shutdown_use_one_private_endpoint(tmp_path):
         })
         assert stopped["status"] == "ok" and stopped["state"] == "stopped" and host.closes == 1
         await control.wait_closed()
+        await control.close_endpoint()
 
     asyncio.run(scenario())
 
@@ -99,6 +100,7 @@ def test_control_does_not_accept_an_oversized_frame(tmp_path):
         writer.close()
         await writer.wait_closed()
         await control.shutdown()
+        await control.close_endpoint()
 
     asyncio.run(scenario())
 
