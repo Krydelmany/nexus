@@ -3,7 +3,7 @@
 from .journal import create_metadata
 from .models import LifecycleError
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 LEGACY_COLUMNS = {
     "packages": ("package_id", "package_version", "manifest", "state", "revision", "created_at", "updated_at", "last_reason"),
     "events": ("package_id", "package_version", "revision", "state", "reason", "occurred_at"),
@@ -18,11 +18,15 @@ C4_COLUMNS = {**C3_COLUMNS,
     "deployment_events": ("package_id", "revision", "payload", "sha256"),
     "execution_grants": ("approval_id", "violation_count"),
 }
-TABLE_COLUMNS = {**C4_COLUMNS,
+JOURNAL_COLUMNS = {**C4_COLUMNS,
     "journal_metadata": ("singleton", "repository_id", "coverage_started_at", "legacy_schema_version",
                          "package_revisions", "deployment_revisions", "sha256"),
     "lifecycle_journal": ("sequence", "event_id", "operation_id", "causation_id", "event_type", "payload", "sha256"),
     "lifecycle_exports": ("destination_id", "last_sequence", "last_event_id", "updated_at"),
+}
+TABLE_COLUMNS = {**JOURNAL_COLUMNS,
+    "lifecycle_commands": ("caller_uid", "request_id", "request_sha256", "operation_id", "state",
+                           "payload", "sha256", "created_at", "updated_at"),
 }
 STATES = "'draft','tested','approved','quarantined','retired'"
 
@@ -87,6 +91,15 @@ def _create_journal_tables(connection, *, legacy_schema_version):
     create_metadata(connection, legacy_schema_version=legacy_schema_version)
 
 
+def _create_command_table(connection):
+    connection.execute("""CREATE TABLE lifecycle_commands (
+        caller_uid INTEGER NOT NULL CHECK(caller_uid >= 0 AND caller_uid <= 4294967295),
+        request_id TEXT NOT NULL, request_sha256 TEXT NOT NULL, operation_id TEXT UNIQUE NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('accepted','running','completed','interrupted')),
+        payload TEXT NOT NULL, sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(caller_uid,request_id))""")
+
+
 def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if new:
@@ -94,6 +107,7 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
         _create_host_tables(connection)
         _create_execution_tables(connection)
         _create_journal_tables(connection, legacy_schema_version=None)
+        _create_command_table(connection)
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     elif version == 1:
         validate_structure(connection, LEGACY_COLUMNS)
@@ -112,6 +126,7 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
         _create_host_tables(connection)
         _create_execution_tables(connection)
         _create_journal_tables(connection, legacy_schema_version=1)
+        _create_command_table(connection)
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         checkpoint("migration-ready")
     elif version == 2:
@@ -120,6 +135,7 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
             raise LifecycleError("database-migration-required", "Explicit C3 to C4 migration required", unavailable=True)
         _create_execution_tables(connection)
         _create_journal_tables(connection, legacy_schema_version=2)
+        _create_command_table(connection)
         checkpoint("migration-copied")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         checkpoint("migration-ready")
@@ -128,6 +144,15 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
         if not migrate:
             raise LifecycleError("database-migration-required", "Explicit C4 to C5 migration required", unavailable=True)
         _create_journal_tables(connection, legacy_schema_version=3)
+        _create_command_table(connection)
+        checkpoint("migration-copied")
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        checkpoint("migration-ready")
+    elif version == 4:
+        validate_structure(connection, JOURNAL_COLUMNS)
+        if not migrate:
+            raise LifecycleError("database-migration-required", "Explicit command storage migration required", unavailable=True)
+        _create_command_table(connection)
         checkpoint("migration-copied")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         checkpoint("migration-ready")

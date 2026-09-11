@@ -19,6 +19,7 @@ from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord
 from .lease import execution_lease, validate_lease
 from .deployments import find_deployment, validate_deployments
 from .journal import append_package_event, operation_context, validate_journal
+from .commands import validate_commands
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "generated_plugins"
@@ -297,6 +298,7 @@ class PackageRepository:
         self._validate_history(connection)
         validate_deployments(connection, self)
         validate_journal(connection)
+        validate_commands(connection)
         # Even historical host records must remain parseable and match their stored digests.
         for table in ("assessments", "approvals"):
             for row in connection.execute(f"SELECT id FROM {table}").fetchall():

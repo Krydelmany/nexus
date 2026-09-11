@@ -96,6 +96,10 @@ e CI do SHA novo; preservar os motivos dos skips.
 
 ## Continuação após ownership
 
+Revisão da A1, evidências e plano detalhado de pedidos persistidos:
+[C5 — administração local](c5-local-admin-next.md). A CI de `10aa265` precede
+as correções desse review; elas precisam de nova validação Linux.
+
 1. **Comandos online locais:** A1 disponibiliza somente `serve --fake-providers`,
    `runtime-status` e `shutdown` num socket Unix privado. O protocolo é limitado a
    um objeto JSON por conexão, versão 1, 4 KiB e identidade do SO via `SO_PEERCRED`.

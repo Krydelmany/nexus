@@ -450,6 +450,10 @@ transições anteriores à migração não sejam exigidas do journal. A leitura 
 digest, identidade, sequência e envelope de cada evento (`validate_journal`), e a
 abertura recusa bases com transição autoritativa ausente do journal.
 
+O schema 5 adiciona `lifecycle_commands` de forma aditiva e com migração explícita.
+Ele persiste identidades e recibos de pedidos administrativos, mas A2.1 ainda não
+executa esses pedidos; efeitos e resultados terminais pertencem a A2.2.
+
 Os eventos usam `LifecycleEventData` (`telemetry_schema.py`) com 14 tipos ativos, de
 `package_staged` a `package_safe_state_failed`, preservando o envelope
 `TelemetryEnvelope` e a validação idempotente de payload. Ciclos persistem
