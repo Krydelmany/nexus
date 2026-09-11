@@ -3,7 +3,9 @@
 
 import argparse
 import asyncio
+import json
 from pathlib import Path
+import signal
 import sys
 import time
 
@@ -12,6 +14,8 @@ sys.path.insert(0, str(CORE_ROOT))
 
 from package_lifecycle import PackageRepository, PackageLifecycleGate, PackageExecutionHost
 from package_lifecycle import export_lifecycle_journal
+from package_lifecycle.control import ResidentControl, request_control
+from package_lifecycle.models import LifecycleError
 from capability_broker import FakeDht22Adapter, FakeLedAdapter, ProviderRegistry
 from metrics import start_writer, stop_writer, telemetry_health
 from package_lifecycle.repository import DEFAULT_ROOT
@@ -24,6 +28,11 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     commands.add_parser("catalog")
+    serve_command = commands.add_parser("serve")
+    serve_command.add_argument("--fake-providers", action="store_true",
+                               help="Run only with explicit host-owned fake providers")
+    commands.add_parser("runtime-status")
+    commands.add_parser("shutdown")
     commands.add_parser("reconcile")
     commands.add_parser("migrate")
     export_command = commands.add_parser("export")
@@ -47,6 +56,10 @@ def main() -> int:
             command.add_argument("--review-sha256", required=True)
     args = parser.parse_args()
     repository = PackageRepository(args.root)
+    if args.command == "serve":
+        return asyncio.run(_serve(repository, args))
+    if args.command in {"runtime-status", "shutdown"}:
+        return asyncio.run(_control(args))
     if args.command == "catalog":
         result = read_catalog(repository)
         print(result.model_dump_json(indent=2))
@@ -72,6 +85,69 @@ def main() -> int:
             result = getattr(repository, args.command)(args.package_id, args.version)
     print(result.model_dump_json(indent=2))
     return 0 if result.status == "ok" else 1
+
+
+async def _serve(repository, args):
+    if not args.fake_providers:
+        result = {"status": "error", "code": "fake-providers-required",
+                  "message": "Resident control currently requires explicit fake providers"}
+        print(json.dumps(result, sort_keys=True))
+        return 1
+    registry = ProviderRegistry()
+    registry.register(FakeDht22Adapter(()))
+    registry.register(FakeLedAdapter())
+    host = PackageExecutionHost(repository, registry)
+    acquired = await host.acquire()
+    if acquired.status != "ok":
+        print(acquired.model_dump_json())
+        return 1
+    control = ResidentControl(host)
+    try:
+        await control.start()
+    except LifecycleError as exc:
+        closed = await host.close()
+        result = {"status": "error", "code": exc.code, "message": exc.message}
+        if closed.status != "ok":
+            result["close_error_code"] = closed.code
+        print(json.dumps(result, sort_keys=True))
+        if closed.status != "ok":
+            # A failed close retains ownership deliberately; do not let process exit
+            # release the descriptor before a later explicit signal retries safety.
+            safely_closed = asyncio.Event()
+
+            async def retry_close():
+                if (await host.close()).status == "ok":
+                    safely_closed.set()
+
+            loop = asyncio.get_running_loop()
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    loop.add_signal_handler(signum, lambda: asyncio.create_task(retry_close()))
+                except (NotImplementedError, RuntimeError):
+                    pass
+            await safely_closed.wait()
+        return 1
+    print(json.dumps(control.status(), sort_keys=True), flush=True)
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, lambda: asyncio.create_task(control.shutdown()))
+        except (NotImplementedError, RuntimeError):
+            pass
+    await control.wait_closed()
+    return 0
+
+
+async def _control(args):
+    try:
+        status = await request_control(args.root, {"version": 1, "command": "status"})
+        result = status if args.command == "runtime-status" else await request_control(args.root, {
+            "version": 1, "command": "shutdown", "instance_id": status.get("instance_id"),
+        })
+    except LifecycleError as exc:
+        result = {"status": "error", "code": exc.code, "message": exc.message}
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result.get("status") == "ok" else 1
 
 
 async def _assess(gate, package_id, version):

@@ -57,6 +57,7 @@ jobs:
           tests/test_package_execution.py
           tests/test_package_execution_migration.py
           tests/test_package_runtime_owner.py
+          tests/test_package_control.py
           tests/test_package_owner_state.py
           tests/test_package_runner_cleanup.py
           tests/test_package_catalog.py

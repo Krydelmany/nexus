@@ -96,10 +96,16 @@ e CI do SHA novo; preservar os motivos dos skips.
 
 ## Continuação após ownership
 
-1. **Comandos online locais:** socket Unix privado, identidade do SO, comandos
-   permitidos tipados, IDs estáveis, digest do pedido, revisões esperadas e resultado
-   durável. Timeout do terminal não cancela nem justifica executar de novo. Aprovação
-   é humana e exata; `reviewer` informado pelo cliente não autentica ninguém.
+1. **Comandos online locais:** A1 disponibiliza somente `serve --fake-providers`,
+   `runtime-status` e `shutdown` num socket Unix privado. O protocolo é limitado a
+   um objeto JSON por conexão, versão 1, 4 KiB e identidade do SO via `SO_PEERCRED`.
+   `shutdown` inclui o ID efêmero da instância para não parar um sucessor. O caminho
+   do socket permanece após shutdown limpo e só um novo proprietário pode remover um
+   socket validado cujo servidor recusa conexões. A1 não altera pacotes nem cria
+   fallback offline. A2 adicionará comandos permitidos tipados, IDs estáveis, digest
+   do pedido, revisões esperadas e resultado durável. Timeout do terminal não cancela
+   nem justifica executar de novo. Aprovação é humana e exata; `reviewer` informado
+   pelo cliente não autentica ninguém.
 2. **Scheduler e budgets:** deadlines monotônicos sem burst/overlap. Definir explicitamente
    o alcance de `max_total_requests` antes de persistir/renovar contadores; não assumir
    consumo zero após reinício nem reutilizar leitura antiga para autorizar atuação.
