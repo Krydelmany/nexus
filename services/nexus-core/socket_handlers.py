@@ -9,6 +9,11 @@ from html_widget_state import validate_html_widget_state
 
 
 def register_socket_handlers(sio, ctx):
+  device_sids: set[str] = set()
+
+  async def emit_device_presence(to: str | None = None):
+    await sio.emit('device_presence', {'connected': bool(device_sids)}, to=to)
+
   @sio.event
   async def connect(sid, environ, auth=None):
     # Quando a auth está ativa, o cliente deve enviar io(url, { auth: { token } }).
@@ -26,6 +31,9 @@ def register_socket_handlers(sio, ctx):
         session['role'] = client_type
 
       ctx.logger.info(f'Client registered as [{client_type}]. SID: {sid}')
+      if client_type == 'device':
+        device_sids.add(sid)
+        await emit_device_presence()
       await sio.emit('hello', {'msg': f'Bem vindo ao Nexus, {client_type}!'}, to=sid)
 
       # Envia o layout atual para o cliente recém-conectado
@@ -40,6 +48,7 @@ def register_socket_handlers(sio, ctx):
           'state': ctx.user_profile_state,
           'active_profile': get_active_profile(ctx.user_profile_state),
         }, to=sid)
+      await emit_device_presence(to=sid)
       return {'status': 'ok'}
     else:
       ctx.logger.warning(f'Invalid registration type from {sid}: {client_type}')
@@ -204,3 +213,6 @@ def register_socket_handlers(sio, ctx):
     async with sio.session(sid) as session:
       role = session.get('role', 'unknown')
       ctx.logger.info(f'Client disconnected [{role}]. SID: {sid}')
+    if sid in device_sids:
+      device_sids.discard(sid)
+      await emit_device_presence()

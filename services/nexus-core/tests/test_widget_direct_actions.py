@@ -46,9 +46,9 @@ def test_resize_widget_uses_canonical_layout_operation(monkeypatch):
         applied.append((layout, summary, operation))
         ctx.current_layout = layout
 
-    monkeypatch.setattr(api_routes, '_apply_layout', fake_apply)
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', fake_apply)
     app = FastAPI()
-    ctx = SimpleNamespace(current_layout=_layout())
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
     api_routes.register_api_routes(app, object(), ctx)
 
     result = asyncio.run(_endpoint(app, '/api/widget/resize')(
@@ -65,9 +65,9 @@ def test_resize_widget_rejects_invalid_size_without_applying(monkeypatch):
     async def should_not_apply(*args, **kwargs):
         raise AssertionError('layout must not be applied')
 
-    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
     app = FastAPI()
-    ctx = SimpleNamespace(current_layout=_layout())
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
     api_routes.register_api_routes(app, object(), ctx)
 
     result = asyncio.run(_endpoint(app, '/api/widget/resize')(
@@ -81,9 +81,9 @@ def test_resize_widget_rejects_unknown_widget(monkeypatch):
     async def should_not_apply(*args, **kwargs):
         raise AssertionError('layout must not be applied')
 
-    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
     app = FastAPI()
-    ctx = SimpleNamespace(current_layout=_layout())
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
     api_routes.register_api_routes(app, object(), ctx)
 
     result = asyncio.run(_endpoint(app, '/api/widget/resize')(
@@ -98,7 +98,7 @@ def test_apply_saved_skin_rejects_cross_type_skin_before_applying(monkeypatch):
     async def should_not_apply(*args, **kwargs):
         raise AssertionError('layout must not be applied')
 
-    monkeypatch.setattr(api_routes, '_apply_layout', should_not_apply)
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
     monkeypatch.setattr(skins_store, 'get_skin', lambda skin_id: {
         'id': skin_id,
         'name': 'Player neon',
@@ -118,7 +118,7 @@ def test_apply_saved_skin_rejects_cross_type_skin_before_applying(monkeypatch):
             'gridColumn': 0,
             'gridRow': 0,
         }],
-    })
+    }, layout_lock=asyncio.Lock())
     api_routes.register_api_routes(app, object(), ctx)
 
     result = asyncio.run(_endpoint(app, '/api/skins/{skin_id}/apply')(

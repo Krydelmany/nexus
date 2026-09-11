@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Widget, WidgetSize } from 'shared-types'
+import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
 import type { QuickActionResult } from '../../types/desktop'
 import {
   getSkinSavePresentation,
@@ -41,6 +41,7 @@ export interface WidgetInspectorViewProps {
   onSkinNameChange: (name: string) => void
   onResize: (size: WidgetSize) => void
   onOpenSkins: () => void
+  onEditConfig?: (widget: HtmlWidget) => void
   onRestore: () => void
   onSave: () => void
   onRemove: () => void
@@ -83,6 +84,7 @@ export function WidgetInspectorView({
   onSkinNameChange,
   onResize,
   onOpenSkins,
+  onEditConfig,
   onRestore,
   onSave,
   onRemove,
@@ -95,13 +97,15 @@ export function WidgetInspectorView({
   const canNameSkin = Boolean(activeSkinHtml)
     && skinStatus.phase !== 'loading'
     && !skinStatus.saved
+  const configurableHtml = widget.type === 'html'
+    && Array.isArray(widget._config_schema)
+    && widget._config_schema.length > 0
 
   return (
     <div className="widget-inspector" data-widget-id={widget.id}>
       <header className="widget-inspector__header">
-        <span>Widget selecionado</span>
         <strong>{widget.label ?? widget.type}</strong>
-        <code>{widget.type}</code>
+        <span>{widget.type.replaceAll('_', ' ')}</span>
       </header>
 
       <section className="widget-inspector__section" aria-labelledby={`widget-size-${widget.id}`}>
@@ -124,10 +128,19 @@ export function WidgetInspectorView({
         </div>
       </section>
 
-      <section className="widget-inspector__section" aria-labelledby={`widget-appearance-${widget.id}`}>
-        <h2 id={`widget-appearance-${widget.id}`}>Aparência</h2>
-        {!skinnable ? (
-          <p className="widget-inspector__appearance">Aparência nativa</p>
+      {configurableHtml && onEditConfig && (
+        <section className="widget-inspector__section" aria-labelledby={`widget-content-${widget.id}`}>
+          <h2 id={`widget-content-${widget.id}`}>Conteúdo</h2>
+          <div className="widget-inspector__actions">
+            <button type="button" onClick={() => onEditConfig(widget)}>Configurar conteúdo</button>
+          </div>
+        </section>
+      )}
+
+        <section className="widget-inspector__section" aria-labelledby={`widget-appearance-${widget.id}`}>
+          <h2 id={`widget-appearance-${widget.id}`}>Aparência</h2>
+          {!skinnable ? (
+            <p className="widget-inspector__appearance">Aparência nativa</p>
         ) : (
           <>
             <p className="widget-inspector__appearance">
@@ -192,6 +205,8 @@ export interface WidgetInspectorProps {
   widget: Widget
   onResize: (widgetId: string, size: WidgetSize) => Promise<QuickActionResult>
   onRemove: (widgetId: string, label?: string) => Promise<QuickActionResult>
+  onEditConfig?: (widget: HtmlWidget) => void
+  clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   onOpenSkins: () => void
   onSkinLibraryChanged: () => void
   onMutationConfirmed: (widgetId: string) => void
@@ -203,6 +218,8 @@ export function WidgetInspector({
   widget,
   onResize,
   onRemove,
+  onEditConfig,
+  clearSkin,
   onOpenSkins,
   onSkinLibraryChanged,
   onMutationConfirmed,
@@ -299,7 +316,13 @@ export function WidgetInspector({
     const isCurrent = instanceGuardRef.current?.capture() ?? (() => false)
     await runRestoreMutation({
       widgetId: widget.id,
-      request: () => requestClearSkin(widget.id),
+      request: async () => {
+        if (!clearSkin) return requestClearSkin(widget.id)
+        const result = await clearSkin(widget.id)
+        if (result.status !== 'success') {
+          throw new Error(result.message ?? 'Não foi possível restaurar a aparência nativa.')
+        }
+      },
       successMessage: 'Aparência nativa restaurada.',
       fallbackMessage: 'Não foi possível restaurar a aparência nativa.',
       isCurrent,
@@ -364,6 +387,7 @@ export function WidgetInspector({
       onSkinNameChange={setSkinName}
       onResize={size => { void handleResize(size) }}
       onOpenSkins={onOpenSkins}
+      onEditConfig={onEditConfig}
       onRestore={() => { void handleRestore() }}
       onSave={() => { void handleSave() }}
       onRemove={() => { void handleRemove() }}

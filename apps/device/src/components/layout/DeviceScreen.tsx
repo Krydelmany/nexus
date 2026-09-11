@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeviceLayout, ActionPayload, HtmlWidget, HtmlWidgetState, Widget } from 'shared-types'
-import { GRID_GEOMETRY } from 'shared-types'
+import { GRID_GEOMETRY, NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
 import type { ActionFeedback } from '../../hooks/useDeviceController'
 
@@ -40,81 +40,20 @@ function SkeletonCard({ columns }: { columns: number }) {
 }
 
 function NexusLogo() {
-  const NODES = [0, 60, 120, 180, 240, 300]
-  const c = 'var(--text-disabled)'
-  const R = 9
-
   return (
-    <div className="relative flex items-center justify-center" style={{ width: 72, height: 72 }}>
-      {/* Background radial glow */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: -20,
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, var(--accent) 0%, transparent 70%)',
-          animation: 'logoGlow 4s ease-in-out infinite',
-        }}
-      />
-
-      {/* Orbit ring */}
-      <svg width="72" height="72" viewBox="0 0 72 72" style={{ position: 'absolute' }}>
-        <circle
-          cx="36" cy="36" r="30"
-          fill="none"
-          stroke="var(--text-disabled)"
-          strokeWidth="0.5"
-          strokeDasharray="4 8"
-          opacity="0.25"
-          style={{
-            transformOrigin: '36px 36px',
-            animation: 'logoOrbit 30s linear infinite',
-          }}
-        />
-      </svg>
-
-      {/* Main logo */}
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" style={{ overflow: 'visible', position: 'relative' }}>
-        {/* Connecting lines */}
-        {NODES.map((deg, i) => {
-          const a = (deg * Math.PI) / 180
-          const x = 12 + R * Math.cos(a)
-          const y = 12 + R * Math.sin(a)
-          return (
-            <line
-              key={`l${i}`}
-              x1="12" y1="12" x2={x} y2={y}
-              stroke={c}
-              strokeWidth="0.6"
-              style={{ animation: `logoLineIdle 3.5s ease-in-out ${i * 0.5}s infinite` }}
-            />
-          )
-        })}
-
-        {/* Peripheral nodes */}
-        {NODES.map((deg, i) => {
-          const a = (deg * Math.PI) / 180
-          const x = 12 + R * Math.cos(a)
-          const y = 12 + R * Math.sin(a)
-          const r = i % 2 === 0 ? 1.5 : 1.1
-          return (
-            <circle
-              key={`n${i}`}
-              cx={x} cy={y} r={r}
-              fill={c}
-              style={{ animation: `logoNodeIdle 3.5s ease-in-out ${i * 0.5}s infinite` }}
-            />
-          )
-        })}
-
-        {/* Center node */}
-        <circle
-          cx="12" cy="12" r="2.5"
-          fill={c}
-          style={{ animation: 'logoCenterIdle 3.5s ease-in-out infinite' }}
-        />
-      </svg>
-    </div>
+    <svg
+      width="72"
+      height="72"
+      viewBox={NEXUS_LOGO_VIEWBOX}
+      fill="currentColor"
+      role="img"
+      aria-label="Nexus"
+      focusable="false"
+      style={{ display: 'block', color: 'var(--text-primary)', flexShrink: 0 }}
+    >
+      {NEXUS_LOGO_RIBBONS.map((path, index) => <path key={index} d={path} />)}
+      <rect {...NEXUS_LOGO_CORE} />
+    </svg>
   )
 }
 
@@ -181,7 +120,7 @@ export function DeviceScreen({
                 <p
                   className="text-[10px] font-medium tracking-wider uppercase"
                   style={{
-                    color: 'var(--text-disabled)',
+                    color: 'var(--text-secondary)',
                     fontFamily: 'var(--font-mono)',
                     letterSpacing: '0.14em',
                   }}
@@ -191,7 +130,7 @@ export function DeviceScreen({
                 <p
                   className="text-[12px]"
                   style={{
-                    color: 'var(--text-disabled)',
+                    color: 'var(--text-secondary)',
                     fontFamily: 'var(--font-sans)',
                   }}
                 >
@@ -363,23 +302,21 @@ export function DeviceScreen({
         }}
       >
         <div className="flex items-center gap-2">
-          {/* Connection dot with breathe instead of raw color */}
+          {/* Connection dot stays steady; color alone conveys the connection state. */}
           <span
-            className={connected ? 'indicator-breathe' : ''}
             style={{
               display: 'inline-block',
               width: 6,
               height: 6,
               borderRadius: '50%',
               background: connected ? 'var(--success)' : 'var(--text-disabled)',
-              boxShadow: connected ? '0 0 6px var(--success)' : 'none',
               flexShrink: 0,
             }}
           />
           <span
             className="text-[10px] font-medium"
             style={{
-              color: connected ? 'var(--text-tertiary)' : 'var(--text-disabled)',
+              color: 'var(--text-secondary)',
               fontFamily: 'var(--font-mono)',
               letterSpacing: '0.06em',
             }}
@@ -392,7 +329,7 @@ export function DeviceScreen({
           <span
             className="text-[10px]"
             style={{
-              color: 'var(--text-disabled)',
+              color: 'var(--text-secondary)',
               fontFamily: 'var(--font-mono)',
               letterSpacing: '0.04em',
             }}

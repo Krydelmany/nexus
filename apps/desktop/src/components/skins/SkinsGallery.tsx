@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { Widget } from 'shared-types'
+import type { QuickActionResult } from '../../types/desktop'
 import { buildSkinSrcDoc, previewHeight, sampleMessage, PREVIEW_W } from '../../utils/skinPreview'
 import { SkinDetailDialog } from '../widget-studio/SkinDetailDialog'
 import {
@@ -27,11 +28,22 @@ const TYPE_LABEL: Record<SkinMeta['widget_type'], string> = {
 
 type OperationFeedback = { kind: 'success' | 'error'; message: string }
 
+function feedbackFromSkinOperation(result: QuickActionResult | import('./skinLibraryOperations').SkinOperationResult): OperationFeedback {
+  const ok = 'status' in result ? result.status === 'success' : result.ok
+  return {
+    kind: ok ? 'success' : 'error',
+    message: result.message ?? 'Não foi possível concluir a alteração.',
+  }
+}
+
 export interface SkinsGalleryProps {
   deviceWidgets: Widget[]
   targetWidget: Widget | null
   reloadToken: number
   onOpenDevice: () => void
+  onSelectTarget?: (widgetId: string | null) => void
+  applySkin?: (skinId: string, widgetId: string) => Promise<QuickActionResult>
+  clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   onMutationConfirmed: (widgetId: string) => void
 }
 
@@ -50,6 +62,8 @@ export interface SkinsGalleryViewProps {
   onOpenDetail: (skin: SkinMeta, trigger: HTMLButtonElement) => void
   onClearTargetSkin: () => void
   onOpenDevice: () => void
+  onSelectTarget?: (widgetId: string | null) => void
+  onLoadSkinPreview?: (skinId: string) => void
   onRetry: () => void
 }
 
@@ -73,6 +87,7 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [scale, setScale] = useState(1)
   const [ready, setReady] = useState(false)
+  const [visible, setVisible] = useState(true)
   const height = previewHeight(widgetType)
 
   useEffect(() => {
@@ -84,7 +99,15 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
   }, [])
 
   useEffect(() => {
-    if (!ready) return
+    const element = containerRef.current
+    if (!element) return
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.1 })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!ready || !visible || document.hidden) return
     const start = performance.now()
     const send = () => iframeRef.current?.contentWindow?.postMessage(
       sampleMessage(widgetType, performance.now() - start),
@@ -93,7 +116,7 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
     send()
     const interval = setInterval(send, 500)
     return () => clearInterval(interval)
-  }, [ready, widgetType])
+  }, [ready, visible, widgetType])
 
   return (
     <div ref={containerRef} className="skin-card__preview-frame" style={{ height: height * scale }}>
@@ -107,6 +130,44 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
         title="Preview da skin"
         style={{ transform: `scale(${scale})` }}
       />
+    </div>
+  )
+}
+
+function DeferredSkinPreview({
+  skin,
+  html,
+  loadError,
+  onVisible,
+}: {
+  skin: SkinMeta
+  html: string | undefined
+  loadError?: string
+  onVisible: (skinId: string) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element || html || loadError) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      onVisible(skin.id)
+      observer.disconnect()
+    }, { rootMargin: '240px 0px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [html, loadError, onVisible, skin.id])
+
+  return (
+    <div ref={ref} className="skin-card__deferred-preview">
+      {html ? (
+        <SkinPreview html={html} widgetType={skin.widget_type} />
+      ) : loadError ? (
+        <span className="skin-card__preview-missing" role="status">Preview indisponível. Abra para tentar novamente.</span>
+      ) : (
+        <span className="skin-card__preview-missing">Carregando preview…</span>
+      )}
     </div>
   )
 }
@@ -126,6 +187,8 @@ export function SkinsGalleryView({
   onOpenDetail,
   onClearTargetSkin,
   onOpenDevice,
+  onSelectTarget,
+  onLoadSkinPreview = () => undefined,
   onRetry,
 }: SkinsGalleryViewProps) {
   const targetIsSkinnable = isSkinnableWidget(targetWidget)
@@ -133,27 +196,48 @@ export function SkinsGalleryView({
   const targetLabel = targetWidget ? widgetLabel(targetWidget) : null
   const clearOperationKey = targetWidget ? `clear:${targetWidget.id}` : null
   const clearFeedback = clearOperationKey ? feedbackByOperationKey[clearOperationKey] : undefined
+  const skinnableWidgets = deviceWidgets.filter(isSkinnableWidget)
 
   return (
     <div className="studio-skins nexus-scroll">
       <header className="studio-section-heading studio-skins__heading">
         <div>
-          <span className="widget-studio__eyebrow">Biblioteca visual</span>
-          <h2>Skins do Nexus</h2>
-          <p>Inspecione cada visual e aplique-o somente à instância selecionada no device.</p>
+          <h2>Skins</h2>
+          <p>Escolha uma aparência compatível para o widget selecionado.</p>
         </div>
         {state.refreshing && <span className="studio-skins__refreshing">Atualizando…</span>}
       </header>
 
       <section className="studio-skins__target" aria-label="Alvo da skin">
-        <div>
-          <span>Alvo atual</span>
+        <div className="studio-skins__target-summary">
+          <span>Aplicar em</span>
           <strong>{targetLabel ?? 'Nenhum widget selecionado'}</strong>
           <small>
             {targetIsSkinnable && targetWidget
-              ? `${TYPE_LABEL[targetWidget.type as SkinMeta['widget_type']]} · instância ${targetWidget.id}`
-              : 'Selecione no device um player, monitor ou deck.'}
+              ? `${TYPE_LABEL[targetWidget.type as SkinMeta['widget_type']]} · instância ${targetWidget.id.slice(0, 8)}`
+              : skinnableWidgets.length === 0
+                ? 'Nenhum widget com skin no device — adicione Mídia, Monitor ou Deck no catálogo.'
+                : 'Selecione a instância abaixo ou no device.'}
           </small>
+          {skinnableWidgets.length > 0 && onSelectTarget && (
+            <div className="studio-skins__target-select">
+              <label htmlFor="skin-target-select" className="widget-studio__visually-hidden">
+                Escolher widget alvo
+              </label>
+              <select
+                id="skin-target-select"
+                value={targetWidget?.id ?? ''}
+                onChange={event => onSelectTarget(event.target.value || null)}
+              >
+                <option value="">Nenhum widget selecionado</option>
+                {skinnableWidgets.map(widget => (
+                  <option key={widget.id} value={widget.id}>
+                    {widgetLabel(widget)} · {TYPE_LABEL[widget.type as SkinMeta['widget_type']]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         <div className="studio-skins__target-actions">
           {targetIsSkinnable && (
@@ -167,7 +251,7 @@ export function SkinsGalleryView({
             </button>
           )}
           <button type="button" className="studio-button" onClick={onOpenDevice}>
-            {targetWidget ? 'Trocar seleção' : 'Selecionar no device'}
+            {targetWidget ? 'Ver no device' : 'Ver device'}
           </button>
         </div>
         {clearFeedback && (
@@ -248,11 +332,12 @@ export function SkinsGalleryView({
                   aria-label={`Ver detalhes de ${skin.name}`}
                   onClick={event => onOpenDetail(skin, event.currentTarget)}
                 >
-                  {state.htmls[skin.id] ? (
-                    <SkinPreview html={state.htmls[skin.id]} widgetType={skin.widget_type} />
-                  ) : (
-                    <span className="skin-card__preview-missing">Preview indisponível</span>
-                  )}
+                    <DeferredSkinPreview
+                      skin={skin}
+                      html={state.htmls[skin.id]}
+                      loadError={state.previewErrors[skin.id]}
+                      onVisible={onLoadSkinPreview}
+                    />
                 </button>
                 <div className="skin-card__body">
                   <div className="skin-card__title-row">
@@ -311,6 +396,9 @@ export function SkinsGallery({
   targetWidget,
   reloadToken,
   onOpenDevice,
+  onSelectTarget,
+  applySkin,
+  clearSkin,
   onMutationConfirmed,
   deviceWidgets,
 }: SkinsGalleryProps) {
@@ -324,6 +412,7 @@ export function SkinsGallery({
   const mountedRef = useRef(true)
   const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const detailReturnFocusRef = useRef<HTMLButtonElement>(null)
+  const pendingPreviewIdsRef = useRef(new Set<string>())
 
   const targetKey = isSkinnableWidget(targetWidget) ? targetWidget?.id ?? null : null
   const filterKey = targetKey ?? '__none__'
@@ -346,9 +435,7 @@ export function SkinsGallery({
     dispatch({ type: 'request', requestId })
     try {
       const response = await requestSkinLibrary()
-      const details = await Promise.all(response.skins.map(skin => requestSkinDetail(skin.id)))
-      const htmls = Object.fromEntries(details.map(detail => [detail.skin.id, detail.skin.html]))
-      if (mountedRef.current) dispatch({ type: 'success', requestId, skins: response.skins, htmls })
+      if (mountedRef.current) dispatch({ type: 'success', requestId, skins: response.skins })
     } catch {
       if (mountedRef.current) dispatch({ type: 'failure', requestId })
     }
@@ -369,18 +456,43 @@ export function SkinsGallery({
     setFeedbackByOperationKey(current => ({ ...current, [operationKey]: feedback }))
   }
 
+  const loadSkinPreview = useCallback(async (skinId: string) => {
+    if (pendingPreviewIdsRef.current.has(skinId)) return
+    pendingPreviewIdsRef.current.add(skinId)
+    dispatch({ type: 'detail_request', skinId })
+    try {
+      const detail = await requestSkinDetail(skinId)
+      if (mountedRef.current) {
+        dispatch({ type: 'detail_success', skinId: detail.skin.id, html: detail.skin.html })
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        dispatch({
+          type: 'detail_failure',
+          skinId,
+          message: error instanceof Error ? error.message : 'Não foi possível carregar este preview.',
+        })
+      }
+    } finally {
+      pendingPreviewIdsRef.current.delete(skinId)
+    }
+  }, [])
+
   const handleApply = async (skin: SkinMeta) => {
     const target = targetWidget
     if (!target || !isSkinnableWidget(target) || target.type !== skin.widget_type) return
     const operationKey = `apply:${target.id}:${skin.id}`
     beginOperation(operationKey)
-    const result = await runApplySkinOperation({
-      skinId: skin.id,
-      targetWidgetId: target.id,
-      requestApply: requestApplySkin,
-      onConfirmed: onMutationConfirmed,
-    })
-    setOperationFeedback(operationKey, { kind: result.ok ? 'success' : 'error', message: result.message })
+    const result = applySkin
+      ? await applySkin(skin.id, target.id)
+      : await runApplySkinOperation({
+          skinId: skin.id,
+          targetWidgetId: target.id,
+          requestApply: requestApplySkin,
+          onConfirmed: onMutationConfirmed,
+        })
+    if (applySkin && 'status' in result && result.status === 'success') onMutationConfirmed(target.id)
+    setOperationFeedback(operationKey, feedbackFromSkinOperation(result))
     if (mountedRef.current) endOperation(operationKey)
   }
 
@@ -414,12 +526,15 @@ export function SkinsGallery({
     if (!target || !isSkinnableWidget(target)) return
     const operationKey = `clear:${target.id}`
     beginOperation(operationKey)
-    const result = await runClearSkinOperation({
-      targetWidgetId: target.id,
-      requestClear: requestClearSkin,
-      onConfirmed: onMutationConfirmed,
-    })
-    setOperationFeedback(operationKey, { kind: result.ok ? 'success' : 'error', message: result.message })
+    const result = clearSkin
+      ? await clearSkin(target.id)
+      : await runClearSkinOperation({
+          targetWidgetId: target.id,
+          requestClear: requestClearSkin,
+          onConfirmed: onMutationConfirmed,
+        })
+    if (clearSkin && 'status' in result && result.status === 'success') onMutationConfirmed(target.id)
+    setOperationFeedback(operationKey, feedbackFromSkinOperation(result))
     if (mountedRef.current) endOperation(operationKey)
   }
 
@@ -440,15 +555,20 @@ export function SkinsGallery({
         onOpenDetail={(skin, trigger) => {
           detailReturnFocusRef.current = trigger
           setSelectedSkin(skin)
+          void loadSkinPreview(skin.id)
         }}
         onClearTargetSkin={() => void handleClearTargetSkin()}
         onOpenDevice={onOpenDevice}
+        onSelectTarget={onSelectTarget}
+        onLoadSkinPreview={skinId => void loadSkinPreview(skinId)}
         onRetry={() => void loadLibrary()}
       />
       <SkinDetailDialog
         open={selectedSkin !== null}
         skin={selectedSkin}
         html={selectedSkin ? state.htmls[selectedSkin.id] : undefined}
+        error={selectedSkin ? state.previewErrors[selectedSkin.id] : undefined}
+        onRetry={() => { if (selectedSkin) void loadSkinPreview(selectedSkin.id) }}
         onClose={() => setSelectedSkin(null)}
         returnFocusRef={detailReturnFocusRef}
       />

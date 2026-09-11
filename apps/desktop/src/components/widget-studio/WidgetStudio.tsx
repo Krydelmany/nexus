@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Widget, WidgetSize } from 'shared-types'
-import type { QuickAction, QuickActionResult } from '../../types/desktop'
+import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
+import type { QuickAction, QuickActionResult, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { WidgetGallery } from '../gallery/WidgetGallery'
 import { SkinsGallery } from '../skins/SkinsGallery'
 import { DeviceWorkspace } from './DeviceWorkspace'
 import { WidgetInspector } from './WidgetInspector'
+import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
 import { reconcileSelectedWidgetId } from './widgetStudioState'
 import type { StudioTab } from './widgetStudioState'
 import { nextStudioTabIndex } from './widgetStudioTabs'
@@ -16,6 +17,7 @@ import './widget-studio.css'
 
 export interface WidgetStudioProps {
   connected: boolean
+  deviceConnected?: boolean
   deviceWidgets: Widget[]
   currentColumns: number
   uiScale: number
@@ -23,13 +25,64 @@ export interface WidgetStudioProps {
   handleQuickAction: (action: QuickAction, label?: string, size?: WidgetSize) => Promise<QuickActionResult>
   removeWidget: (widgetId: string, label?: string) => Promise<QuickActionResult>
   resizeWidget: (widgetId: string, size: WidgetSize) => Promise<QuickActionResult>
+  moveWidget?: (widgetId: string, gridColumn: number, gridRow: number) => Promise<QuickActionResult>
+  applySkin?: (skinId: string, widgetId: string) => Promise<QuickActionResult>
+  clearSkin?: (widgetId: string) => Promise<QuickActionResult>
+  undoLayout?: () => Promise<QuickActionResult>
+  redoLayout?: () => Promise<QuickActionResult>
+  updateWidgetConfig?: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
+  activeProfile?: UserProfile | null
 }
 
 const STUDIO_TABS: Array<{ id: StudioTab; label: string }> = [
-  { id: 'device', label: 'No device' },
-  { id: 'catalog', label: 'Catálogo' },
+  { id: 'device', label: 'Layout' },
+  { id: 'catalog', label: 'Widgets' },
   { id: 'skins', label: 'Skins' },
 ]
+
+function getStudioCopy(profile?: UserProfile | null) {
+  const firstName = profile?.name?.split(' ')[0]
+  // Calma e curiosa (Pi) por padrão; acolhedora para idosos/baixa visão, direta para pro
+  if (profile?.age_range === 'elderly' || profile?.visual_needs === 'low_vision' || profile?.visual_needs === 'high_contrast') {
+    return {
+      title: firstName ? `Seu device, ${firstName} — do seu jeito` : 'Seu device, do seu jeito',
+      description: (
+        <>
+          Vamos deixar tudo grande e calmo. Adicione widgets, organize seu espaço e escolha uma
+          aparência quando quiser.
+        </>
+      ),
+    }
+  }
+  if (profile?.age_range === 'child' || profile?.interaction_style === 'playful') {
+    return {
+      title: 'Vamos montar seu device?',
+      description: (
+        <>
+          Escolha um widget, encontre um espaço livre e deixe tudo com a sua cara.
+        </>
+      ),
+    }
+  }
+  if (profile?.tech_familiarity === 'high' || profile?.id === 'ana-pro') {
+    return {
+      title: 'Seu device, por inteiro',
+      description: (
+        <>
+          Organize o canvas, adicione widgets e altere a aparência da instância selecionada.
+        </>
+      ),
+    }
+  }
+  return {
+    title: 'Seu device, por inteiro',
+    description: (
+      <>
+        Adicione widgets, organize o que aparece no device e personalize sua aparência.
+      </>
+    ),
+  }
+}
 
 function StudioTabs({ activeTab, onChange }: { activeTab: StudioTab; onChange: (tab: StudioTab) => void }) {
   const focusTab = (index: number) => {
@@ -48,7 +101,7 @@ function StudioTabs({ activeTab, onChange }: { activeTab: StudioTab; onChange: (
           type="button"
           role="tab"
           aria-selected={activeTab === tab.id}
-          aria-controls={`studio-panel-${tab.id}`}
+          aria-controls={activeTab === tab.id ? `studio-panel-${tab.id}` : undefined}
           tabIndex={activeTab === tab.id ? 0 : -1}
           onClick={() => onChange(tab.id)}
           onKeyDown={event => {
@@ -71,6 +124,7 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const [selectedWidgetIdState, setSelectedWidgetId] = useState<string | null>(() => props.deviceWidgets[0]?.id ?? null)
   const [skinLibraryRevision, setSkinLibraryRevision] = useState(0)
   const [confirmedWidgetId, setConfirmedWidgetId] = useState<string | null>(null)
+  const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
   const confirmationPulseRef = useRef<ConfirmationPulseController | null>(null)
   const mountedRef = useRef(true)
 
@@ -98,21 +152,26 @@ export function WidgetStudio(props: WidgetStudioProps) {
     if (mountedRef.current) confirmationPulseRef.current?.confirm(widgetId)
   }
 
+  const studioCopy = getStudioCopy(props.activeProfile)
+
   return (
     <main className="widget-studio" style={studioThemeVariables(T)}>
       <div className="widget-studio__inner">
-        <header className="widget-studio__header">
-          <div>
-            <span className="widget-studio__eyebrow">Composição · device 800 × 480</span>
-            <h1>Seu device, por inteiro</h1>
-            <p>Selecione uma instância para organizar e personalizar o que aparece no Nexus.</p>
+        <header className="widget-studio__commandbar">
+          <div className="widget-studio__identity">
+            <h1>{studioCopy.title}</h1>
+            <p className="widget-studio__visually-hidden">{studioCopy.description}</p>
           </div>
-          <span className="widget-studio__connection" data-connected={props.connected}>
-            {props.connected ? 'Device conectado' : 'Device desconectado'}
-          </span>
+          <StudioTabs activeTab={activeTab} onChange={setActiveTab} />
+          <div className="widget-studio__presence" aria-label="Estado das conexões">
+            <span data-connected={props.connected}>
+              Core {props.connected ? 'online' : 'offline'}
+            </span>
+            <span data-connected={Boolean(props.deviceConnected)}>
+              Pi {props.deviceConnected ? 'online' : 'offline'}
+            </span>
+          </div>
         </header>
-
-        <StudioTabs activeTab={activeTab} onChange={setActiveTab} />
 
         <section
           className="widget-studio__panel"
@@ -120,9 +179,9 @@ export function WidgetStudio(props: WidgetStudioProps) {
           role="tabpanel"
           aria-labelledby={`studio-tab-${activeTab}`}
         >
+          <div className="widget-studio__panel-content" key={activeTab}>
           {activeTab === 'device' ? (
             <DeviceWorkspace
-              connected={props.connected}
               widgets={props.deviceWidgets}
               columns={props.currentColumns}
               uiScale={props.uiScale}
@@ -130,12 +189,17 @@ export function WidgetStudio(props: WidgetStudioProps) {
               confirmedWidgetId={confirmedWidgetId}
               onSelectWidget={setSelectedWidgetId}
               onOpenCatalog={() => setActiveTab('catalog')}
+              onMoveWidget={props.moveWidget}
+              onUndo={props.undoLayout}
+              onRedo={props.redoLayout}
               inspector={selectedWidget ? (
                 <WidgetInspector
                   key={selectedWidget.id}
                   widget={selectedWidget}
                   onResize={props.resizeWidget}
                   onRemove={props.removeWidget}
+                  onEditConfig={setConfigWidget}
+                  clearSkin={props.clearSkin}
                   onOpenSkins={() => setActiveTab('skins')}
                   onSkinLibraryChanged={() => {
                     if (mountedRef.current) setSkinLibraryRevision(revision => revision + 1)
@@ -146,7 +210,9 @@ export function WidgetStudio(props: WidgetStudioProps) {
                 <div className="widget-studio__inspector-placeholder">
                   <span>Inspetor</span>
                   <strong>Nenhum widget selecionado</strong>
-                  <p>Selecione uma instância no device para inspecioná-la.</p>
+                  <p>
+                    Selecione um widget no device para ajustar tamanho, posição ou aparência.
+                  </p>
                 </div>
               )}
             />
@@ -156,6 +222,10 @@ export function WidgetStudio(props: WidgetStudioProps) {
               removeWidget={props.removeWidget}
               deviceWidgets={props.deviceWidgets}
               isGenerating={props.isGenerating}
+              onWidgetAdded={widgetId => {
+                setSelectedWidgetId(widgetId)
+                setActiveTab('device')
+              }}
             />
           ) : (
             <SkinsGallery
@@ -163,11 +233,22 @@ export function WidgetStudio(props: WidgetStudioProps) {
               targetWidget={selectedWidget}
               reloadToken={skinLibraryRevision}
               onOpenDevice={() => setActiveTab('device')}
+              onSelectTarget={setSelectedWidgetId}
+              applySkin={props.applySkin}
+              clearSkin={props.clearSkin}
               onMutationConfirmed={confirmWidgetMutation}
             />
           )}
+          </div>
         </section>
       </div>
+      {configWidget && props.updateWidgetConfig && (
+        <HtmlConfigModal
+          widget={configWidget}
+          onClose={() => setConfigWidget(null)}
+          onSave={props.updateWidgetConfig}
+        />
+      )}
     </main>
   )
 }

@@ -254,6 +254,27 @@ export function requestWidgetResize(widgetId: string, size: WidgetSize) {
   )
 }
 
+export function requestWidgetMove(widgetId: string, gridColumn: number, gridRow: number) {
+  return requestJson(
+    '/api/widget/move',
+    jsonPost({ widget_id: widgetId, grid_column: gridColumn, grid_row: gridRow }),
+    'Não foi possível mover o widget.',
+    isStudioLayoutResponse,
+  )
+}
+
+export function requestWidgetConfig(
+  widgetId: string,
+  config: Record<string, string | number | boolean>,
+) {
+  return requestJson(
+    '/api/widget/config',
+    jsonPost({ widget_id: widgetId, config }),
+    'Não foi possível atualizar o conteúdo do widget.',
+    isStudioLayoutResponse,
+  )
+}
+
 export function requestSkinLibrary() {
   return requestJson('/api/skins', {}, 'Não foi possível carregar as skins.', isSkinLibraryResponse)
 }

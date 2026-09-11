@@ -1,3 +1,5 @@
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from './branding.js'
+
 // ==========================================
 // 1. Core Config & Payloads
 // ==========================================

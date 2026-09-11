@@ -60,7 +60,11 @@ export type QuickAction = { namespace: string; action: string; args: Record<stri
 
 // Resultado devolvido por handleQuickAction/removeWidget — permite que superfícies
 // fora do chat (ex: galeria de widgets) mostrem feedback in-place do que aconteceu.
-export type QuickActionResult = { status: 'success' | 'duplicate' | 'error'; message?: string }
+export type QuickActionResult = {
+  status: 'success' | 'duplicate' | 'error'
+  message?: string
+  widgetId?: string
+}
 
 export type AgeRange = 'child' | 'teen' | 'adult' | 'elderly'
 export type VisualNeeds = 'standard' | 'low_vision' | 'high_contrast'

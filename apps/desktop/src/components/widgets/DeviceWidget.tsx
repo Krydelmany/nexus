@@ -792,7 +792,6 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
   const status = cpuPct > 85 ? 'critical' : cpuPct > 60 ? 'high' : 'normal'
   const accent = status === 'critical' ? 'var(--error)' : status === 'high' ? 'var(--timer-orange)' : 'var(--sysmon-accent, var(--ios-blue))'
   const statusText = status === 'critical' ? 'Crítico' : status === 'high' ? 'Carga alta' : null
-  const dotColor = status === 'normal' ? 'var(--success)' : accent
 
   const size = sizeOf(widget)
   const isTall = size === 'large' || size === 'screen' || size === 'tall'
@@ -844,10 +843,7 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
   const header = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <span style={SYSMON_CAPS}>{widget.label || 'Sistema'}</span>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <LiveDot color={dotColor} size={6} />
-        {statusText && <span style={{ ...SYSMON_CAPS, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>}
-      </div>
+      {statusText && <span style={{ ...SYSMON_CAPS, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>}
     </div>
   )
 

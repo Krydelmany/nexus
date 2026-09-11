@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
 import {
   GRID_GEOMETRY,
@@ -9,6 +9,7 @@ import {
 } from 'shared-types'
 import { DeviceWidget } from './DeviceWidget'
 import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
+import { moveTargetsForWidget } from '../widget-studio/widgetPlacement'
 
 /**
  * Miniaturas fiéis do device — os espelhos (DeviceWidget) são renderizados nos
@@ -135,6 +136,9 @@ export function DeviceMiniature({
   confirmedWidgetId,
   onSelectWidget,
   onEditConfig,
+  movingWidgetId,
+  movePending = false,
+  onMoveWidget,
 }: {
   widgets: Widget[]
   columns: number
@@ -143,23 +147,56 @@ export function DeviceMiniature({
   confirmedWidgetId?: string | null
   onSelectWidget?: (widget: Widget) => void
   onEditConfig?: (widget: HtmlWidget) => void
+  movingWidgetId?: string | null
+  movePending?: boolean
+  onMoveWidget?: (column: number, row: number) => void
 }) {
   const { ref, scale } = useFitScale(STAGE_W, STAGE_H, 'width')
   const cols = Math.max(2, columns)
+  const movingWidget = movingWidgetId
+    ? widgets.find(widget => widget.id === movingWidgetId) ?? null
+    : null
+  const moveTargets = movingWidget ? moveTargetsForWidget(widgets, movingWidget, cols) : []
+
+  useEffect(() => {
+    if (!movingWidget) return
+    const frame = requestAnimationFrame(() => ref.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [movingWidget, ref])
+
+  const handleMoveKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!movingWidget || !onMoveWidget || movePending) return
+    const directions: Record<string, [number, number]> = {
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+    }
+    const direction = directions[event.key]
+    if (!direction) return
+    event.preventDefault()
+    const column = (movingWidget.gridColumn ?? 0) + direction[0]
+    const row = (movingWidget.gridRow ?? 0) + direction[1]
+    if (moveTargets.some(target => target.available && target.column === column && target.row === row)) {
+      onMoveWidget(column, row)
+    }
+  }
 
   return (
     <div
       ref={ref}
+      className="device-miniature"
+      tabIndex={movingWidget ? 0 : undefined}
+      onKeyDown={handleMoveKeyDown}
+      aria-label={movingWidget ? `Escolha um novo espaço para ${movingWidget.label ?? movingWidget.type}. Use as setas ou selecione uma célula livre.` : undefined}
       style={{
         width: '100%',
         height: Math.round(STAGE_H * scale),
-        borderRadius: 12,
-        overflow: 'hidden',
-        background: 'var(--studio-device-canvas, #050507)',
       }}
     >
       {scale > 0 && (
         <div
+          className="device-miniature__scale-layer"
           style={{
             ...DEVICE_CSS_VARS_STYLE,
             width: STAGE_W,
@@ -171,7 +208,7 @@ export function DeviceMiniature({
             gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
             gap: GRID_GEOMETRY.GAP,
             padding: GRID_GEOMETRY.PADDING,
-            overflow: 'hidden',
+            position: 'relative',
           }}
         >
           <DeviceMiniatureGrid
@@ -183,6 +220,33 @@ export function DeviceMiniature({
             onSelectWidget={onSelectWidget}
             onEditConfig={onEditConfig}
           />
+          {movingWidget && onMoveWidget && (
+            <div
+              className="device-miniature__move-targets"
+              aria-label="Espaços disponíveis para mover o widget"
+              style={{
+                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
+                gap: GRID_GEOMETRY.GAP,
+                padding: GRID_GEOMETRY.PADDING,
+              }}
+            >
+              {moveTargets.map(target => (
+                <button
+                  key={`${target.column}-${target.row}`}
+                  type="button"
+                  className="device-miniature__move-target"
+                  data-available={target.available}
+                  disabled={!target.available || movePending}
+                  style={{ gridColumn: target.column + 1, gridRow: target.row + 1 }}
+                  aria-label={target.available
+                    ? `Mover para coluna ${target.column + 1}, linha ${target.row + 1}`
+                    : `Coluna ${target.column + 1}, linha ${target.row + 1} indisponível`}
+                  onClick={() => onMoveWidget(target.column, target.row)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
