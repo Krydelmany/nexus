@@ -87,6 +87,8 @@ class LifecycleCommandReceipt(StrictFrozenModel):
             raise ValueError("operation_id must be a canonical UUID")
         if (self.state in {"accepted", "running"}) != (self.result is None):
             raise ValueError("only terminal command receipts carry a result")
+        if self.state == "interrupted" and self.result is not None and self.result.status != "error":
+            raise ValueError("interrupted commands require an error result")
         if self.state == "accepted" and self.created_at != self.updated_at:
             raise ValueError("newly accepted command timestamps must match")
         return self
@@ -105,6 +107,17 @@ def _ok(code, message, *, receipt=None):
 
 def _error(code, message, *, receipt=None):
     return LifecycleCommandResult(status="error", code=code, message=message, receipt=receipt)
+
+
+def command_response(receipt):
+    """Return execution semantics, not merely successful receipt lookup."""
+    if receipt.state in {"completed", "interrupted"}:
+        return LifecycleCommandResult(status=receipt.result.status, code=receipt.result.code,
+                                      message=receipt.result.message, receipt=receipt)
+    return LifecycleCommandResult(status="ok",
+        code="command-accepted" if receipt.state == "accepted" else "command-running",
+        message="Command is durably accepted" if receipt.state == "accepted" else "Command execution is in progress",
+        receipt=receipt)
 
 
 def _parse_receipt(row):
@@ -129,9 +142,72 @@ def _parse_receipt(row):
         raise LifecycleError("database-invalid", "Invalid persisted lifecycle command", unavailable=True) from exc
 
 
-def validate_commands(connection):
+def validate_commands(connection, *, pending_sessions=None):
     for row in connection.execute("SELECT * FROM lifecycle_commands ORDER BY caller_uid,request_id"):
-        _parse_receipt(row)
+        receipt = _parse_receipt(row)
+        if (pending_sessions is not None and receipt.state == "running"
+                and receipt.operation_id not in pending_sessions):
+            raise LifecycleError("database-invalid", "Running command has no deployment intent", unavailable=True)
+
+
+def find_command(connection, caller_uid, request_id):
+    row = connection.execute(
+        "SELECT * FROM lifecycle_commands WHERE caller_uid=? AND request_id=?",
+        (caller_uid, request_id)).fetchone()
+    return None if row is None else _parse_receipt(row)
+
+
+def find_command_by_operation(connection, operation_id):
+    row = connection.execute(
+        "SELECT * FROM lifecycle_commands WHERE operation_id=?", (operation_id,)).fetchone()
+    return None if row is None else _parse_receipt(row)
+
+
+def transition_command(connection, receipt, state, *, result=None):
+    """CAS one receipt inside the caller's authoritative transaction."""
+    if type(receipt) is not LifecycleCommandReceipt:
+        raise LifecycleError("command-receipt-invalid", "Stored command receipt is required")
+    allowed = {
+        "accepted": {"running", "completed", "interrupted"},
+        "running": {"completed", "interrupted"},
+    }
+    if state not in allowed.get(receipt.state, set()):
+        raise LifecycleError("command-state-invalid", "Command receipt transition is not permitted")
+    current = find_command(connection, receipt.caller_uid, receipt.request.request_id)
+    if current != receipt:
+        raise LifecycleError("command-receipt-stale", "Command receipt changed before transition")
+    updated = receipt.model_copy(update={"state": state, "result": result,
+        "updated_at": datetime.now(timezone.utc).isoformat()})
+    # Revalidate model_copy output before signing or storing it.
+    updated = LifecycleCommandReceipt.model_validate_json(updated.model_dump_json())
+    payload = updated.model_dump_json()
+    if len(payload.encode("utf-8")) > MAX_COMMAND_BYTES:
+        raise LifecycleError("command-result-too-large", "Command result exceeds the storage budget")
+    cursor = connection.execute("""UPDATE lifecycle_commands
+        SET state=?,payload=?,sha256=?,updated_at=?
+        WHERE caller_uid=? AND request_id=? AND state=? AND sha256=?""",
+        (updated.state, payload, canonical_sha256(updated).value, updated.updated_at,
+         receipt.caller_uid, receipt.request.request_id, receipt.state,
+         canonical_sha256(receipt).value))
+    if cursor.rowcount != 1:
+        raise LifecycleError("command-receipt-stale", "Command receipt changed before commit")
+    return updated
+
+
+def interrupt_commands(connection, *, state="accepted"):
+    """Make orphaned requests terminal without ever executing them."""
+    if state not in {"accepted", "running"}:
+        raise ValueError("only incomplete commands can be interrupted")
+    rows = connection.execute(
+        "SELECT * FROM lifecycle_commands WHERE state=? ORDER BY created_at,caller_uid,request_id",
+        (state,)).fetchall()
+    interrupted = []
+    for row in rows:
+        receipt = _parse_receipt(row)
+        result = LifecycleResult(status="error", code="command-interrupted",
+            message="Command did not reach a confirmed terminal result")
+        interrupted.append(transition_command(connection, receipt, "interrupted", result=result))
+    return tuple(interrupted)
 
 
 class LifecycleCommandStore:
@@ -173,6 +249,18 @@ class LifecycleCommandStore:
 
         return self.repository._run(action, transaction="command", _lease=_lease,
                                     _operation_id=None)
+
+    def by_operation(self, operation_id, *, _lease=None):
+        if type(operation_id) is not str or not _valid_uuid(operation_id):
+            return _error("command-query-invalid", "Canonical operation ID is required")
+
+        def action(connection):
+            receipt = find_command_by_operation(connection, operation_id)
+            if receipt is None:
+                return _error("command-not-found", "Command request was not found")
+            return _ok("command-found", "Command request found", receipt=receipt)
+
+        return self.repository._run(action, _lease=_lease)
 
     def get(self, request_id, *, caller_uid, _lease=None):
         if (type(request_id) is not str or not re.fullmatch(_UUID_PATTERN, request_id)

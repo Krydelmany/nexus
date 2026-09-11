@@ -451,8 +451,9 @@ digest, identidade, sequência e envelope de cada evento (`validate_journal`), e
 abertura recusa bases com transição autoritativa ausente do journal.
 
 O schema 5 adiciona `lifecycle_commands` de forma aditiva e com migração explícita.
-Ele persiste identidades e recibos de pedidos administrativos, mas A2.1 ainda não
-executa esses pedidos; efeitos e resultados terminais pertencem a A2.2.
+Ele persiste identidades, recibos e resultados de pedidos administrativos. A2.2
+vincula o `operation_id` do pedido à intenção e conclusão do deployment, mas essa
+execução permanece API interna até a exposição explícita pelo controle local em A3.
 
 Os eventos usam `LifecycleEventData` (`telemetry_schema.py`) com 14 tipos ativos, de
 `package_staged` a `package_safe_state_failed`, preservando o envelope

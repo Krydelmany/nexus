@@ -298,7 +298,10 @@ class PackageRepository:
         self._validate_history(connection)
         validate_deployments(connection, self)
         validate_journal(connection)
-        validate_commands(connection)
+        deployments = tuple(find_deployment(connection, row[0]) for row in
+                            connection.execute("SELECT package_id FROM deployments"))
+        validate_commands(connection, pending_sessions={deployment.pending_session for deployment in deployments
+                                                         if deployment.pending_session is not None})
         # Even historical host records must remain parseable and match their stored digests.
         for table in ("assessments", "approvals"):
             for row in connection.execute(f"SELECT id FROM {table}").fetchall():

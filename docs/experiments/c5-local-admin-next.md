@@ -8,7 +8,8 @@
   o resultado anterior não certifica o diff atual.
 - A1 oferece processo residente fake, status e shutdown. A2.1 está implementada
   localmente com schema 5, contratos, recibos e consulta, mas ainda sem CI Linux.
-  A2.2/A3 abaixo são plano e os comandos ainda não executam efeitos online.
+  A2.2 está implementada localmente no host, mas ainda sem CI Linux. A3 continua
+  planejada e os comandos ainda não estão expostos pelo socket/CLI.
   Preparação/avaliação/aprovação online pertencem à Entrega B.
 
 ## Review da A1
@@ -60,7 +61,7 @@ Também aprovados: `git diff --check` e os três exportadores
 `export_assurance_schemas.py`, todos com `--check`. O resultado final local não inclui
 os 35 cenários C4 cuja fixture falhou na tentativa ampliada descrita acima.
 
-## Gate antes de A2.2
+## Gate antes de A3
 
 1. Revisar o diff e publicar as correções mediante autorização de commit/push.
 2. Executar a Assurance Linux com a nova suíte incluída e preservar o JUnit.
@@ -104,7 +105,7 @@ pendentes, consulta isolada por UID e validação fail-closed durante reconcile.
 recibo permanece `accepted`; nenhum método de A2.1 chama o runtime. Falta validar
 em Linux a concorrência entre repositórios e toda a matriz histórica antes de fechar.
 
-### A2.2 — ponto único de execução e conclusão durável
+### A2.2 — ponto único de execução e conclusão durável — implementada localmente
 
 1. Autenticar e validar envelope antes de aceitar trabalho.
 2. Persistir a identidade do pedido antes de efeitos; limitar pendências por raiz.
@@ -116,6 +117,17 @@ em Linux a concorrência entre repositórios e toda a matriz histórica antes de
    de recuperar a resposta após a queda do processo.
 6. Consultar pedidos sem repetir a operação. Close recusa novos trabalhos e resolve
    os aceitos conforme seu estado; não apaga recibos ao encerrar.
+
+Implementado em `PackageExecutionHost.execute_command()`: pedidos iguais no mesmo
+processo compartilham uma task protegida por `shield`; precondições são revalidadas
+sob `_op_lock`; início do recibo e intenção do deployment compartilham transação;
+conclusão e resultado também. `_begin()` aceita o `operation_id` emitido no recibo.
+Recuperação converte comandos incompletos em `interrupted`, mesmo quando o estado
+físico recuperado coincide com o alvo solicitado. O boot nunca executa `accepted`.
+
+As operações públicas C4 reutilizam ações internas, mas continuam sem recibos e com
+as assinaturas anteriores. A2.2 permanece API interna confiável: socket e CLI não
+aceitam estes comandos até A3.
 
 Não adquirir `_op_lock` no dispatcher e depois chamar um método público que tenta
 adquirir o mesmo lock. Reutilizar ações internas sob **uma única serialização**.
@@ -136,6 +148,13 @@ Idempotência administrativa não é garantia de efeito físico "exatamente uma 
 - Falha de persistência bloqueia efeitos/conclusão conforme a fase; não vira sucesso.
 - Reinício e migração preservam recibos, histórico e limites já existentes.
 - Falha de telemetria não reclassifica uma operação persistida como não executada.
+
+Validação local final A2.2: **152 passed, 38 skipped** na seleção focada, além de
+`py_compile` e `git diff --check`. `test_package_command_execution.py` adiciona
+integração Linux para sucesso/repetição, precondições, cancelamento do cliente,
+shutdown concorrente, faults de storage e 12 combinações de `os._exit` antes/depois
+dos commits de início e conclusão em activate/deactivate/rollback. Essa suíte ainda
+precisa passar na Assurance antes de A2 ser declarada entregue.
 
 ## Entrega A3 — CLI de controle de versões aprovadas
 
@@ -162,7 +181,7 @@ Estimativa reavaliada para o trabalho restante da Entrega A:
 | Unidade | Esforço de engenharia estimado |
 |---|---|
 | Fechamento Linux da A1/A2.1 | 1–3 h |
-| A2.2: integração, recuperação e testes de falha | 4–7 h |
+| Validação/correção Linux da A2.2 | 1–3 h |
 | A3: CLI e regressão ponta a ponta | 3–6 h |
 | Total restante com reserva de aproximadamente 30% | 10–21 h |
 
@@ -172,5 +191,5 @@ planejar uma execução por fatia pronta e outra somente após correção releva
 Não repetir a suíte completa para mudanças apenas documentais. Três ciclos de
 correção sem resolver o mesmo bloqueio exigem reavaliação do desenho.
 
-Validar A2.1 em Linux antes de implementar efeitos A2.2; fechar A2 antes de A3. Scheduler e
+Validar A2.2 em Linux antes de A3. Scheduler e
 aprovação online não entram como atalhos dentro dessas fatias.

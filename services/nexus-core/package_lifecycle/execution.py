@@ -16,12 +16,15 @@ from metrics import log_event
 from package_runtime import SubprocessPackageRunner
 
 from .authorization import now
+from .commands import (LifecycleCommandRequest, LifecycleCommandResult, LifecycleCommandStore,
+                       _error as _command_error, command_response, find_command_by_operation,
+                       interrupt_commands, transition_command)
 from .deployments import (deployment_history, find_deployment, save_deployment,
                           save_violations, violation_count)
 from .execution_models import DeploymentRecord, ExecutionTarget
 from .gate import PackageLifecycleGate
 from .lease import execution_lease, runtime_owner, validate_lease
-from .models import LifecycleError
+from .models import LifecycleError, LifecycleResult
 from .repository import _ok, _error
 
 
@@ -64,6 +67,8 @@ class PackageExecutionHost:
         self._close_task = None
         self._current_task = None
         self._runners = set()
+        self._commands = LifecycleCommandStore(repository)
+        self._command_tasks = {}
 
     def _tx(self, lease, action, *, transaction=None, operation_id=None):
         result = self.repository._run(action, _lease=lease, transaction=transaction,
@@ -80,6 +85,12 @@ class PackageExecutionHost:
         return self._tx(lease, lambda conn: _ok("deployments-listed", "Host deployment selections",
             deployments=tuple(find_deployment(conn, row[0]) for row in
                               conn.execute("SELECT package_id FROM deployments ORDER BY package_id"))))
+
+    def _interrupt_incomplete_commands(self, lease, *, state):
+        def write(conn):
+            interrupt_commands(conn, state=state)
+            return _ok("commands-interrupted", "Incomplete commands will not execute automatically")
+        return self._tx(lease, write, transaction="command-recovery")
 
     def _eligible(self, lease, package_id, version, *, expected=None, operation_id=None):
         captured = {}
@@ -147,10 +158,14 @@ class PackageExecutionHost:
             return "not-needed"
         return await self._broker(lease, target).ensure_safe_state()
 
-    def _begin(self, lease, package_id, action, *, event_target=None, reason=None):
-        operation_id = str(uuid4())
+    def _begin(self, lease, package_id, action, *, event_target=None, reason=None,
+               operation_id=None):
+        operation_id = operation_id or str(uuid4())
 
         def write(conn):
+            command = find_command_by_operation(conn, operation_id)
+            if command is not None:
+                transition_command(conn, command, "running")
             current = find_deployment(conn, package_id)
             target = event_target or (
                 current.previous if current and action == "rollback" else
@@ -166,7 +181,7 @@ class PackageExecutionHost:
                         operation_id=operation_id).deployment
 
     def _finish(self, lease, pending, *, active, previous, state, reason, safe_state,
-                signal_ids=(), cycle=None, event_target=None):
+                signal_ids=(), cycle=None, event_target=None, command_state="completed"):
         def write(conn):
             current = find_deployment(conn, pending.package_id)
             if current != pending:
@@ -180,13 +195,20 @@ class PackageExecutionHost:
                 violation_count=violation_count(conn, pending.active.approval_id) if cycle else None,
                 operation_id=pending.pending_session,
                 event_target=event_target or active or pending.active or pending.previous)
-            result = _error if cycle and (cycle.status != "ok" or reason != "cycle-completed") else _ok
-            return result(reason, "Deployment decision persisted; inspect the cycle result separately",
-                          deployment=record, cycle=cycle, safe_state=safe_state)
+            result_factory = _error if cycle and (cycle.status != "ok" or reason != "cycle-completed") else _ok
+            result = result_factory(reason, "Deployment decision persisted; inspect the cycle result separately",
+                                    deployment=record, cycle=cycle, safe_state=safe_state)
+            command = find_command_by_operation(conn, pending.pending_session)
+            if command is not None:
+                terminal = result if command_state == "completed" else _error(
+                    "command-interrupted", "Command did not reach its requested terminal result",
+                    deployment=record, safe_state=safe_state)
+                transition_command(conn, command, command_state, result=terminal)
+            return result
         return self._tx(lease, write, transaction=pending.pending_action,
                         operation_id=pending.pending_session)
 
-    def _unsafe(self, lease, pending, *, signal_ids=(), cycle=None):
+    def _unsafe(self, lease, pending, *, signal_ids=(), cycle=None, command_state="completed"):
         def write(conn):
             if find_deployment(conn, pending.package_id) != pending:
                 raise LifecycleError("deployment-stale", "Deployment changed during safety attempt", unavailable=True)
@@ -197,8 +219,15 @@ class PackageExecutionHost:
                 cycle_approval_id=pending.active.approval_id if cycle else None,
                 violation_count=violation_count(conn, pending.active.approval_id) if cycle else None,
                 operation_id=pending.pending_session, event_target=pending.active or pending.previous)
-            return _error("safe-state-unconfirmed", "Execution and rollback blocked until safe state is confirmed",
-                          deployment=record, safe_state="failed", cycle=cycle)
+            result = _error("safe-state-unconfirmed", "Execution and rollback blocked until safe state is confirmed",
+                            deployment=record, safe_state="failed", cycle=cycle)
+            command = find_command_by_operation(conn, pending.pending_session)
+            if command is not None:
+                terminal = result if command_state == "completed" else _error(
+                    "command-interrupted", "Command recovery could not confirm safe state",
+                    deployment=record, safe_state="failed")
+                transition_command(conn, command, command_state, result=terminal)
+            return result
         return self._tx(lease, write, transaction="safety",
                         operation_id=pending.pending_session)
 
@@ -217,7 +246,8 @@ class PackageExecutionHost:
                              operation_id=pending.pending_session)
         safe_state = safe_state if safe_state == "confirmed" else await self._safe(lease, current.active)
         if safe_state == "failed":
-            return self._unsafe(lease, pending, signal_ids=signal_ids, cycle=cycle)
+            return self._unsafe(lease, pending, signal_ids=signal_ids, cycle=cycle,
+                                command_state="interrupted")
         selected = None
         state, reason = "disabled", "deployment-disabled"
         previous = None
@@ -233,7 +263,8 @@ class PackageExecutionHost:
                 selected, state, reason = current.previous, "active", "deployment-rolled-back"
         return self._finish(lease, pending, active=selected, previous=previous, state=state,
                             reason=reason, safe_state=safe_state, signal_ids=signal_ids, cycle=cycle,
-                            event_target=selected or current.active or current.previous)
+                            event_target=selected or current.active or current.previous,
+                            command_state="interrupted")
 
     async def _reconcile(self, lease, *, boot=False):
         reconciled = self._tx(lease, self.repository._reconcile)
@@ -250,6 +281,10 @@ class PackageExecutionHost:
                 recovered = await self._recover_one(lease, deployment)
                 if recovered.status != "ok":
                     return recovered
+        if boot:
+            interrupted = self._interrupt_incomplete_commands(lease, state="accepted")
+            if interrupted.status != "ok":
+                return interrupted
         return self._all(lease)
 
     async def _operate(self, action, *, opening=False):
@@ -428,6 +463,9 @@ class PackageExecutionHost:
                         fallback = await self._safe_cached_brokers(lease)
                         return _error(reopened.code, reopened.message + ("" if fallback else "; cached safety unconfirmed"),
                                       safe_state="failed")
+                interrupted = self._interrupt_incomplete_commands(lease, state="accepted")
+                if interrupted.status != "ok":
+                    return interrupted
                 for current in self._all(lease).deployments:
                     if current.pending_session:
                         recovered = await self._recover_one(lease, current)
@@ -492,62 +530,193 @@ class PackageExecutionHost:
                 deployment_events=deployment_history(conn, package_id)))
         return await self._operate(action)
 
+    def _complete_command(self, lease, receipt, result, *, state="completed"):
+        def write(conn):
+            current = find_command_by_operation(conn, receipt.operation_id)
+            if current is None:
+                raise LifecycleError("command-not-found", "Command receipt disappeared before completion",
+                                     unavailable=True)
+            transition_command(conn, current, state, result=result)
+            return _ok("command-result-stored", "Command result persisted")
+        stored = self._tx(lease, write, transaction="command", operation_id=receipt.operation_id)
+        return result if stored.status == "ok" else stored
+
+    @staticmethod
+    def _command_target(request):
+        return ExecutionTarget(package_version=request.target_version,
+            artifact_sha256=request.target_artifact_sha256,
+            approval_id=request.target_approval_id)
+
+    def _check_command_revision(self, lease, receipt):
+        current = self._deployment(lease, receipt.request.package_id)
+        revision = 0 if current is None else current.revision
+        if revision != receipt.request.expected_deployment_revision:
+            result = _error("command-precondition-failed",
+                "Deployment revision changed after the command was reviewed", deployment=current)
+            return current, self._complete_command(lease, receipt, result)
+        return current, None
+
+    async def _activate_action(self, lease, package_id, version, *, command=None):
+        expected = None
+        if command is not None:
+            current, rejected = self._check_command_revision(lease, command)
+            if rejected is not None:
+                return rejected
+            expected = self._command_target(command.request)
+        eligible, captured = self._eligible(lease, package_id, version, expected=expected,
+                                            operation_id=command.operation_id if command else None)
+        if eligible.status != "ok":
+            return self._complete_command(lease, command, eligible) if command else eligible
+        target = captured["target"]
+        current = self._deployment(lease, package_id)
+        if current and current.active == target:
+            result = _ok("already-active", "Exact version is already selected", deployment=current)
+            return self._complete_command(lease, command, result) if command else result
+        bindings = {ref.provider_binding_id for _, ref in eligible.approval.grant.provider_binding.providers.items()}
+        for other in self._all(lease).deployments:
+            if other.package_id != package_id and other.active is not None:
+                grant = self._broker(lease, other.active).grant
+                if bindings.intersection(ref.provider_binding_id for _, ref in grant.provider_binding.providers.items()):
+                    result = _error("provider-in-use", "Another deployment owns the selected providers")
+                    return self._complete_command(lease, command, result) if command else result
+        pending = self._begin(lease, package_id, "activation", event_target=target,
+                              operation_id=command.operation_id if command else None)
+        safe = await self._safe(lease, pending.active or target)
+        if safe == "failed":
+            return self._unsafe(lease, pending)
+        eligible, _ = self._eligible(lease, package_id, version, expected=target,
+                                     operation_id=command.operation_id if command else None)
+        if eligible.status != "ok":
+            await self._recover_one(lease, pending, safe_state=safe)
+            return eligible
+        return self._finish(lease, pending, active=target, previous=pending.active,
+            state="active", reason="deployment-activated", safe_state=safe)
+
+    async def _deactivate_action(self, lease, package_id, *, command=None):
+        if command is not None:
+            current, rejected = self._check_command_revision(lease, command)
+            if rejected is not None:
+                return rejected
+        else:
+            current = self._deployment(lease, package_id)
+        if current is None or current.active is None:
+            result = _ok("already-disabled", "No version selected", deployment=current)
+            return self._complete_command(lease, command, result) if command else result
+        pending = self._begin(lease, package_id, "deactivation",
+                              operation_id=command.operation_id if command else None)
+        safe = await self._safe(lease, pending.active)
+        if safe == "failed":
+            return self._unsafe(lease, pending)
+        return self._finish(lease, pending, active=None, previous=None, state="disabled",
+                            reason="deployment-disabled", safe_state=safe,
+                            event_target=pending.active)
+
+    async def _rollback_action(self, lease, package_id, *, command=None):
+        if command is not None:
+            current, rejected = self._check_command_revision(lease, command)
+            if rejected is not None:
+                return rejected
+            expected = self._command_target(command.request)
+            if current is None or current.previous != expected:
+                result = _error("command-precondition-failed",
+                    "Rollback target changed after the command was reviewed", deployment=current)
+                return self._complete_command(lease, command, result)
+            eligible, _ = self._eligible(lease, package_id, expected.package_version,
+                                         expected=expected, operation_id=command.operation_id)
+            if eligible.status != "ok":
+                return self._complete_command(lease, command, eligible)
+        else:
+            current = self._deployment(lease, package_id)
+        if current is None or current.previous is None:
+            result = _ok("rollback-unavailable", "No unconsumed previous version; selection unchanged",
+                         deployment=current)
+            return self._complete_command(lease, command, result) if command else result
+        pending = self._begin(lease, package_id, "rollback",
+                              operation_id=command.operation_id if command else None)
+        safe = await self._safe(lease, pending.active)
+        if safe == "failed":
+            return self._unsafe(lease, pending)
+        eligible, _ = self._eligible(lease, package_id, pending.previous.package_version,
+                                     expected=pending.previous,
+                                     operation_id=command.operation_id if command else None)
+        if eligible.status != "ok" and command is not None:
+            await self._recover_one(lease, pending, safe_state=safe)
+            return eligible
+        target = pending.previous if eligible.status == "ok" else None
+        return self._finish(lease, pending, active=target, previous=None,
+            state="active" if target else "disabled",
+            reason="deployment-rolled-back" if target else "rollback-disabled", safe_state=safe)
+
+    async def _execute_command_receipt(self, lease, receipt):
+        request = receipt.request
+        if request.command == "activate":
+            return await self._activate_action(lease, request.package_id, request.target_version,
+                                               command=receipt)
+        if request.command == "deactivate":
+            return await self._deactivate_action(lease, request.package_id, command=receipt)
+        return await self._rollback_action(lease, request.package_id, command=receipt)
+
+    async def _run_command(self, receipt):
+        async def action(lease):
+            current = self._commands.by_operation(receipt.operation_id, _lease=lease)
+            if current.status != "ok" or current.receipt.state != "accepted":
+                return _error("command-state-invalid", "Command is not available for execution")
+            return await self._execute_command_receipt(lease, current.receipt)
+
+        operation = await self._operate(action)
+        if operation.code == "runtime-owner-closed" and self._close_task is not None:
+            await asyncio.shield(self._close_task)
+        observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
+        if observed.status != "ok" or observed.receipt is None:
+            return observed
+        if (observed.status == "ok" and observed.receipt.state == "running"
+                and self._ready and not self._closing):
+            async def reconcile_only(lease):
+                return _ok("command-reconciled", "Incomplete command reconciled")
+            await self._operate(reconcile_only)
+            observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
+        elif (operation.status == "error" and observed.receipt.state == "accepted"
+                and self._owner_lease is not None and self._ready and not self._closing):
+            interrupted = _error("command-interrupted", "Command execution stopped before durable intent")
+            self._complete_command(self._owner_lease, observed.receipt, interrupted, state="interrupted")
+            observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
+        return observed if observed.status != "ok" else command_response(observed.receipt)
+
+    async def execute_command(self, request: LifecycleCommandRequest, *, caller_uid: int) -> LifecycleCommandResult:
+        """Execute one durable administrative request under resident ownership."""
+        if (not self._resident or self._owner_lease is None or not self._ready
+                or self._closing or self._closed):
+            return _command_error("execution-host-unavailable", "Resident runtime owner is unavailable")
+        accepted = self._commands.accept(request, caller_uid=caller_uid, _lease=self._owner_lease)
+        if accepted.status != "ok" or accepted.receipt is None:
+            return accepted
+        receipt = accepted.receipt
+        if receipt.state in {"completed", "interrupted"}:
+            return command_response(receipt)
+        task = self._command_tasks.get(receipt.operation_id)
+        if task is None:
+            if receipt.state == "running":
+                return _command_error("command-in-progress", "Command execution belongs to an unresolved session",
+                                      receipt=receipt)
+            task = asyncio.create_task(self._run_command(receipt))
+            self._command_tasks[receipt.operation_id] = task
+            task.add_done_callback(lambda done, operation_id=receipt.operation_id:
+                                   self._command_tasks.pop(operation_id, None))
+        return await asyncio.shield(task)
+
     async def activate(self, package_id, version):
         async def action(lease):
-            eligible, captured = self._eligible(lease, package_id, version)
-            if eligible.status != "ok":
-                return eligible
-            target = captured["target"]
-            current = self._deployment(lease, package_id)
-            if current and current.active == target:
-                return _ok("already-active", "Exact version is already selected", deployment=current)
-            bindings = {ref.provider_binding_id for _, ref in eligible.approval.grant.provider_binding.providers.items()}
-            for other in self._all(lease).deployments:
-                if other.package_id != package_id and other.active is not None:
-                    grant = self._broker(lease, other.active).grant
-                    if bindings.intersection(ref.provider_binding_id for _, ref in grant.provider_binding.providers.items()):
-                        return _error("provider-in-use", "Another deployment owns the selected providers")
-            pending = self._begin(lease, package_id, "activation", event_target=target)
-            safe = await self._safe(lease, pending.active or target)
-            if safe == "failed":
-                return self._unsafe(lease, pending)
-            # Recheck after awaiting an adapter; a previous path check is not authority.
-            eligible, _ = self._eligible(lease, package_id, version, expected=target)
-            if eligible.status != "ok":
-                await self._recover_one(lease, pending, safe_state=safe)
-                return eligible
-            return self._finish(lease, pending, active=target, previous=pending.active,
-                state="active", reason="deployment-activated", safe_state=safe)
+            return await self._activate_action(lease, package_id, version)
         return await self._operate(action)
 
     async def deactivate(self, package_id):
         async def action(lease):
-            current = self._deployment(lease, package_id)
-            if current is None or current.active is None:
-                return _ok("already-disabled", "No version selected", deployment=current)
-            pending = self._begin(lease, package_id, "deactivation")
-            safe = await self._safe(lease, pending.active)
-            if safe == "failed":
-                return self._unsafe(lease, pending)
-            return self._finish(lease, pending, active=None, previous=None, state="disabled",
-                                reason="deployment-disabled", safe_state=safe,
-                                event_target=pending.active)
+            return await self._deactivate_action(lease, package_id)
         return await self._operate(action)
 
     async def rollback(self, package_id):
         async def action(lease):
-            current = self._deployment(lease, package_id)
-            if current is None or current.previous is None:
-                return _ok("rollback-unavailable", "No unconsumed previous version; selection unchanged", deployment=current)
-            pending = self._begin(lease, package_id, "rollback")
-            safe = await self._safe(lease, pending.active)
-            if safe == "failed":
-                return self._unsafe(lease, pending)
-            eligible, _ = self._eligible(lease, package_id, pending.previous.package_version, expected=pending.previous)
-            target = pending.previous if eligible.status == "ok" else None
-            return self._finish(lease, pending, active=target, previous=None,
-                state="active" if target else "disabled",
-                reason="deployment-rolled-back" if target else "rollback-disabled", safe_state=safe)
+            return await self._rollback_action(lease, package_id)
         return await self._operate(action)
 
     async def run_cycle(self, package_id):

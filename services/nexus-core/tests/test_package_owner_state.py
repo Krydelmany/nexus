@@ -43,6 +43,7 @@ def owner(tmp_path, monkeypatch):
     monkeypatch.setattr(execution_module, "validate_lease", validate)
     host = PackageExecutionHost(repository, ProviderRegistry())
     host._all = lambda held: _ok("selections", "test", deployments=())
+    host._interrupt_incomplete_commands = lambda held, *, state: _ok("commands-interrupted", "test")
     host._reconcile = AsyncMock(return_value=_ok("reconciled", "test"))
     return host, issued
 

@@ -10,11 +10,14 @@ from pydantic import ValidationError
 
 from package_lifecycle import LifecycleCommandRequest, LifecycleCommandStore, PackageRepository
 from package_lifecycle import commands as command_module
+from package_lifecycle.commands import (find_command_by_operation, interrupt_commands,
+                                        transition_command, validate_commands)
 from package_lifecycle.database import (JOURNAL_COLUMNS, SCHEMA_VERSION, TABLE_COLUMNS,
                                         _create_execution_tables, _create_host_tables,
                                         _create_journal_tables, _create_state_tables,
                                         ensure_schema, validate_structure)
 from package_lifecycle.models import LifecycleError
+from package_lifecycle.repository import _error
 
 
 DIGEST = "a" * 64
@@ -195,6 +198,87 @@ def test_schema_four_migration_failure_rolls_back_additive_table():
     connection.rollback()
     assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
     validate_structure(connection, JOURNAL_COLUMNS)
+
+
+def test_command_transitions_are_cas_and_terminal_results_are_immutable():
+    repository = MemoryRepository()
+    store = LifecycleCommandStore(repository)
+    accepted = store.accept(request(), caller_uid=1000).receipt
+    repository.connection.execute("BEGIN IMMEDIATE")
+    running = transition_command(repository.connection, accepted, "running")
+    repository.connection.commit()
+    result = _error("activation-stale", "Expected deployment revision changed")
+    repository.connection.execute("BEGIN IMMEDIATE")
+    completed = transition_command(repository.connection, running, "completed", result=result)
+    repository.connection.commit()
+    assert completed.result == result
+    assert store.get(completed.request.request_id, caller_uid=1000).receipt == completed
+    assert store.by_operation(completed.operation_id).receipt == completed
+    with pytest.raises(LifecycleError, match="transition is not permitted"):
+        transition_command(repository.connection, completed, "interrupted", result=result)
+    with pytest.raises(LifecycleError, match="changed before transition"):
+        transition_command(repository.connection, accepted, "running")
+
+
+def test_transition_and_caller_transaction_roll_back_together():
+    repository = MemoryRepository()
+    store = LifecycleCommandStore(repository)
+    accepted = store.accept(request(), caller_uid=1000).receipt
+    repository.connection.execute("BEGIN IMMEDIATE")
+    transition_command(repository.connection, accepted, "running")
+    repository.connection.rollback()
+    assert store.get(accepted.request.request_id, caller_uid=1000).receipt == accepted
+
+
+def test_interrupt_only_incomplete_commands():
+    repository = MemoryRepository()
+    store = LifecycleCommandStore(repository)
+    accepted = store.accept(request(), caller_uid=1000).receipt
+    running_source = store.accept(request(), caller_uid=1000).receipt
+    completed_source = store.accept(request(), caller_uid=1000).receipt
+    repository.connection.execute("BEGIN IMMEDIATE")
+    running = transition_command(repository.connection, running_source, "running")
+    transition_command(repository.connection, completed_source, "completed",
+                       result=_error("command-rejected", "test"))
+    interrupted_accepted = interrupt_commands(repository.connection, state="accepted")
+    interrupted_running = interrupt_commands(repository.connection, state="running")
+    repository.connection.commit()
+    assert accepted.request.request_id in {item.request.request_id for item in interrupted_accepted}
+    assert running.request.request_id in {item.request.request_id for item in interrupted_running}
+    assert all(item.state == "interrupted" and item.result.status == "error"
+               for item in interrupted_accepted + interrupted_running)
+    assert store.get(completed_source.request.request_id, caller_uid=1000).receipt.state == "completed"
+
+
+def test_operation_lookup_is_unique_and_validated():
+    store = LifecycleCommandStore(MemoryRepository())
+    accepted = store.accept(request(), caller_uid=1000).receipt
+    assert store.by_operation(accepted.operation_id).receipt == accepted
+    assert store.by_operation("not-a-uuid").code == "command-query-invalid"
+    assert store.by_operation(str(uuid4())).code == "command-not-found"
+
+
+def test_oversized_terminal_result_rolls_back_transition():
+    repository = MemoryRepository()
+    store = LifecycleCommandStore(repository)
+    accepted = store.accept(request(), caller_uid=1000).receipt
+    huge = _error("command-failed", "x" * 20_000)
+    repository.connection.execute("BEGIN IMMEDIATE")
+    with pytest.raises(LifecycleError, match="storage budget"):
+        transition_command(repository.connection, accepted, "completed", result=huge)
+    repository.connection.rollback()
+    assert store.get(accepted.request.request_id, caller_uid=1000).receipt == accepted
+
+
+def test_running_receipt_requires_matching_deployment_intent():
+    repository = MemoryRepository()
+    accepted = LifecycleCommandStore(repository).accept(request(), caller_uid=1000).receipt
+    repository.connection.execute("BEGIN IMMEDIATE")
+    running = transition_command(repository.connection, accepted, "running")
+    repository.connection.commit()
+    validate_commands(repository.connection, pending_sessions={running.operation_id})
+    with pytest.raises(LifecycleError, match="no deployment intent"):
+        validate_commands(repository.connection, pending_sessions=set())
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Repository ownership requires Linux")
