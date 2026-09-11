@@ -14,7 +14,8 @@ sys.path.insert(0, str(CORE_ROOT))
 
 from package_lifecycle import PackageRepository, PackageLifecycleGate, PackageExecutionHost
 from package_lifecycle import export_lifecycle_journal
-from package_lifecycle.control import ResidentControl, request_control
+from package_lifecycle.control import ResidentControl, request_control, control_socket_path, _require_peer_credentials
+from package_lifecycle.execution import _settle
 from package_lifecycle.models import LifecycleError
 from capability_broker import FakeDht22Adapter, FakeLedAdapter, ProviderRegistry
 from metrics import start_writer, stop_writer, telemetry_health
@@ -93,56 +94,131 @@ async def _serve(repository, args):
                   "message": "Resident control currently requires explicit fake providers"}
         print(json.dumps(result, sort_keys=True))
         return 1
+    try:
+        _require_peer_credentials()
+        control_socket_path(repository.root)
+    except LifecycleError as exc:
+        print(json.dumps({"status": "error", "code": exc.code, "message": exc.message}))
+        return 1
     registry = ProviderRegistry()
     registry.register(FakeDht22Adapter(()))
     registry.register(FakeLedAdapter())
     host = PackageExecutionHost(repository, registry)
-    acquired = await host.acquire()
-    if acquired.status != "ok":
-        print(acquired.model_dump_json())
-        return 1
+    return await _serve_host(host)
+
+
+async def _serve_host(host):
+    """Install stop handling before recovery; unwind every post-acquire exit."""
     control = ResidentControl(host)
-    try:
-        await control.start()
-    except LifecycleError as exc:
-        closed = await host.close()
-        result = {"status": "error", "code": exc.code, "message": exc.message}
-        if closed.status != "ok":
-            result["close_error_code"] = closed.code
-        print(json.dumps(result, sort_keys=True))
-        if closed.status != "ok":
-            # A failed close retains ownership deliberately; do not let process exit
-            # release the descriptor before a later explicit signal retries safety.
-            safely_closed = asyncio.Event()
-
-            async def retry_close():
-                if (await host.close()).status == "ok":
-                    safely_closed.set()
-
-            loop = asyncio.get_running_loop()
-            for signum in (signal.SIGINT, signal.SIGTERM):
-                try:
-                    loop.add_signal_handler(signum, lambda: asyncio.create_task(retry_close()))
-                except (NotImplementedError, RuntimeError):
-                    pass
-            await safely_closed.wait()
-        return 1
-    print(json.dumps(control.status(), sort_keys=True), flush=True)
     loop = asyncio.get_running_loop()
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    stop_requested = asyncio.Event()
+    installed = []
+    signal_task = None
+    acquired = False
+    writer = None
+    before = telemetry_health()
+
+    def report_error(result):
         try:
-            loop.add_signal_handler(signum, lambda: asyncio.create_task(control.shutdown()))
-        except (NotImplementedError, RuntimeError):
+            print(json.dumps({"status": "error", "code": result.code, "message": result.message}),
+                  file=sys.stderr, flush=True)
+        except OSError:
+            # Lost diagnostic output must not interrupt ownership cleanup.
             pass
-    await control.wait_closed()
-    await control.close_endpoint()
-    return 0
+
+    async def handle_signals():
+        while True:
+            await stop_requested.wait()
+            stop_requested.clear()
+            closed = await control.shutdown()
+            if closed.status != "ok":
+                report_error(closed)
+
+    async def acquire_until_stopped():
+        nonlocal acquired
+        acquisition = asyncio.create_task(host.acquire())
+        stop_waiter = asyncio.create_task(stop_requested.wait())
+
+        async def cancel_acquisition():
+            acquisition.cancel()
+            try:
+                return await acquisition
+            except asyncio.CancelledError:
+                return None
+
+        try:
+            done, _ = await asyncio.wait((acquisition, stop_waiter),
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if stop_waiter in done and not acquisition.done():
+                return await _settle(cancel_acquisition())
+            return await acquisition
+        except asyncio.CancelledError:
+            result = await _settle(cancel_acquisition())
+            acquired = result is not None and result.status == "ok"
+            raise
+        finally:
+            stop_waiter.cancel()
+            await asyncio.gather(stop_waiter, return_exceptions=True)
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(signum, stop_requested.set)
+            installed.append(signum)
+        writer = start_writer()
+        result = await acquire_until_stopped()
+        if result is None:
+            return 0
+        if result.status != "ok":
+            print(result.model_dump_json(), flush=True)
+            return 1
+        acquired = True
+        if stop_requested.is_set():
+            return 0
+        await control.start()
+        print(json.dumps(control.status(), sort_keys=True), flush=True)
+        signal_task = asyncio.create_task(handle_signals())
+        await control.wait_closed()
+        return 0
+    except LifecycleError as exc:
+        report_error(exc)
+        return 1
+    except Exception:
+        report_error(LifecycleError("control-start-failed", "Resident control process could not start or serve"))
+        return 1
+    finally:
+        async def cleanup():
+            try:
+                if signal_task is not None:
+                    signal_task.cancel()
+                    await asyncio.gather(signal_task, return_exceptions=True)
+                if acquired:
+                    # Cancellation and a broken stdout use the same safe close as IPC.
+                    while True:
+                        closed = await control.shutdown()
+                        if closed.status == "ok":
+                            break
+                        report_error(closed)
+                        await stop_requested.wait()
+                        stop_requested.clear()
+                    await control.close_endpoint()
+                if writer is not None:
+                    failed = writer.done() and (writer.cancelled() or writer.exception() is not None)
+                    flushed = await stop_writer(writer)
+                    after = telemetry_health()
+                    if failed or not flushed or any(after[key] > before[key] for key in
+                            ("write_failures", "rejected_validation", "dropped_queue_full", "shutdown_timeouts")):
+                        report_error(LifecycleError("execution-telemetry-incomplete",
+                            "Runtime cleanup finished; telemetry persistence is incomplete"))
+            finally:
+                for signum in installed:
+                    loop.remove_signal_handler(signum)
+        await _settle(cleanup())
 
 
 async def _control(args):
     try:
         status = await request_control(args.root, {"version": 1, "command": "status"})
-        result = status if args.command == "runtime-status" else await request_control(args.root, {
+        result = status if args.command == "runtime-status" or status["status"] != "ok" else await request_control(args.root, {
             "version": 1, "command": "shutdown", "instance_id": status.get("instance_id"),
         })
     except LifecycleError as exc:
