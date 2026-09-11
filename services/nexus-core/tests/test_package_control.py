@@ -240,6 +240,7 @@ def test_changed_stale_socket_is_never_unlinked(tmp_path, held_lease, monkeypatc
     stale.bind(str(path))
     stale.close()
     path.chmod(0o600)
+    stale_inode = path.stat().st_ino
     real_socket = socket.socket
     replacement = None
 
@@ -256,9 +257,19 @@ def test_changed_stale_socket_is_never_unlinked(tmp_path, held_lease, monkeypatc
                 self.probe.connect(endpoint)
             except OSError:
                 path.unlink()
-                replacement = real_socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                replacement.bind(str(path))
-                path.chmod(0o600)
+                for attempt in range(32):
+                    # Some filesystems immediately reuse the unlinked inode. Consume
+                    # another inode until this is an actual pathname replacement.
+                    (tmp_path / f"inode-reservation-{attempt}").touch()
+                    replacement = real_socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    replacement.bind(str(path))
+                    path.chmod(0o600)
+                    if path.stat().st_ino != stale_inode:
+                        break
+                    replacement.close()
+                    replacement = None
+                    path.unlink()
+                assert replacement is not None, "Filesystem kept reusing the stale socket inode"
                 raise
 
         def close(self):
