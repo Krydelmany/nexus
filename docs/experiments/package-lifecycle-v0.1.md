@@ -452,8 +452,11 @@ abertura recusa bases com transição autoritativa ausente do journal.
 
 O schema 5 adiciona `lifecycle_commands` de forma aditiva e com migração explícita.
 Ele persiste identidades, recibos e resultados de pedidos administrativos. A2.2
-vincula o `operation_id` do pedido à intenção e conclusão do deployment, mas essa
-execução permanece API interna até a exposição explícita pelo controle local em A3.
+vincula o `operation_id` do pedido à intenção e conclusão do deployment. A3 expõe
+esses pedidos ao owner residente através de `activate|deactivate|rollback --online`
+e `command-status --request-id`, sem fallback offline. Os comandos C4 acima mantêm
+o modo de manutenção quando `--online` é omitido. Precondições, exemplos e limites
+estão em [administração local C5](c5-local-admin-next.md#entrega-a3--cli-de-controle-de-versões-aprovadas).
 
 Os eventos usam `LifecycleEventData` (`telemetry_schema.py`) com 14 tipos ativos, de
 `package_staged` a `package_safe_state_failed`, preservando o envelope

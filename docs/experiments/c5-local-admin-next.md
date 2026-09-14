@@ -2,14 +2,13 @@
 
 ## Estado e evidências
 
-- Base revisada: `10aa265`, branch `codex/c5-runtime-owner`.
-- A CI dessa base teve 458 aprovados e 1 skip: [Assurance 34548646889](https://github.com/Krydelmany/nexus/actions/runs/34548646889).
-- As correções deste review são posteriores àquela CI. Exigem nova validação Linux;
-  o resultado anterior não certifica o diff atual.
-- A1 oferece processo residente fake, status e shutdown. A2.1 está implementada
-  localmente com schema 5, contratos, recibos e consulta, mas ainda sem CI Linux.
-  A2.2 está implementada localmente no host, mas ainda sem CI Linux. A3 continua
-  planejada e os comandos ainda não estão expostos pelo socket/CLI.
+- Checkpoint A1/A2.1/A2.2: `39babbc2a9abb2d76fbea3e845bd7f6737b5ceee`, branch
+  `codex/c5-runtime-owner`, com [Assurance Linux aprovada](https://github.com/Krydelmany/nexus/actions/runs/34657715433).
+  Isso substitui a antiga pendência de CI Linux da A2.2, não certifica alterações posteriores.
+- A3 expõe localmente execução e consulta pelo socket/CLI. A revisão, publicação e
+  CI do novo diff continuam separadas; não há afirmação de integração na main.
+- A1 oferece processo residente fake, status e shutdown; A2 persiste schema 5,
+  contratos, recibos e execução durável no host.
   Preparação/avaliação/aprovação online pertencem à Entrega B.
 
 ## Review da A1
@@ -61,7 +60,7 @@ Também aprovados: `git diff --check` e os três exportadores
 `export_assurance_schemas.py`, todos com `--check`. O resultado final local não inclui
 os 35 cenários C4 cuja fixture falhou na tentativa ampliada descrita acima.
 
-## Gate antes de A3
+## Gate de integração
 
 1. Revisar o diff e publicar as correções mediante autorização de commit/push.
 2. Executar a Assurance Linux com a nova suíte incluída e preservar o JUnit.
@@ -102,8 +101,8 @@ até 5, preservando journal, identidade do repositório e cursores de exportaç�
 Implementado em `package_lifecycle/commands.py` e `database.py`: deduplicação por
 `(caller_uid, request_id)`, digest canônico, `operation_id`, limite de 128 pedidos
 pendentes, consulta isolada por UID e validação fail-closed durante reconcile. O
-recibo permanece `accepted`; nenhum método de A2.1 chama o runtime. Falta validar
-em Linux a concorrência entre repositórios e toda a matriz histórica antes de fechar.
+recibo permanece `accepted`; nenhum método de A2.1 chama o runtime. A validação Linux
+do checkpoint está vinculada ao SHA/CI no início deste documento.
 
 ### A2.2 — ponto único de execução e conclusão durável — implementada localmente
 
@@ -126,8 +125,8 @@ Recuperação converte comandos incompletos em `interrupted`, mesmo quando o est
 físico recuperado coincide com o alvo solicitado. O boot nunca executa `accepted`.
 
 As operações públicas C4 reutilizam ações internas, mas continuam sem recibos e com
-as assinaturas anteriores. A2.2 permanece API interna confiável: socket e CLI não
-aceitam estes comandos até A3.
+as assinaturas anteriores. A3 encaminha apenas os comandos estritos pelo canal local;
+a API interna não é exposta como despacho arbitrário de métodos.
 
 Não adquirir `_op_lock` no dispatcher e depois chamar um método público que tenta
 adquirir o mesmo lock. Reutilizar ações internas sob **uma única serialização**.
@@ -153,22 +152,128 @@ Validação local final A2.2: **152 passed, 38 skipped** na seleção focada, al
 `py_compile` e `git diff --check`. `test_package_command_execution.py` adiciona
 integração Linux para sucesso/repetição, precondições, cancelamento do cliente,
 shutdown concorrente, faults de storage e 12 combinações de `os._exit` antes/depois
-dos commits de início e conclusão em activate/deactivate/rollback. Essa suíte ainda
-precisa passar na Assurance antes de A2 ser declarada entregue.
+dos commits de início e conclusão em activate/deactivate/rollback. O resultado acima
+é histórico; a Assurance Linux posterior de `39babbc` foi aprovada.
 
 ## Entrega A3 — CLI de controle de versões aprovadas
 
-- Encaminhar comandos explicitamente ao proprietário antes de `repository.open()`.
-- Gerar/exibir o `request_id` antes do envio; permitir reuso do mesmo pedido e consulta.
-- Expor precondições e mensagens que distinguem rejeitado, pendente, concluído e incerto.
-- Timeout não cancela nem abre caminho para escrita offline.
-- Preservar os comandos antigos no modo de manutenção e o catálogo observacional.
-- Testar a CLI como subprocesso: sucesso, erro, desconexão, reinício e shutdown concorrente.
+- `activate`, `deactivate` e `rollback` com **`--online`** são encaminhados antes de
+  criar/abrir `PackageRepository`. Sem a flag, os comandos C4 antigos continuam em
+  manutenção offline e são recusados enquanto o owner está vivo. Não há autodetecção
+  nem fallback; precondições/IDs fornecidos sem `--online` são recusados.
+- `--expected-deployment-revision` é obrigatório online. Ativação e rollback exigem
+  também `--version`, `--approval-id` e `--artifact-sha256` exatos. Para rollback,
+  identificar a versão **anterior** revisada, não qualquer versão aprovada.
+- `--request-id` aceita UUID canônico reutilizável; quando omitido, a CLI gera um.
+  ID e payload completo são emitidos em JSON no stderr, com flush **antes do envio**.
+  Repetir exige o mesmo ID e as mesmas precondições; outro payload é conflito.
+- `command-status --request-id UUID` consulta pelo mesmo UID sem executar/reconciliar.
+  O servidor obtém o UID exclusivamente de `SO_PEERCRED`. Pedidos carregam o ID
+  efêmero da instância, impedindo envio acidental a um sucessor entre status e ação.
+- Respostas validam instância, pedido, UID, digest e coerência do recibo/resultado.
+  O protocolo v1 mantém um JSON por conexão e passa a limitar frames a **32 KiB**,
+  incluindo recibos duráveis (até 16 KiB); admissão permanece limitada a 16 handlers.
+- stdout contém `outcome`: `rejected`, `pending`, `completed` ou `uncertain`.
+  Saídas: **0** concluído com sucesso; **1** rejeição/resultado de erro confirmado;
+  **2** aceito/em execução; **3** resultado incerto/interrompido. `completed` não
+  implica sucesso: uma precondição recusada também pode ter recibo terminal de erro.
+- Timeout/perda/resposta inválida após envio orienta consultar o ID na mesma raiz.
+  Não cancela trabalho aceito, não repete automaticamente e não inicia executor offline.
+  Reinício mantém recibos terminais; trabalho incompleto segue a recuperação A2.2,
+  sem sucesso inferido a partir do estado atual.
+
+Exemplo (substituir os identificadores pelos valores revisados; revisão vem do
+deployment no `catalog`, não da revisão do registro do pacote; ausência inicial = 0):
+
+```bash
+python scripts/manage_package_lifecycle.py --root /caminho/privado/store serve --fake-providers
+# Em outro terminal, mesma raiz/UID:
+python scripts/manage_package_lifecycle.py --root /caminho/privado/store catalog
+python scripts/manage_package_lifecycle.py --root /caminho/privado/store activate --online \
+  --package-id thermal-guardian-human --version 0.1.0 \
+  --expected-deployment-revision REVISAO --approval-id UUID_APROVACAO \
+  --artifact-sha256 SHA256_ARTEFATO --request-id UUID_PEDIDO
+python scripts/manage_package_lifecycle.py --root /caminho/privado/store command-status --request-id UUID_PEDIDO
+```
+
+As evidências de aprovação e digest podem ser obtidas por `get`/`authorization` na
+preparação offline. A3 não acrescenta concessão de grants nem aprovação por LLM.
+
+### Verificação local A3 (2026-09-13)
+
+Regressão ampliada em Linux/Python 3.12.14: **304 passed, 2 skipped**, 552,81 s,
+com JUnit em `/tmp/nexus-a3-results.xml`. Comando executado em `services/nexus-core`:
+
+```bash
+.venv/bin/python -m pytest tests/test_package_control_commands.py \
+  tests/test_package_control_online.py tests/test_package_control.py \
+  tests/test_package_control_review.py tests/test_package_commands.py \
+  tests/test_package_command_execution.py tests/test_package_execution.py \
+  tests/test_package_execution_migration.py tests/test_package_runtime_owner.py \
+  tests/test_package_owner_state.py tests/test_package_runner_cleanup.py \
+  tests/test_package_catalog.py tests/test_package_migration.py \
+  tests/test_plugin_contracts.py tests/test_metrics.py tests/test_telemetry_schema.py \
+  -q -ra --junitxml=/tmp/nexus-a3-results.xml
+```
+
+Skips: ensaio real de outro UID exige root; teste de plataforma não suportada não
+se aplica ao Linux. A tentativa inicial no sandbox foi recusada por
+`unsafe-control-path` (`/tmp` remapeado para `nobody`); a rodada Linux passou fora
+do sandbox, sem relaxar a proteção. Não houve uso de LLM, GPIO ou Pi.
+
+Depois dos ajustes finais para ID vazio e falha sem recibo, a rodada focada de
+`test_package_control_commands.py`, `test_package_control_online.py`,
+`test_package_control.py` e `test_package_control_review.py` passou com
+**82 passed, 1 skipped**, 43,73 s. Mesmo Python/Linux, com `-q -ra` e
+`--junitxml=/tmp/nexus-a3-control-results.xml`; o skip é o ensaio que exige root.
+Os cinco cenários online usam CLI/socket reais: versões/repetição/conflito/reinício,
+timeout e consulta sem reexecução, queda abrupta e recibo interrompido, shutdown
+concorrente e ausência de owner sem criação de armazenamento.
+
+Os três exportadores de schemas passaram com `--check`; `git diff --check` também.
+O diff inclui os novos testes no workflow Assurance, mas essa CI ainda não foi
+executada para A3. A2.2 validada em CI e A3 validada localmente são evidências distintas.
 
 ## Sequência posterior
 
-1. **Entrega B:** stage/assess/review/approve/retire online, avaliação longa fora de
-   transação, concorrência limitada e conclusão condicionada à revisão atual.
+### Revisão online — implementação local de 2026-09-14
+
+`review --online --package-id ID --version V --expected-package-revision N`
+encaminha a revisão ao owner, sem abrir um repositório concorrente na CLI. O socket
+valida UID e instância; o gate usa o lease vigente e exige a revisão esperada.
+A resposta contém `PackageReview`, seu digest e o código UTF-8 completo, verificado
+contra `backend_sha256`. A revisão inclui spec, perfil/suíte/binding e referências
+por digest à evidência; não transmite o grant nem o manifesto completo da execução.
+
+O frame medido para a referência humana tem 19.454 bytes com mensagem curta no
+teste de contrato, abaixo do limite de 32 KiB. Material maior é recusado com
+`review-response-too-large`, sem truncamento nem fallback automático. Nesse caso,
+a revisão exige manutenção offline; transporte por partes ainda não foi implementado.
+Backend que não seja UTF-8 recebe erro explícito. A CLI imprime JSON com o código
+fonte em `backend_source`; o digest não substitui a inspeção humana.
+
+Revisão não concede aprovação. Ela pode reconciliar/quarentenar material adulterado,
+ao contrário do catálogo observacional. Uma revisão fica obsoleta quando o pacote
+ou seu perfil muda; a futura aprovação online deverá revalidá-la.
+
+Validação local: 11 testes de revisão, 6 testes CLI/socket e regressão de gate/controle/
+administração com 125 passed e 1 skipped (ensaio de outro UID exige root). O workflow
+inclui a nova suíte; CI do diff e aprovação/retirada online continuam pendentes.
+
+### Unidades restantes
+
+1. **Entrega B:** `stage` e `assess` online estão implementados localmente como primeira
+   fatia. Ambos usam recibos duráveis; `stage` exige versão ausente e digest exato dos
+   bytes capturados, e `assess` exige a revisão exata antes de iniciar o harness.
+   Os eventos do journal usam o `operation_id` do recibo. A avaliação longa fica fora
+   de transação SQLite e a conclusão revalida revisão, artefato e perfil. `approve`
+   e `retire` online permanecem para a próxima fatia; nenhuma aprovação é
+   inferida do resultado de `assess`.
+   A validação local desta fatia passou com **15 testes** em
+   `test_package_admin_commands.py`, **107 testes** na seleção de gate/repositório/admin,
+   **58 testes** na seleção de controle e comandos online, incluindo CLI/socket real de
+   `stage`/`assess`. Os 54 testes de exportação e comandos também passaram. A CI do
+   diff local ainda não foi executada; os resultados históricos acima não a substituem.
 2. **Scheduler e budgets:** deadlines monotônicos sem overlap/burst; definir escopo
    de limites persistidos antes de renovar ou reconstruir contadores.
 3. **Lifespan:** ligar explicitamente ao aplicativo com startup/shutdown governados.
@@ -176,7 +281,8 @@ precisa passar na Assurance antes de A2 ser declarada entregue.
 
 ## Esforço e disciplina de execução
 
-Estimativa reavaliada para o trabalho restante da Entrega A:
+Estimativa histórica anterior à CI A2.2 e à implementação A3 (não representa trabalho
+remanescente atual):
 
 | Unidade | Esforço de engenharia estimado |
 |---|---|
@@ -191,5 +297,5 @@ planejar uma execução por fatia pronta e outra somente após correção releva
 Não repetir a suíte completa para mudanças apenas documentais. Três ciclos de
 correção sem resolver o mesmo bloqueio exigem reavaliação do desenho.
 
-Validar A2.2 em Linux antes de A3. Scheduler e
-aprovação online não entram como atalhos dentro dessas fatias.
+Validar o novo diff A3 em Linux antes de integrar. Scheduler e aprovação online não
+entram como atalhos dentro dessas fatias.

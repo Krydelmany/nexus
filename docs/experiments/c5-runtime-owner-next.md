@@ -1,7 +1,8 @@
 # C5 — próximo passo: proprietário único do runtime
 
 Status: implementação e revisão na branch `codex/c5-runtime-owner`, a partir de
-`143a76d`. Verificar CI Linux no novo SHA antes de integrar; não representa merge na main.
+`143a76d`. O checkpoint A2.2 `39babbc` tem CI Linux aprovada; A3 é um diff posterior.
+Verificar CI Linux do novo SHA antes de integrar; não representa merge na main.
 Origem: revisão da fundação do PR #39, branch `codex/c5-foundation-hardening`.
 Fonte de estado e limites: [lifecycle v0.1](package-lifecycle-v0.1.md).
 
@@ -97,12 +98,14 @@ e CI do SHA novo; preservar os motivos dos skips.
 ## Continuação após ownership
 
 Revisão da A1, evidências e plano detalhado de pedidos persistidos:
-[C5 — administração local](c5-local-admin-next.md). A CI de `10aa265` precede
-as correções desse review; elas precisam de nova validação Linux.
+[C5 — administração local](c5-local-admin-next.md), incluindo evidência Linux A2.2
+e o contrato implementado na A3. O restante deste plano preserva o recorte histórico
+de ownership; não descreve todos os comandos disponíveis após A3.
 
 1. **Comandos online locais:** A1 disponibiliza somente `serve --fake-providers`,
    `runtime-status` e `shutdown` num socket Unix privado. O protocolo é limitado a
-   um objeto JSON por conexão, versão 1, 4 KiB e identidade do SO via `SO_PEERCRED`.
+   um objeto JSON por conexão, versão 1 e identidade do SO via `SO_PEERCRED` (A3
+   amplia o limite de 4 para 32 KiB para transportar recibos duráveis).
    `shutdown` inclui o ID efêmero da instância para não parar um sucessor. O caminho
    do socket permanece após shutdown limpo e só um novo proprietário pode remover um
    socket validado cujo servidor recusa conexões. A1 não altera pacotes nem cria
