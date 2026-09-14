@@ -147,6 +147,44 @@ def is_skin_request(value: object) -> bool:
     return bool(_SKIN_REQUEST_RE.search(_normalize(value)))
 
 
+def is_skin_suggestion_question(value: object) -> bool:
+    """Pedido de SUGESTÃO de tema, não ordem de aplicação.
+
+    Ex.: "crie uma skin para o monitor, mas qual vc sugere?" ou
+    "me sugere uma skin para o monitor". Nesses casos a IA deve responder
+    SÓ com texto (as opções) e só agir depois que o usuário escolher.
+    Sem este gate, o "sugere" era lido como autorização para o default
+    de recomendação (Pomodoro) e o "crie" disparava skin com briefing eco.
+    """
+    text = _normalize(value)
+    return bool(
+        is_skin_request(text)
+        and _RECOMMENDATION_TERM_RE.search(text)
+    )
+
+
+_DANGLING_ENDINGS = frozenset({
+    'o', 'a', 'os', 'as', 'um', 'uma', 'uns', 'umas',
+    'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+    'para', 'pra', 'com', 'sem', 'sobre',
+    'esse', 'essa', 'isso', 'este', 'esta', 'aquele', 'aquela',
+})
+
+
+def is_incomplete_utterance(value: object) -> bool:
+    """Mensagem curta truncada em artigo/preposição/demonstrativo.
+
+    Ex.: "faz o" (provável "faz o 1/2" incompleto). A IA deve pedir
+    clarificação em texto em vez de chutar uma das opções. Pedidos que
+    terminam em número ("faz o 2") ou com mais contexto não são afetados.
+    """
+    tokens = re.findall(r'[a-z0-9]+', _normalize(value))
+    return bool(
+        2 <= len(tokens) <= 4
+        and tokens[-1] in _DANGLING_ENDINGS
+    )
+
+
 def _assistant_offer_context(text: str) -> str:
     """Extrai apenas capacidades oferecidas/assumidas pelo assistente.
 
@@ -214,8 +252,13 @@ def recommendation_is_authorized(history: list[dict]) -> bool:
     Texto do assistente é usado apenas para interpretar um ``sim`` curto à sua
     recomendação imediata; ele nunca transforma uma pergunta de briefing em um
     pedido implícito de Pomodoro.
+
+    Perguntas de sugestão de skin ("qual skin vc sugere?") pedem OPÇÕES em
+    texto, nunca um widget extra — por isso retornam False aqui.
     """
     latest = _latest_user_text(history)
+    if is_skin_suggestion_question(latest):
+        return False
     if _has_non_negated_match(latest, _RECOMMENDATION_TERM_RE):
         return True
     if not is_short_affirmative(latest):
@@ -383,9 +426,12 @@ def requested_creation_tools(
 
     # Pedido composto com "e mais qual recomenda" já autoriza a escolha. Pomodoro
     # é o único widget nativo com defaults maduros que não exige cidade/duração.
+    # Pedidos de skin ("qual skin sugere?") estão excluídos: sugerir tema não é
+    # autorizar um widget extra — a sugestão deve vir primeiro, em texto.
     recommendation_requested = (
         signals.recommendation
         and _has_non_negated_match(text, _RECOMMENDATION_TERM_RE)
+        and not is_skin_request(text)
     )
     if allow_recommendation_default and recommendation_requested and matches:
         if matches == {'ai_dynamic_html_create'} and generic_custom and not custom_specific:
@@ -432,6 +478,13 @@ def select_tool_schemas(
     signals = analyze_intent(text)
     negated_creation = bool(_NEGATED_CREATION_RE.search(text))
     informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(text))
+    # Pergunta de sugestão de skin ("qual skin sugere?"): só texto com opções,
+    # nenhuma tool — agir aqui criava widget não pedido e skin com briefing eco.
+    if is_skin_suggestion_question(text):
+        return []
+    # Mensagem truncada ("faz o"): só texto pedindo clarificação, nunca chute.
+    if is_incomplete_utterance(text):
+        return []
     widgets, widget_types = _layout_widget_types(current_layout)
     current_columns = (current_layout or {}).get('columns')
     selected: set[str] = set()
