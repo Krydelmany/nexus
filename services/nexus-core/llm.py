@@ -828,9 +828,12 @@ async def get_action_from_history(
     if response and response.function_calls:
         for fc in response.function_calls:
             mapping = tool_name_map.get(fc.name)
-            if not mapping:
-                logger.warning(f"Gemini returned unknown tool name: '{fc.name}'. Ignoring.")
-                continue
+            if not mapping or fc.name not in selected_tool_names:
+                logger.warning(f"Gemini returned a tool not offered in this turn: '{fc.name}'. Rejecting batch.")
+                terminal_error = 'UNSELECTED_TOOL'
+                text_response = 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?'
+                fc_list = []
+                break
             namespace, action = mapping
             fc_list.append({
                 "plugin": namespace,
@@ -1038,6 +1041,13 @@ async def stream_llm_response(
                     fc = getattr(part, 'function_call', None)
 
                     if fc and getattr(fc, 'name', None):
+                        if fc.name not in selected_tool_names or fc.name not in tool_name_map:
+                            logger.warning(f"[stream] tool not offered in this turn: '{fc.name}'. Rejecting batch.")
+                            yield _stream_error_chunk(
+                                'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?',
+                                'UNSELECTED_TOOL',
+                            )
+                            return
                         # Tool call estruturada de verdade chegou — não é cenário de leak.
                         # Libera qualquer texto retido (ex: texto + tool call no mesmo turno,
                         # ver PROACTIVE ASSUMPTION RULE do prompt).

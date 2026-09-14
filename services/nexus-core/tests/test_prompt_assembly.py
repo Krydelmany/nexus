@@ -160,7 +160,7 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.12.0"
+        assert PROMPT_VERSION == "3.13.0"
 
     def test_capacidades_refletem_as_tools_reais_da_plataforma(self):
         p, _ = build_full_prompt(

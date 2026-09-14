@@ -8,6 +8,7 @@ import re
 
 from intent_signals import (
     analyze_intent,
+    is_incomplete_action,
     is_short_affirmative,
     normalize_text,
     text_tokens,
@@ -72,7 +73,7 @@ _EXACT_RESIZE_RE = re.compile(
     r'o mesmo)\b)'
 )
 _SKIN_REQUEST_RE = re.compile(
-    r'\bskin\b|'
+    r'\bskins?\b|'
     # "aplique o tema" também é uma ação de skin, mesmo quando o tema foi
     # descrito no turno anterior.
     r'\baplic\w*(?:\s+[a-z0-9]+){0,4}\s+(?:tema|estilo|visual)\b|'
@@ -100,7 +101,25 @@ _INFORMATIONAL_REQUEST_RE = re.compile(
 _NEGATION_BEFORE_CAPABILITY_RE = re.compile(
     r'\b(?:nao|nem|sem|menos|exceto)\b(?:\s+[a-z0-9]+){0,5}\s*$'
 )
-_RECOMMENDATION_TERM_RE = re.compile(r'\b(?:recomend\w*|suger\w*|indic\w*)\b')
+_ADVICE_REQUEST_RE = re.compile(
+    r'\b(?:mas|antes|primeiro)\b.{0,60}\b(?:qual|como|suger\w*|recomend\w*|ajud\w*)\b|'
+    r'[,;]\s*(?:qual|quais|como)\b|'
+    r'^(?:(?:me|nos)\s+)?(?:recomend\w*|sug[ei]r\w*|sugest\w*|indic\w*)\b|'
+    r'^(?:(?:me|nos)\s+)?ajud\w*(?:\s+(?:a\s+)?(?:entender|escolher|decidir)\b|\s*$)|'
+    r'\b(?:me|nos)\s+ajud\w*\s+a\s+(?:entender|escolher|decidir)\b'
+)
+_EXTRA_RECOMMENDATION_RE = re.compile(
+    r'\b(?:e\s+mais\s+(?:um|uma)|e\s+outro|e\s+outra)\b.{0,48}'
+    r'\b(?:recomend\w*|suger\w*|indic\w*)\b'
+)
+_CHOICE_FOLLOWUP_RE = re.compile(
+    r'^(?:(?:faz|faca|aplica|aplique|coloca|coloque|quero|prefiro|escolho)\s+)?'
+    r'(?:(?:o|a)\s+)?(?:opcao\s+)?(?:[1-9]|primeir[oa]|segund[oa]|terceir[oa])'
+    r'(?:\s+opcao)?(?:\s+por\s+favor)?[.!]*$|'
+    r'^(?:coloca|coloque|aplica|aplique|faz|faca|cria|crie)\s+'
+    r'(?:(?:o|a)\s+)?(?:que|qual)\s+(?:(?:voce|vc)\s+)?'
+    r'(?:recomend\w*|suger\w*|prefer\w*|achar\s+melhor)[.!]*$'
+)
 _CLARIFICATION_DETAIL_RE = re.compile(
     r'\b(?:prefere|qual|quais|como|tamanho|formato|tema|cor|cidade|duracao|'
     r'durante|horario|titulo|nome|detalh\w*|2\s*[x×]\s*2|tela\s+cheia)\b'
@@ -209,29 +228,56 @@ def _is_detail_clarification(model_text: str) -> bool:
 
 
 def recommendation_is_authorized(history: list[dict]) -> bool:
-    """Só o usuário pode autorizar o widget extra recomendado.
+    """Só um pedido explícito de cartão extra autoriza o default automático."""
+    latest = _latest_user_text(history)
+    # A confirmação preserva a oferta explícita via contexto; uma recomendação
+    # de estilo não autoriza a inserção automática de outro cartão.
+    return _has_non_negated_match(latest, _EXTRA_RECOMMENDATION_RE)
 
-    Texto do assistente é usado apenas para interpretar um ``sim`` curto à sua
-    recomendação imediata; ele nunca transforma uma pergunta de briefing em um
-    pedido implícito de Pomodoro.
+
+def requires_text_response(history: list[dict]) -> bool:
+    """Casos claros de conselho/pergunta/corte não autorizam operações.
+
+    O modelo continua interpretando linguagem e escrevendo a resposta. Este gate
+    apenas impede o reparo de cobertura de converter conversa em execução.
     """
     latest = _latest_user_text(history)
-    if _has_non_negated_match(latest, _RECOMMENDATION_TERM_RE):
-        return True
-    if not is_short_affirmative(latest):
-        return False
-    return bool(_RECOMMENDATION_TERM_RE.search(_previous_model_text(history)))
+    return bool(
+        is_incomplete_action(latest)
+        or _is_conversational_turn(latest)
+        or _INFORMATIONAL_REQUEST_RE.search(latest)
+        or _ADVICE_REQUEST_RE.search(latest)
+    )
+
+
+def is_choice_followup(history: list[dict]) -> bool:
+    """Uma referência curta retoma a oferta imediata, inclusive sem interrogação."""
+    return bool(
+        _CHOICE_FOLLOWUP_RE.search(_latest_user_text(history))
+        and _previous_model_text(history)
+    )
 
 
 def _routing_text(history: list[dict]) -> str:
     latest = _latest_user_text(history)
-    if _is_conversational_turn(latest):
+    if requires_text_response(history):
         return latest
     if _has_phrase(latest, 'nao era isso', 'desfaz', 'desfazer', 'reverte', 'rollback', 'undo'):
         return latest
     has_explicit_create_command = bool(_EXPLICIT_CREATE_RE.search(latest))
     is_short_confirmation = is_short_affirmative(latest)
     previous_model = _previous_model_text(history)
+
+    if is_choice_followup(history):
+        # Uma escolha pode ter verbo explícito e a oferta pode não terminar em
+        # pergunta. Carregue só o turno imediatamente anterior, sem ressuscitar
+        # pedidos antigos nem tornar suas tools obrigatórias.
+        users = [
+            _normalize(message.get('content')).strip()
+            for message in history if message.get('role') == 'user'
+        ]
+        previous_user = users[-2] if len(users) > 1 else ''
+        return ' '.join((latest, previous_user, previous_model))
 
     # Uma resposta mais longa também pode apenas completar um briefing solicitado
     # pelo modelo (ex.: formato + tamanho). Nesse caso, o pedido de criação está nos
@@ -264,7 +310,8 @@ def _routing_text(history: list[dict]) -> str:
         offer_context = _assistant_offer_context(previous_model)
         if offer_context:
             context.append(offer_context)
-    return ' '.join(part for part in context if part)
+    # A pergunta antiga fornece o assunto, mas não define a intenção deste turno.
+    return ' '.join([latest, *(part for part in context if part and part != latest)])
 
 
 def routing_text(history: list[dict]) -> str:
@@ -381,11 +428,11 @@ def requested_creation_tools(
     if 'contador' in words:
         matches.update({'ai_dynamic_create', 'ai_dynamic_html_create'})
 
-    # Pedido composto com "e mais qual recomenda" já autoriza a escolha. Pomodoro
+    # Somente um pedido explícito de cartão extra autoriza este default. Pomodoro
     # é o único widget nativo com defaults maduros que não exige cidade/duração.
     recommendation_requested = (
         signals.recommendation
-        and _has_non_negated_match(text, _RECOMMENDATION_TERM_RE)
+        and _has_non_negated_match(text, _EXTRA_RECOMMENDATION_RE)
     )
     if allow_recommendation_default and recommendation_requested and matches:
         if matches == {'ai_dynamic_html_create'} and generic_custom and not custom_specific:
@@ -410,6 +457,8 @@ def is_actionable_creation_request(text: str) -> bool:
         signals.creation_request
         and not _NEGATED_CREATION_RE.search(normalized)
         and not _INFORMATIONAL_REQUEST_RE.search(normalized)
+        and not _ADVICE_REQUEST_RE.search(normalized)
+        and not is_incomplete_action(normalized)
     )
 
 
@@ -420,6 +469,8 @@ def select_tool_schemas(
 ) -> list[dict]:
     """Retorna schemas relevantes, preservando todos em intenções desconhecidas."""
     if not schemas:
+        return []
+    if requires_text_response(history):
         return []
 
     available = {
@@ -540,6 +591,7 @@ def select_tool_schemas(
     # não a criação de um segundo widget concorrente.
     explicit_creation = bool(
         _EXPLICIT_CREATE_RE.search(text)
+        and not is_choice_followup(history)
         and not html_variant_intent
         and not (signals.regenerate and targeted_html)
         and not negated_creation

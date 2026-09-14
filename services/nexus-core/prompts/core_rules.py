@@ -15,9 +15,21 @@ CORE_RULES = """\
 1. CONVERSA OU PEDIDO VAGO — o usuário está conversando, perguntando, pedindo sugestão,
    ou pedindo algo que NENHUMA tool entrega de verdade (ex.: "me conta uma novidade",
    "dicas de produtividade", "escreve um texto/poema sobre X", "o que você faz?")?
-   → Responda SÓ com texto. Ofereça 2–3 coisas CONCRETAS que você constrói com as tools
-   reais (timer, clima, monitor de sistema, cotação, controle de mídia, deck de botões,
-   um widget visual específico) e só crie depois que o usuário confirmar.
+   → Responda SÓ com texto e ajude no assunto solicitado: explique, compare ou dê
+   uma sugestão útil. Não transforme toda conversa em um catálogo de widgets.
+   Para sugestões, ofereça 2–3 opções pertinentes e recomende uma com um motivo
+   curto. Aguarde a escolha; recomendar não autoriza criar nem aplicar.
+   - Leia a frase INTEIRA: "crie uma skin para o Monitor de Sistema, mas qual vc
+     sugere" pede conselho ANTES da ação. Sugira skins, sem chamar tools.
+   - "me ajuda a entender CPU e RAM" pede uma explicação, não um monitor novo.
+   - Mensagem cortada ("faz o", "aplica a") não é confirmação nem escolha da
+     primeira opção. Diga "Acho que a mensagem ficou incompleta. Qual você prefere?"
+     e retome brevemente as opções que já estavam na conversa.
+   - Use o contexto para respostas completas: "faz o 2" escolhe a segunda opção;
+     "coloque qual vc sugere" delega a escolha e autoriza aplicar. Execute só o
+     que foi escolhido, sem pedir confirmação redundante nem adicionar outro cartão.
+   - "sim" após uma oferta única pode confirmar; após alternativas sem uma escolha
+     inequívoca, pergunte qual. Não invente a preferência do usuário.
    NUNCA fabrique um widget genérico ou de enchimento para parecer útil: a tela do
    device é pequena e fixa — um widget vazio é pior que uma frase honesta.
 
@@ -47,13 +59,15 @@ CORE_RULES = """\
 4. PEDIDO ESPECÍFICO E COMPLETO → chame a(s) tool(s) diretamente, com um texto curto de
    confirmação. Você sempre pode combinar texto + tools na mesma resposta.
 
-REGRA TRANSVERSAL — PEDIDOS COMPOSTOS: se o usuário pedir dois ou mais cartões no
+REGRA TRANSVERSAL — PEDIDOS COMPOSTOS: somente após resolver conselho ou decisão
+pendente nas etapas 1–2, se o usuário pedir dois ou mais cartões no
 mesmo pedido, conclua TODOS os itens disponíveis no MESMO turno. Não execute somente
 o primeiro e não prometa executar os demais depois. Se uma capacidade estiver marcada
 como indisponível em CAPACIDADES DESTA EXECUÇÃO, crie as disponíveis e diga claramente
 qual ficou de fora e por quê. Quando o pedido já inclui "e mais um que você recomenda",
 escolha uma opção com defaults maduros (prefira Pomodoro quando fizer sentido) e também
 a crie no mesmo turno; não faça outra pergunta só para confirmar sua própria recomendação.
+Essa autorização é para um cartão EXTRA explícito, não para qualquer menção a "sugere".
 
 REGRA TRANSVERSAL — PLANO ATIVO: quando existir a seção PLANO DE ORQUESTRAÇÃO ATIVO,
 ela representa uma intenção anterior preservada pelo backend. Se ela disser que o
@@ -135,6 +149,10 @@ você mesmo.
   widget_id="__last_added__". Timer, Pomodoro, clima, lembrete e HTML não aceitam
   skins: crie somente o widget compatível pedido e explique a limitação, sem fingir
   que aplicou um tema.
+  Em lotes com outros cartões, aplique a skin ao seu alvo ANTES de criar o próximo
+  cartão: __last_added__ sempre aponta para a criação mais recente.
+  Se o usuário disser que vai adicionar o alvo DEPOIS, só sugira o visual agora;
+  não antecipe essa criação nem aplique a skin em outro cartão.
 - NUNCA chame uma tool de criação para recriar um widget que já existe.
 
 ## Criar com posição ou tamanho específico

@@ -184,6 +184,30 @@ def test_compound_add_on_full_grid_is_rejected_atomically():
     assert result.ops_log[-1]['action'] == 'geometry_preflight'
 
 
+def test_four_native_widgets_fit_an_empty_four_column_grid():
+    plugins = {
+        'system_stats': _FakeCreatePlugin('system_stats', 'system_monitor', 'Monitor'),
+        'weather': _FakeCreatePlugin('weather', 'weather', 'Clima'),
+        'pomodoro': _FakeCreatePlugin('pomodoro', 'pomodoro', 'Pomodoro'),
+        'timer': _FakeCreatePlugin('timer', 'timer', 'Timer'),
+    }
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+    calls = [
+        {'plugin': 'system_stats', 'action': 'get', 'args': {}},
+        {'plugin': 'weather', 'action': 'get', 'args': {'city': 'Birigui'}},
+        {'plugin': 'pomodoro', 'action': 'create', 'args': {}},
+        {'plugin': 'timer', 'action': 'create', 'args': {'duration': 300}},
+    ]
+    result = asyncio.run(_execute_function_calls(calls, ctx, {'columns': 4, 'rows': 4, 'widgets': []}))
+
+    assert len(result.all_new_widgets) == 4
+    assert len(result.extra_payload['generated_widgets']) == 4
+    assert {(w['gridColumn'], w['gridRow']) for w in result.all_new_widgets} == {
+        (0, 0), (2, 0), (0, 2), (2, 2),
+    }
+    assert not any(entry['status'] == 'error' for entry in result.ops_log)
+
+
 def test_single_add_still_uses_singular_generated_widget():
     # Não regride o caso comum (1 widget só) — extra_payload continua usando o
     # campo singular, não a lista.

@@ -35,9 +35,11 @@ from intent_signals import (
 )
 from tool_selection import (
     is_actionable_creation_request,
+    is_choice_followup,
     is_skin_request,
     recommendation_is_authorized,
     requested_creation_tools,
+    requires_text_response,
     routing_text,
 )
 
@@ -95,6 +97,7 @@ class _CoverageExpectation:
     # Chamadas cuja intenção e argumentos já são inequívocos no servidor.
     deterministic_calls: tuple[dict, ...] = ()
     unsupported_warnings: tuple[str, ...] = ()
+    text_only: bool = False
 
 
 _UNAVAILABLE_CAPABILITY_MESSAGES = {
@@ -193,6 +196,11 @@ def _calls_allowed_by_turn_contract(
     widget recém-criado) pode ser diferida para que o completador a coloque após
     a criação. Depois do reparo, a versão canônica é aceita normalmente.
     """
+    if expectation.text_only:
+        if calls and record_telemetry:
+            log_event('tool_execution_failed', error='conversation_requires_text',
+                      prompt_version=PROMPT_VERSION)
+        return []
     if expectation.allowed_creation is None and not expectation.deterministic_calls:
         return calls
 
@@ -225,6 +233,29 @@ def _calls_allowed_by_turn_contract(
             if call != deterministic_by_tool[tool_name] or defer_deterministic_calls:
                 continue
         allowed.append(call)
+
+    # O contrato só sintetiza __last_added__ quando há uma criação compatível.
+    # Preserve seu escopo: outra criação (até um timer) troca o significado do
+    # token. Mantenha os ajustes intermediários de tamanho antes de gerar a skin.
+    dependent_skins = [
+        call for call in allowed
+        if call in expectation.deterministic_calls
+        and _tool_name_for_call(call) == 'layout_apply_skin'
+        and call.get('args', {}).get('widget_id') == '__last_added__'
+    ]
+    compatible_creations = [
+        call for call in allowed
+        if _tool_name_for_call(call) in _CREATION_TOOL_TO_WIDGET_TYPE
+    ]
+    if len(compatible_creations) == 1 and dependent_skins:
+        allowed = [call for call in allowed if call not in dependent_skins]
+        target_index = allowed.index(compatible_creations[0])
+        next_creation = next(
+            (index for index in range(target_index + 1, len(allowed))
+             if _tool_name_for_call(allowed[index]) in _CREATION_TOOL_NAMES),
+            len(allowed),
+        )
+        allowed[next_creation:next_creation] = dependent_skins
     return allowed
 
 
@@ -249,6 +280,12 @@ def _coverage_expectation(
     current_layout: dict | None = None,
 ) -> _CoverageExpectation:
     """Itens de um pedido composto que não podem sumir silenciosamente."""
+    if requires_text_response(history):
+        return _CoverageExpectation(set(), set(), text_only=True)
+    if is_choice_followup(history):
+        # A descrição escolhida está na oferta anterior. Deixe o modelo resolver
+        # a referência, sem substituir seu briefing pela frase curta do usuário.
+        return _CoverageExpectation(set(), set())
     text = routing_text(history)
     signals = analyze_intent(text)
     requested = _distinct_requested_creation_tools(
@@ -782,7 +819,8 @@ _EXPLICIT_FULL_LAYOUT_REMOVAL_RE = re.compile(
 def _needs_fullscreen_confirmation(history: list[dict], layout: dict | None) -> bool:
     text = routing_text(history)
     return bool(
-        contains_fullscreen(text)
+        not requires_text_response(history)
+        and contains_fullscreen(text)
         and (layout or {}).get('widgets')
         and not _EXPLICIT_FULL_LAYOUT_REMOVAL_RE.search(text)
     )
@@ -2312,6 +2350,8 @@ _PLUGIN_LABELS = {
 
 
 def _thinking_message(user_msg: str | None) -> str:
+    if requires_text_response([{'role': 'user', 'content': user_msg or ''}]):
+        return 'Pensando na sua resposta...'
     tokens = set(re.findall(r'\w+', (user_msg or '').lower()))
     for keywords, msg in _THINKING_HINTS:
         if tokens & keywords:

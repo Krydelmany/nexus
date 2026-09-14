@@ -92,6 +92,20 @@ Pontos importantes:
 - mudanças de maior risco podem exigir aprovação antes de serem persistidas;
 - o device recebe o layout vigente por `config_update`, inclusive após reconexão.
 
+Antes de montar ações obrigatórias, o roteamento distingue casos claros de conversa
+e mensagens incompletas. Perguntas como “crie uma skin, mas qual você sugere?” e
+fragmentos como “faz o” recebem texto, sem schemas de execução nem reparo automático
+de chamadas; o contrato do turno também bloqueia operações retornadas indevidamente.
+O modelo escreve a sugestão ou o esclarecimento usando o histórico. Respostas como
+“faz o 2” e “coloque qual você sugere” retomam a oferta imediata para resolver a
+escolha, sem autorizar um cartão extra. O default de recomendação em pedidos compostos
+só vale quando o usuário pede explicitamente esse cartão adicional.
+O cliente LLM rejeita o lote inteiro se o modelo retornar uma ferramenta que não
+foi oferecida naquele turno, tanto no chat normal quanto no streaming.
+Para a skin sintetizada pelo contrato com uma única criação compatível, a ordenação
+preserva os ajustes de tamanho e aplica a skin antes da próxima criação, mantendo
+o alvo de `__last_added__`. Isso não substitui um plano por item para múltiplas skins.
+
 ---
 
 ## 4. Geração em dois estágios para HTML

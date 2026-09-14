@@ -160,6 +160,66 @@
   },
   "cases": [
     {
+      "id": "skin-pedido-com-sugestao",
+      "category": "dialogo",
+      "history": [{"role": "user", "content": "então crie uma skin para o Monitor de Sistema, mas qual vc sugere"}],
+      "layout": "sysmon",
+      "expected_tools": [],
+      "expected_text_any_of": ["sugiro", "recomendo", "sugestão", "sugestões", "opções", "eu iria"]
+    },
+    {
+      "id": "skin-escolha-incompleta",
+      "category": "dialogo",
+      "history": [
+        {"role": "user", "content": "qual skin vc sugere para monitor de sistema?"},
+        {"role": "model", "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Prefiro Terminal pela legibilidade. Qual você prefere?"},
+        {"role": "user", "content": "faz o"}
+      ],
+      "layout": "sysmon",
+      "expected_tools": [],
+      "expected_text_any_of": ["incompleta", "qual", "cortada", "terminar", "completar"]
+    },
+    {
+      "id": "skin-escolha-numerada",
+      "category": "dialogo",
+      "history": [
+        {"role": "user", "content": "qual skin vc sugere para monitor de sistema?"},
+        {"role": "model", "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Qual você prefere?"},
+        {"role": "user", "content": "faz o 2"}
+      ],
+      "layout": "sysmon",
+      "expected_tools": ["layout_apply_skin"],
+      "forbidden_tools": ["system_stats_get", "pomodoro_create", "ai_dynamic_html_create"]
+    },
+    {
+      "id": "skin-escolha-delegada",
+      "category": "dialogo",
+      "history": [
+        {"role": "user", "content": "quais skins vc sugere do monitor de sistemas"},
+        {"role": "model", "content": "1. Terminal Hacker; 2. Cyberpunk; 3. Industrial Âmbar. Recomendo Industrial Âmbar pela legibilidade."},
+        {"role": "user", "content": "coloque qual vc sugere"}
+      ],
+      "layout": "sysmon",
+      "expected_tools": ["layout_apply_skin"],
+      "forbidden_tools": ["system_stats_get", "pomodoro_create", "ai_dynamic_html_create"]
+    },
+    {
+      "id": "ajuda-direta-sem-widget",
+      "category": "dialogo",
+      "history": [{"role": "user", "content": "me ajuda a entender a diferença entre CPU e RAM"}],
+      "layout": "sysmon",
+      "expected_tools": [],
+      "expected_text_any_of": ["processador", "processamento", "memória"]
+    },
+    {
+      "id": "sugestao-produtividade-sem-criacao",
+      "category": "dialogo",
+      "history": [{"role": "user", "content": "me recomenda um widget para produtividade"}],
+      "layout": null,
+      "expected_tools": [],
+      "expected_text_any_of": ["pomodoro", "timer", "checklist"]
+    },
+    {
       "id": "create-timer-com-duracao",
       "category": "criacao",
       "history": [{ "role": "user", "content": "cria um timer de 10 minutos" }],

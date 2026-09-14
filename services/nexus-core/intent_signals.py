@@ -66,6 +66,13 @@ _NEGATIVE_WORDS = frozenset({
     "cancela", "cancelar", "nao", "negativo", "pare", "parar",
 })
 
+_INCOMPLETE_ACTION_RE = re.compile(
+    r"^(?:(?:sim|ok|entao)\s+)?(?:pode\s+)?"
+    r"(?:faz|faca|fazer|cria|crie|criar|coloca|coloque|colocar|"
+    r"aplica|aplique|aplicar|remove|remova|remover|muda|mude|mudar)"
+    r"\s+(?:(?:o|a|os|as|um|uma)|(?:o|a)\s+(?:tema|skin|opcao)\s+(?:de|do|da))$"
+)
+
 
 def normalize_text(value: object) -> str:
     """Casefold + remoção de acentos para comparações linguísticas estáveis."""
@@ -99,7 +106,7 @@ def analyze_intent(value: object) -> IntentSignals:
 
 def is_short_affirmative(value: object, *, max_tokens: int = 8) -> bool:
     text = normalize_text(value).strip()
-    if not text or "?" in text:
+    if not text or "?" in text or is_incomplete_action(text):
         return False
 
     tokens = re.findall(r"[a-z0-9]+", text)
@@ -119,6 +126,13 @@ def is_short_affirmative(value: object, *, max_tokens: int = 8) -> bool:
         or _AFFIRMATIVE_PODE_RE.fullmatch(phrase)
         or _AFFIRMATIVE_EXECUTION_RE.fullmatch(phrase)
     )
+
+
+def is_incomplete_action(value: object) -> bool:
+    """Fragmentos inequívocos, sem confundir 'faz o 2' ou 'pode fazer' com cortes."""
+    text = re.sub(r"[!.,;:…]+", " ", normalize_text(value))
+    text = re.sub(r"\s+", " ", text).strip()
+    return bool(_INCOMPLETE_ACTION_RE.fullmatch(text))
 
 
 def is_short_negative(value: object, *, max_tokens: int = 8) -> bool:
