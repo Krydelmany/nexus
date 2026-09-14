@@ -7,6 +7,7 @@ The broker callback only queues a signal; recovery runs after its session ends.
 import asyncio
 import time
 from contextlib import ExitStack
+from pathlib import Path
 from uuid import uuid4
 
 from capability_broker import CapabilityBroker
@@ -16,7 +17,7 @@ from metrics import log_event
 from package_runtime import SubprocessPackageRunner
 
 from .authorization import now
-from .commands import (LifecycleCommandRequest, LifecycleCommandResult, LifecycleCommandStore,
+from .commands import (LifecycleAdminRequest, LifecycleCommandRequest, LifecycleCommandResult, LifecycleCommandStore,
                        _error as _command_error, command_response, find_command_by_operation,
                        interrupt_commands, transition_command)
 from .deployments import (deployment_history, find_deployment, save_deployment,
@@ -649,6 +650,21 @@ class PackageExecutionHost:
 
     async def _execute_command_receipt(self, lease, receipt):
         request = receipt.request
+        if isinstance(request, LifecycleAdminRequest):
+            if request.command == "stage":
+                result = self.repository.stage(Path(request.source_path), package_id=request.package_id,
+                    package_version=request.target_version,
+                    expected_artifact_sha256=request.source_artifact_sha256, expected_absent=True,
+                    _operation_id=receipt.operation_id, _lease=lease)
+            elif request.command == "assess":
+                result = await self._gate.assess(request.package_id, request.target_version,
+                    expected_revision=request.expected_package_revision,
+                    _operation_id=receipt.operation_id, _lease=lease)
+            else:
+                result = _error("command-not-supported", "This online administration command is not available")
+            # Keep receipts bounded; authoritative records/evidence remain in the repository.
+            terminal = LifecycleResult(status=result.status, code=result.code, message=result.message)
+            return self._complete_command(lease, receipt, terminal)
         if request.command == "activate":
             return await self._activate_action(lease, request.package_id, request.target_version,
                                                command=receipt)
@@ -682,7 +698,40 @@ class PackageExecutionHost:
             observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
         return observed if observed.status != "ok" else command_response(observed.receipt)
 
-    async def execute_command(self, request: LifecycleCommandRequest, *, caller_uid: int) -> LifecycleCommandResult:
+    async def review_package(self, request):
+        """Verify human review material under the resident operation lock."""
+        from .filesystem import capture
+        from .review import ReviewRequest
+
+        if type(request) is not ReviewRequest or not self._resident or self._owner_lease is None:
+            return _error("execution-host-unavailable", "Resident runtime owner is unavailable"), None
+        captured = {}
+
+        async def action(lease):
+            result = self._gate.review(request.package_id, request.package_version,
+                expected_revision=request.expected_package_revision, _lease=lease)
+            if result.status == "ok":
+                snapshot = capture(self.repository.root / "artifacts" / result.review.artifact_sha256)
+                try:
+                    captured["source"] = snapshot["backend.py"].decode("utf-8")
+                except UnicodeDecodeError:
+                    return _error("review-encoding-unsupported", "Online review requires UTF-8 backend source")
+            return result
+
+        result = await self._operate(action)
+        return result, captured.get("source") if result.status == "ok" else None
+
+    def query_command(self, request_id: str, *, caller_uid: int) -> LifecycleCommandResult:
+        """Observe a durable result under the resident lease, without recovery/effects."""
+        if not self._resident or self._owner_lease is None:
+            return _command_error("execution-host-unavailable", "Resident runtime owner is unavailable")
+        observed = self._commands.get(request_id, caller_uid=caller_uid, _lease=self._owner_lease)
+        if observed.status != "ok":
+            return _command_error(observed.code, observed.message)
+        return command_response(observed.receipt)
+
+    async def execute_command(self, request: LifecycleCommandRequest | LifecycleAdminRequest,
+                              *, caller_uid: int) -> LifecycleCommandResult:
         """Execute one durable administrative request under resident ownership."""
         if (not self._resident or self._owner_lease is None or not self._ready
                 or self._closing or self._closed):

@@ -50,13 +50,16 @@ class PackageLifecycleGate:
         except ValueError as exc:
             raise LifecycleError("host-profile-invalid", "Host suite or binding is invalid", unavailable=True) from exc
 
-    async def assess(self, package_id, package_version):
+    async def assess(self, package_id, package_version, *, expected_revision=None,
+                     _operation_id=None, _lease=None):
         repository = self.repository
         prepared = {}
-        operation_id = str(uuid4())
+        operation_id = _operation_id or str(uuid4())
 
         def prepare(connection):
             record = repository._find(connection, package_id, package_version)
+            if expected_revision is not None and record.revision != expected_revision:
+                return _error("assessment-stale", "Package revision changed before assessment", record=record)
             verified, snapshot = self._snapshot(connection, record)
             if verified.status != "ok":
                 return verified
@@ -69,7 +72,7 @@ class PackageLifecycleGate:
             prepared.update(record=record, snapshot=snapshot, spec=spec, profile=profile)
             return _ok("assessment-prepared", "Verified snapshot prepared; no authority granted", record=record)
 
-        result = repository._run(prepare, _operation_id=operation_id)
+        result = repository._run(prepare, _operation_id=operation_id, _lease=_lease)
         if result.status != "ok":
             return result
         original = prepared["record"]
@@ -120,13 +123,15 @@ class PackageLifecycleGate:
             return _ok("package-tested", "Evidence stored; explicit review is required", record=record)
 
         return repository._run(complete, transaction="assessment",
-                               _operation_id=operation_id)
+                               _operation_id=operation_id, _lease=_lease)
 
-    def review(self, package_id, package_version):
+    def review(self, package_id, package_version, *, expected_revision=None, _lease=None):
         repository = self.repository
 
         def action(connection):
             record = repository._find(connection, package_id, package_version)
+            if expected_revision is not None and record.revision != expected_revision:
+                return _error("review-stale", "Package revision changed before review")
             verified, snapshot = self._snapshot(connection, record)
             if verified.status != "ok":
                 return verified
@@ -137,7 +142,7 @@ class PackageLifecycleGate:
             return _ok("review-ready", "Review exact code, capabilities, binding and evidence before approval",
                        record=record, review=review, review_sha256=canonical_sha256(review).value)
 
-        return repository._run(action)
+        return repository._run(action, _lease=_lease)
 
     def approve(self, package_id, package_version, *, reviewer, review_sha256):
         if (not isinstance(reviewer, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", reviewer)

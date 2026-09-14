@@ -59,6 +59,10 @@ jobs:
           tests/test_package_runtime_owner.py
           tests/test_package_control.py
           tests/test_package_control_review.py
+          tests/test_package_control_commands.py
+          tests/test_package_control_online.py
+          tests/test_package_admin_commands.py
+          tests/test_package_review.py
           tests/test_package_commands.py
           tests/test_package_command_execution.py
           tests/test_package_owner_state.py

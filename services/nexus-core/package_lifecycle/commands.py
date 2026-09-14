@@ -1,10 +1,11 @@
 """Durable identities for local administrative commands.
 
 This module records and retrieves requests but deliberately performs no runtime
-effects. Execution and terminal results belong to A2.2.
+effects. Execution and terminal results belong to the resident owner.
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 import re
 from typing import Literal
 from uuid import UUID, uuid4
@@ -57,10 +58,52 @@ class LifecycleCommandRequest(StrictFrozenModel):
         return self
 
 
+class LifecycleAdminRequest(StrictFrozenModel):
+    """Versioned, human-only preparation requests; never a plugin/LLM tool."""
+
+    schema_version: Literal["0.2.0"] = "0.2.0"
+    request_id: str = Field(pattern=_UUID_PATTERN)
+    command: Literal["stage", "assess", "approve", "retire"]
+    package_id: str = Field(pattern=_IDENTIFIER_PATTERN, max_length=128)
+    target_version: str = Field(pattern=_VERSION_PATTERN, max_length=32)
+    expected_package_revision: int = Field(ge=0, le=(1 << 53) - 1)
+    source_path: str | None = Field(default=None, max_length=1024)
+    source_artifact_sha256: str | None = Field(default=None, pattern=_DIGEST_PATTERN)
+    reviewer: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")
+    review_sha256: str | None = Field(default=None, pattern=_DIGEST_PATTERN)
+
+    @model_validator(mode="after")
+    def exact_fields(self):
+        if not _valid_uuid(self.request_id):
+            raise ValueError("request_id must be a canonical UUID")
+        source = (self.source_path, self.source_artifact_sha256)
+        approval = (self.reviewer, self.review_sha256)
+        if self.command == "stage":
+            if (self.expected_package_revision != 0 or any(value is None for value in source)
+                    or any(value is not None for value in approval)):
+                raise ValueError("stage requires an absent version, source and exact artifact digest")
+            path = Path(self.source_path)
+            if not path.is_absolute() or ".." in path.parts or str(path) != self.source_path:
+                raise ValueError("stage source must be a canonical absolute path")
+        elif self.command == "approve":
+            if (self.expected_package_revision == 0 or any(value is None for value in approval)
+                    or any(value is not None for value in source)):
+                raise ValueError("approve requires a tested revision and exact human review")
+        elif (self.expected_package_revision == 0 or any(value is not None for value in (*source, *approval))):
+            raise ValueError("assess/retire require only an existing exact version revision")
+        return self
+
+
+def parse_command_request(value):
+    if isinstance(value, dict) and value.get("schema_version") == "0.2.0":
+        return LifecycleAdminRequest.model_validate(value)
+    return LifecycleCommandRequest.model_validate(value)
+
+
 class LifecycleCommandReceipt(StrictFrozenModel):
     schema_version: Literal["0.1.0"] = COMMAND_SCHEMA_VERSION
     caller_uid: int = Field(ge=0, le=(1 << 32) - 1)
-    request: LifecycleCommandRequest
+    request: LifecycleCommandRequest | LifecycleAdminRequest
     request_sha256: str = Field(pattern=_DIGEST_PATTERN)
     operation_id: str = Field(pattern=_UUID_PATTERN)
     state: Literal["accepted", "running", "completed", "interrupted"] = "accepted"
@@ -217,7 +260,7 @@ class LifecycleCommandStore:
         self.repository = repository
 
     def accept(self, request, *, caller_uid, _lease=None):
-        if (type(request) is not LifecycleCommandRequest or type(caller_uid) is not int
+        if (type(request) not in (LifecycleCommandRequest, LifecycleAdminRequest) or type(caller_uid) is not int
                 or not 0 <= caller_uid <= (1 << 32) - 1):
             return _error("command-request-invalid", "A strict command request and caller UID are required")
         request_sha256 = canonical_sha256(request).value

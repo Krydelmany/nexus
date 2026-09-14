@@ -322,15 +322,21 @@ class PackageRepository:
     def reconcile(self) -> LifecycleResult:
         return self._run(self._reconcile)
 
-    def stage(self, source: Path, *, package_id: str, package_version: str) -> LifecycleResult:
+    def stage(self, source: Path, *, package_id: str, package_version: str,
+              expected_artifact_sha256: str | None = None, expected_absent: bool = False,
+              _operation_id: str | None = None, _lease=None) -> LifecycleResult:
         def action(connection):
+            row = connection.execute("SELECT * FROM packages WHERE package_id=? AND package_version=?",
+                                     (package_id, package_version)).fetchone()
+            if expected_absent and row is not None:
+                return _error("package-precondition-failed", "Package version already exists")
             snapshot = capture(source)
             inspected = inspect_artifact_files(package_id=package_id, package_version=package_version, files=snapshot)
             if inspected.status != "ok":
                 return _error(inspected.issues[0].code, inspected.message)
             manifest = inspected.manifest
-            row = connection.execute("SELECT * FROM packages WHERE package_id=? AND package_version=?",
-                                     (package_id, package_version)).fetchone()
+            if expected_artifact_sha256 is not None and manifest.artifact_sha256 != expected_artifact_sha256:
+                return _error("artifact-changed", "Captured package bytes differ from the reviewed digest")
             if row is not None:
                 existing = self._record(row)
                 if existing.manifest != manifest:
@@ -345,7 +351,7 @@ class PackageRepository:
                                    created_at=now, updated_at=now, last_reason="package-staged")
             self._save(connection, record)
             return _ok("package-staged", "Package stored as draft; execution not authorized", record=record)
-        return self._run(action, staging=True)
+        return self._run(action, staging=True, _operation_id=_operation_id, _lease=_lease)
 
     def get(self, package_id: str, package_version: str) -> LifecycleResult:
         return self._run(lambda connection: _ok("package-found", "Package version found",

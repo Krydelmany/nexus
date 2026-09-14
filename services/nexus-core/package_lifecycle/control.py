@@ -1,8 +1,7 @@
 """Private Unix-socket control plane for one resident lifecycle host.
 
-This endpoint is deliberately limited to observing and stopping the process that
-already owns a repository. Package mutations need durable request handling and
-are added separately.
+Only the authenticated local operator can submit durable version commands to the
+resident owner. No approval, provider, or arbitrary method dispatch is exposed.
 """
 
 import asyncio
@@ -16,13 +15,18 @@ import stat
 import struct
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
+
+from .commands import (LifecycleCommandResult, MAX_COMMAND_BYTES, command_response,
+                       parse_command_request)
 from .filesystem import directory
 from .lease import validate_lease
 from .models import LifecycleError, LifecycleResult
+from .review import ReviewRequest, ReviewResponse
 
 
 PROTOCOL_VERSION = 1
-MAX_FRAME_BYTES = 4_096
+MAX_FRAME_BYTES = MAX_COMMAND_BYTES * 2
 REQUEST_TIMEOUT_SECONDS = 5
 CONTROL_SOCKET_NAME = "control.sock"
 
@@ -57,13 +61,32 @@ def _parse_object(raw, *, subject):
 
 def decode_request(raw):
     request = _parse_object(raw, subject="request")
-    if set(request) - {"version", "command", "instance_id"}:
-        raise LifecycleError("control-request-invalid", "Control request contains unsupported fields")
     if type(request.get("version")) is not int or request["version"] != PROTOCOL_VERSION:
         raise LifecycleError("control-version-unsupported", "Control protocol version is unsupported")
     command = request.get("command")
     if command == "status" and set(request) == {"version", "command"}:
         return request
+    if command == "review" and set(request) == {"version", "command", "instance_id", "request"}:
+        try:
+            if type(request["instance_id"]) is not str or str(UUID(request["instance_id"])) != request["instance_id"]:
+                raise ValueError
+            ReviewRequest.model_validate(request["request"])
+            return request
+        except (ValueError, ValidationError):
+            raise LifecycleError("control-request-invalid", "Invalid review request") from None
+    if command in ("execute", "command-status"):
+        field = "request" if command == "execute" else "request_id"
+        if set(request) == {"version", "command", "instance_id", field}:
+            try:
+                if type(request["instance_id"]) is not str or str(UUID(request["instance_id"])) != request["instance_id"]:
+                    raise ValueError
+                if command == "execute":
+                    parse_command_request(request["request"])
+                elif type(request[field]) is not str or str(UUID(request[field])) != request[field]:
+                    raise ValueError
+                return request
+            except (ValueError, ValidationError):
+                pass
     if command == "shutdown" and set(request) == {"version", "command", "instance_id"} and isinstance(request["instance_id"], str):
         try:
             if str(UUID(request["instance_id"])) == request["instance_id"]:
@@ -75,6 +98,16 @@ def decode_request(raw):
 
 def decode_response(raw):
     response = _parse_object(raw, subject="response")
+    if response.get("command") == "review":
+        try:
+            if type(response.get("version")) is not int:
+                raise ValueError
+            ReviewResponse.model_validate_json(json.dumps(response))
+            return response
+        except (ValueError, ValidationError):
+            raise LifecycleError("control-response-invalid", "Invalid review response") from None
+    if "command" in response:
+        return _decode_command_response(response)
     allowed = {"version", "status", "code", "message", "instance_id", "pid", "uid", "state", "close_error_code"}
     if set(response) - allowed or not {"version", "status", "code", "message"} <= set(response):
         raise LifecycleError("control-response-invalid", "Control response fields are invalid")
@@ -113,10 +146,39 @@ def decode_response(raw):
     return response
 
 
+def _decode_command_response(response):
+    expected = {"version", "status", "code", "message", "instance_id", "command", "request_id", "receipt"}
+    try:
+        if (set(response) != expected or type(response["version"]) is not int
+                or response["version"] != PROTOCOL_VERSION
+                or response["command"] not in ("execute", "command-status")):
+            raise ValueError
+        for field in ("instance_id", "request_id"):
+            if type(response[field]) is not str or str(UUID(response[field])) != response[field]:
+                raise ValueError
+        # JSON-mode validation preserves strict tuple contracts encoded as arrays.
+        result = LifecycleCommandResult.model_validate_json(json.dumps({key: response[key]
+            for key in ("status", "code", "message", "receipt")}))
+        if result.receipt is None:
+            if result.status != "error":
+                raise ValueError
+        else:
+            if result.receipt.request.request_id != response["request_id"]:
+                raise ValueError
+            if result.code not in ("command-request-conflict", "command-in-progress"):
+                if result != command_response(result.receipt):
+                    raise ValueError
+            elif result.status != "error":
+                raise ValueError
+    except (ValueError, ValidationError):
+        raise LifecycleError("control-response-invalid", "Control command response is invalid") from None
+    return response
+
+
 def encode_response(response):
     try:
-        encoded = json.dumps(response, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
-                             allow_nan=False).encode("ascii") + b"\n"
+        encoded = json.dumps(response, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                             allow_nan=False).encode("utf-8") + b"\n"
     except (TypeError, ValueError) as exc:
         raise LifecycleError("control-response-invalid", "Control response cannot be encoded") from exc
     if len(encoded) > MAX_FRAME_BYTES:
@@ -325,7 +387,8 @@ class ResidentControl:
     async def _handle(self, reader, writer):
         try:
             sock = writer.get_extra_info("socket")
-            if sock is None or _peer_uid(sock) != os.getuid():
+            caller_uid = None if sock is None else _peer_uid(sock)
+            if caller_uid != os.getuid():
                 response = _error("control-peer-rejected", "Control peer identity is not permitted")
             else:
                 try:
@@ -333,7 +396,7 @@ class ResidentControl:
                     if len(raw) > MAX_FRAME_BYTES:
                         raise LifecycleError("control-frame-too-large", "Control request exceeds the protocol limit")
                     request = decode_request(raw[:-1])
-                    response = await self._dispatch(request)
+                    response = await self._dispatch(request, caller_uid=caller_uid)
                 except asyncio.LimitOverrunError:
                     response = _error("control-frame-too-large", "Control request exceeds the protocol limit")
                 except asyncio.IncompleteReadError:
@@ -349,11 +412,49 @@ class ResidentControl:
         finally:
             await _close_writer(writer)
 
-    async def _dispatch(self, request):
+    async def _dispatch(self, request, *, caller_uid=None):
         if request["command"] == "status":
             return self.status()
         if request["instance_id"] != self.instance_id:
             return _error("control-instance-stale", "Control request targets a different runtime instance")
+        if request["command"] == "review":
+            if caller_uid is None or caller_uid != os.getuid():
+                return _error("control-peer-rejected", "Control peer identity is not permitted")
+            if self.state != "ready":
+                return _error("execution-host-unavailable", "Resident runtime is not accepting reviews")
+            value = ReviewRequest.model_validate(request["request"])
+            result, source = await self.host.review_package(value)
+            try:
+                response = ReviewResponse(instance_id=self.instance_id, request=value,
+                    status=result.status, code=result.code, message=result.message,
+                    review=result.review if result.status == "ok" else None,
+                    review_sha256=result.review_sha256 if result.status == "ok" else None,
+                    backend_source=source).model_dump(mode="json")
+            except (ValueError, ValidationError):
+                return _error("review-material-invalid", "Review material changed or is inconsistent")
+            try:
+                encode_response(response)
+            except LifecycleError:
+                return _error("review-response-too-large", "Complete review exceeds the online frame limit; use offline maintenance review")
+            return response
+        if request["command"] in ("execute", "command-status"):
+            if caller_uid is None or caller_uid != os.getuid():
+                return _error("control-peer-rejected", "Control peer identity is not permitted")
+            if request["command"] == "execute":
+                if self.state != "ready":
+                    return _error("execution-host-unavailable", "Resident runtime is not accepting commands")
+                command = parse_command_request(request["request"])
+                result = await self.host.execute_command(command, caller_uid=caller_uid)
+                request_id = command.request_id
+            else:
+                request_id = request["request_id"]
+                result = self.host.query_command(request_id, caller_uid=caller_uid)
+            # Storage failures may use the repository's broader LifecycleResult.
+            result = LifecycleCommandResult(status=result.status, code=result.code,
+                message=result.message, receipt=getattr(result, "receipt", None))
+            return {"version": PROTOCOL_VERSION, "instance_id": self.instance_id,
+                    "command": request["command"], "request_id": request_id,
+                    **result.model_dump(mode="json")}
         result = await self.shutdown()
         if result.status == "ok":
             return {"version": PROTOCOL_VERSION, "status": "ok", "code": "runtime-stopped",
@@ -388,9 +489,24 @@ async def request_control(root, request):
         if len(received) > MAX_FRAME_BYTES:
             raise LifecycleError("control-response-invalid", "Control response exceeds the protocol limit")
         response = decode_response(received[:-1])
-        if response["status"] == "ok":
+        if response.get("command") == "review":
+            if (request["command"] != "review" or response["instance_id"] != request.get("instance_id")
+                    or response["request"] != request.get("request")):
+                raise LifecycleError("control-response-invalid", "Review response does not match the request")
+        elif "command" in response:
+            request_id = request.get("request_id") if request["command"] == "command-status" else request.get("request", {}).get("request_id")
+            if (response["command"] != request["command"] or response["instance_id"] != request.get("instance_id")
+                    or response["request_id"] != request_id):
+                raise LifecycleError("control-response-invalid", "Control response does not match the request")
+            receipt = response["receipt"]
+            if receipt is not None and (receipt["caller_uid"] != os.getuid()
+                    or (request["command"] == "execute" and response["code"] != "command-request-conflict"
+                        and parse_command_request(receipt["request"])
+                        != parse_command_request(request["request"]))):
+                raise LifecycleError("control-response-invalid", "Control receipt does not match the request")
+        elif response["status"] == "ok":
             expected = "runtime-status" if request["command"] == "status" else "runtime-stopped"
-            if (response["code"] != expected or (request["command"] == "shutdown"
+            if (request["command"] not in ("status", "shutdown") or response["code"] != expected or (request["command"] == "shutdown"
                     and response["instance_id"] != request["instance_id"])):
                 raise LifecycleError("control-response-invalid", "Control response does not match the request")
         trailing = await asyncio.wait_for(reader.read(1), REQUEST_TIMEOUT_SECONDS)
