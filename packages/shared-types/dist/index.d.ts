@@ -205,3 +205,4 @@ export interface DeviceLayout {
     rows?: number;
     theme?: Record<string, string>;
 }
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins';

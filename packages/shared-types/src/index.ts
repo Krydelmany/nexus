@@ -389,3 +389,5 @@ export interface DeviceLayout {
     // Ex: { "--font-size-base": "18px", "--surface-1": "#0a0a0a" }
     theme?: Record<string, string>
 }
+
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins'
