@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatMessage } from '../../types/desktop'
 import { ThemeProvider } from '../../contexts/ThemeContext'
+import { THEMES, type ThemeKey } from '../../themes'
 import { buildDisplayMessages } from '../../utils/chatMessageFlow'
 import { ChatPanel } from './ChatPanel'
 
@@ -72,7 +73,7 @@ describe('streaming message handoff', () => {
     const markup = renderPanel({})
 
     expect(markup).toContain('background:#1C1C1E')
-    expect(markup).toContain('rgba(0,0,0,0.7) 40%')
+    expect(markup).toContain('rgba(0,0,0,0.65) 30%')
   })
 
   it('lets dropdown overlays escape the chat composer', () => {
@@ -102,7 +103,7 @@ describe('streaming message handoff', () => {
 
     expect(markup).toContain('d="M20 6L9 17l-5-5"')
     expect(markup).toContain('opacity:0.6')
-    expect(markup).toContain('font-size:calc(13px * var(--ui-scale, 1));color:#EBEBF599">Adicionando')
+    expect(markup).toContain("Adicionando &#x27;Beber agua&#x27;</div>")
     expect(markup).not.toContain("✓ Adicionando 'Beber agua'")
   })
 
@@ -114,7 +115,62 @@ describe('streaming message handoff', () => {
       ],
     })
 
-    expect(markup).toContain('padding:76px 24px 20px;display:flex;flex-direction:column;gap:20px')
+    expect(markup).toContain('padding:76px 24px 32px;display:flex;flex-direction:column;gap:20px')
     expect(markup).not.toContain('font-size:calc(16px * var(--ui-scale, 1))')
   })
+
+  it.each(Object.keys(THEMES) as ThemeKey[])('keeps the rendered user timestamp at 4.5:1 in %s', themeKey => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => themeKey,
+      setItem: vi.fn(),
+    })
+    const markup = renderPanel({
+      chatHistory: [{ role: 'user', content: 'Olá', timestamp: '2026-09-01T12:00:00.000Z' }],
+    })
+    vi.unstubAllGlobals()
+
+    const tag = markup.match(/<span style="([^"]*font-size:calc\(11px \* var\(--ui-scale, 1\)\)[^"]*)">\d{2}:\d{2}<\/span>/)
+    expect(tag, 'timestamp rendered by ChatPanel').not.toBeNull()
+    const declarations = Object.fromEntries(tag![1].split(';').filter(Boolean).map(entry => entry.split(':', 2)))
+    const foreground = parseHexColor(declarations.color)
+    foreground.a *= Number(declarations.opacity ?? 1)
+    const background = parseHexColor(THEMES[themeKey].bg)
+
+    expect(contrastRatio(composite(foreground, background), background)).toBeGreaterThanOrEqual(4.5)
+  })
 })
+
+type Color = { r: number; g: number; b: number; a: number }
+
+function parseHexColor(value: string): Color {
+  const hex = value.slice(1)
+  return {
+    r: Number.parseInt(hex.slice(0, 2), 16),
+    g: Number.parseInt(hex.slice(2, 4), 16),
+    b: Number.parseInt(hex.slice(4, 6), 16),
+    a: hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1,
+  }
+}
+
+function composite(foreground: Color, background: Color): Color {
+  const alpha = foreground.a + background.a * (1 - foreground.a)
+  return {
+    r: (foreground.r * foreground.a + background.r * background.a * (1 - foreground.a)) / alpha,
+    g: (foreground.g * foreground.a + background.g * background.a * (1 - foreground.a)) / alpha,
+    b: (foreground.b * foreground.a + background.b * background.a * (1 - foreground.a)) / alpha,
+    a: alpha,
+  }
+}
+
+function luminance(color: Color): number {
+  const linear = (channel: number) => {
+    const normalized = channel / 255
+    return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+function contrastRatio(foreground: Color, background: Color): number {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}

@@ -84,6 +84,7 @@ function ThemedApp() {
 
   const {
     connected,
+    deviceConnected,
     promptInput,
     setPromptInput,
     isGenerating,
@@ -98,6 +99,11 @@ function ThemedApp() {
     handleQuickAction,
     resizeWidget,
     removeWidget,
+    moveWidget,
+    applySkin,
+    clearSkin,
+    undoLayout,
+    redoLayout,
     clearAllWidgets,
     approveAction,
     clearChatHistory,
@@ -194,6 +200,7 @@ function ThemedApp() {
               clearAllWidgets={clearAllWidgets}
               clearConfirm={clearConfirm}
               connected={connected}
+              deviceConnected={deviceConnected}
               onRegenerate={handleRegenerate}
               updateWidgetConfig={updateWidgetConfig}
               showPreviewGrid={showPreviewGrid}
@@ -217,6 +224,7 @@ function ThemedApp() {
             ) : activePage === 'widgets' ? (
               <WidgetStudio
                 connected={connected}
+                deviceConnected={deviceConnected}
                 deviceWidgets={deviceWidgets}
                 currentColumns={currentColumns}
                 uiScale={uiScale}
@@ -224,6 +232,13 @@ function ThemedApp() {
                 handleQuickAction={handleQuickAction}
                 removeWidget={removeWidget}
                 resizeWidget={resizeWidget}
+                moveWidget={moveWidget}
+                applySkin={applySkin}
+                clearSkin={clearSkin}
+                undoLayout={undoLayout}
+                redoLayout={redoLayout}
+                updateWidgetConfig={updateWidgetConfig}
+                activeProfile={userProfile.activeProfile}
               />
             ) : null}
           </Suspense>

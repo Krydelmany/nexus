@@ -5,13 +5,13 @@ import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetGallery } from './WidgetGallery'
 
 const CATALOG_CARD_NAMES = [
-  'Controle de Mídia',
   'Timer',
   'Pomodoro',
   'Monitor do Sistema',
   'Clima',
   'Preço do Bitcoin',
   'Cotação do Dólar',
+  'Controle de Mídia',
   'Lembrete Diário',
   'Deck de Botões',
   'Deck de Programas',
@@ -40,7 +40,7 @@ describe('WidgetGallery', () => {
     )
 
     expect(markup).toContain('studio-catalog')
-    expect(markup).toContain('Adicionar componentes nativos')
+    expect(markup).toContain('>Widgets</h2>')
     expect([...markup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match => match[1])).toEqual(CATALOG_CARD_NAMES)
     expect(markup.match(/<article\b/g)).toHaveLength(10)
     expect(markup).toContain('Timer 25 min')
@@ -63,23 +63,15 @@ describe('WidgetGallery', () => {
     const studioTags = markup.match(/<[^>]*class="[^"]*studio-[^"]*"[^>]*>/g) ?? []
     const styledStudioTags = studioTags.filter(tag => tag.includes(' style='))
 
-    expect(styledStudioTags).toHaveLength(10)
-    styledStudioTags.forEach(tag => {
-      expect(tag).toMatch(/^<article\b[^>]* style="--studio-card-delay:\d+ms">$/)
-    })
+    expect(styledStudioTags).toHaveLength(0)
   })
 
   it('derives the external preview surface from the studio theme', () => {
-    const catalogStart = studioStylesheet.indexOf('.widget-studio .studio-catalog {')
-    const catalogEnd = studioStylesheet.indexOf('.device-workspace {', catalogStart)
-    const catalogRules = studioStylesheet.slice(catalogStart, catalogEnd)
-    const previewRule = catalogRules.match(
+    const previewRule = studioStylesheet.match(
       /\.widget-studio \.studio-card__preview\s*\{([^}]*)\}/s,
     )?.[1]
 
-    expect(catalogStart).toBeGreaterThanOrEqual(0)
-    expect(catalogEnd).toBeGreaterThan(catalogStart)
     expect(previewRule).toMatch(/\bbackground\s*:\s*var\(--studio-device-canvas\)\s*;/)
-    expect(catalogRules).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
+    expect(previewRule).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
   })
 })

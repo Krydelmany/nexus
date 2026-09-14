@@ -2,7 +2,7 @@
 @import "tailwindcss";
 
 /* ============================================================
-   NEXUS DESIGN - Clean AI Style (Glassmorphism)
+   NEXUS DESIGN - Neutral surfaces and purposeful motion
    ============================================================ */
 :root {
   /* Typography */
@@ -11,6 +11,11 @@
 
   /* Layout */
   --navbar-h: 56px;
+  --nexus-radius-control: 10px;
+  --nexus-radius-panel: 12px;
+  --nexus-motion-fast: 160ms;
+  --nexus-motion-normal: 220ms;
+  --nexus-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html {
@@ -30,7 +35,7 @@ body {
   height: 100vh;
   margin: 0;
   /* Background transitions for theme switching */
-  transition: background-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), color 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color var(--nexus-motion-normal), color var(--nexus-motion-normal);
 }
 
 #root {
@@ -294,6 +299,16 @@ body {
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Chat vazio entra uma vez e depois permanece em repouso. */
+.empty-state-greeting {
+  animation: emptyStateFadeIn 360ms ease-out both;
+}
+
+@keyframes emptyStateFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* Grid preview (chat) — pop-in da célula em destaque (widget novo/movido/redimensionado) */
 @keyframes gridHighlightIn {
   0%   { opacity: 0; transform: scale(0.55); }
@@ -318,35 +333,28 @@ body {
   50%       { opacity: 1; }
 }
 
-/* NexusLogo — thinking state */
-@keyframes logoCenter {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.7; }
+/* Processing uses the Orbit choreography from the logo kit. */
+.nexus-logo__ribbons {
+  transform-box: view-box;
+  transform-origin: 128px 128px;
 }
-@keyframes logoCenterIdle {
-  0%, 100% { opacity: 0.9; }
-  50%       { opacity: 0.6; }
+
+.nexus-logo__ribbons--orbit {
+  animation: nexusRibbonsOrbit 4.8s cubic-bezier(.65, 0, .35, 1) infinite;
 }
-@keyframes logoHalo {
-  0%   { opacity: 0.6; }
-  100% { opacity: 0; }
+
+@keyframes nexusRibbonsOrbit {
+  0%, 8% { transform: rotate(0deg); }
+  21%, 33% { transform: rotate(90deg); }
+  46%, 58% { transform: rotate(180deg); }
+  71%, 83% { transform: rotate(270deg); }
+  96%, 100% { transform: rotate(360deg); }
 }
-@keyframes logoNode {
-  0%, 100% { fill-opacity: 0.4; }
-  50%       { fill-opacity: 1; }
-}
-@keyframes logoNodeIdle {
-  0%, 100% { fill-opacity: 0.5; }
-  50%       { fill-opacity: 0.8; }
-}
-@keyframes logoLine {
-  0%, 100% { opacity: 0.15; }
-  50%       { opacity: 0.7; }
-}
-@keyframes logoParticle {
-  0%, 100% { opacity: 0; }
-  20%, 80% { opacity: 0.8; }
-  50%       { opacity: 1; }
+
+/* Keyboard focus remains distinct from hover and selection. */
+:where(button, a, input, select, textarea, summary, [role="tab"]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }
 
 /* Plugin icon animations */
@@ -381,9 +389,23 @@ body {
   to { transform: rotate(360deg); }
 }
 
+.quick-action-spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: quickActionSpin 0.8s linear infinite;
+}
+@keyframes quickActionSpin {
+  to { transform: rotate(360deg); }
+}
+
 /* Sidebar nav hover */
 .nav-btn {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast);
 }
 
 /* Composer focus treatment — stable position with a single border */
@@ -399,9 +421,9 @@ body {
 }
 /* Tactile Buttons */
 .tactile-btn {
-  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--nexus-motion-fast) var(--nexus-ease);
 }
-.tactile-btn:active {
+.tactile-btn:active:not(:disabled) {
   transform: scale(0.96) !important;
 }
 
@@ -444,11 +466,17 @@ body {
    REDUCED MOTION
    ============================================================ */
 @media (prefers-reduced-motion: reduce) {
+  .nexus-logo__ribbons--orbit {
+    animation: none !important;
+    transform: none;
+  }
 
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
 }

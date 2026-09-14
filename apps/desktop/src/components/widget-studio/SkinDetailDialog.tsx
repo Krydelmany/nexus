@@ -7,6 +7,8 @@ interface SkinDetailDialogProps {
   open: boolean
   skin: SkinMeta | null
   html: string | undefined
+  error?: string
+  onRetry: () => void
   onClose: () => void
   returnFocusRef: RefObject<HTMLButtonElement | null>
 }
@@ -56,6 +58,8 @@ export function SkinDetailDialog({
   open,
   skin,
   html,
+  error,
+  onRetry,
   onClose,
   returnFocusRef,
 }: SkinDetailDialogProps) {
@@ -134,8 +138,13 @@ export function SkinDetailDialog({
 
         {html ? (
           <SkinDetailPreview html={html} widgetType={skin.widget_type} />
+        ) : error ? (
+          <div className="skin-detail__loading" role="alert">
+            <p>{error}</p>
+            <button type="button" className="studio-button studio-button--quiet" onClick={onRetry}>Tentar novamente</button>
+          </div>
         ) : (
-          <p className="skin-detail__loading">Preview indisponível.</p>
+          <p className="skin-detail__loading" role="status">Carregando preview…</p>
         )}
 
         <section className="skin-detail__description">

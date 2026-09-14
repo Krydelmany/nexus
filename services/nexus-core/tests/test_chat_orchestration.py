@@ -353,6 +353,21 @@ def test_turn_contract_removes_unrequested_pomodoro_from_study_request():
     assert filtered == [calls[0]]
 
 
+def test_skin_suggestion_question_requires_nothing_and_no_echo_brief():
+    """Pergunta de sugestão de skin (log 2026-09-11) não exige Pomodoro nem
+    gera skin com o briefing eco da frase do usuário — só texto com opções."""
+    expectation = chat_service._coverage_expectation(
+        [{'role': 'user', 'content': 'então crie uma skin para o Monitor de Sistema, mas qual vc sugere'}],
+        {'pomodoro_create', 'system_stats_get', 'layout_apply_skin'},
+        {'columns': 4, 'widgets': [
+            {'id': 'sys_monitor', 'type': 'system_monitor', 'label': 'System Monitor'},
+        ]},
+    )
+
+    assert expectation.required == set()
+    assert expectation.deterministic_calls == ()
+
+
 def test_turn_contract_defers_exact_skin_until_after_system_creation(monkeypatch):
     _quiet_telemetry(monkeypatch)
     expectation = chat_service._coverage_expectation(

@@ -554,3 +554,59 @@ def test_partial_negation_excludes_only_the_negated_capability(prompt):
     )
 
     assert selected == {'system_stats_get'}
+
+
+@pytest.mark.parametrize('prompt', [
+    'então crie uma skin para o Monitor de Sistema, mas qual vc sugere',
+    'então crie uma skin para o Monitor de Sistema, mas qual vc sugere?',
+    'qual skin vc sugere para o monitor de sistema?',
+    'me sugere uma skin para o monitor de sistema',
+])
+def test_skin_suggestion_question_sends_no_tools(prompt):
+    """Pergunta de sugestão de skin deve responder só com texto (log 2026-09-11).
+
+    Antes do fix, o "sugere" autorizava o default de Pomodoro e o "crie"
+    disparava skin com o briefing eco da frase do usuário.
+    """
+    schemas = _schemas(
+        'pomodoro_create',
+        'system_stats_get',
+        'layout_apply_skin',
+        'weather_get',
+    )
+    layout = {
+        'columns': 4,
+        'widgets': [
+            {'id': 'sys_monitor', 'type': 'system_monitor', 'label': 'System Monitor'},
+            {'id': 'weather_1', 'type': 'weather', 'label': 'Temp Birigui'},
+        ],
+    }
+
+    selected = _selected_names(schemas, [{'role': 'user', 'content': prompt}], layout)
+
+    assert selected == set()
+
+
+def test_incomplete_utterance_faz_o_sends_no_tools():
+    """'faz o' truncado deve pedir clarificação em texto, nunca chutar opção."""
+    schemas = _schemas('pomodoro_create', 'system_stats_get', 'layout_apply_skin')
+    history = [
+        {'role': 'user', 'content': 'qual skin sugere para o monitor?'},
+        {'role': 'model', 'content': 'Sugiro 1 Cyberpunk, 2 Terminal, 3 Minimal. Qual prefere?'},
+        {'role': 'user', 'content': 'faz o'},
+    ]
+    layout = {
+        'columns': 4,
+        'widgets': [{'id': 'sys_monitor', 'type': 'system_monitor', 'label': 'System Monitor'}],
+    }
+
+    assert _selected_names(schemas, history, layout) == set()
+
+
+def test_faz_o_2_still_falls_back_to_full_schemas():
+    """'faz o 2' é uma escolha completa e não pode ser bloqueada."""
+    schemas = _schemas('pomodoro_create', 'system_stats_get', 'layout_apply_skin')
+
+    selected = select_tool_schemas(schemas, [{'role': 'user', 'content': 'faz o 2'}])
+
+    assert selected == schemas

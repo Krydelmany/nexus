@@ -37,6 +37,7 @@ from tool_selection import (
     is_actionable_creation_request,
     is_choice_followup,
     is_skin_request,
+    is_skin_suggestion_question,
     recommendation_is_authorized,
     requested_creation_tools,
     requires_text_response,
@@ -288,6 +289,11 @@ def _coverage_expectation(
         return _CoverageExpectation(set(), set())
     text = routing_text(history)
     signals = analyze_intent(text)
+    # Pergunta de sugestão de skin ("qual skin sugere?"): só texto com opções.
+    # Sem este gate, o contrato exigia o Pomodoro default e gerava skin com o
+    # briefing eco da frase do usuário.
+    if is_skin_suggestion_question(text):
+        return _CoverageExpectation(set(), set())
     requested = _distinct_requested_creation_tools(
         text,
         allow_recommendation_default=recommendation_is_authorized(history),

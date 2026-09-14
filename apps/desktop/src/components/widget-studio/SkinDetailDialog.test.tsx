@@ -18,6 +18,7 @@ it('exposes an accessible labelled skin detail dialog', () => {
       open
       skin={skin}
       html="<div>preview</div>"
+      onRetry={vi.fn()}
       onClose={vi.fn()}
       returnFocusRef={createRef<HTMLButtonElement>()}
     />,
