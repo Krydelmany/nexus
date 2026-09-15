@@ -365,8 +365,15 @@ class PackageRepository:
         return self._run(lambda connection: self._verify(connection, self._find(connection, package_id, package_version)))
 
     def retire(self, package_id: str, package_version: str) -> LifecycleResult:
-        return self._run(lambda connection: _ok("package-retired", "Package retired; bytes and journal preserved",
-            record=self._transition(connection, self._find(connection, package_id, package_version), "retired", "host-retired")))
+        return self._run(lambda connection: self._retire(connection, package_id, package_version))
+
+    def _retire(self, connection, package_id, package_version, *, expected_revision=None):
+        """Retire inside a caller-owned transaction, preserving deployment restrictions."""
+        record = self._find(connection, package_id, package_version)
+        if expected_revision is not None and record.revision != expected_revision:
+            return _error("package-precondition-failed", "Package revision changed before retirement", record=record)
+        return _ok("package-retired", "Package retired; bytes and journal preserved",
+            record=self._transition(connection, record, "retired", "host-retired"))
 
     @staticmethod
     def _events(connection: sqlite3.Connection, record: PackageRecord) -> tuple[PackageEvent, ...]:

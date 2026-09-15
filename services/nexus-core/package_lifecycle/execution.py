@@ -70,6 +70,8 @@ class PackageExecutionHost:
         self._runners = set()
         self._commands = LifecycleCommandStore(repository)
         self._command_tasks = {}
+        self._assessment_task = None
+        self._assessment_runners = set()
 
     def _tx(self, lease, action, *, transaction=None, operation_id=None):
         result = self.repository._run(action, _lease=lease, transaction=transaction,
@@ -283,6 +285,9 @@ class PackageExecutionHost:
                 if recovered.status != "ok":
                     return recovered
         if boot:
+            interrupted = self._interrupt_incomplete_commands(lease, state="running")
+            if interrupted.status != "ok":
+                return interrupted
             interrupted = self._interrupt_incomplete_commands(lease, state="accepted")
             if interrupted.status != "ok":
                 return interrupted
@@ -445,6 +450,15 @@ class PackageExecutionHost:
         return await _settle(wait())
 
     async def _close_owner(self):
+        # The harness runs without the operation lock; stop it before acquiring
+        # that lock so its completion callback cannot deadlock shutdown.
+        task = self._assessment_task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         async with self._op_lock:
             lease = self._owner_lease
             if lease is None:
@@ -452,6 +466,11 @@ class PackageExecutionHost:
                 return _ok("runtime-owner-absent", "No runtime ownership remains")
             try:
                 validate_lease(lease, self.repository.root)
+                for runner in tuple(self._assessment_runners):
+                    if not await runner.stop() or not runner.child_stopped:
+                        await self._safe_cached_brokers(lease)
+                        return _error("runtime-child-unconfirmed", "Assessment termination is unconfirmed; ownership retained")
+                    self._assessment_runners.discard(runner)
                 for runner in tuple(self._runners):
                     if not await runner.stop() or not runner.child_stopped:
                         for broker in self._brokers.values():
@@ -483,6 +502,9 @@ class PackageExecutionHost:
                         state=current.state, reason="runtime-stopped", safe_state=safe)
                     if finished.status != "ok":
                         return finished
+                interrupted = self._interrupt_incomplete_commands(lease, state="running")
+                if interrupted.status != "ok":
+                    return interrupted
                 self._owner_stack.close()
                 self._owner_stack = self._owner_lease = None
                 self._closed = True
@@ -648,9 +670,46 @@ class PackageExecutionHost:
             state="active" if target else "disabled",
             reason="deployment-rolled-back" if target else "rollback-disabled", safe_state=safe)
 
+    def _execute_version_decision(self, lease, receipt):
+        """Commit short human decisions, journal and receipt together, without provider effects."""
+        request = receipt.request
+
+        def write(connection):
+            current = find_command_by_operation(connection, receipt.operation_id)
+            if current != receipt or current.state != "accepted":
+                raise LifecycleError("command-receipt-stale", "Command changed before decision", unavailable=True)
+            connection.execute("SAVEPOINT version_decision")
+            try:
+                if request.command == "approve":
+                    # The peer UID authenticates the decision. The CLI reviewer label
+                    # remains in the persisted request, not an authenticated identity.
+                    result = self._gate._approve(connection, request.package_id, request.target_version,
+                        reviewer=f"uid-{receipt.caller_uid}", review_sha256=request.review_sha256,
+                        expected_revision=request.expected_package_revision)
+                else:
+                    result = self.repository._retire(connection, request.package_id, request.target_version,
+                        expected_revision=request.expected_package_revision)
+            except LifecycleError as exc:
+                if exc.unavailable:
+                    raise
+                connection.execute("ROLLBACK TO version_decision")
+                result = _error(exc.code, exc.message)
+            connection.execute("RELEASE version_decision")
+            # PackageRecord supplies version, artifact hash and approval ID for an
+            # exact later activation. Never copy the grant or full review into a receipt.
+            terminal = LifecycleResult(status=result.status, code=result.code, message=result.message,
+                record=result.record, verification_codes=result.verification_codes)
+            transition_command(connection, current, "completed", result=terminal)
+            return terminal
+
+        return self._tx(lease, write, transaction="approval" if request.command == "approve" else "retirement",
+                        operation_id=receipt.operation_id)
+
     async def _execute_command_receipt(self, lease, receipt):
         request = receipt.request
         if isinstance(request, LifecycleAdminRequest):
+            if request.command in {"approve", "retire"}:
+                return self._execute_version_decision(lease, receipt)
             if request.command == "stage":
                 result = self.repository.stage(Path(request.source_path), package_id=request.package_id,
                     package_version=request.target_version,
@@ -698,6 +757,47 @@ class PackageExecutionHost:
             observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
         return observed if observed.status != "ok" else command_response(observed.receipt)
 
+    async def _run_assessment(self, receipt):
+        """Serialize the durable boundaries, allowing control during the harness."""
+        async def transact(action, phase):
+            async def operate(lease):
+                def write(connection):
+                    current = find_command_by_operation(connection, receipt.operation_id)
+                    expected = "accepted" if phase == "prepare" else "running"
+                    if current is None or current.state != expected:
+                        return _error("command-state-invalid", "Assessment command changed")
+                    result = action(connection)
+                    if phase == "prepare" and result.status == "ok":
+                        transition_command(connection, current, "running")
+                    else:
+                        terminal = LifecycleResult(status=result.status, code=result.code, message=result.message)
+                        transition_command(connection, current, "completed", result=terminal)
+                    return result
+                return self._tx(lease, write, transaction="assessment-start" if phase == "prepare" else "assessment",
+                                operation_id=receipt.operation_id)
+            return await self._operate(operate)
+
+        try:
+            request = receipt.request
+            result = await self._gate.assess(request.package_id, request.target_version,
+                expected_revision=request.expected_package_revision, _operation_id=receipt.operation_id,
+                _lease=self._owner_lease, _transact=transact, _observe_runner=self._assessment_runners.add)
+            observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
+            if (observed.status == "ok" and observed.receipt.state in {"accepted", "running"}
+                    and self._ready and not self._closing and result.status == "error"):
+                self._complete_command(self._owner_lease, observed.receipt,
+                    LifecycleResult(status=result.status, code=result.code, message=result.message), state="interrupted")
+                observed = self._commands.by_operation(receipt.operation_id, _lease=self._owner_lease)
+            return observed if observed.status != "ok" else command_response(observed.receipt)
+        finally:
+            self._assessment_runners = {runner for runner in self._assessment_runners
+                                        if not runner.child_stopped}
+            if self._assessment_runners:
+                self._ready = False
+                async with self._op_lock:
+                    if self._owner_lease is not None:
+                        await _settle(self._safe_cached_brokers(self._owner_lease))
+
     async def review_package(self, request):
         """Verify human review material under the resident operation lock."""
         from .filesystem import capture
@@ -736,6 +836,14 @@ class PackageExecutionHost:
         if (not self._resident or self._owner_lease is None or not self._ready
                 or self._closing or self._closed):
             return _command_error("execution-host-unavailable", "Resident runtime owner is unavailable")
+        is_assessment = isinstance(request, LifecycleAdminRequest) and request.command == "assess"
+        if is_assessment and self._assessment_task is not None and not self._assessment_task.done():
+            existing = self._commands.get(request.request_id, caller_uid=caller_uid, _lease=self._owner_lease)
+            if existing.status != "ok" and existing.code != "command-not-found":
+                return _command_error(existing.code, existing.message)
+            if existing.receipt is None or (existing.receipt.state == "accepted"
+                    and existing.receipt.operation_id not in self._command_tasks):
+                return _command_error("assessment-busy", "Another host assessment is running; retry later")
         accepted = self._commands.accept(request, caller_uid=caller_uid, _lease=self._owner_lease)
         if accepted.status != "ok" or accepted.receipt is None:
             return accepted
@@ -747,7 +855,9 @@ class PackageExecutionHost:
             if receipt.state == "running":
                 return _command_error("command-in-progress", "Command execution belongs to an unresolved session",
                                       receipt=receipt)
-            task = asyncio.create_task(self._run_command(receipt))
+            task = asyncio.create_task(self._run_assessment(receipt) if is_assessment else self._run_command(receipt))
+            if is_assessment:
+                self._assessment_task = task
             self._command_tasks[receipt.operation_id] = task
             task.add_done_callback(lambda done, operation_id=receipt.operation_id:
                                    self._command_tasks.pop(operation_id, None))

@@ -43,14 +43,14 @@ def test_explicit_c3_migration_preserves_all_host_authority(c3):
     assert repository.open(migrate=True).status == "ok"
     with sqlite3.connect(database) as conn:
         assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C3_COLUMNS} == before
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         assert conn.execute("SELECT * FROM deployments").fetchall() == []
 
 
 @pytest.mark.parametrize("point,version", [
     ("migration-copied", 2), ("migration-ready", 2),
-    ("before-migration-commit", 2), ("after-migration-commit", 5),
+    ("before-migration-commit", 2), ("after-migration-commit", 6),
 ])
 def test_c3_upgrade_process_exit_is_atomic(c3, point, version):
     root, before = c3
@@ -137,7 +137,7 @@ def test_explicit_c4_migration_baselines_history_and_preserves_authority(c4):
     assert repository.open(migrate=True).status == "ok"
     with sqlite3.connect(database) as conn:
         assert {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in C4_COLUMNS} == before
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     with sqlite3.connect(database) as conn:
         conn.row_factory = sqlite3.Row
@@ -191,7 +191,7 @@ def test_c4_migration_preserves_active_and_pending_execution_authority(c4_deploy
 
 
 @pytest.mark.parametrize("point,version", [
-    ("before-migration-commit", 3), ("after-migration-commit", 5),
+    ("before-migration-commit", 3), ("after-migration-commit", 6),
 ])
 def test_c4_execution_authority_migration_crash_is_atomic(c4_deployment, point, version):
     root, before, _ = c4_deployment
@@ -213,7 +213,7 @@ repository.open(migrate=True)
 
 @pytest.mark.parametrize("point,version", [
     ("migration-copied", 3), ("migration-ready", 3),
-    ("before-migration-commit", 3), ("after-migration-commit", 5),
+    ("before-migration-commit", 3), ("after-migration-commit", 6),
 ])
 def test_c4_upgrade_process_exit_is_atomic(c4, point, version):
     root, before = c4
