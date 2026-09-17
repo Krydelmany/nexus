@@ -318,13 +318,24 @@ Para executar o frontend em uma máquina e backend em outra, configure `VITE_BAC
 
 #### Rodar o device no celular
 
-O desktop tem um botão **"Abrir no celular"** (estúdio → aba Layout) com um QR que abre a tela do device no celular:
+O jeito mais simples é o modo pair, que sobe tudo já configurado:
+
+```text
+npm run start:pair
+```
+
+Ele detecta o IP da LAN, liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
+`NEXUS_ALLOWED_ORIGINS` (localhost + IP da LAN, sem editar `.env`) e pré-configura `VITE_BACKEND_URL`,
+`VITE_DESKTOP_URL` e `VITE_DEVICE_URL`. No fim, imprime as URLs de pareamento. No celular: escaneie o
+QR em **Estúdio → Layout → "Abrir no celular"**.
+
+Se preferir subir na mão, os requisitos são:
 
 - `VITE_DEVICE_URL` (desktop, opcional) define a URL do device usada no QR. Sem ela, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
 - O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
 - Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
 
-Para o celular de fato conectar, o backend também precisa estar acessível na LAN:
+O backend precisa estar acessível na LAN e aceitar a origem do celular:
 
 ```text
 uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload
