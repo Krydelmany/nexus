@@ -2,7 +2,7 @@
 
 Não consulta faturamento nem tenta representar uma cobrança real. A tabela fixa
 abaixo usa preços públicos do Gemini Developer API, modo Standard/Paid, revisados
-em 2026-08-29. Todo evento carrega a versão da tabela para que análises futuras
+em 2026-09-17. Todo evento carrega a versão da tabela para que análises futuras
 possam recalcular ou excluir estimativas quando necessário.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from datetime import date
 from typing import Any
 
 
-PRICING_VERSION = "gemini-standard-paid-2026-08-29"
+PRICING_VERSION = "gemini-standard-paid-2026-09-17"
 
 
 def usage_from_metadata(usage: Any) -> dict[str, int | None]:
@@ -40,7 +40,9 @@ def usage_from_metadata(usage: Any) -> dict[str, int | None]:
 
 def _rates_per_million(model: str, input_tokens: int, as_of: date) -> tuple[float, float, float] | None:
     """Retorna input, cache e output em USD por milhão de tokens."""
-    if model in {"gemini-3.6-flash", "gemini-3.7-flash"}:
+    if model in {"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"}:
+        # 3.8 Flash entra no mesmo tier do 3.6/3.7 (estimativa; revisar se a
+        # tabela oficial do 3.8 divergir).
         if as_of <= date(2026, 12, 31):
             return (0.75, 0.075, 3.75)
         return (1.50, 0.15, 7.50)

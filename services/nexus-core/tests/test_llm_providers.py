@@ -334,7 +334,7 @@ def test_get_provider_gemini_uses_gemini_key(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "g-key")
     provider = get_provider("gemini")
     assert isinstance(provider, GeminiProvider)
-    assert provider.model == "gemini-3.6-flash"
+    assert provider.model == "gemini-3.8-flash"
     assert resolve_api_key("gemini") == "g-key"
 
 
@@ -381,6 +381,93 @@ def test_set_active_provider_switches_provider_and_resets_model(monkeypatch):
     assert llm.get_active_provider_name() == "opencode_go"
     assert llm.get_current_model() == "deepseek-v4.1-flash"
     assert "deepseek-v4.1-flash" in llm.get_available_models()
+
+
+# ---------------------------------------------------------------------------
+# Persistência da escolha (sobrevive a reinício do Core)
+# ---------------------------------------------------------------------------
+
+def test_settings_store_round_trip(tmp_path, monkeypatch):
+    import llm_settings_store as store
+
+    monkeypatch.setattr(store, "_SETTINGS_FILE", str(tmp_path / "llm_settings.json"))
+    assert store.load_settings() == {}
+
+    assert store.save_settings("opencode_go", "glm-5.3-flash") is True
+    assert store.load_settings() == {"provider": "opencode_go", "model": "glm-5.3-flash"}
+
+
+def test_settings_store_ignores_corrupt_file(tmp_path, monkeypatch):
+    import llm_settings_store as store
+
+    path = tmp_path / "llm_settings.json"
+    path.write_text("{ not json", encoding="utf-8")
+    monkeypatch.setattr(store, "_SETTINGS_FILE", str(path))
+    assert store.load_settings() == {}
+
+
+def test_set_current_model_persists_selection(monkeypatch):
+    import llm
+
+    saved = {}
+    monkeypatch.setattr(llm, "_PERSIST_ENABLED", True)
+    monkeypatch.setattr(llm, "save_settings", lambda provider, model: saved.update(
+        provider=provider, model=model,
+    ) or True)
+    monkeypatch.setattr(llm, "_PROVIDER_NAME", "gemini")
+
+    assert llm.set_current_model("gemini-3.8-flash") is True
+    assert saved == {"provider": "gemini", "model": "gemini-3.8-flash"}
+
+
+def test_set_active_provider_persists_selection(monkeypatch):
+    import llm
+
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "k")
+    saved = {}
+    monkeypatch.setattr(llm, "_PERSIST_ENABLED", True)
+    monkeypatch.setattr(llm, "save_settings", lambda provider, model: saved.update(
+        provider=provider, model=model,
+    ) or True)
+    monkeypatch.setattr(llm, "_PROVIDER_NAME", "gemini")
+    monkeypatch.setattr(llm, "_provider", None)
+    monkeypatch.setattr(llm, "_current_model", "gemini-3.8-flash")
+
+    assert llm.set_active_provider("opencode_go") is True
+    assert saved == {"provider": "opencode_go", "model": "deepseek-v4.1-flash"}
+
+
+def test_apply_persisted_settings_restores_provider_and_model(monkeypatch):
+    import llm
+
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "k")
+    monkeypatch.setattr(llm, "load_settings", lambda: {
+        "provider": "opencode_go", "model": "glm-5.3-flash",
+    })
+    monkeypatch.setattr(llm, "_PROVIDER_NAME", "gemini")
+    monkeypatch.setattr(llm, "_provider", None)
+    monkeypatch.setattr(llm, "_current_model", "gemini-3.8-flash")
+
+    llm.apply_persisted_settings()
+
+    assert llm.get_active_provider_name() == "opencode_go"
+    assert llm.get_current_model() == "glm-5.3-flash"
+
+
+def test_apply_persisted_settings_ignores_unavailable_provider(monkeypatch):
+    import llm
+
+    for var in ("OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY", "ZEN_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(llm, "load_settings", lambda: {"provider": "opencode_go"})
+    monkeypatch.setattr(llm, "_PROVIDER_NAME", "gemini")
+    monkeypatch.setattr(llm, "_provider", None)
+    monkeypatch.setattr(llm, "_current_model", "gemini-3.8-flash")
+
+    llm.apply_persisted_settings()
+
+    assert llm.get_active_provider_name() == "gemini"
+    assert llm.get_current_model() == "gemini-3.8-flash"
 
 
 # ---------------------------------------------------------------------------

@@ -84,7 +84,7 @@ def get_provider(
     if provider == _GEMINI:
         return GeminiProvider(
             api_key=key or "",
-            model=model or os.getenv("NEXUS_LLM_MODEL") or "gemini-3.6-flash",
+            model=model or os.getenv("NEXUS_LLM_MODEL") or "gemini-3.8-flash",
         )
 
     if not key:

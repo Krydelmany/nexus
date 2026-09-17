@@ -10,6 +10,7 @@ services/nexus-core/skins.json
 services/nexus-core/user_profile.json
 services/nexus-core/user_profile.json.bak*
 services/nexus-core/system_actions.json
+services/nexus-core/llm_settings.json
 
 # Node
 node_modules/

@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import time
 import asyncio
 from logger import setup_logger
@@ -10,6 +11,7 @@ from tool_selection import select_tool_schemas
 from telemetry_pricing import usage_from_metadata
 from llm_providers import LLMProvider, LLMResponse, ToolSpec, get_provider
 from llm_providers.config import normalize_provider_name
+from llm_settings_store import load_settings, save_settings
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
@@ -42,6 +44,18 @@ def set_llm_provider(provider: LLMProvider | None) -> None:
 
 def get_active_provider_name() -> str:
     return _PROVIDER_NAME
+
+
+# Persistência da escolha (provider/modelo). Desativada sob pytest para os testes
+# não sobrescreverem a escolha real do usuário; NEXUS_LLM_PERSIST=0 também desliga.
+_PERSIST_ENABLED = 'pytest' not in sys.modules
+
+
+def _persist_settings() -> None:
+    """Grava provider/modelo atuais para sobreviver a reinícios do Core."""
+    if not _PERSIST_ENABLED or os.getenv('NEXUS_LLM_PERSIST') == '0':
+        return
+    save_settings(_PROVIDER_NAME, _current_model)
 
 
 # Rótulos humanos por provider (front / telemetria).
@@ -104,6 +118,7 @@ def _fallback_provider_model() -> str | None:
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
+    'gemini-3.8-flash': '3.8 Flash',
     'gemini-3.7-flash': '3.7 Flash',
     'gemini-3.6-flash': '3.6 Flash',
     'gemini-3.5-flash': '3.5 Flash',
@@ -134,14 +149,14 @@ PROVIDER_MODELS: dict[str, dict[str, str]] = {
     'openai_compatible': {},  # ids livres — sem validação local
 }
 _PROVIDER_DEFAULT_MODEL: dict[str, str] = {
-    'gemini': 'gemini-3.6-flash',
+    'gemini': 'gemini-3.8-flash',
     'opencode_go': 'deepseek-v4.1-flash',
     'openai_compatible': '',
 }
 
-# Default de orquestração: modelo GA rápido (não um preview). Gemini 3.6 Flash
-# é GA desde 21/jul/2026; o 3.5 Flash permanece como fallback independente.
-_DEFAULT_MODEL: str = 'gemini-3.6-flash'
+# Default de orquestração: modelo GA rápido (não um preview). Gemini 3.8 Flash é
+# o GA mais atual; o 3.5 Flash permanece como fallback independente.
+_DEFAULT_MODEL: str = 'gemini-3.8-flash'
 # Fallback automático usado quando o modelo ativo falha/timeout (ver get_action_from_history / stream).
 _FALLBACK_MODEL: str = 'gemini-3.5-flash'
 # NEXUS_LLM_MODEL tem prioridade (permite rodar Go/OpenAI-compatible pelo .env).
@@ -170,6 +185,7 @@ def set_current_model(model_id: str) -> bool:
     if registry and model_id not in registry:
         return False
     _current_model = model_id
+    _persist_settings()
     return True
 
 
@@ -230,7 +246,47 @@ def set_active_provider(provider_id: str) -> bool:
     _provider = new_provider
     _current_model = _PROVIDER_DEFAULT_MODEL.get(name) or _DEFAULT_MODEL
     logger.info(f"Provider ativo alterado para '{name}' (modelo {_current_model}).")
+    _persist_settings()
     return True
+
+
+def apply_persisted_settings() -> None:
+    """Restaura provider/modelo escolhidos na UI (chamado no startup do Core).
+
+    Best-effort: qualquer item ausente, inválido ou sem API key é ignorado e o
+    valor do ambiente permanece. Nunca lança.
+    """
+    if os.getenv('NEXUS_LLM_PERSIST') == '0':
+        return
+    stored = load_settings()
+    if not stored:
+        return
+    provider = normalize_provider_name(stored.get('provider'), default='')
+    if provider in SELECTABLE_PROVIDERS and _provider_available(provider):
+        global _PROVIDER_NAME, _provider, _current_model
+        try:
+            _provider = get_provider(
+                provider,
+                api_key=GEMINI_API_KEY if provider == 'gemini' else None,
+            )
+        except Exception as exc:
+            logger.warning(f"Não foi possível restaurar provider '{provider}': {exc}")
+        else:
+            _PROVIDER_NAME = provider
+            _current_model = _PROVIDER_DEFAULT_MODEL.get(provider) or _DEFAULT_MODEL
+            logger.info(f"Provider restaurado do disco: '{provider}'.")
+    elif stored.get('provider'):
+        logger.warning(
+            f"Provider persistido '{stored['provider']}' indisponível (sem API key?). "
+            f"Mantendo '{_PROVIDER_NAME}'."
+        )
+    model = stored.get('model')
+    registry = _active_models()
+    if model and (not registry or model in registry):
+        _current_model = model
+        logger.info(f"Modelo restaurado do disco: '{model}'.")
+    elif model:
+        logger.warning(f"Modelo persistido '{model}' não pertence a '{_PROVIDER_NAME}'. Usando o default.")
 
 
 def _provider_default_model(provider_name: str) -> str:
