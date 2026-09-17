@@ -66,7 +66,7 @@ def test_upgrade_requires_explicit_request_and_preserves_records(legacy):
     assert migrated.records == records
     assert repository.open(migrate=True).records == records
     with sqlite3.connect(database) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         assert connection.execute("SELECT package_id,package_version,manifest,state,revision,created_at,updated_at,last_reason FROM packages").fetchall() == packages
         assert connection.execute("SELECT package_id,package_version,revision,state,reason,occurred_at FROM events").fetchall() == events
@@ -94,7 +94,7 @@ def test_invalid_legacy_database_is_not_migrated_or_recreated(legacy, damage):
 
 @pytest.mark.parametrize("point,version", [
     ("migration-copied", 1), ("migration-ready", 1),
-    ("before-migration-commit", 1), ("after-migration-commit", 5),
+    ("before-migration-commit", 1), ("after-migration-commit", 6),
 ])
 def test_abrupt_process_exit_recovers_the_whole_schema(legacy, point, version):
     root, records, *_ = legacy

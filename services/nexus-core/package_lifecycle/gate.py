@@ -51,7 +51,7 @@ class PackageLifecycleGate:
             raise LifecycleError("host-profile-invalid", "Host suite or binding is invalid", unavailable=True) from exc
 
     async def assess(self, package_id, package_version, *, expected_revision=None,
-                     _operation_id=None, _lease=None):
+                     _operation_id=None, _lease=None, _transact=None, _observe_runner=None):
         repository = self.repository
         prepared = {}
         operation_id = _operation_id or str(uuid4())
@@ -72,7 +72,13 @@ class PackageLifecycleGate:
             prepared.update(record=record, snapshot=snapshot, spec=spec, profile=profile)
             return _ok("assessment-prepared", "Verified snapshot prepared; no authority granted", record=record)
 
-        result = repository._run(prepare, _operation_id=operation_id, _lease=_lease)
+        async def transact(action, phase):
+            if _transact is not None:
+                return await _transact(action, phase)
+            return repository._run(action, transaction="assessment" if phase == "complete" else None,
+                                   _operation_id=operation_id, _lease=_lease)
+
+        result = await transact(prepare, "prepare")
         if result.status != "ok":
             return result
         original = prepared["record"]
@@ -84,7 +90,11 @@ class PackageLifecycleGate:
                 backend.write_bytes(prepared["snapshot"]["backend.py"])
                 runner = AssuranceRunner(prepared["spec"], prepared["profile"].binding, backend,
                     prepared["profile"].suite, condition="B2", package_id=package_id, package_version=package_version)
+                if _observe_runner is not None:
+                    _observe_runner(runner)
                 produced = await runner.run()
+                if not getattr(runner, "child_stopped", True):
+                    raise RuntimeError("Assessment child termination is unconfirmed")
                 # Revalidate even an in-memory outcome before persisting host authority.
                 outcome = AssuranceRunOutcomeV01.model_validate_json(produced.model_dump_json())
         except asyncio.CancelledError:
@@ -122,8 +132,7 @@ class PackageLifecycleGate:
                               verification_codes=codes)
             return _ok("package-tested", "Evidence stored; explicit review is required", record=record)
 
-        return repository._run(complete, transaction="assessment",
-                               _operation_id=operation_id, _lease=_lease)
+        return await transact(complete, "complete")
 
     def review(self, package_id, package_version, *, expected_revision=None, _lease=None):
         repository = self.repository
@@ -148,37 +157,42 @@ class PackageLifecycleGate:
         if (not isinstance(reviewer, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", reviewer)
                 or not isinstance(review_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", review_sha256)):
             return _error("review-input-invalid", "Reviewer identifier and exact review digest are required")
+        return self.repository._run(lambda connection: self._approve(connection,
+            package_id, package_version, reviewer=reviewer, review_sha256=review_sha256),
+            transaction="approval")
+
+    def _approve(self, connection, package_id, package_version, *, reviewer, review_sha256,
+                 expected_revision=None):
+        """Approve inside a caller-owned transaction; inputs are validated by the entrypoint."""
         repository = self.repository
-
-        def action(connection):
-            record = repository._find(connection, package_id, package_version)
-            verified, snapshot = self._snapshot(connection, record)
-            if verified.status != "ok":
-                return verified
-            if record.state == "approved":
-                existing = repository._host_record(connection, "approvals", record.approval_id)
-                if (existing.review_sha256, existing.reviewer) != (review_sha256, reviewer):
-                    return _error("review-stale", "Approval already refers to a different review or reviewer", record=record)
-                return _ok("already-approved", "Exact review already approved; activation is separate",
-                           record=record, approval=existing)
-            if record.state != "tested":
-                return _error("approval-state-invalid", "Only tested packages can be approved", record=record)
-            assessment = repository._host_record(connection, "assessments", record.assessment_id)
-            review = make_review(record, assessment, snapshot)
-            if canonical_sha256(review).value != review_sha256:
-                return _error("review-stale", "Review changed; inspect the current review before approving", record=record)
-            grant = create_active_grant(package_id=package_id, package_version=package_version,
-                package_sha256=record.manifest.backend_sha256, plugin_spec=review.plugin_spec,
-                provider_binding=review.profile.binding)
-            approval = HostApproval(approval_id=str(uuid4()), reviewer=reviewer, approved_at=now(),
-                                    review_sha256=review_sha256, review=review, grant=grant)
-            repository._save_host(connection, "approvals", approval)
-            record = repository._revise(connection, record, "approved", "host-approved",
-                assessment_id=record.assessment_id, approval_id=approval.approval_id)
-            return _ok("package-approved", "Review and grant persisted; package is not active",
-                       record=record, approval=approval)
-
-        return repository._run(action, transaction="approval")
+        record = repository._find(connection, package_id, package_version)
+        if expected_revision is not None and record.revision != expected_revision:
+            return _error("package-precondition-failed", "Package revision changed before approval", record=record)
+        verified, snapshot = self._snapshot(connection, record)
+        if verified.status != "ok":
+            return verified
+        if record.state == "approved":
+            existing = repository._host_record(connection, "approvals", record.approval_id)
+            if (existing.review_sha256, existing.reviewer) != (review_sha256, reviewer):
+                return _error("review-stale", "Approval already refers to a different review or reviewer", record=record)
+            return _ok("already-approved", "Exact review already approved; activation is separate",
+                       record=record, approval=existing)
+        if record.state != "tested":
+            return _error("approval-state-invalid", "Only tested packages can be approved", record=record)
+        assessment = repository._host_record(connection, "assessments", record.assessment_id)
+        review = make_review(record, assessment, snapshot)
+        if canonical_sha256(review).value != review_sha256:
+            return _error("review-stale", "Review changed; inspect the current review before approving", record=record)
+        grant = create_active_grant(package_id=package_id, package_version=package_version,
+            package_sha256=record.manifest.backend_sha256, plugin_spec=review.plugin_spec,
+            provider_binding=review.profile.binding)
+        approval = HostApproval(approval_id=str(uuid4()), reviewer=reviewer, approved_at=now(),
+                                review_sha256=review_sha256, review=review, grant=grant)
+        repository._save_host(connection, "approvals", approval)
+        record = repository._revise(connection, record, "approved", "host-approved",
+            assessment_id=record.assessment_id, approval_id=approval.approval_id)
+        return _ok("package-approved", "Review and grant persisted; package is not active",
+                   record=record, approval=approval)
 
     def authorization(self, package_id, package_version):
         """Revalidate before exposing a stored grant. C4 must still govern activation."""

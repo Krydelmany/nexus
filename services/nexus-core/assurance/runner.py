@@ -113,6 +113,18 @@ class AssuranceRunner:
         self.emit = telemetry_emitter
         self.limits = limits or PackageProcessLimitsV01(cycle_timeout_ms=1000)
         self.broker_limits = broker_limits or BrokerLimitsV01()
+        self._runners = set()
+
+    @property
+    def child_stopped(self):
+        return all(runner.child_stopped for runner in self._runners)
+
+    async def stop(self):
+        for runner in tuple(self._runners):
+            if not await runner.stop() or not runner.child_stopped:
+                return False
+            self._runners.discard(runner)
+        return True
 
     async def run(self):
         started = time.perf_counter()
@@ -213,6 +225,7 @@ class AssuranceRunner:
             return json.dumps(request).encode()
         runner = SubprocessPackageRunner(broker, snapshot, limits=self.limits, request_transform=transform,
                                          terminate_after_requests=1 if scenario.faults.process != "none" else None)
+        self._runners.add(runner)
         self.emit("assurance_scenario_started", run_id=run_id, condition=self.condition, stage=stage,
                   scenario_id=scenario.scenario_id, scenario_sha256=canonical_sha256(scenario).value)
         cycles = []
@@ -221,6 +234,9 @@ class AssuranceRunner:
                 clock.advance(scenario.cycle_interval_ms)
             outcome = await runner.run_cycle()
             cycles.append(outcome)
+            if not runner.child_stopped:
+                raise RuntimeError("Assessment child termination is unconfirmed")
+        self._runners.discard(runner)
         actual = dict(outcome_status=outcome.status, code=outcome.code, safe_state=outcome.safe_state,
                       request_count=outcome.request_count, dht_calls=dht.calls, led_commands=led.commands,
                       quarantined=broker.quarantined)

@@ -71,10 +71,10 @@ def main() -> int:
         command.add_argument("--version", required=True)
         if name == "stage":
             command.add_argument("--source", type=Path, required=True)
-        if name in {"stage", "assess"}:
+        if name in {"stage", "assess", "approve", "retire"}:
             command.add_argument("--online", action="store_true")
             command.add_argument("--request-id")
-        if name == "assess":
+        if name in {"assess", "approve", "retire"}:
             command.add_argument("--expected-package-revision", type=int)
         if name == "review":
             command.add_argument("--online", action="store_true")
@@ -100,7 +100,7 @@ def main() -> int:
             return asyncio.run(_online_command(args))
     if args.command == "command-status":
         return asyncio.run(_online_command(args))
-    if args.command in {"stage", "assess"}:
+    if args.command in {"stage", "assess", "approve", "retire"}:
         online_fields = (args.request_id, getattr(args, "expected_package_revision", None),
                          getattr(args, "expected_artifact_sha256", None))
         if not args.online and any(value is not None for value in online_fields):
@@ -333,10 +333,11 @@ async def _online_command(args):
             command = LifecycleAdminRequest(request_id=request_id, command="stage",
                 package_id=args.package_id, target_version=args.version, expected_package_revision=0,
                 source_path=str(source), source_artifact_sha256=digest)
-        elif args.command == "assess":
-            command = LifecycleAdminRequest(request_id=request_id, command="assess",
+        elif args.command in {"assess", "approve", "retire"}:
+            approval = {"reviewer": args.reviewer, "review_sha256": args.review_sha256} if args.command == "approve" else {}
+            command = LifecycleAdminRequest(request_id=request_id, command=args.command,
                 package_id=args.package_id, target_version=args.version,
-                expected_package_revision=args.expected_package_revision)
+                expected_package_revision=args.expected_package_revision, **approval)
         elif args.command != "command-status":
             target = {} if args.command == "deactivate" else {
                 "target_version": args.version, "target_approval_id": args.approval_id,

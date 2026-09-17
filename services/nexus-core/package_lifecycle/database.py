@@ -3,7 +3,7 @@
 from .journal import create_metadata
 from .models import LifecycleError
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 LEGACY_COLUMNS = {
     "packages": ("package_id", "package_version", "manifest", "state", "revision", "created_at", "updated_at", "last_reason"),
     "events": ("package_id", "package_version", "revision", "state", "reason", "occurred_at"),
@@ -153,6 +153,20 @@ def ensure_schema(connection, *, new, migrate, checkpoint, validate_legacy):
         if not migrate:
             raise LifecycleError("database-migration-required", "Explicit command storage migration required", unavailable=True)
         _create_command_table(connection)
+        checkpoint("migration-copied")
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        checkpoint("migration-ready")
+    elif version == 5:
+        validate_structure(connection, TABLE_COLUMNS)
+        if not migrate:
+            raise LifecycleError("database-migration-required", "Explicit assessment command migration required", unavailable=True)
+        # No payload rewrite: existing receipt and authority hashes stay unchanged.
+        # Version 6 permits assessment intents to back running admin commands.
+        from .commands import validate_commands
+        from .deployments import find_deployment
+        pending = {find_deployment(connection, row[0]).pending_session for row in
+                   connection.execute("SELECT package_id FROM deployments")}
+        validate_commands(connection, pending_sessions=pending, assessment_intents=False)
         checkpoint("migration-copied")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         checkpoint("migration-ready")

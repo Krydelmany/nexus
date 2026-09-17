@@ -5,6 +5,7 @@ effects. Execution and terminal results belong to the resident owner.
 """
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import re
 from typing import Literal
@@ -185,11 +186,21 @@ def _parse_receipt(row):
         raise LifecycleError("database-invalid", "Invalid persisted lifecycle command", unavailable=True) from exc
 
 
-def validate_commands(connection, *, pending_sessions=None):
+def validate_commands(connection, *, pending_sessions=None, assessment_intents=True):
     for row in connection.execute("SELECT * FROM lifecycle_commands ORDER BY caller_uid,request_id"):
         receipt = _parse_receipt(row)
         if (pending_sessions is not None and receipt.state == "running"
                 and receipt.operation_id not in pending_sessions):
+            request = receipt.request
+            if assessment_intents and isinstance(request, LifecycleAdminRequest) and request.command == "assess":
+                intents = connection.execute(
+                    "SELECT payload FROM lifecycle_journal WHERE operation_id=? AND event_type=?",
+                    (receipt.operation_id, "package_assessment_started")).fetchall()
+                if len(intents) == 1:
+                    data = json.loads(intents[0]["payload"])["data"]
+                    if (data["package_id"], data["package_version"], data["package_revision"]) == (
+                            request.package_id, request.target_version, request.expected_package_revision + 1):
+                        continue
             raise LifecycleError("database-invalid", "Running command has no deployment intent", unavailable=True)
 
 

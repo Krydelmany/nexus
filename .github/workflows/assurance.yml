@@ -22,7 +22,7 @@ concurrency:
 jobs:
   assurance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       # Testes determinísticos importam api_routes -> chat_service -> llm, e o
       # llm.py constrói o cliente genai no import. Sem key o import quebra; este
@@ -67,6 +67,8 @@ jobs:
           tests/test_package_control_commands.py
           tests/test_package_control_online.py
           tests/test_package_admin_commands.py
+          tests/test_package_online_decisions.py
+          tests/test_package_long_assessments.py
           tests/test_package_review.py
           tests/test_package_commands.py
           tests/test_package_command_execution.py

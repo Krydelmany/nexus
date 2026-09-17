@@ -169,7 +169,7 @@ def test_schema_four_requires_explicit_additive_migration():
     ensure_schema(connection, new=False, migrate=True, checkpoint=lambda _: None,
                   validate_legacy=lambda _: None)
     connection.commit()
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 5
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 6
     validate_structure(connection, TABLE_COLUMNS)
     assert {table: connection.execute(f"SELECT * FROM {table}").fetchall()
             for table in JOURNAL_COLUMNS} == before
