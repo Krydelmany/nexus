@@ -23,6 +23,11 @@ jobs:
   assurance:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # Testes determinísticos importam api_routes -> chat_service -> llm, e o
+      # llm.py constrói o cliente genai no import. Sem key o import quebra; este
+      # valor dummy só satisfaz a construção (as chamadas de LLM são mockadas).
+      GEMINI_API_KEY: ci-deterministic-dummy-key
     defaults:
       run:
         working-directory: services/nexus-core
