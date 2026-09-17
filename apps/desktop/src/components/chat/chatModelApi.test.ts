@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changeChatModel, loadChatModels, MODEL_CATALOGUE_TIMEOUT_MS } from './chatModelApi'
 
-const catalogue = { current_model: 'fast', current_label: 'Flash', available: [{ id: 'fast', label: 'Flash' }, { id: 'pro', label: 'Pro' }] }
+const catalogue = { current_model: 'fast', current_label: 'Flash', provider: 'opencode_go', provider_label: 'OpenCode Go', fallback_provider_label: 'Gemini', available: [{ id: 'fast', label: 'Flash' }, { id: 'pro', label: 'Pro' }] }
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -81,7 +81,21 @@ describe('chat model responses', () => {
   it('can retry a failed load and return a usable catalogue', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(JSON.stringify(catalogue))))
     await expect(loadChatModels()).rejects.toThrow('offline')
-    await expect(loadChatModels()).resolves.toEqual({ current: { id: 'fast', label: 'Flash' }, models: [{ id: 'fast', label: 'Flash' }, { id: 'pro', label: 'Pro' }] })
+    await expect(loadChatModels()).resolves.toEqual({
+      current: { id: 'fast', label: 'Flash' },
+      models: [{ id: 'fast', label: 'Flash' }, { id: 'pro', label: 'Pro' }],
+      provider: { id: 'opencode_go', label: 'OpenCode Go' },
+      fallbackProviderLabel: 'Gemini',
+    })
+  })
+  it('degrades gracefully when the provider metadata is absent', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      current_model: 'fast', current_label: 'Flash', available: [{ id: 'fast', label: 'Flash' }],
+    }))))
+    await expect(loadChatModels()).resolves.toMatchObject({
+      provider: null,
+      fallbackProviderLabel: null,
+    })
   })
   it('rejects a successful switch response without the confirmed model identity', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'ok' }))))

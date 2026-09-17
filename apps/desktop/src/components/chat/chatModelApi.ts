@@ -1,6 +1,13 @@
 import { SERVER_URL } from '../../config'
 
 export type ChatModel = { id: string; label: string }
+export type ChatModelProvider = { id: string; label: string }
+export type ChatModelCatalogue = {
+  current: ChatModel
+  models: ChatModel[]
+  provider: ChatModelProvider | null
+  fallbackProviderLabel: string | null
+}
 export const MODEL_CATALOGUE_TIMEOUT_MS = 8_000
 
 function isChatModel(value: unknown): value is ChatModel {
@@ -8,6 +15,20 @@ function isChatModel(value: unknown): value is ChatModel {
   const model = value as Record<string, unknown>
   return typeof model.id === 'string' && model.id.trim().length > 0
     && typeof model.label === 'string' && model.label.trim().length > 0
+}
+
+function readProvider(payload: Record<string, unknown>): ChatModelProvider | null {
+  if (typeof payload.provider !== 'string' || !payload.provider.trim()) return null
+  const label = typeof payload.provider_label === 'string' && payload.provider_label.trim()
+    ? payload.provider_label
+    : payload.provider
+  return { id: payload.provider, label }
+}
+
+function readFallbackProviderLabel(payload: Record<string, unknown>): string | null {
+  return typeof payload.fallback_provider_label === 'string' && payload.fallback_provider_label.trim()
+    ? payload.fallback_provider_label
+    : null
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -58,7 +79,7 @@ async function requestJson(
   }
 }
 
-export async function loadChatModels(signal?: AbortSignal): Promise<{ current: ChatModel; models: ChatModel[] }> {
+export async function loadChatModels(signal?: AbortSignal): Promise<ChatModelCatalogue> {
   const data = await requestJson(
     `${SERVER_URL}/api/model`,
     {},
@@ -71,7 +92,12 @@ export async function loadChatModels(signal?: AbortSignal): Promise<{ current: C
   if (!isChatModel(current) || !Array.isArray(payload.available) || !payload.available.every(isChatModel)) {
     throw new Error('Catálogo de modelos inválido.')
   }
-  return { current, models: payload.available }
+  return {
+    current,
+    models: payload.available,
+    provider: readProvider(payload),
+    fallbackProviderLabel: readFallbackProviderLabel(payload),
+  }
 }
 export async function changeChatModel(id: string, signal?: AbortSignal): Promise<ChatModel> {
   const data = await requestJson(`${SERVER_URL}/api/model`, {

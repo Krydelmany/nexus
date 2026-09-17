@@ -2,23 +2,105 @@ import os
 import re
 import time
 import asyncio
-from google import genai
-from google.genai import types
 from logger import setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
 from tool_selection import select_tool_schemas
 from telemetry_pricing import usage_from_metadata
+from llm_providers import LLMProvider, LLMResponse, ToolSpec, get_provider
+from llm_providers.config import normalize_provider_name
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
-    logger.warning("GEMINI_API_KEY is not set. AI generation will fail.")
+    logger.warning("GEMINI_API_KEY is not set. AI generation will fail when provider=gemini.")
 
-client = genai.Client(api_key=GEMINI_API_KEY)
+# --- Provider ativo (selecionado por NEXUS_LLM_PROVIDER; default gemini) ---
+_PROVIDER_NAME: str = normalize_provider_name(os.getenv("NEXUS_LLM_PROVIDER"))
+_provider: LLMProvider | None = None
+
+
+def get_llm_provider() -> LLMProvider:
+    """Provider ativo, construído sob demanda a partir do ambiente."""
+    global _provider
+    if _provider is None:
+        _provider = get_provider(
+            _PROVIDER_NAME,
+            api_key=GEMINI_API_KEY if _PROVIDER_NAME == 'gemini' else None,
+        )
+    return _provider
+
+
+def set_llm_provider(provider: LLMProvider | None) -> None:
+    """Seam de injeção (testes / troca em runtime). None volta ao provider do ambiente."""
+    global _provider
+    _provider = provider
+
+
+def get_active_provider_name() -> str:
+    return _PROVIDER_NAME
+
+
+# Rótulos humanos por provider (front / telemetria).
+PROVIDER_LABELS: dict[str, str] = {
+    'gemini': 'Gemini',
+    'opencode_go': 'OpenCode Go',
+    'openai_compatible': 'OpenAI-compatible',
+}
+
+
+def get_active_provider_label() -> str:
+    return PROVIDER_LABELS.get(_PROVIDER_NAME, _PROVIDER_NAME)
+
+
+def _provider_missing_key() -> bool:
+    """True quando provider=gemini e não há key (mantém a mensagem histórica)."""
+    return _provider is None and _PROVIDER_NAME == 'gemini' and not GEMINI_API_KEY
+
+
+def _fallback_provider_name() -> str | None:
+    """Provider de fallback configurado (NEXUS_LLM_FALLBACK_PROVIDER), se houver."""
+    raw = os.getenv('NEXUS_LLM_FALLBACK_PROVIDER', '').strip()
+    if not raw:
+        return None
+    name = normalize_provider_name(raw)
+    if name == _PROVIDER_NAME:
+        return None
+    return name
+
+
+def get_fallback_provider() -> LLMProvider | None:
+    """Provider secundário para quando o ativo falhar de vez. None = sem fallback.
+
+    Usa NEXUS_LLM_FALLBACK_PROVIDER_MODEL / _API_KEY / _BASE_URL quando definidos;
+    cada provider resolve suas próprias variáveis para não herdar por engano a
+    configuração do primário. Não é cacheado (trocar .env não deixa estado velho).
+    """
+    name = _fallback_provider_name()
+    if not name:
+        return None
+    try:
+        return get_provider(
+            name,
+            model=_fallback_provider_model(),
+            api_key=os.getenv('NEXUS_LLM_FALLBACK_PROVIDER_API_KEY') or None,
+            base_url=os.getenv('NEXUS_LLM_FALLBACK_PROVIDER_BASE_URL') or None,
+        )
+    except Exception as exc:
+        logger.warning(f"Fallback provider '{name}' indisponível: {exc}")
+        return None
+
+
+def get_fallback_provider_name() -> str | None:
+    return _fallback_provider_name()
+
+
+def _fallback_provider_model() -> str | None:
+    return os.getenv('NEXUS_LLM_FALLBACK_PROVIDER_MODEL') or None
+
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
@@ -31,12 +113,51 @@ GEMINI_MODELS: dict[str, str] = {
     'gemini-2.5-pro': '2.5 Pro',
     'gemini-2.5-flash': '2.5 Flash',
 }
+# Modelos do OpenCode Go/Zen (endpoint OpenAI-compatible). Lista curada; o Go
+# aceita outros ids da tabela oficial sem validação local.
+GO_MODELS: dict[str, str] = {
+    'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash',
+    'deepseek-v4-flash': 'DeepSeek V4 Flash',
+    'deepseek-v4-pro': 'DeepSeek V4 Pro',
+    'glm-5.3-flash': 'GLM-5.3 Flash',
+    'glm-5.3': 'GLM-5.3',
+    'kimi-k3': 'Kimi K3',
+    'kimi-k2.7-code': 'Kimi K2.7 Code',
+    'minimax-m3': 'MiniMax M3',
+    'qwen3.8-flash': 'Qwen3.8 Flash',
+    'longcat-2.0': 'LongCat 2.0',
+    'mimo-v2.5': 'MiMo V2.5',
+}
+PROVIDER_MODELS: dict[str, dict[str, str]] = {
+    'gemini': GEMINI_MODELS,
+    'opencode_go': GO_MODELS,
+    'openai_compatible': {},  # ids livres — sem validação local
+}
+_PROVIDER_DEFAULT_MODEL: dict[str, str] = {
+    'gemini': 'gemini-3.6-flash',
+    'opencode_go': 'deepseek-v4.1-flash',
+    'openai_compatible': '',
+}
+
 # Default de orquestração: modelo GA rápido (não um preview). Gemini 3.6 Flash
 # é GA desde 21/jul/2026; o 3.5 Flash permanece como fallback independente.
 _DEFAULT_MODEL: str = 'gemini-3.6-flash'
 # Fallback automático usado quando o modelo ativo falha/timeout (ver get_action_from_history / stream).
 _FALLBACK_MODEL: str = 'gemini-3.5-flash'
-_current_model: str = _DEFAULT_MODEL
+# NEXUS_LLM_MODEL tem prioridade (permite rodar Go/OpenAI-compatible pelo .env).
+_current_model: str = (
+    os.getenv('NEXUS_LLM_MODEL')
+    or _PROVIDER_DEFAULT_MODEL.get(_PROVIDER_NAME, _DEFAULT_MODEL)
+)
+
+
+def _active_models() -> dict[str, str]:
+    return PROVIDER_MODELS.get(_PROVIDER_NAME, {})
+
+
+def get_available_models() -> dict[str, str]:
+    """Registro de modelos do provider ativo (id → label). Vazio = ids livres."""
+    return dict(_active_models())
 
 
 def get_current_model() -> str:
@@ -45,10 +166,145 @@ def get_current_model() -> str:
 
 def set_current_model(model_id: str) -> bool:
     global _current_model
-    if model_id not in GEMINI_MODELS:
+    registry = _active_models()
+    if registry and model_id not in registry:
         return False
     _current_model = model_id
     return True
+
+
+# Providers que a tela de Configurações pode alternar em runtime.
+SELECTABLE_PROVIDERS: tuple[str, ...] = ('gemini', 'opencode_go')
+
+
+def _provider_available(provider_name: str) -> bool:
+    """Se o provider tem API key configurada no ambiente do Core."""
+    if provider_name == 'gemini':
+        return bool(GEMINI_API_KEY or os.getenv('NEXUS_LLM_API_KEY'))
+    if provider_name == 'opencode_go':
+        return bool(
+            os.getenv('OPENCODE_GO_API_KEY')
+            or os.getenv('OPENCODE_ZEN_API_KEY')
+            or os.getenv('ZEN_API_KEY')
+        )
+    return bool(os.getenv('NEXUS_LLM_API_KEY'))
+
+
+def list_selectable_providers() -> list[dict]:
+    """Catálogo de providers para o front (id/label/disponível/modelo default)."""
+    return [
+        {
+            'id': name,
+            'label': PROVIDER_LABELS.get(name, name),
+            'available': _provider_available(name),
+            'default_model': _PROVIDER_DEFAULT_MODEL.get(name, ''),
+        }
+        for name in SELECTABLE_PROVIDERS
+    ]
+
+
+def set_active_provider(provider_id: str) -> bool:
+    """Troca o provider ativo em runtime (vale até reiniciar o Core).
+
+    Não persiste em disco: no boot o provider volta a ser o de NEXUS_LLM_PROVIDER.
+    Só ativa se o provider tiver API key; ao trocar, o modelo volta ao default dele.
+    """
+    global _PROVIDER_NAME, _provider, _current_model
+    name = normalize_provider_name(provider_id, default='')
+    if name not in SELECTABLE_PROVIDERS:
+        return False
+    if name == _PROVIDER_NAME and _provider is not None:
+        return True
+    if not _provider_available(name):
+        logger.warning(f"Provider '{name}' selecionado sem API key configurada no Core.")
+        return False
+    try:
+        new_provider = get_provider(
+            name,
+            api_key=GEMINI_API_KEY if name == 'gemini' else None,
+        )
+    except Exception as exc:
+        logger.warning(f"Falha ao ativar provider '{name}': {exc}")
+        return False
+    _PROVIDER_NAME = name
+    _provider = new_provider
+    _current_model = _PROVIDER_DEFAULT_MODEL.get(name) or _DEFAULT_MODEL
+    logger.info(f"Provider ativo alterado para '{name}' (modelo {_current_model}).")
+    return True
+
+
+def _provider_default_model(provider_name: str) -> str:
+    return _PROVIDER_DEFAULT_MODEL.get(provider_name, _DEFAULT_MODEL)
+
+
+def _fallback_model_for(provider_name: str) -> str | None:
+    """Fallback de MODELO dentro do mesmo provider. Gemini usa o Flash rápido;
+    os demais só caem para outro modelo se NEXUS_LLM_FALLBACK_MODEL existir."""
+    if provider_name == 'gemini':
+        return _FALLBACK_MODEL
+    return os.getenv('NEXUS_LLM_FALLBACK_MODEL') or None
+
+
+def _fallback_model() -> str | None:
+    return _fallback_model_for(_PROVIDER_NAME)
+
+
+def get_model_catalogue() -> dict:
+    """Visão do provider/modelos para o front: o que está rodando e o que dá
+    para escolher agora (inclui o provider de fallback, se configurado)."""
+    registry = _active_models()
+    fallback_name = _fallback_provider_name()
+    fallback_models = PROVIDER_MODELS.get(fallback_name or '', {})
+    return {
+        'provider': _PROVIDER_NAME,
+        'provider_label': get_active_provider_label(),
+        'current_model': _current_model,
+        'current_label': registry.get(_current_model, _current_model),
+        'available': [{'id': k, 'label': v} for k, v in registry.items()],
+        'fallback_provider': fallback_name,
+        'fallback_provider_label': (
+            PROVIDER_LABELS.get(fallback_name, fallback_name) if fallback_name else None
+        ),
+        'fallback_models': [{'id': k, 'label': v} for k, v in fallback_models.items()],
+    }
+
+
+def _usage_from_response(response: LLMResponse | None) -> dict[str, int | None]:
+    """Telemetria de tokens normalizada. Preserva os contadores finos do Gemini
+    (cached/thinking) quando o provider expõe a metadata crua naquele formato;
+    para metadata OpenAI-compatible (dict), usa as chaves correspondentes."""
+    if response is None:
+        return usage_from_metadata(None)
+    raw = getattr(response, 'raw_usage', None)
+    # Gemini: objeto com atributos prompt_token_count/candidates_token_count.
+    if raw is not None and hasattr(raw, 'prompt_token_count'):
+        return usage_from_metadata(raw)
+    # OpenAI-compatible: dict de usage com prompt_tokens/completion_tokens.
+    if isinstance(raw, dict) and raw:
+        details = raw.get('prompt_tokens_details')
+        cached = details.get('cached_tokens') if isinstance(details, dict) else None
+        if cached is None:
+            cached = raw.get('prompt_cache_hit_tokens')
+        total = raw.get('total_tokens')
+        if total is None and (response.tokens_in or response.tokens_out):
+            total = response.tokens_in + response.tokens_out
+        return {
+            "input_tokens": raw.get('prompt_tokens') or response.tokens_in or None,
+            "cached_input_tokens": cached,
+            "output_tokens": raw.get('completion_tokens') or response.tokens_out or None,
+            "thinking_tokens": None,
+            "total_tokens": total,
+        }
+    total = None
+    if response.tokens_in or response.tokens_out:
+        total = response.tokens_in + response.tokens_out
+    return {
+        "input_tokens": response.tokens_in or None,
+        "cached_input_tokens": None,
+        "output_tokens": response.tokens_out or None,
+        "thinking_tokens": None,
+        "total_tokens": total,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -102,7 +358,7 @@ async def refine_html_widget(
     html: str, warnings: list[str], timeout: float = 60.0,
 ) -> tuple[str | None, dict]:
     """
-    Pede ao Gemini para corrigir um HTML cujo linter (html_lint) acusou problemas.
+    Pede ao LLM (provider ativo) para corrigir um HTML cujo linter (html_lint) acusou problemas.
     Uma única passada, sem tools. Retorna HTML e telemetria da tentativa; em
     falha o HTML é ``None`` e o chamador mantém o original. Não levanta exceção.
     """
@@ -115,20 +371,18 @@ async def refine_html_widget(
         "tokens": usage_from_metadata(None),
         "attempts": 1,
     }
-    if not GEMINI_API_KEY or not html or not warnings:
+    if not html or not warnings:
         return None, telemetry
     issues = "\n".join(f"- {w}" for w in warnings)
     prompt = f"PROBLEMAS APONTADOS PELO LINTER:\n{issues}\n\nHTML A CORRIGIR:\n{html}"
     t0 = time.perf_counter()
     try:
         resp = await asyncio.wait_for(
-            client.aio.models.generate_content(
+            get_llm_provider().generate(
                 model=_current_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=_HTML_REFINE_RULES,
-                    temperature=0.2,
-                ),
+                system=_HTML_REFINE_RULES,
+                messages=[{'role': 'user', 'content': prompt}],
+                temperature=0.2,
             ),
             timeout=timeout,
         )
@@ -137,8 +391,8 @@ async def refine_html_widget(
         logger.warning(f"[refine_html_widget] falhou: {exc}")
         return None, telemetry
     telemetry["duration_ms"] = int((time.perf_counter() - t0) * 1000)
-    telemetry["tokens"] = usage_from_metadata(getattr(resp, "usage_metadata", None))
-    out = _strip_code_fence(getattr(resp, "text", None) or "")
+    telemetry["tokens"] = _usage_from_response(resp)
+    out = _strip_code_fence(resp.text or "")
     return out or None, telemetry
 
 
@@ -161,10 +415,11 @@ def _html_generation_model() -> str:
     mudar código. Inválido/ausente → usa o modelo ativo.
     """
     override = os.getenv('NEXUS_HTML_MODEL', '').strip()
-    if override and override in GEMINI_MODELS:
+    registry = _active_models()
+    if override and (not registry or override in registry):
         return override
     if override:
-        logger.warning(f"NEXUS_HTML_MODEL={override!r} não está em GEMINI_MODELS — usando o modelo ativo.")
+        logger.warning(f"NEXUS_HTML_MODEL={override!r} não pertence ao provider '{_PROVIDER_NAME}' — usando o modelo ativo.")
     return _current_model
 
 
@@ -192,7 +447,7 @@ async def generate_widget_html(
         'prompt_version': HTML_PROMPT_VERSION,
         'attempts': 1,
     }
-    if not GEMINI_API_KEY or not request.strip():
+    if not request.strip():
         return None, telemetry
 
     system = build_html_generation_prompt(
@@ -204,13 +459,11 @@ async def generate_widget_html(
     t0 = time.perf_counter()
     try:
         resp = await asyncio.wait_for(
-            client.aio.models.generate_content(
+            get_llm_provider().generate(
                 model=telemetry['model'],
-                contents=request,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=_HTML_GEN_TEMPERATURE,
-                ),
+                system=system,
+                messages=[{'role': 'user', 'content': request}],
+                temperature=_HTML_GEN_TEMPERATURE,
             ),
             timeout=_HTML_GEN_TIMEOUT,
         )
@@ -220,10 +473,9 @@ async def generate_widget_html(
         return None, telemetry
 
     telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
-    usage = getattr(resp, 'usage_metadata', None)
-    telemetry['tokens'] = usage_from_metadata(usage)
+    telemetry['tokens'] = _usage_from_response(resp)
 
-    html = _strip_code_fence(getattr(resp, 'text', None) or "")
+    html = _strip_code_fence(resp.text or "")
     return (html or None), telemetry
 
 
@@ -606,13 +858,44 @@ def get_available_tool_names() -> set[str]:
 _MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
 _ORCHESTRATION_TEMPERATURE = 0.0
 
+# Alguns backends do OpenCode Go rejeitam requisições com muitas tools
+# (deepseek-v4-flash: HTTP 400 acima de ~16 — issue anomalyco/opencode#43378).
+# O Nexus registra 19 tools; o seletor normalmente reduz, mas isto garante o teto.
+_MAX_TOOLS_PER_PROVIDER: dict[str, int] = {'opencode_go': 16}
+
+
+def _cap_tool_schemas(
+    schemas: list[dict],
+    provider_name: str,
+    *priority_sets: set[str] | None,
+) -> tuple[list[dict], list[str]]:
+    """Limita o número de schemas enviados ao teto do provider.
+
+    Mantém primeiro as tools obrigatórias/forçadas (prioridade) e depois na ordem
+    do seletor. Retorna (schemas, nomes_omitidos).
+    """
+    limit = _MAX_TOOLS_PER_PROVIDER.get(provider_name)
+    if not limit or len(schemas) <= limit:
+        return schemas, []
+    priority: set[str] = set()
+    for names in priority_sets:
+        priority |= set(names or ())
+    ordered = (
+        [schema for schema in schemas if schema['name'] in priority]
+        + [schema for schema in schemas if schema['name'] not in priority]
+    )
+    return ordered[:limit], [schema['name'] for schema in ordered[limit:]]
+
 _FINISH_REASON_MESSAGES: dict[str, str] = {
     "SAFETY": "Solicitação bloqueada pelos filtros de segurança do modelo. Tente reformular o comando.",
     "RECITATION": "Solicitação bloqueada por filtros de reprodução de conteúdo. Tente reformular.",
 }
 
 
-async def get_action_from_history(
+async def _run_action_attempt(
+    provider: LLMProvider,
+    provider_name: str,
+    initial_model: str,
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
@@ -621,16 +904,13 @@ async def get_action_from_history(
     orchestration_context: str = "",
 ) -> dict:
     """
-    Calls Gemini API with the available plugin schemas as tools,
-    using a conversation history to maintain context.
-    Returns the resolved function call data and any text response without executing it.
+    Um ciclo completo de orquestração contra UM provider (com retry e fallback de
+    modelo dentro dele). `get_action_from_history` chama isto para o provider
+    ativo e, se falhar de vez, uma segunda vez para o provider de fallback.
 
     user_profile (opcional): perfil ativo do usuário; quando não-neutro, é injetado
     no fim do system prompt para adaptar decisões estéticas dos widgets gerados.
     """
-    if not GEMINI_API_KEY:
-        raise ValueError("Gemini API key is not configured.")
-
     schemas, tool_name_map = _load_tool_schemas()
     available_names = {schema['name'] for schema in schemas}
     if forced_tool_names is not None:
@@ -645,16 +925,21 @@ async def get_action_from_history(
                 schema for schema in schemas
                 if schema['name'] in selected_names | required
             ]
-    selected_tool_names = [schema['name'] for schema in selected_schemas]
-    gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
-    forced_names = sorted((forced_tool_names or set()) & available_names)
-    function_calling_config = (
-        types.FunctionCallingConfig(
-            mode="ANY",
-            allowed_function_names=forced_names,
-        )
-        if forced_names else types.FunctionCallingConfig(mode="AUTO")
+    selected_schemas, dropped_tools = _cap_tool_schemas(
+        selected_schemas, provider_name, required_tool_names, forced_tool_names,
     )
+    if dropped_tools:
+        logger.warning(
+            f"Provider '{provider_name}' aceita até {_MAX_TOOLS_PER_PROVIDER[provider_name]} tools; "
+            f"omitindo {len(dropped_tools)}: {dropped_tools}"
+        )
+    selected_tool_names = [schema['name'] for schema in selected_schemas]
+    provider_tools = [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
+    forced_names = sorted((forced_tool_names or set()) & available_names)
+    # O reparo recebe uma lista fechada de funções e precisa retornar uma delas
+    # ("required"). Nos demais turnos, "auto" preserva a conversa natural e
+    # perguntas de esclarecimento.
+    tool_choice = 'required' if forced_names else 'auto'
     logger.info(
         f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
         f"{selected_tool_names or ['(nenhuma)']}"
@@ -669,13 +954,7 @@ async def get_action_from_history(
         orchestration_context=orchestration_context,
     )
 
-    contents = []
-    for msg in history:
-        role = msg.get('role', 'user')
-        text = msg.get('content', '')
-        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
-
-    response = None
+    response: LLMResponse | None = None
     t_llm_start = time.perf_counter()
     tokens_in = 0
     tokens_out = 0
@@ -684,36 +963,29 @@ async def get_action_from_history(
 
     _LLM_TIMEOUT = 90.0  # segundos — com o flash GA, 90s é folga (o pro-preview é que levava 90s+)
 
-    initial_model = _current_model
-    model = initial_model  # pode cair para _FALLBACK_MODEL em falha/timeout (fallback automático)
+    fallback_model = _fallback_model_for(provider_name)  # pode ser None: sem fallback de modelo
+    model = initial_model
     retry_count = 0
     for attempt in range(_MAX_RETRIES + 1):
         try:
-            # Usa cliente async para não bloquear o event loop do Socket.IO durante a chamada.
-            # Sem isso, o backend trava enquanto o Gemini processa e os clientes desconectam.
+            # Provider async para não bloquear o event loop do Socket.IO durante a chamada.
+            # Sem isso, o backend trava enquanto o LLM processa e os clientes desconectam.
             response = await asyncio.wait_for(
-                client.aio.models.generate_content(
+                provider.generate(
                     model=model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=full_system_prompt,
-                        temperature=(
-                            _ORCHESTRATION_TEMPERATURE
-                            if required_tool_names or forced_names else 0.3
-                        ),
-                        tools=gemini_tools,
-                        # O reparo recebe uma lista fechada de funções e precisa
-                        # retornar uma delas. Nos demais turnos, AUTO preserva a
-                        # conversa natural e perguntas de esclarecimento.
-                        tool_config=types.ToolConfig(
-                            function_calling_config=function_calling_config
-                        ) if gemini_tools else None,
+                    system=full_system_prompt,
+                    messages=history,
+                    tools=provider_tools,
+                    temperature=(
+                        _ORCHESTRATION_TEMPERATURE
+                        if required_tool_names or forced_names else 0.3
                     ),
+                    tool_choice=tool_choice,
                 ),
                 timeout=_LLM_TIMEOUT,
             )
         except Exception as exc:
-            is_timeout = isinstance(exc, asyncio.TimeoutError)
+            is_timeout = isinstance(exc, asyncio.TimeoutError) or 'timeout' in str(exc).lower()
             reason = 'TIMEOUT' if is_timeout else type(exc).__name__
             logger.warning(
                 f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Falha no modelo '{model}': "
@@ -721,9 +993,9 @@ async def get_action_from_history(
             )
             if attempt < _MAX_RETRIES:
                 # Fallback automático: se o modelo ativo falhou/travou, cai para o GA rápido.
-                if model != _FALLBACK_MODEL:
-                    logger.info(f"Fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
-                    model = _FALLBACK_MODEL
+                if fallback_model and model != fallback_model:
+                    logger.info(f"Fallback de modelo: '{model}' → '{fallback_model}'")
+                    model = fallback_model
                 retry_count += 1
                 log_event(
                     'llm_retry',
@@ -747,22 +1019,21 @@ async def get_action_from_history(
             response = None
             break
 
-        usage = response.usage_metadata
-        tokens_in = getattr(usage, 'prompt_token_count', 0) or 0
-        tokens_out = getattr(usage, 'candidates_token_count', 0) or 0
+        tokens_in = response.tokens_in or 0
+        tokens_out = response.tokens_out or 0
 
-        text_response = response.text if response.text else None
+        text_response = response.text
 
         # Tool call vazada como pseudo-código em vez de function_call estruturada
         # (ver _looks_like_leaked_tool_call) — trata como falha, NUNCA como resposta válida.
-        if not response.function_calls and text_response and _looks_like_leaked_tool_call(text_response):
+        if not response.tool_calls and text_response and _looks_like_leaked_tool_call(text_response):
             logger.warning(
                 f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Tool call vazada como texto pelo "
                 f"modelo '{model}' (padrão tool_code/default_api) — descartando e tentando de novo."
             )
             if attempt < _MAX_RETRIES:
-                if model != _FALLBACK_MODEL:
-                    model = _FALLBACK_MODEL
+                if fallback_model and model != fallback_model:
+                    model = fallback_model
                 retry_count += 1
                 log_event(
                     'llm_retry',
@@ -783,13 +1054,13 @@ async def get_action_from_history(
             break
 
         # resposta válida — sair do loop
-        if response.function_calls or text_response:
+        if response.tool_calls or text_response:
             break
 
         # sem output — diagnosticar e decidir se tenta de novo
-        finish_reason = str(response.candidates[0].finish_reason) if response.candidates else "NO_CANDIDATES"
+        finish_reason = response.finish_reason or "NO_CANDIDATES"
         logger.warning(
-            f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Gemini retornou output vazio. "
+            f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Provider retornou output vazio. "
             f"finish_reason={finish_reason} | tokens_in={tokens_in} | tokens_out={tokens_out}"
         )
 
@@ -804,8 +1075,8 @@ async def get_action_from_history(
 
         if attempt < _MAX_RETRIES:
             # Output vazio (ex: finish_reason=STOP): tenta de novo, caindo pro GA rápido.
-            if model != _FALLBACK_MODEL:
-                model = _FALLBACK_MODEL
+            if fallback_model and model != fallback_model:
+                model = fallback_model
             retry_count += 1
             log_event(
                 'llm_retry',
@@ -825,11 +1096,11 @@ async def get_action_from_history(
 
     fc_list = []
 
-    if response and response.function_calls:
-        for fc in response.function_calls:
-            mapping = tool_name_map.get(fc.name)
-            if not mapping or fc.name not in selected_tool_names:
-                logger.warning(f"Gemini returned a tool not offered in this turn: '{fc.name}'. Rejecting batch.")
+    if response and response.tool_calls:
+        for call in response.tool_calls:
+            mapping = tool_name_map.get(call.name)
+            if not mapping or call.name not in selected_tool_names:
+                logger.warning(f"Provider returned a tool not offered in this turn: '{call.name}'. Rejecting batch.")
                 terminal_error = 'UNSELECTED_TOOL'
                 text_response = 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?'
                 fc_list = []
@@ -838,11 +1109,11 @@ async def get_action_from_history(
             fc_list.append({
                 "plugin": namespace,
                 "action": action,
-                "args": dict(fc.args) if fc.args else {}
+                "args": call.args or {},
             })
-            logger.info(f"Gemini chose tool: {fc.name} with args: {fc.args}")
+            logger.info(f"Provider chose tool: {call.name} with args: {call.args}")
     elif text_response:
-        logger.info(f"Gemini responded with text only: {text_response}")
+        logger.info(f"Provider responded with text only: {text_response}")
 
     t_llm_ms = int((time.perf_counter() - t_llm_start) * 1000)
     result = {
@@ -856,6 +1127,7 @@ async def get_action_from_history(
         "layout_context_sent": layout_context,
         "initial_model": initial_model,
         "model": model,
+        "provider": provider_name,
         "fallback_used": model != initial_model,
         "retry_count": retry_count,
         "tools_sent": selected_tool_names,
@@ -866,7 +1138,68 @@ async def get_action_from_history(
     return result
 
 
-async def stream_llm_response(
+async def get_action_from_history(
+    history: list,
+    current_layout: dict | None = None,
+    user_profile: dict | None = None,
+    required_tool_names: set[str] | None = None,
+    forced_tool_names: set[str] | None = None,
+    orchestration_context: str = "",
+) -> dict:
+    """
+    Orquestra com o provider ativo e, se ele falhar de vez, tenta uma vez o
+    provider de fallback (NEXUS_LLM_FALLBACK_PROVIDER). Retorna os function calls
+    resolvidos e o texto, sem executá-los. Contrato inalterado para o chat_service.
+    """
+    if _provider_missing_key():
+        raise ValueError("Gemini API key is not configured.")
+
+    result = await _run_action_attempt(
+        get_llm_provider(), _PROVIDER_NAME, _current_model,
+        history, current_layout, user_profile,
+        required_tool_names, forced_tool_names, orchestration_context,
+    )
+    result.setdefault('provider', _PROVIDER_NAME)
+    result['fallback_provider_used'] = False
+
+    if result.get('status') != 'error':
+        return result
+
+    fallback_provider = get_fallback_provider()
+    if fallback_provider is None:
+        return result
+
+    fb_name = get_fallback_provider_name() or fallback_provider.name
+    fb_model = _fallback_provider_model() or _provider_default_model(fb_name)
+    logger.warning(
+        f"Provider '{_PROVIDER_NAME}' falhou ({result.get('error_reason')}); "
+        f"tentando fallback '{fb_name}'."
+    )
+    fb_result = await _run_action_attempt(
+        fallback_provider, fb_name, fb_model,
+        history, current_layout, user_profile,
+        required_tool_names, forced_tool_names, orchestration_context,
+    )
+    primary_ms = int(result.get('t_llm_ms') or 0)
+    fb_result['t_llm_ms'] = primary_ms + int(fb_result.get('t_llm_ms') or 0)
+    fb_result['retry_count'] = (
+        int(result.get('retry_count') or 0) + 1 + int(fb_result.get('retry_count') or 0)
+    )
+    fb_result['initial_model'] = result.get('initial_model') or _current_model
+    fb_result['initial_provider'] = _PROVIDER_NAME
+    fb_result['fallback_used'] = True
+    fb_result['fallback_provider_used'] = True
+    if fb_result.get('status') == 'error':
+        logger.error(
+            f"Fallback provider '{fb_name}' também falhou: {fb_result.get('error_reason')}"
+        )
+    return fb_result
+
+
+async def _stream_with_provider(
+    provider: LLMProvider,
+    provider_name: str,
+    initial_model: str,
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
@@ -875,14 +1208,9 @@ async def stream_llm_response(
     orchestration_context: str = "",
 ):
     """
-    Async generator — versão streaming de get_action_from_history.
-    Produz dicts com type='text' (chunk de texto) e type='complete' (resultado final com function_calls).
-    Usado pelo endpoint /api/chat/stream para SSE.
+    Streaming contra UM provider (com retry e fallback de modelo dentro dele).
+    Emite 'text' e, ao final, 'complete'; em falha terminal emite 'error' e encerra.
     """
-    if not GEMINI_API_KEY:
-        yield {"type": "error", "content": "Gemini API key não configurada."}
-        return
-
     schemas, tool_name_map = _load_tool_schemas()
     available_names = {schema['name'] for schema in schemas}
     if forced_tool_names is not None:
@@ -897,16 +1225,20 @@ async def stream_llm_response(
                 schema for schema in schemas
                 if schema['name'] in selected_names | required
             ]
-    selected_tool_names = [schema['name'] for schema in selected_schemas]
-    gemini_tools = [types.Tool(function_declarations=selected_schemas)] if selected_schemas else None
-    forced_names = sorted((forced_tool_names or set()) & available_names)
-    function_calling_config = (
-        types.FunctionCallingConfig(
-            mode="ANY",
-            allowed_function_names=forced_names,
-        )
-        if forced_names else types.FunctionCallingConfig(mode="AUTO")
+    selected_schemas, dropped_tools = _cap_tool_schemas(
+        selected_schemas, provider_name, required_tool_names, forced_tool_names,
     )
+    if dropped_tools:
+        logger.warning(
+            f"Provider '{provider_name}' aceita até {_MAX_TOOLS_PER_PROVIDER[provider_name]} tools; "
+            f"omitindo {len(dropped_tools)}: {dropped_tools}"
+        )
+    selected_tool_names = [schema['name'] for schema in selected_schemas]
+    provider_tools = [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
+    forced_names = sorted((forced_tool_names or set()) & available_names)
+    # No reparo, "required" limita o retorno às funções faltantes;
+    # no fluxo normal "auto" mantém respostas conversacionais.
+    tool_choice = 'required' if forced_names else 'auto'
     logger.info(
         f"[stream] Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
         f"{selected_tool_names or ['(nenhuma)']}"
@@ -920,23 +1252,17 @@ async def stream_llm_response(
         orchestration_context=orchestration_context,
     )
 
-    contents = [
-        types.Content(role=msg.get('role', 'user'), parts=[types.Part.from_text(text=msg.get('content', ''))])
-        for msg in history
-    ]
-
     accumulated_text = ""
     accumulated_fc: list[dict] = []
     tokens_in = 0
     tokens_out = 0
 
-    _STREAM_TIMEOUT = 90.0    # segundos — timeout para o Gemini iniciar o stream
     _MAX_STREAM_ATTEMPTS = 2  # modelo ativo + 1 fallback (cobre falha ao conectar E tool-call vazada)
     _LEAK_BUFFER_MIN = 40     # chars retidos antes de emitir, aguardando decidir se é leak
 
     t0 = time.perf_counter()
-    initial_model = _current_model
-    model = initial_model  # pode cair para _FALLBACK_MODEL em falha/leak
+    fallback_model = _fallback_model_for(provider_name)
+    model = initial_model  # pode cair para fallback_model em falha/leak
     retry_count = 0
 
     def _stream_error_chunk(content: str, reason: str) -> dict:
@@ -963,131 +1289,65 @@ async def stream_llm_response(
         leak_check_resolved = False
         leak_detected = False
 
-        try:
-            stream = await asyncio.wait_for(
-                client.aio.models.generate_content_stream(
-                    model=model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=full_system_prompt,
-                        temperature=(
-                            _ORCHESTRATION_TEMPERATURE
-                            if required_tool_names or forced_names else 0.3
-                        ),
-                        tools=gemini_tools,
-                        # No reparo, ANY limita o retorno às funções faltantes;
-                        # no fluxo normal AUTO mantém respostas conversacionais.
-                        tool_config=types.ToolConfig(
-                            function_calling_config=function_calling_config
-                        ) if gemini_tools else None,
-                    ),
-                ),
-                timeout=_STREAM_TIMEOUT,
-            )
-        except Exception as e:
-            is_timeout = isinstance(e, asyncio.TimeoutError)
-            logger.warning(f"[stream] falha ao iniciar no modelo '{model}': {type(e).__name__} — {str(e)[:150]}")
-            if attempt < _MAX_STREAM_ATTEMPTS - 1:
-                if model != _FALLBACK_MODEL:
-                    logger.info(f"[stream] fallback de modelo: '{model}' → '{_FALLBACK_MODEL}'")
-                    model = _FALLBACK_MODEL
-                retry_count += 1
-                log_event(
-                    'llm_retry',
-                    attempt=attempt + 1,
-                    retry_count=retry_count,
-                    reason='TIMEOUT' if is_timeout else type(e).__name__,
-                    initial_model=initial_model,
-                    model=model,
-                    fallback_used=model != initial_model,
-                    delay_s=0,
-                )
-                continue
-            # Mensagens ao usuário SEM internals — o erro cru já foi logado acima.
-            err_str = str(e)
-            if is_timeout:
-                yield _stream_error_chunk(
-                    "Isso demorou mais que o normal. Pode tentar de novo?",
-                    'TIMEOUT',
-                )
-            elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
-                yield _stream_error_chunk(
-                    "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente.",
-                    type(e).__name__,
-                )
-            else:
-                yield _stream_error_chunk(
-                    "Tive um problema inesperado ao gerar a resposta. Tente novamente.",
-                    type(e).__name__,
-                )
-            return
-
+        received_output = False
         stream_exception: Exception | None = None
         try:
-            async for chunk in stream:
-                # usage_metadata costuma vir no chunk final (às vezes sem candidates) —
-                # capturar antes do early-continue. Mantém o último valor não-zero.
-                usage = getattr(chunk, 'usage_metadata', None)
-                if usage:
-                    tokens_in = getattr(usage, 'prompt_token_count', 0) or tokens_in
-                    tokens_out = getattr(usage, 'candidates_token_count', 0) or tokens_out
-                if not chunk.candidates:
-                    continue
-                content = chunk.candidates[0].content
-                if not content or not getattr(content, 'parts', None):
-                    continue
-                for part in content.parts:
-                    text = getattr(part, 'text', None)
-                    fc = getattr(part, 'function_call', None)
-
-                    if fc and getattr(fc, 'name', None):
-                        if fc.name not in selected_tool_names or fc.name not in tool_name_map:
-                            logger.warning(f"[stream] tool not offered in this turn: '{fc.name}'. Rejecting batch.")
+            async for event in provider.stream(
+                model=model,
+                system=full_system_prompt,
+                messages=history,
+                tools=provider_tools,
+                temperature=(
+                    _ORCHESTRATION_TEMPERATURE
+                    if required_tool_names or forced_names else 0.3
+                ),
+                tool_choice=tool_choice,
+            ):
+                if event['type'] == 'complete':
+                    final_response = event['response']
+                    tokens_in = final_response.tokens_in or tokens_in
+                    tokens_out = final_response.tokens_out or tokens_out
+                    for call in final_response.tool_calls:
+                        received_output = True
+                        mapping = tool_name_map.get(call.name)
+                        if not mapping or call.name not in selected_tool_names:
+                            logger.warning(f"[stream] tool not offered in this turn: '{call.name}'. Rejecting batch.")
                             yield _stream_error_chunk(
                                 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?',
                                 'UNSELECTED_TOOL',
                             )
                             return
-                        # Tool call estruturada de verdade chegou — não é cenário de leak.
-                        # Libera qualquer texto retido (ex: texto + tool call no mesmo turno,
-                        # ver PROACTIVE ASSUMPTION RULE do prompt).
-                        if pending_text and not leak_check_resolved:
-                            accumulated_text += pending_text
-                            yield {"type": "text", "content": pending_text}
-                            pending_text = ""
-                        leak_check_resolved = True
-                        mapping = tool_name_map.get(fc.name)
                         if mapping:
                             ns, action = mapping
-                            entry = {"plugin": ns, "action": action, "args": dict(fc.args) if fc.args else {}}
+                            entry = {"plugin": ns, "action": action, "args": call.args or {}}
                             if entry not in accumulated_fc:
                                 accumulated_fc.append(entry)
-                                logger.info(f"[stream] tool call: {fc.name} → {ns}.{action}")
-                        continue
+                                logger.info(f"[stream] tool call: {call.name} → {ns}.{action}")
+                    continue
 
-                    if not text:
-                        continue
+                if event['type'] != 'text':
+                    continue
 
-                    if leak_check_resolved:
-                        accumulated_text += text
-                        yield {"type": "text", "content": text}
-                        continue
+                text = event['content']
+                received_output = True
 
-                    # Ainda decidindo: acumula sem emitir ao cliente.
-                    pending_text += text
-                    if len(pending_text) < _LEAK_BUFFER_MIN and 'default_api.' not in pending_text:
-                        continue  # espera mais texto antes de decidir
+                if leak_check_resolved:
+                    accumulated_text += text
+                    yield {"type": "text", "content": text}
+                    continue
 
-                    if _looks_like_leaked_tool_call(pending_text):
-                        leak_detected = True
-                        break
-                    leak_check_resolved = True
-                    accumulated_text += pending_text
-                    yield {"type": "text", "content": pending_text}
-                    pending_text = ""
+                # Ainda decidindo: acumula sem emitir ao cliente.
+                pending_text += text
+                if len(pending_text) < _LEAK_BUFFER_MIN and 'default_api.' not in pending_text:
+                    continue  # espera mais texto antes de decidir
 
-                if leak_detected:
+                if _looks_like_leaked_tool_call(pending_text):
+                    leak_detected = True
                     break
+                leak_check_resolved = True
+                accumulated_text += pending_text
+                yield {"type": "text", "content": pending_text}
+                pending_text = ""
 
             # Fim natural do stream: texto retido no buffer que nunca cresceu o
             # suficiente para decidir (ex: resposta curta tipo "Ok!") — resolve agora.
@@ -1104,6 +1364,48 @@ async def stream_llm_response(
             logger.error(f"[stream] erro durante o streaming: {e}")
 
         if stream_exception is not None:
+            if not received_output and attempt < _MAX_STREAM_ATTEMPTS - 1:
+                # Falha antes de qualquer saída (equivale ao antigo "falha ao iniciar"):
+                # tenta de novo, caindo para o fallback de modelo.
+                is_timeout = isinstance(stream_exception, asyncio.TimeoutError) or 'timeout' in str(stream_exception).lower()
+                reason = 'TIMEOUT' if is_timeout else type(stream_exception).__name__
+                logger.warning(f"[stream] falha ao iniciar no modelo '{model}': {reason} — {str(stream_exception)[:150]}")
+                if fallback_model and model != fallback_model:
+                    logger.info(f"[stream] fallback de modelo: '{model}' → '{fallback_model}'")
+                    model = fallback_model
+                retry_count += 1
+                log_event(
+                    'llm_retry',
+                    attempt=attempt + 1,
+                    retry_count=retry_count,
+                    reason=reason,
+                    initial_model=initial_model,
+                    model=model,
+                    fallback_used=model != initial_model,
+                    delay_s=0,
+                )
+                continue
+
+            if not received_output:
+                # Tentativas esgotadas sem nenhuma saída — erro amigável, sem internals.
+                err_str = str(stream_exception)
+                if isinstance(stream_exception, asyncio.TimeoutError) or 'timeout' in err_str.lower():
+                    yield _stream_error_chunk(
+                        "Isso demorou mais que o normal. Pode tentar de novo?",
+                        'TIMEOUT',
+                    )
+                elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
+                    yield _stream_error_chunk(
+                        "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente.",
+                        type(stream_exception).__name__,
+                    )
+                else:
+                    yield _stream_error_chunk(
+                        "Tive um problema inesperado ao gerar a resposta. Tente novamente.",
+                        type(stream_exception).__name__,
+                    )
+                return
+
             # Mesmo que algum texto/tool call já tenha chegado, a tentativa é
             # incompleta. Nunca transforme um stream interrompido em ``complete``:
             # isso poderia executar apenas parte de um lote composto.
@@ -1121,9 +1423,9 @@ async def stream_llm_response(
                 f"(padrão tool_code/default_api) — descartando tentativa."
             )
             if attempt < _MAX_STREAM_ATTEMPTS - 1:
-                if model != _FALLBACK_MODEL:
-                    logger.info(f"[stream] fallback de modelo (tool_code leak): '{model}' → '{_FALLBACK_MODEL}'")
-                    model = _FALLBACK_MODEL
+                if fallback_model and model != fallback_model:
+                    logger.info(f"[stream] fallback de modelo (tool_code leak): '{model}' → '{fallback_model}'")
+                    model = fallback_model
                 retry_count += 1
                 log_event(
                     'llm_retry',
@@ -1158,8 +1460,80 @@ async def stream_llm_response(
             "tokens_out": tokens_out,
             "initial_model": initial_model,
             "model": model,
+            "provider": provider_name,
             "fallback_used": model != initial_model,
             "retry_count": retry_count,
             "tools_sent": selected_tool_names,
         },
     }
+
+
+async def stream_llm_response(
+    history: list,
+    current_layout: dict | None = None,
+    user_profile: dict | None = None,
+    required_tool_names: set[str] | None = None,
+    forced_tool_names: set[str] | None = None,
+    orchestration_context: str = "",
+):
+    """
+    Async generator — versão streaming de get_action_from_history.
+    Produz dicts com type='text' (chunk de texto) e type='complete' (resultado final).
+
+    Se o provider ativo falhar de vez ANTES de emitir qualquer saída, tenta uma
+    vez o provider de fallback. Uma vez emitido texto, não há troca (evita juntar
+    duas respostas) — a falha continua sendo terminal.
+    """
+    if _provider_missing_key():
+        yield {"type": "error", "content": "Gemini API key não configurada."}
+        return
+
+    emitted = False
+    primary_error: dict | None = None
+    async for event in _stream_with_provider(
+        get_llm_provider(), _PROVIDER_NAME, _current_model,
+        history, current_layout, user_profile,
+        required_tool_names, forced_tool_names, orchestration_context,
+    ):
+        if event['type'] == 'error':
+            primary_error = event
+            break
+        emitted = True
+        yield event
+        if event['type'] == 'complete':
+            return
+
+    fallback_provider = None if emitted else get_fallback_provider()
+    if primary_error is None or fallback_provider is None:
+        if primary_error is not None:
+            yield primary_error
+        return
+
+    fb_name = get_fallback_provider_name() or fallback_provider.name
+    fb_model = _fallback_provider_model() or _provider_default_model(fb_name)
+    logger.warning(
+        f"[stream] provider '{_PROVIDER_NAME}' falhou ({primary_error.get('error_reason')}); "
+        f"tentando fallback '{fb_name}'."
+    )
+    fb_error: dict | None = None
+    async for event in _stream_with_provider(
+        fallback_provider, fb_name, fb_model,
+        history, current_layout, user_profile,
+        required_tool_names, forced_tool_names, orchestration_context,
+    ):
+        if event['type'] == 'error':
+            fb_error = event
+            break
+        if event['type'] == 'complete':
+            result = event.get('result') or {}
+            result['initial_model'] = primary_error.get('initial_model') or _current_model
+            result['initial_provider'] = _PROVIDER_NAME
+            result['fallback_used'] = True
+            result['fallback_provider_used'] = True
+            event['result'] = result
+        yield event
+        if event['type'] == 'complete':
+            return
+
+    logger.error(f"[stream] fallback provider '{fb_name}' também falhou: {(fb_error or {}).get('error_reason')}")
+    yield fb_error or primary_error

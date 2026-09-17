@@ -3,6 +3,27 @@ from types import SimpleNamespace
 
 import llm
 import pytest
+from llm_providers import LLMResponse, ToolCall
+
+
+class FakeProvider:
+    """Provider fake: exercita a orquestração do llm.py sem SDK/rede."""
+
+    name = "fake"
+
+    def __init__(self, generate_fn=None, stream_fn=None):
+        self._generate = generate_fn
+        self._stream = stream_fn
+
+    def model_label(self) -> str:
+        return "fake"
+
+    async def generate(self, **kwargs):
+        return await self._generate(**kwargs)
+
+    async def stream(self, **kwargs):
+        async for event in self._stream(**kwargs):
+            yield event
 
 
 def _schema(name: str) -> dict:
@@ -13,48 +34,33 @@ def _schema(name: str) -> dict:
     }
 
 
-def _tool_names(config) -> list[str]:
-    if not config.tools:
-        return []
-    return [
-        declaration.name
-        for tool in config.tools
-        for declaration in tool.function_declarations
-    ]
+def _fake_response(**overrides) -> LLMResponse:
+    base = dict(text=None, model='fake', provider='fake')
+    base.update(overrides)
+    return LLMResponse(**base)
 
 
 @pytest.mark.parametrize('streaming', [False, True])
 @pytest.mark.parametrize('with_valid_call', [False, True])
 def test_unoffered_tool_rejects_the_entire_batch(monkeypatch, streaming, with_valid_call):
     schemas = [_schema('timer_create'), _schema('pomodoro_create')]
-    calls = []
+    # 'pomodoro_create' nunca é ofertada (a seleção só libera 'timer_create'),
+    # então mesmo vindo junto de uma call válida o lote inteiro deve ser rejeitado.
+    calls = [ToolCall(name='pomodoro_create', args={})]
     if with_valid_call:
-        calls.append(SimpleNamespace(name='timer_create', args={'duration': 300}))
-    calls.append(SimpleNamespace(name='pomodoro_create', args={}))
+        calls.insert(0, ToolCall(name='timer_create', args={'duration': 300}))
+    response = _fake_response(tool_calls=calls, tokens_in=10, tokens_out=3)
 
-    async def fake_generate_content(**kwargs):
-        assert _tool_names(kwargs['config']) == (['timer_create'] if with_valid_call else [])
-        return SimpleNamespace(
-            usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=3),
-            text=None, function_calls=calls,
-        )
+    async def generate_fn(**_kwargs):
+        return response
 
-    async def fake_generate_content_stream(**kwargs):
-        assert _tool_names(kwargs['config']) == (['timer_create'] if with_valid_call else [])
+    async def stream_fn(**_kwargs):
+        yield {'type': 'complete', 'response': response}
 
-        async def chunks():
-            for call in calls:
-                yield SimpleNamespace(candidates=[SimpleNamespace(
-                    content=SimpleNamespace(parts=[SimpleNamespace(text=None, function_call=call)]),
-                )])
-        return chunks()
-
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
         schemas, {'timer_create': ('timer', 'create'), 'pomodoro_create': ('pomodoro', 'create')},
     ))
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content', fake_generate_content)
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content_stream', fake_generate_content_stream)
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn))
     history = [{'role': 'user', 'content': 'cria um timer de 5 minutos' if with_valid_call else 'oi'}]
 
     if streaming:
@@ -75,18 +81,10 @@ def test_non_streaming_request_sends_only_selected_tools(monkeypatch):
     schemas = [_schema('timer_create'), _schema('weather_get')]
     captured = {}
 
-    async def fake_generate_content(**kwargs):
+    async def fake_generate(**kwargs):
         captured.update(kwargs)
-        return SimpleNamespace(
-            usage_metadata=SimpleNamespace(
-                prompt_token_count=120,
-                candidates_token_count=8,
-            ),
-            text='Qual duração você prefere?',
-            function_calls=[],
-        )
+        return _fake_response(text='Qual duração você prefere?')
 
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
         schemas,
         {
@@ -94,13 +92,14 @@ def test_non_streaming_request_sends_only_selected_tools(monkeypatch):
             'weather_get': ('weather', 'get'),
         },
     ))
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content', fake_generate_content)
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
 
     result = asyncio.run(llm.get_action_from_history([
         {'role': 'user', 'content': 'cria um timer'},
     ]))
 
-    assert _tool_names(captured['config']) == ['timer_create']
+    assert [tool.name for tool in captured['tools']] == ['timer_create']
+    assert captured['tool_choice'] == 'auto'
     assert result['tools_sent'] == ['timer_create']
 
 
@@ -108,26 +107,13 @@ def test_streaming_conversation_sends_no_tools(monkeypatch):
     schemas = [_schema('timer_create'), _schema('weather_get')]
     captured = {}
 
-    async def fake_generate_content_stream(**kwargs):
+    async def fake_stream(**kwargs):
         captured.update(kwargs)
+        yield {'type': 'text', 'content': 'Bom dia!'}
+        yield {'type': 'complete', 'response': _fake_response(
+            text='Bom dia!', tokens_in=80, tokens_out=3,
+        )}
 
-        async def chunks():
-            yield SimpleNamespace(
-                usage_metadata=SimpleNamespace(
-                    prompt_token_count=80,
-                    candidates_token_count=3,
-                ),
-                candidates=[SimpleNamespace(
-                    content=SimpleNamespace(parts=[SimpleNamespace(
-                        text='Bom dia!',
-                        function_call=None,
-                    )]),
-                )],
-            )
-
-        return chunks()
-
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
         schemas,
         {
@@ -135,11 +121,7 @@ def test_streaming_conversation_sends_no_tools(monkeypatch):
             'weather_get': ('weather', 'get'),
         },
     ))
-    monkeypatch.setattr(
-        llm.client.aio.models,
-        'generate_content_stream',
-        fake_generate_content_stream,
-    )
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=fake_stream))
 
     async def collect():
         return [item async for item in llm.stream_llm_response([
@@ -149,7 +131,7 @@ def test_streaming_conversation_sends_no_tools(monkeypatch):
     chunks = asyncio.run(collect())
     complete = chunks[-1]['result']
 
-    assert captured['config'].tools is None
+    assert captured['tools'] is None
     assert complete['tools_sent'] == []
     assert complete['text_response'] == 'Bom dia!'
 
@@ -158,28 +140,20 @@ def test_non_streaming_fallback_reports_full_latency_and_retry_metadata(monkeypa
     attempted_models: list[str] = []
     events: list[tuple[str, dict]] = []
 
-    async def fake_generate_content(**kwargs):
+    async def fake_generate(**kwargs):
         attempted_models.append(kwargs['model'])
         if len(attempted_models) == 1:
             raise RuntimeError('primary unavailable')
-        return SimpleNamespace(
-            usage_metadata=SimpleNamespace(
-                prompt_token_count=40,
-                candidates_token_count=4,
-            ),
-            text='Fallback concluído.',
-            function_calls=[],
-        )
+        return _fake_response(text='Fallback concluído.', tokens_in=40, tokens_out=4)
 
     async def no_retry_delay(_seconds):
         return None
 
     times = iter([100.0, 102.5])
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_current_model', 'primary-model')
     monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content', fake_generate_content)
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
     monkeypatch.setattr(llm.asyncio, 'sleep', no_retry_delay)
     monkeypatch.setattr(llm.time, 'perf_counter', lambda: next(times))
     monkeypatch.setattr(
@@ -216,37 +190,20 @@ def test_streaming_fallback_reports_model_transition(monkeypatch):
     attempted_models: list[str] = []
     events: list[tuple[str, dict]] = []
 
-    async def fake_generate_content_stream(**kwargs):
+    async def fake_stream(**kwargs):
         attempted_models.append(kwargs['model'])
         if len(attempted_models) == 1:
             raise RuntimeError('stream unavailable')
-
-        async def chunks():
-            yield SimpleNamespace(
-                usage_metadata=SimpleNamespace(
-                    prompt_token_count=30,
-                    candidates_token_count=3,
-                ),
-                candidates=[SimpleNamespace(
-                    content=SimpleNamespace(parts=[SimpleNamespace(
-                        text='Resposta recuperada.',
-                        function_call=None,
-                    )]),
-                )],
-            )
-
-        return chunks()
+        yield {'type': 'text', 'content': 'Resposta recuperada.'}
+        yield {'type': 'complete', 'response': _fake_response(
+            text='Resposta recuperada.', tokens_in=30, tokens_out=3,
+        )}
 
     times = iter([200.0, 201.75])
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_current_model', 'primary-model')
     monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
-    monkeypatch.setattr(
-        llm.client.aio.models,
-        'generate_content_stream',
-        fake_generate_content_stream,
-    )
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=fake_stream))
     monkeypatch.setattr(llm.time, 'perf_counter', lambda: next(times))
     monkeypatch.setattr(
         llm,
@@ -283,28 +240,12 @@ def test_streaming_fallback_reports_model_transition(monkeypatch):
 
 
 def test_interrupted_stream_never_emits_complete_or_partial_tools(monkeypatch):
-    async def fake_generate_content_stream(**_kwargs):
-        async def chunks():
-            yield SimpleNamespace(
-                usage_metadata=None,
-                candidates=[SimpleNamespace(
-                    content=SimpleNamespace(parts=[SimpleNamespace(
-                        text='Começando a operação com segurança e mais detalhes.',
-                        function_call=None,
-                    )]),
-                )],
-            )
-            raise RuntimeError('connection dropped')
+    async def fake_stream(**_kwargs):
+        yield {'type': 'text', 'content': 'Começando a operação com segurança e mais detalhes.'}
+        raise RuntimeError('connection dropped')
 
-        return chunks()
-
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
-    monkeypatch.setattr(
-        llm.client.aio.models,
-        'generate_content_stream',
-        fake_generate_content_stream,
-    )
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=fake_stream))
 
     async def collect():
         return [item async for item in llm.stream_llm_response([
@@ -327,11 +268,10 @@ def test_non_streaming_terminal_failure_is_not_reported_as_success(monkeypatch):
         return None
 
     times = iter([10.0, 14.0])
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_current_model', 'primary-model')
     monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content', always_fail)
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=always_fail))
     monkeypatch.setattr(llm.asyncio, 'sleep', no_retry_delay)
     monkeypatch.setattr(llm.time, 'perf_counter', lambda: next(times))
     monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
@@ -352,13 +292,13 @@ def test_non_streaming_terminal_failure_is_not_reported_as_success(monkeypatch):
 def test_streaming_terminal_failure_carries_fallback_telemetry(monkeypatch):
     async def always_fail(**_kwargs):
         raise RuntimeError('unavailable')
+        yield  # pragma: no cover
 
     times = iter([20.0, 22.0])
-    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, '_current_model', 'primary-model')
     monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
-    monkeypatch.setattr(llm.client.aio.models, 'generate_content_stream', always_fail)
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=always_fail))
     monkeypatch.setattr(llm.time, 'perf_counter', lambda: next(times))
     monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
 
@@ -377,3 +317,165 @@ def test_streaming_terminal_failure_carries_fallback_telemetry(monkeypatch):
     assert error['model'] == 'fallback-model'
     assert error['fallback_used'] is True
     assert error['retry_count'] == 1
+
+
+# ---------------------------------------------------------------------------
+# Fallback de PROVIDER (ex: Go falha de vez -> Gemini responde)
+# ---------------------------------------------------------------------------
+
+def _fallback_provider(generate_fn=None, stream_fn=None) -> FakeProvider:
+    provider = FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn)
+    provider.name = 'gemini'
+    return provider
+
+
+def test_non_streaming_uses_provider_fallback_when_primary_fails(monkeypatch):
+    async def primary_fail(**_kwargs):
+        raise RuntimeError('provider down')
+
+    async def fallback_ok(**_kwargs):
+        return _fake_response(text='Fallback respondeu.', tokens_in=11, tokens_out=2)
+
+    async def no_retry_delay(_seconds):
+        return None
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=primary_fail))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: _fallback_provider(generate_fn=fallback_ok))
+    monkeypatch.setattr(llm.asyncio, 'sleep', no_retry_delay)
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    result = asyncio.run(llm.get_action_from_history([
+        {'role': 'user', 'content': 'bom dia'},
+    ]))
+
+    assert result['status'] == 'success'
+    assert result['text_response'] == 'Fallback respondeu.'
+    assert result['provider'] == 'gemini'
+    assert result['fallback_provider_used'] is True
+    assert result['fallback_used'] is True
+    assert result['initial_provider'] == llm.get_active_provider_name()
+    assert result['retry_count'] >= 1
+
+
+def test_non_streaming_reports_error_when_provider_fallback_also_fails(monkeypatch):
+    async def always_fail(**_kwargs):
+        raise RuntimeError('down')
+
+    async def no_retry_delay(_seconds):
+        return None
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=always_fail))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: _fallback_provider(generate_fn=always_fail))
+    monkeypatch.setattr(llm.asyncio, 'sleep', no_retry_delay)
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    result = asyncio.run(llm.get_action_from_history([
+        {'role': 'user', 'content': 'bom dia'},
+    ]))
+
+    assert result['status'] == 'error'
+    assert result['error_reason'] == 'RuntimeError'
+    assert result['fallback_provider_used'] is True
+
+
+def test_streaming_uses_provider_fallback_before_first_output(monkeypatch):
+    async def primary_fail(**_kwargs):
+        raise RuntimeError('provider down')
+        yield  # pragma: no cover
+
+    async def fallback_ok(**_kwargs):
+        yield {'type': 'text', 'content': 'Resposta do fallback.'}
+        yield {'type': 'complete', 'response': _fake_response(
+            text='Resposta do fallback.', tokens_in=5, tokens_out=2,
+        )}
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=primary_fail))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: _fallback_provider(stream_fn=fallback_ok))
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    async def collect():
+        return [item async for item in llm.stream_llm_response([
+            {'role': 'user', 'content': 'bom dia'},
+        ])]
+
+    chunks = asyncio.run(collect())
+    complete = next(chunk for chunk in chunks if chunk['type'] == 'complete')['result']
+
+    assert complete['text_response'] == 'Resposta do fallback.'
+    assert complete['provider'] == 'gemini'
+    assert complete['fallback_provider_used'] is True
+    assert complete['fallback_used'] is True
+
+
+def test_streaming_never_switches_provider_after_output_started(monkeypatch):
+    async def primary_interrupt(**_kwargs):
+        yield {'type': 'text', 'content': 'Começando a operação com segurança e mais detalhes.'}
+        raise RuntimeError('connection dropped')
+
+    fallback_calls: list[dict] = []
+
+    async def fallback_ok(**kwargs):
+        fallback_calls.append(kwargs)
+        yield {'type': 'complete', 'response': _fake_response(text='não deveria ser usado')}
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=primary_interrupt))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: _fallback_provider(stream_fn=fallback_ok))
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    async def collect():
+        return [item async for item in llm.stream_llm_response([
+            {'role': 'user', 'content': 'faça duas operações'},
+        ])]
+
+    chunks = asyncio.run(collect())
+
+    assert fallback_calls == []
+    assert chunks[-1]['type'] == 'error'
+    assert all(chunk['type'] != 'complete' for chunk in chunks)
+
+
+def test_tool_list_is_capped_for_opencode_go(monkeypatch):
+    """O Go rejeita requisições com tools demais (issue anomalyco/opencode#43378).
+
+    O Nexus registra 19 tools; o teto do Go é 16. Tools obrigatórias/forçadas
+    têm prioridade e o excedente é omitido com aviso.
+    """
+    schemas = [_schema(f'tool_{i:02d}') for i in range(20)]
+    captured = {}
+
+    async def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return _fake_response(text='ok')
+
+    monkeypatch.setattr(llm, '_PROVIDER_NAME', 'opencode_go')
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
+        schemas, {schema['name']: ('ns', 'action') for schema in schemas},
+    ))
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'faz tudo'}]))
+    assert len(captured['tools']) == 16
+
+
+def test_tool_list_is_not_capped_for_gemini(monkeypatch):
+    schemas = [_schema(f'tool_{i:02d}') for i in range(20)]
+    captured = {}
+
+    async def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return _fake_response(text='ok')
+
+    monkeypatch.setattr(llm, '_PROVIDER_NAME', 'gemini')
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
+        schemas, {schema['name']: ('ns', 'action') for schema in schemas},
+    ))
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'faz tudo'}]))
+    assert len(captured['tools']) == 20

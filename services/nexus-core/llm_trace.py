@@ -49,6 +49,9 @@ def write_trace(
     prompt_version: str | None = None,
     t_generation_ms: int = 0,
     initial_model: str | None = None,
+    provider: str | None = None,
+    initial_provider: str | None = None,
+    fallback_provider_used: bool = False,
     fallback_used: bool = False,
     retry_count: int = 0,
     generation_models: list[str] | None = None,
@@ -79,6 +82,9 @@ def write_trace(
             prompt_version=prompt_version,
             t_generation_ms=t_generation_ms,
             initial_model=initial_model,
+            provider=provider,
+            initial_provider=initial_provider,
+            fallback_provider_used=fallback_provider_used,
             fallback_used=fallback_used,
             retry_count=retry_count,
             generation_models=generation_models,
@@ -136,6 +142,9 @@ def _format_trace(
     prompt_version: str | None = None,
     t_generation_ms: int = 0,
     initial_model: str | None = None,
+    provider: str | None = None,
+    initial_provider: str | None = None,
+    fallback_provider_used: bool = False,
     fallback_used: bool = False,
     retry_count: int = 0,
     generation_models: list[str] | None = None,
@@ -146,10 +155,13 @@ def _format_trace(
     # --- Cabeçalho ---
     lines.append(_SEP)
     profile_tag = f" | profile={user_profile_id}" if user_profile_id else ""
+    provider_tag = f" | provider={provider}" if provider else ""
     model_tag = f" | model={model}" if model else ""
     fallback_tag = ""
+    if fallback_provider_used and initial_provider:
+        fallback_tag = f" | fallback_provider={initial_provider}"
     if initial_model and (fallback_used or retry_count):
-        fallback_tag = (
+        fallback_tag += (
             f" | initial_model={initial_model} fallback={str(fallback_used).lower()}"
             f" retries={retry_count}"
         )
@@ -162,7 +174,7 @@ def _format_trace(
     lines.append(
         f"[{now}] REQUEST #{req_num}"
         f"  (t_llm={t_llm_ms}ms{generation_tag} t_total={t_total_ms}ms"
-        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag}{model_tag}"
+        f" | in={tokens_in}tok out={tokens_out}tok{profile_tag}{provider_tag}{model_tag}"
         f"{fallback_tag}{generation_model_tag}{prompt_tag})"
     )
     lines.append(_DIV)

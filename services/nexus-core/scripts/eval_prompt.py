@@ -357,7 +357,7 @@ async def main() -> None:
 
     if args.model:
         if not llm.set_current_model(args.model):
-            print(f"[ERRO] Modelo desconhecido: {args.model}. Disponíveis: {list(llm.GEMINI_MODELS)}")
+            print(f"[ERRO] Modelo desconhecido: {args.model}. Disponíveis: {list(llm.get_available_models())}")
             sys.exit(1)
 
     cases, layouts = load_golden_set(args.only, args.case)
