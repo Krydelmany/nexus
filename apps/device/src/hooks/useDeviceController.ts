@@ -11,8 +11,8 @@ import {
   htmlWidgetStatesEqual,
   mergePendingHtmlWidgetStates,
 } from '../utils/htmlWidgetState'
+import { BACKEND_URL } from '../utils/backendUrl'
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
 
@@ -24,6 +24,13 @@ export type ActionFeedback = {
   ts: number
 }
 
+// A régua do device mostra estes três estados — "offline" também cobre o boot,
+// antes da primeira conexão; "reconnecting" só faz sentido depois de já ter
+// conectado ao menos uma vez.
+export type ConnectionState = 'connected' | 'reconnecting' | 'offline'
+
+export type ActiveProfile = { id: string; name: string } | null
+
 type HtmlWidgetStateSaveResult = {
   status: 'ok' | 'error'
   message?: string
@@ -34,7 +41,8 @@ const HTML_STATE_DEBOUNCE_MS = 600
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const socketRef = useRef<Socket | null>(null)
-  const [connected, setConnected] = useState(false)
+  const [connection, setConnection] = useState<ConnectionState>('offline')
+  const [activeProfile, setActiveProfile] = useState<ActiveProfile>(null)
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null)
   const feedbackTimerRef = useRef<number>(0)
   // Skeleton de widget em criação — quick action com I/O lento (ex: weather leva
@@ -98,6 +106,10 @@ export function useDeviceController() {
     })
     socketRef.current = s
 
+    // "Offline" cobre o boot (antes da primeira conexão); "reconectando" só é
+    // honesto depois de já ter conectado uma vez.
+    let hasConnected = false
+
     const clearPending = () => {
       clearTimeout(pendingTimerRef.current)
       setPendingWidget(null)
@@ -124,10 +136,25 @@ export function useDeviceController() {
     }
 
     s.on('connect', () => {
-      setConnected(true)
+      hasConnected = true
+      setConnection('connected')
       // O ack garante que o backend já associou o papel "device" antes de aceitar
       // estados acumulados durante uma desconexão.
       s.emit('register', { type: 'device' }, () => flushPendingHtmlStates(s))
+    })
+
+    // O backend emite o perfil ativo ao registrar e a cada troca — o device
+    // mostra de quem é o painel na régua (não depende do LLM).
+    s.on('user_profile_changed', (payload: { active_profile?: { id?: unknown; name?: unknown } | null }) => {
+      const profile = payload?.active_profile
+      const name = typeof profile?.name === 'string' ? profile.name : ''
+      setActiveProfile(name ? { id: String(profile?.id ?? ''), name } : null)
+    })
+
+    // Eventos do Manager (reconexão) vivem em s.io, não no socket.
+    s.io.on('reconnect_attempt', () => setConnection('reconnecting'))
+    s.on('connect_error', () => {
+      if (!hasConnected) setConnection('offline')
     })
 
     s.on('config_update', (payload: ConfigUpdatePayload) => {
@@ -162,7 +189,7 @@ export function useDeviceController() {
       feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 2600)
     })
 
-    s.on('disconnect', () => setConnected(false))
+    s.on('disconnect', () => setConnection(s.active && hasConnected ? 'reconnecting' : 'offline'))
 
     return () => {
       clearTimeout(feedbackTimerRef.current)
@@ -236,7 +263,8 @@ export function useDeviceController() {
 
   return {
     layout,
-    connected,
+    connection,
+    activeProfile,
     feedback,
     pendingWidget,
     handleAction,

@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import './index.css'
+import { DEVICE_THEME_CSS } from 'shared-types'
 import { DeviceScreen } from './components/layout/DeviceScreen'
 import { DeviceStage } from './components/layout/DeviceStage'
 import { DeviceConfigModal } from './components/widgets/DeviceConfigModal'
@@ -7,13 +8,8 @@ import { useDeviceController } from './hooks/useDeviceController'
 import type { HtmlWidget } from 'shared-types'
 
 // CSS vars do design system injetadas no fullscreen modal (espelha HtmlWidget.tsx)
-const FS_CSS_VARS = `
-  --bg: #0c0c0e; --surface-1: #1a1a1d; --surface-2: #232326; --surface-3: #2d2d31;
-  --border: #2d2d31; --text-primary: #ececef; --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73; --text-disabled: #4a4a52; --accent: #0A84FF;
-  --success: #22C55E; --error: #EF4444;
-  --font-sans: 'Inter', sans-serif; --font-mono: 'JetBrains Mono', monospace;
-`
+// — mesmos tokens de shared-types, não uma cópia (ver DEVICE_THEME_TOKENS).
+const FS_CSS_VARS = DEVICE_THEME_CSS
 
 function buildFsSrcDoc(html: string): string {
   return `<!DOCTYPE html><html><head>
@@ -35,7 +31,8 @@ function isManagedIframeSource(source: MessageEventSource | null): source is Win
 export default function App() {
   const {
     layout,
-    connected,
+    connection,
+    activeProfile,
     feedback,
     pendingWidget,
     handleAction,
@@ -91,7 +88,8 @@ export default function App() {
     <DeviceStage>
       <DeviceScreen
         layout={layout}
-        connected={connected}
+        connection={connection}
+        activeProfile={activeProfile}
         feedback={feedback}
         pendingWidget={pendingWidget}
         onAction={handleAction}

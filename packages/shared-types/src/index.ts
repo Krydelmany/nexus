@@ -389,3 +389,61 @@ export interface DeviceLayout {
     // Ex: { "--font-size-base": "18px", "--surface-1": "#0a0a0a" }
     theme?: Record<string, string>
 }
+
+// ==========================================
+// 4. Design tokens do device — fonte única
+// ==========================================
+// O device aplica este record no :root via JS (main.tsx) antes do render; o
+// desktop reutiliza o MESMO record nos previews (style inline) e na injeção em
+// iframes (texto CSS). Antes existiam 3 cópias divergentes (index.css do device,
+// FS_CSS_VARS do App.tsx e deviceTokens.ts do desktop) — não duplique de novo.
+//
+// --accent-subtle/--accent-glow usam color-mix(var(--accent)) em vez de rgba
+// fixo para continuarem acompanhando o acento quando um perfil o sobrescreve.
+export const DEVICE_THEME_TOKENS: Record<string, string> = {
+    // Fundo profundo: os cards usam --surface-1 (#1a1a1d); um --bg mais claro que
+    // isso faria os widgets sumirem no fundo (dependiam só da sombra).
+    '--bg': '#0c0c0e',
+    '--surface-1': '#1a1a1d',
+    '--surface-2': '#232326',
+    '--surface-3': '#2d2d31',
+    '--border': '#2d2d31',
+    '--border-hover': '#3d3d42',
+
+    '--text-primary': '#ececef',
+    '--text-secondary': '#a0a0a8',
+    '--text-tertiary': '#6b6b73',
+    '--text-disabled': '#4a4a52',
+
+    // Acento padrão = azul iOS (identidade unificada com o tema iOS do desktop).
+    '--accent': '#0A84FF',
+    '--accent-subtle': 'color-mix(in srgb, var(--accent) 8%, transparent)',
+    '--accent-glow': 'color-mix(in srgb, var(--accent) 15%, transparent)',
+
+    '--timer-orange': '#F59E0B',
+    '--cpu-blue': '#3B82F6',
+    '--stat-cyan': '#22D3EE',
+    '--spotify-green': '#1DB954',
+    '--success': '#22C55E',
+    '--error': '#EF4444',
+
+    // Família iOS Blue — identidade compartilhada com o desktop (themes.ts)
+    '--ios-blue': '#0A84FF',
+    '--ios-blue-light': '#5AC8FA',
+
+    '--font-sans': "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    '--font-mono': "'JetBrains Mono', 'Fira Code', monospace",
+}
+
+// Mesmo record como texto CSS, para injetar num :root de iframe isolado (var()
+// não atravessa a fronteira do iframe, a injeção precisa ser manual).
+export const DEVICE_THEME_CSS = Object.entries(DEVICE_THEME_TOKENS)
+    .map(([key, value]) => `${key}: ${value};`)
+    .join('\n  ')
+
+// Aplica os tokens como custom properties no elemento alvo (default: <html>).
+export function applyDeviceThemeTokens(target: HTMLElement): void {
+    for (const [key, value] of Object.entries(DEVICE_THEME_TOKENS)) {
+        target.style.setProperty(key, value)
+    }
+}

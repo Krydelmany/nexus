@@ -4,26 +4,11 @@
  * Usado por: MediaPlayerWidget, SystemMonitorWidget, ButtonGridWidget.
  * Dimensões em px vêm da geometria canônica de shared-types (SIZE_HEIGHT/calcWidgetWidth).
  */
+import { DEVICE_THEME_CSS } from 'shared-types'
 
-export const SKIN_CSS_VARS = `
-  --bg: #0c0c0e;
-  --surface-1: #1a1a1d;
-  --surface-2: #232326;
-  --surface-3: #2d2d31;
-  --border: #2d2d31;
-  --text-primary: #ececef;
-  --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73;
-  --text-disabled: #4a4a52;
-  --accent: #0A84FF;
-  --stat-cyan: #22D3EE;
-  --sysmon-accent: var(--stat-cyan);
-  --success: #22C55E;
-  --error: #EF4444;
-  --timer-orange: #F59E0B;
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-`
+// Tokens do design system + alias do system monitor — fonte única em shared-types.
+export const SKIN_CSS_VARS = `${DEVICE_THEME_CSS}
+  --sysmon-accent: var(--stat-cyan);`
 
 function themeToCss(theme?: Record<string, string>): string {
   if (!theme) return ''

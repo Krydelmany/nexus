@@ -209,6 +209,7 @@ export function WidgetGallery({
                                 className="studio-size-chip"
                               >
                                 {formatWidgetSize(size)}
+                                {isDefault && <span className="studio-size-chip__default"> · padrão</span>}
                               </button>
                             )
                           })}

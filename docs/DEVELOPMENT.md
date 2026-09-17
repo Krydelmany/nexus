@@ -305,12 +305,44 @@ NEXUS_API_TOKEN
 NEXUS_ALLOWED_ORIGINS
 VITE_BACKEND_URL
 VITE_NEXUS_TOKEN
+VITE_DESKTOP_URL
+VITE_DEVICE_URL
 NEXUS_HTML_MODEL
 ```
 
 Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
 
 Para executar o frontend em uma máquina e backend em outra, configure `VITE_BACKEND_URL` e inclua a origem correta no CORS do backend.
+
+`VITE_DESKTOP_URL` é opcional e só afeta o device: quando definida, o painel de espera (tela sem widgets) mostra um QR apontando para essa URL. Sem a variável, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e a URL deve usar o IP da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
+
+#### Rodar o device no celular
+
+O jeito mais simples é o modo pair, que sobe tudo já configurado:
+
+```text
+npm run start:pair
+```
+
+Ele detecta o IP da LAN, liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
+`NEXUS_ALLOWED_ORIGINS` (localhost + IP da LAN, sem editar `.env`) e pré-configura `VITE_BACKEND_URL`,
+`VITE_DESKTOP_URL` e `VITE_DEVICE_URL`. No fim, imprime as URLs de pareamento. No celular: escaneie o
+QR em **Estúdio → Layout → "Abrir no celular"**.
+
+Se preferir subir na mão, os requisitos são:
+
+- `VITE_DEVICE_URL` (desktop, opcional) define a URL do device usada no QR. Sem ela, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
+- O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
+- Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
+
+O backend precisa estar acessível na LAN e aceitar a origem do celular:
+
+```text
+uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload
+NEXUS_ALLOWED_ORIGINS=http://192.168.0.10:5173   # inclua a origem do device no celular
+```
+
+O default de `NEXUS_ALLOWED_ORIGINS` é só `localhost`/`127.0.0.1` (5173/5174) — sem incluir a origem do celular, o CORS/Socket recusa a conexão. Se a auth estiver ligada, o `VITE_NEXUS_TOKEN` do device precisa bater com o `NEXUS_API_TOKEN`.
 
 ---
 

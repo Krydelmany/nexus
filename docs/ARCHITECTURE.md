@@ -375,6 +375,12 @@ O device é responsável por:
 
 `useDeviceController.ts` concentra conexão/estado/dispatch do device. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
 
+O device também consome `user_profile_changed` (emitido ao registrar e a cada troca de perfil) para
+mostrar o perfil ativo na régua inferior — `DeviceStatusBar.tsx` — junto de conexão
+(`connected`/`reconnecting`/`offline`), contagem de widgets e relógio. Sem widgets, a tela mostra
+`DeviceIdlePanel.tsx`: relógio grande, data, estado da conexão e, se `VITE_DESKTOP_URL` estiver
+definida, um QR para abrir o desktop.
+
 ### Desktop
 
 O desktop separa responsabilidades em hooks menores:
