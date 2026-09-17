@@ -18,11 +18,15 @@ describe('widget studio visual contract', () => {
     expect(studioCss).toContain('.widget-inspector__danger')
   })
 
-  it('keeps motion limited to confirmation rather than panel entrance effects', () => {
+  // O 8d47282 havia limitado o movimento à confirmação; a pedido, o estúdio
+  // voltou a ter entrada animada (com stagger nos cards). O reduced-motion
+  // continua neutralizando tudo (assert acima).
+  it('replays the studio entrance motion and keeps confirmation feedback', () => {
     expect(studioCss).toContain('@keyframes studio-sync-pulse')
-    expect(studioCss).not.toContain('@keyframes studio-enter')
-    expect(studioCss).not.toContain('@keyframes studio-panel-enter')
-    expect(studioCss).not.toContain('@keyframes studio-tab-enter')
+    expect(studioCss).toContain('@keyframes studio-enter')
+    expect(studioCss).toContain('@keyframes studio-panel-enter')
+    expect(studioCss).toContain('@keyframes studio-tab-enter')
+    expect(studioCss).toContain('animation-delay: var(--studio-card-delay, 0ms)')
     expect(studioCss).not.toContain('animation: msgIn')
   })
 })

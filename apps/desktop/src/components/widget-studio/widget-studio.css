@@ -26,6 +26,7 @@
   align-items: center;
   gap: 16px;
   border-bottom: 1px solid var(--studio-border);
+  animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .widget-studio__identity h1 {
@@ -52,6 +53,7 @@
   align-self: stretch;
   align-items: stretch;
   gap: 4px;
+  animation: studio-tab-enter 300ms ease-out 60ms both;
 }
 
 .widget-studio__tabs button {
@@ -107,6 +109,12 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+}
+
+/* O painel remonta a cada troca de aba (key={activeTab}), então a entrada toca
+   de novo — é o que dá a sensação de "troca de página" do estúdio. */
+.widget-studio__panel-content {
+  animation: studio-panel-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
 }
 
 .widget-studio .studio-button {
@@ -172,6 +180,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
+  animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .widget-studio .studio-section-heading h2 {
@@ -231,7 +240,19 @@
   min-height: 172px;
   display: grid;
   grid-template-columns: 144px minmax(0, 1fr);
+  animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* Stagger dos cards do catálogo por posição — apresentação fica no CSS, sem
+   style inline no markup (contrato coberto por WidgetGallery.test.tsx). */
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(1) { animation-delay: 0ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(2) { animation-delay: 45ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(3) { animation-delay: 90ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(4) { animation-delay: 135ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(5) { animation-delay: 180ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(6) { animation-delay: 225ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(7) { animation-delay: 270ms; }
+.widget-studio .studio-card-grid--catalog > .studio-card:nth-child(n + 8) { animation-delay: 315ms; }
 
 .widget-studio .studio-card__preview {
   min-height: 150px;
@@ -310,6 +331,11 @@
   background: var(--studio-neutral-surface);
   font: 600 calc(11px * var(--ui-scale, 1)) var(--studio-body);
   cursor: pointer;
+}
+
+.widget-studio .studio-size-chip__default {
+  color: var(--studio-muted);
+  font-weight: 500;
 }
 
 .widget-studio .studio-size-chip[aria-pressed='true'],
@@ -856,7 +882,12 @@
 
 .widget-studio .studio-card-grid--skins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-.widget-studio .skin-card { display: grid; grid-template-columns: 138px minmax(0, 1fr); }
+.widget-studio .skin-card {
+  display: grid;
+  grid-template-columns: 138px minmax(0, 1fr);
+  animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--studio-card-delay, 0ms);
+}
 
 .widget-studio .skin-card__detail-trigger {
   min-height: 136px;
@@ -1091,6 +1122,23 @@
   .widget-studio .widget-inspector__save button,
   .widget-studio .widget-inspector__danger button,
   .device-workspace__empty button { min-height: 44px; }
+}
+
+/* Entrada do estúdio — restaurada do 78d67cf (removida no 8d47282).
+   Cards do catálogo/skins usam --studio-card-delay para escalonar. */
+@keyframes studio-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes studio-panel-enter {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes studio-tab-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
