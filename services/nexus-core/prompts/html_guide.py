@@ -63,8 +63,10 @@ HTML_HARD_CONSTRAINTS = f"""\
   além de --widget-width/--widget-height por widget.
 - Botão que executa algo: window.parent.postMessage({{command:'<comando de
   AVAILABLE COMMANDS>', args:{{}}}}, '*') — comando fora da lista NÃO executa (botão
-  morto). 'ns.action' é placeholder de documentação, NUNCA o use. Para painéis de
-  controle prefira controls_deck_create (deck nativo).
+   morto). 'ns.action' é placeholder de documentação, NUNCA o use. Para painéis de
+   atalhos, ações ou apps prefira controls_deck_create (deck nativo). Controle de mídia
+   (player, play/pause, próxima/anterior, faixa, volume ou Spotify) usa exclusivamente
+   media_create/media_player — nunca deck nem HTML.
 """
 
 HTML_GUIDE = """\

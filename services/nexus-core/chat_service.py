@@ -1520,7 +1520,11 @@ async def _execute_function_calls(
 
     preflight_error = _preflight_geometry(fc_list, ctx, result.working_layout)
     if preflight_error:
-        message = f'Plano não executado: {preflight_error}'
+        message = (
+            'Não consegui adicionar ou redimensionar esse cartão porque ele não cabe '
+            'no espaço livre do painel. Remova ou troque um cartão existente e peça '
+            'novamente — posso ajudar a escolher a menor mudança necessária.'
+        )
         result.text_additions.append(message)
         result.ops_log.append(_ops_log_entry(
             'geometry_preflight', {}, 'error', error=preflight_error,

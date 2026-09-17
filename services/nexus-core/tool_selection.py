@@ -135,7 +135,9 @@ _CREATION_CAPABILITY_PATTERNS = {
     'system_stats_get': re.compile(
         r'\b(?:cpu|disco|memoria|ram|sistem\w*|system|sistrm|monitor)\b'
     ),
-    'media_create': re.compile(r'\b(?:midia|musica|player|spotify|volume)\b'),
+    'media_create': re.compile(
+        r'\b(?:midia|musica|player|spotify|volume|play|pausar|proxima|anterior|faixa)\b'
+    ),
     'controls_deck_create': re.compile(r'\b(?:atalho|atalhos|botao|botoes|deck)\b'),
     'ai_dynamic_create': re.compile(r'\b(?:calculo|codigo|conversao|python|contador)\b'),
     'ai_dynamic_html_create': re.compile(
@@ -444,9 +446,18 @@ def requested_creation_tools(
         matches.add('system_stats_get')
 
     deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
-    if words & {'midia', 'musica', 'player', 'spotify', 'volume'} and not deck_intent:
+    shortcut_deck_requested = bool(words & {'atalho', 'atalhos', 'app', 'apps'})
+    # Termos de transporte são inequivocamente mídia; já nomes de app (Spotify)
+    # podem ser itens de um deck em construção e não devem derrubar o deck.
+    media_transport_terms = {'midia', 'musica', 'player', 'volume', 'play', 'pausar', 'proxima', 'anterior', 'faixa'}
+    media_app_terms = {'spotify'}
+    media_transport_requested = bool(words & media_transport_terms)
+    media_requested = media_transport_requested or (
+        bool(words & media_app_terms) and not deck_intent
+    )
+    if media_requested:
         matches.add('media_create')
-    if deck_intent:
+    if deck_intent and (not media_transport_requested or shortcut_deck_requested):
         matches.add('controls_deck_create')
 
     custom_specific = bool(words & {
