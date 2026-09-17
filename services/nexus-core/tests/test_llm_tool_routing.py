@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 import llm
+import pytest
 
 
 def _schema(name: str) -> dict:
@@ -20,6 +21,54 @@ def _tool_names(config) -> list[str]:
         for tool in config.tools
         for declaration in tool.function_declarations
     ]
+
+
+@pytest.mark.parametrize('streaming', [False, True])
+@pytest.mark.parametrize('with_valid_call', [False, True])
+def test_unoffered_tool_rejects_the_entire_batch(monkeypatch, streaming, with_valid_call):
+    schemas = [_schema('timer_create'), _schema('pomodoro_create')]
+    calls = []
+    if with_valid_call:
+        calls.append(SimpleNamespace(name='timer_create', args={'duration': 300}))
+    calls.append(SimpleNamespace(name='pomodoro_create', args={}))
+
+    async def fake_generate_content(**kwargs):
+        assert _tool_names(kwargs['config']) == (['timer_create'] if with_valid_call else [])
+        return SimpleNamespace(
+            usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=3),
+            text=None, function_calls=calls,
+        )
+
+    async def fake_generate_content_stream(**kwargs):
+        assert _tool_names(kwargs['config']) == (['timer_create'] if with_valid_call else [])
+
+        async def chunks():
+            for call in calls:
+                yield SimpleNamespace(candidates=[SimpleNamespace(
+                    content=SimpleNamespace(parts=[SimpleNamespace(text=None, function_call=call)]),
+                )])
+        return chunks()
+
+    monkeypatch.setattr(llm, 'GEMINI_API_KEY', 'test-key')
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
+        schemas, {'timer_create': ('timer', 'create'), 'pomodoro_create': ('pomodoro', 'create')},
+    ))
+    monkeypatch.setattr(llm.client.aio.models, 'generate_content', fake_generate_content)
+    monkeypatch.setattr(llm.client.aio.models, 'generate_content_stream', fake_generate_content_stream)
+    history = [{'role': 'user', 'content': 'cria um timer de 5 minutos' if with_valid_call else 'oi'}]
+
+    if streaming:
+        async def collect():
+            return [chunk async for chunk in llm.stream_llm_response(history)]
+        chunks = asyncio.run(collect())
+        assert chunks[-1]['type'] == 'error'
+        assert chunks[-1]['error_reason'] == 'UNSELECTED_TOOL'
+        assert not any(chunk['type'] == 'complete' for chunk in chunks)
+    else:
+        result = asyncio.run(llm.get_action_from_history(history))
+        assert result['status'] == 'error'
+        assert result['error_reason'] == 'UNSELECTED_TOOL'
+        assert result['function_calls'] == []
 
 
 def test_non_streaming_request_sends_only_selected_tools(monkeypatch):

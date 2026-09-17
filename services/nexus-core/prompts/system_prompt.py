@@ -57,7 +57,10 @@ from .core_rules import CORE_RULES
 # widgets sem suporte visual não podem prometer uma skin aplicada.
 # 3.12.0 = tema/visual com referência concreta (ex.: "tema do Homem de Ferro")
 # é tratado como skin na criação e alteração de widgets compatíveis.
-PROMPT_VERSION = "3.12.0"
+# 3.13.0 = conselho antes de agir, esclarecimento de mensagens cortadas e escolha
+# contextual sem widgets extras; ajuda direta sem catálogo obrigatório e skins
+# aplicadas antes da próxima criação, respeitando alvos adiados pelo usuário.
+PROMPT_VERSION = "3.13.0"
 
 
 # ---------------------------------------------------------------------------

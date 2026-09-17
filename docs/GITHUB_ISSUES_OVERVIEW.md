@@ -4,7 +4,21 @@
 refinamento #33–#35/PR #36. Código e contratos executáveis determinam o que funciona; os status no GitHub
 podem mudar depois desta data. O histórico anterior permanece no Git.
 
+**Adendo local de 2026-09-13 (#25):** A1/A2.1/A2.2 chegaram ao checkpoint `39babbc`,
+com [Assurance Linux aprovada](https://github.com/Krydelmany/nexus/actions/runs/34657715433).
+A3 acrescenta comandos de versão online e consulta durável; esse diff ainda exige
+revisão/publicação e CI próprias. Não representa merge, fechamento de issue ou C5
+completo. Próximo bloco após A3: administração humana online (Entrega B), depois
+scheduler/budgets, lifespan e ensaio integrado. Contrato e limites:
+[administração local C5](experiments/c5-local-admin-next.md).
+
 ## Sequência ativa
+
+**Planejamento conferido em 2026-09-14:** A3 e `stage`/`assess` online têm implementação
+local posterior ao checkpoint acima. O PR #39 continua aberto e sua CI cobre outro
+SHA. `review --online` foi acrescentado e validado localmente; próxima unidade:
+aprovação/retirada e conclusão da concorrência das avaliações. Sequência, gates e critérios completos no
+[plano de continuação C5](experiments/c5-execution-plan-2026-09-14.md).
 
 `#32 → #23 → #24/#30/#19-A → #25 → #19-B → #27 → #28`
 
@@ -22,9 +36,9 @@ antes da coleta. #26 é apresentação, #31 é trabalho futuro e #29 é pesquisa
 | [#25](https://github.com/Krydelmany/nexus/issues/25) | C1–C4: armazenamento, aprovação e execução/recuperação local | C5 catálogo/API e experimento pareado integrado; revisar/mesclar os checkpoints antes da coleta |
 | [#27](https://github.com/Krydelmany/nexus/issues/27) | Bloqueada pelo fluxo manual validado | Gerar uma vez, revisar e congelar um candidato; registrar origem/custo; reusar sem LLM |
 | [#28](https://github.com/Krydelmany/nexus/issues/28) | Protocolo existe; coleta principal pendente | Matriz pareada, piloto, emenda quantitativa e holdout congelado; separar erros do harness |
-| [#33](https://github.com/Krydelmany/nexus/issues/33) | Implementação deste refinamento | Registro start/end, rejeições, proveniência e auditoria de cobertura/pares; aceite após revisão/merge |
-| [#34](https://github.com/Krydelmany/nexus/issues/34) | Implementação deste refinamento | CI de schemas e testes determinísticos; verificar o resultado real do Actions |
-| [#35](https://github.com/Krydelmany/nexus/issues/35) | Atualização documental/tracker deste refinamento | Manter este mapa, docs e topo das issues alinhados; aceite após revisão/merge |
+| [#33](https://github.com/Krydelmany/nexus/issues/33) | Fechada; conferido em 2026-09-14 | Preservar rejeições, proveniência e auditoria de cobertura/pares na integração C5 |
+| [#34](https://github.com/Krydelmany/nexus/issues/34) | Fechada; conferido em 2026-09-14 | Exigir schemas/testes e resultado real do Actions para cada nova revisão |
+| [#35](https://github.com/Krydelmany/nexus/issues/35) | Fechada; conferido em 2026-09-14 | Manter mapa, documentação e tracker alinhados aos próximos checkpoints |
 | [#26](https://github.com/Krydelmany/nexus/issues/26) | Apresentação, fora do caminho crítico | Usar componentes existentes para versão/evidência/estado após #25; sem novo renderer genérico |
 | [#29](https://github.com/Krydelmany/nexus/issues/29) | Pesquisa paralela | Autor/orientação definem profundidade final; mapeamento dirigido não é RSL exaustiva |
 | [#31](https://github.com/Krydelmany/nexus/issues/31) | Trabalho futuro | PC Agent, rede e providers remotos não são dependências do experimento local |

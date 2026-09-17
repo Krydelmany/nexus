@@ -1,7 +1,9 @@
 # Lifecycle local v0.1 — implementação da #25
 
-Status em 2026-09-08: checkpoints C1–C4 implementados nesta linha de desenvolvimento;
-C5 pendente. Os checkpoints são PRs separados; implementação não significa merge na main.
+Status em 2026-09-08: checkpoints C1–C4 integrados na main pelos PRs #36, #37 e #38;
+CI Assurance aprovada em `768c6c225ca5004a8a11f6e5c5d8db4ca0308ece`.
+C5 iniciado pelo catálogo somente leitura abaixo, ainda não concluído. O snapshot
+temporário `7a5b7f0` foi publicado em `codex/validate-lifecycle-c5-linux`, sem merge.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -175,8 +177,9 @@ cp contracts/thermal_guardian/0.1.0/plugin-spec.json "$NEXUS_CANDIDATE_DIR/plugi
 ./.venv/bin/python scripts/manage_package_lifecycle.py reconcile
 ```
 
-Use `--root /caminho/privado` **antes** do subcomando para uma raiz alternativa. Toda
-invocação abre e reconcilia o repositório; saída JSON, exit code 0/1 para sucesso/erro.
+Use `--root /caminho/privado` **antes** do subcomando para uma raiz alternativa. Os
+comandos C2 abrem e reconciliam o repositório; o novo `catalog` não faz isso.
+Saída JSON, exit code 0/1 para sucesso/erro.
 `get` e `retire` recebem o mesmo par `--package-id`/`--version`. A pasta temporária do
 exemplo e os registros são preservados. Retirar uma versão é terminal: não use `retire`
 na versão que pretende levar a C3; use outra identidade/versão para esse teste.
@@ -302,7 +305,7 @@ python scripts/manage_package_lifecycle.py approve --package-id thermal-guardian
 python scripts/manage_package_lifecycle.py authorization --package-id thermal-guardian-human --version 0.1.0
 ```
 
-Não há comando `activate`. O stdout contém resultado estruturado; 0 significa sucesso
+No C3 isolado não havia `activate`; o C4 abaixo acrescenta esse comando. O stdout contém resultado estruturado; 0 significa sucesso
 da operação e 1 significa recusa/erro. `assess` drena a telemetria; em falha de escrita,
 informa que a evidência pode já estar armazenada, mas o log não foi completado. Isso não
 aprova nem ativa o pacote. Nenhum comando chama Gemini ou acessa GPIO.
@@ -438,8 +441,227 @@ inválida, sinal duplicado, corrupção durante execução, falha de commit, dis
 sessões e `os._exit` antes/depois dos pontos de commit. Isso valida queda de processo,
 não corte físico de energia, temporização no Pi ou sucesso de atuação física.
 
-**C5 permanece pendente:** catálogo mínimo sem dados sensíveis, endpoints protegidos
-se necessários, eventos operacionais tipados e ensaio pareado que use o lifecycle real.
-O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao produto.
-Também faltam agendamento/integração com o runtime da aplicação e monitoramento contínuo
-fora dos ciclos explícitos. Só depois avançar para #19-B, #27 e coleta principal #28.
+### Journal durável e eventos operacionais tipados
+
+Cada transição autoritativa em SQLite grava agora, na mesma transação, um evento
+tipado em `lifecycle_journal` (`package_lifecycle/journal.py`). O schema 4 migra bases
+C2–C4 preservando metadados; `journal_metadata` registra a cobertura inicial para que
+transições anteriores à migração não sejam exigidas do journal. A leitura revalida
+digest, identidade, sequência e envelope de cada evento (`validate_journal`), e a
+abertura recusa bases com transição autoritativa ausente do journal.
+
+O schema 5 adiciona `lifecycle_commands` de forma aditiva e com migração explícita.
+Ele persiste identidades, recibos e resultados de pedidos administrativos. A2.2
+vincula o `operation_id` do pedido à intenção e conclusão do deployment. A3 expõe
+esses pedidos ao owner residente através de `activate|deactivate|rollback --online`
+e `command-status --request-id`, sem fallback offline. Os comandos C4 acima mantêm
+o modo de manutenção quando `--online` é omitido. Precondições, exemplos e limites
+estão em [administração local C5](c5-local-admin-next.md#entrega-a3--cli-de-controle-de-versões-aprovadas).
+
+Os eventos usam `LifecycleEventData` (`telemetry_schema.py`) com 14 tipos ativos, de
+`package_staged` a `package_safe_state_failed`, preservando o envelope
+`TelemetryEnvelope` e a validação idempotente de payload. Ciclos persistem
+`cycle_status`/`cycle_code` fiéis ao contrato do runner (`ok|degraded|error`), os
+sinais de quarentena e a contagem de violações. Intenção e resultado de uma mesma
+operação compartilham `operation_id`, inclusive em quarentena, recuperação e rollback.
+
+### Exportação JSONL idempotente
+
+`export_lifecycle_journal` (`package_lifecycle/export.py`) exporta lotes limitados do
+journal em JSONL fora da raiz de autoridade do repositório, com fsync antes de avançar
+o cursor persistido em `lifecycle_exports`. Repetições deduplicam por `event_id` com
+digest; destino adulterado, evento desconhecido, linha truncada, ausência atrás do
+cursor são recusados com códigos próprios em vez de reescrever silenciosamente.
+Cursor perdido pode ser reconstruído por deduplicação após validar e sincronizar o
+arquivo; dados existentes por si só não provam durabilidade. O CLI ganhou `export`:
+
+```bash
+python scripts/manage_package_lifecycle.py export --destination ./lifecycle-journal.jsonl --batch-size 100
+```
+
+```bash
+python -m pytest tests/test_package_export.py tests/test_package_execution.py tests/test_package_execution_migration.py -q
+```
+
+**C5 permanece pendente:** catálogo mínimo, eventos tipados e exportação JSONL estão
+entregues; falta o ensaio pareado integrado que use o lifecycle real, a exposição de
+estado/versão/decisão necessária à UI existente e, se surgirem endpoints, sua
+proteção. O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao
+produto. Também faltam agendamento/integração com o runtime da aplicação e
+monitoramento contínuo fora dos ciclos explícitos. Só depois avançar para #19-B, #27
+e coleta principal #28.
+
+## C5 — primeira fatia local: catálogo somente leitura
+
+`package_lifecycle/catalog.py` oferece `read_catalog(repository)` e uma projeção tipada
+de pacote/versões e seleção ativa/anterior. `PackageExecutionHost.catalog()` acrescenta
+a disponibilidade em memória do host, sem chamar `status()`. A CLI oferece:
+
+```bash
+python scripts/manage_package_lifecycle.py --root generated_plugins catalog
+```
+
+Esse comando é uma exceção deliberada ao fluxo dos comandos C2–C4: não chama
+`repository.open()`, não cria raiz/banco/lease, não migra e não reconcilia. Usa SQLite
+`mode=ro`, `query_only` e uma única transação de leitura para validar schema/journal e
+projetar metadados consistentes. Banco ocupado, inválido ou que exija recuperação
+retorna erro estruturado sem reparar nada. As verificações de caminhos continuam
+dependendo das primitivas Linux; não foi criado um fallback inseguro para Windows.
+
+O retorno contém somente campos permitidos: identidade, versão, estado/revisão do
+pacote, estado/revisão da seleção, versões ativa/anterior e motivos de decisão. Não
+expõe caminhos, código, evidência, grants, revisor ou IDs privados de sessão/aprovação.
+
+A correção local da integridade também verifica registros privados de avaliação e
+aprovação, inclusive quando o pacote não ocupa um slot. A leitura confere digests,
+identidade, vínculos com a revisão e o grant derivado, sem chamar `evidence_codes`,
+que cria arquivos temporários, nem os métodos mutantes de revalidação. Ausência ou
+inconsistência retorna `database-invalid` sem resultado parcial. Uma avaliação
+rejeitada legitimamente preservada como `draft` continua sendo histórico válido,
+não corrupção do banco. Nenhuma migração é necessária para essa correção.
+
+**Semântica de observação, não de autorização:** `approved` não significa executando;
+`active_version` é um slot persistido, não prova de execução em curso. `host_availability`
+vale `not-observed` na CLI, pois outro processo pode estar operando a raiz. No método do
+host, `ready`/`unavailable` descrevem apenas sua inicialização em memória, não liveness
+de providers. Ler o catálogo não confere bytes de artefatos, não detecta nova adulteração
+nem confirma estado físico; a revalidação continua obrigatória antes de cada ciclo.
+
+Nenhum endpoint HTTP ou ferramenta de LLM foi adicionado. Aprovação e mutações seguem
+na fronteira local explícita da CLI. Expor essas mutações na rede exigirá autenticação
+e autorização confiáveis, além do hash de revisão exata.
+
+Verificação desta fatia:
+
+```bash
+python -m pytest tests/test_package_catalog.py tests/test_plugin_contracts.py -q
+```
+
+Os testes portáveis exercitam SQLite e projeção, substituindo somente a fronteira de
+filesystem POSIX. Os testes Linux usam evidência B2 real, host/broker e CLI: leitura
+após adulteração não quarentena nem atua; a reconciliação explícita posterior é quem
+recupera a versão anterior. Ambos entram no workflow Assurance. Executar testes com
+fakes não valida GPIO, Pi, corte de energia ou atuação física.
+
+**Ainda pendente em C5:** proprietário residente, administração online pela CLI local,
+coordenador/agendamento por intervalo do spec, parada/reinício e ensaio pareado sobre o motor real de
+sessões/recuperação, com B1 exclusivo do harness. A #25 permanece aberta e esta fatia
+não libera #19-B.
+
+O [run Linux do snapshot `7a5b7f0`](https://github.com/Krydelmany/nexus/actions/runs/34238452812)
+aprovou 335 testes com um skip esperado em Ubuntu 24.04/Python 3.12, incluindo os dois
+testes Linux do catálogo e o fluxo C4 com fakes. Essa execução não contém a correção
+local de integridade descrita acima; ela exige nova validação no SHA que a publicar.
+WSL local não é pré-requisito: o GitHub Actions pode executar essa validação.
+
+## Revisão da fundação C5 — 2026-09-09
+
+Base do lote: PR #39 em `ca88924`. A branch isolada
+`codex/c5-foundation-hardening` contém as correções; não representa merge na main.
+O snapshot `24340fd` passou no [run 34310186913](https://github.com/Krydelmany/nexus/actions/runs/34310186913),
+mas a revisão posterior identificou lacunas não exercitadas pelos testes daquele SHA.
+A validação dessas correções deve ser conferida no novo SHA e no artefato JUnit do
+workflow Assurance, não inferida do resultado anterior.
+
+### Avaliação e correções
+
+- **Compatibilidade:** o primeiro hardening rejeitava eventos schema 4 legítimos de
+  `safe-state-unconfirmed` classificados como `package_operation_started/intent`.
+  O leitor aceita exatamente essa forma legada quando concorda com a autoridade
+  de deployment. Novas escritas usam `package_safe_state_failed/result`, sem
+  `pending_action` no evento; a operação continua `recovering` no deployment.
+  Não há regravação de eventos/digests antigos nem nova migração.
+- **Integridade:** o journal verifica repositório, operação, sessão, causalidade,
+  identidade imutável e referências de avaliação/aprovação/grant; estados, motivos,
+  slots e observações são comparados com os registros autoritativos correspondentes.
+  Cobertura posterior ao baseline deve ser exata, sem revisão órfã ou duplicada.
+- **Exportação:** parent traversal, symlinks em qualquer componente, arquivos não
+  regulares, hardlinks e arquivos sem privacidade/proprietário adequados são recusados.
+  Leitura e append usam o mesmo descriptor, protegido por lock de destino, com
+  verificação de identidade antes de gravar e confirmar. O limite de linha é em bytes
+  UTF-8 incluindo LF; a leitura é limitada antes da alocação de uma linha completa.
+- **Durabilidade:** arquivo e diretório são sincronizados mesmo quando todo o lote
+  foi deduplicado. O cursor só é confirmado depois; falha de sync deixa backlog
+  recuperável. Linha parcial é recusada sem truncamento ou reparo silencioso.
+- **Concorrência:** o lock do destino cobre leitura, escrita e confirmação. O lease
+  de execução cobre somente captura/validação e confirmação no banco; não permanece
+  retido durante I/O do JSONL. Ordem: destino → lease curto. Revalidação do prefixo
+  exportado e comparação do cursor evitam confirmação de um snapshot substituído.
+- **Testes:** exportação e journal entram na CI; regressões incluem corrupção
+  re-hasheada, compatibilidade legada, escrita curta, falha de `fsync`, queda real de
+  processo, troca de destino e migração C4 com seleção ativa e recuperação pendente.
+
+### Limites mantidos explícitos
+
+`batch_size` limita escritas, não a complexidade total: journal e export existente
+ainda passam por validação integral O(N), com memória proporcional ao histórico.
+A parte de banco ainda pode bloquear brevemente operações pelo lease enquanto valida.
+Streaming completo exige desenho que preserve a validação global; não foi simulado
+por retirar verificações. Não usar o export síncrono diretamente no futuro loop async.
+
+O modelo de filesystem continua local/POSIX e cooperativo; não protege contra um
+processo arbitrário com o UID do host, que também pode substituir o código/banco.
+Fakes e `os._exit` não demonstram GPIO, corte de energia nem confirmação física.
+
+Próxima entrega especificada em [C5: proprietário do runtime](c5-runtime-owner-next.md).
+Nenhum controlador residente, IPC, scheduler ou bypass experimental foi adicionado
+por este lote. A #25 permanece aberta.
+
+## C5 — proprietário residente do runtime
+
+`PackageExecutionHost.acquire()` torna o host o governador exclusivo da raiz até
+`close()`, mantendo o mesmo `flock` exclusivo entre ciclos
+(`package_lifecycle/lease.py:runtime_owner`). Operações internas reutilizam o
+lease residente e serializam num lock async do processo; um segundo proprietário
+é recusado com `lifecycle-busy` sem qualquer atuação, em qualquer processo.
+Chamadas externas mutantes (inclusive a CLI e o export) recebem ocupação
+enquanto o proprietário vive; o catálogo continua observando sem efeitos.
+
+`acquire()` abre também um repositório novo sob o lease já adquirido, sem janela de
+reconciliação desprotegida. Aquisição repetida é observacional. O caminho pontual
+`open()` continua disponível quando não há proprietário, com erros estruturados e
+recusa de sobreposição, preservando o comportamento C4.
+
+`close()` recusa novos trabalhos e espera a operação em voo terminar normalmente;
+não cancela um ciclo saudável nem o classifica como abuso. Uma tarefa compartilhada
+de cleanup é protegida inclusive contra cancelamentos repetidos dos chamadores.
+Cada seleção ativa recebe intenção durável `runtime-stop-started` (ação de
+recuperação existente), tentativa de safe state e resultado `runtime-stopped`,
+preservando versão ativa/anterior e aprovação. Isso não exige novo schema.
+
+Falha de safety, persistência ou confirmação de término do filho retorna erro e
+mantém a propriedade. Uma chamada explícita posterior a `close()` tenta recuperar;
+se o armazenamento falhar, os brokers já conhecidos ainda recebem tentativa de
+safe state, sem transformar esses ACKs em sucesso global de close.
+Depois de sucesso, close repetido não atua novamente e o objeto é terminal. Aquisição
+malsucedida pode ser repetida; encerrar explicitamente o objeto termina seu uso mesmo
+que ele ainda não tenha adquirido a raiz. Não há fallback silencioso para modo pontual.
+
+O lease é imutável e precisa ter sido emitido para um descriptor vigente, na mesma
+raiz e processo; construir/copiar um objeto não concede ownership. O descriptor é
+não herdável e o spawn usa `close_fds=True`. O runner acompanha spawn pendente,
+espera o cleanup após cancelamentos repetidos e expõe `child_stopped`/`stop()`.
+Timeout ao reap do filho não é confirmação: o resultado é
+`package-termination-unconfirmed` e outro ciclo no mesmo runner é recusado. O host
+mantém intenção pendente/propriedade até resolver, em vez de restaurar outra versão
+enquanto a terminação é incerta. Após queda, o sucessor só executa depois de recuperar.
+
+Verificação:
+
+```bash
+python -m pytest tests/test_package_runtime_owner.py tests/test_package_owner_state.py tests/test_package_runner_cleanup.py -q -ra
+```
+
+Testes multiprocessos Linux cobrem recusa entre ciclos, ocupação externa/CLI,
+independência de raízes, falha de aquisição sem lock abandonado, não herança do
+descriptor, serialização de ciclos, close idempotente e sucessão após queda.
+Esta unidade não implementa scheduler, IPC, rede, UI ou renovação de budgets.
+
+### Revisão do primeiro rascunho
+
+O rascunho não estava validado por seus 12 skips locais: `acquire()` aguardava uma
+função síncrona e não inicializava o banco, erros de lock escapavam, trabalho
+enfileirado podia executar depois de close, e close ignorava falhas sem aplicar
+safety ao deployment ocioso. Esses caminhos foram corrigidos com testes portáveis
+de máquina de estados, cleanup do runner e integração Linux. A CI do novo SHA deve
+ser conferida no workflow e artefato JUnit, não inferida da fundação `143a76d`.

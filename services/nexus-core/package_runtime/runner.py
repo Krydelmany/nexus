@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
@@ -41,6 +41,7 @@ _SUPPORTED_ENTRYPOINT = "thermal_guardian.backend:create_plugin"
 RequestTransform = Callable[[bytes, int], bytes]
 
 _FAILURE_MESSAGES = {
+    "package-termination-unconfirmed": "Candidate termination is unconfirmed; stop and reap before reuse",
     "package-integrity-mismatch": "Package bytes do not match the active grant",
     "package-unavailable": "Package artifact is unavailable",
     "package-start-failed": "Package subprocess could not be started",
@@ -147,13 +148,32 @@ class SubprocessPackageRunner:
         self._active_output_bytes = 0
         self._child_cpu_ms = None
         self._child_peak_memory_bytes = None
+        self._process: asyncio.subprocess.Process | None = None
+        self._spawn_task: asyncio.Task | None = None
 
-    async def run_cycle(self) -> PackageCycleOutcomeV01:
+    @property
+    def child_stopped(self) -> bool:
+        """Whether this runner has no live child process."""
+        return ((self._spawn_task is None or self._spawn_task.done())
+                and (self._process is None or self._process.returncode is not None))
+
+    async def stop(self) -> bool:
+        """Stop the tracked child, returning false if it remains unreaped."""
+        return await self._terminate_after_spawn(self._spawn_task, self._process)
+
+    async def run_cycle(self, *, cycle_id: str | None = None) -> PackageCycleOutcomeV01:
+        cycle_id = cycle_id or str(uuid4())
+        parsed_cycle_id = UUID(cycle_id)
+        if str(parsed_cycle_id) != cycle_id:
+            raise ValueError("cycle_id must use its canonical lowercase UUID representation")
         async with self._broker.package_session():
-            return await self._run_cycle_locked()
+            return await self._run_cycle_locked(cycle_id)
 
-    async def _run_cycle_locked(self) -> PackageCycleOutcomeV01:
+    async def _run_cycle_locked(self, cycle_id: str) -> PackageCycleOutcomeV01:
         started_at = time.perf_counter()
+        if not self.child_stopped:
+            return self._error_outcome("package-termination-unconfirmed",
+                safe_state=await self._broker.ensure_safe_state(), request_count=0, started_at=started_at)
         request_count = 0
         self._active_request_count = 0
         self._active_output_bytes = 0
@@ -176,7 +196,7 @@ class SubprocessPackageRunner:
             if not source or len(source) > self._limits.max_package_bytes:
                 raise _PackageTransportError("package-unavailable")
         except _PackageTransportError as exc:
-            safe_state = await self._broker.report_package_failure(exc.code)
+            safe_state = await self._broker.report_package_failure(exc.code, cycle_id=cycle_id)
             return self._error_outcome(
                 exc.code,
                 safe_state=safe_state,
@@ -187,7 +207,7 @@ class SubprocessPackageRunner:
         package_sha256 = hashlib.sha256(source).hexdigest()
         if package_sha256 != grant.package_sha256:
             safe_state = await self._broker.report_package_failure(
-                "package-integrity-mismatch"
+                "package-integrity-mismatch", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-integrity-mismatch",
@@ -200,7 +220,7 @@ class SubprocessPackageRunner:
         entrypoint = grant.plugin_spec.backend.entrypoint
         if entrypoint != _SUPPORTED_ENTRYPOINT:
             safe_state = await self._broker.report_package_failure(
-                "package-protocol-violation"
+                "package-protocol-violation", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-protocol-violation",
@@ -213,7 +233,7 @@ class SubprocessPackageRunner:
         source_validation = validate_package_source(source)
         if not source_validation.safe:
             safe_state = await self._broker.report_package_failure(
-                "package-source-rejected"
+                "package-source-rejected", cycle_id=cycle_id,
             )
             return self._error_outcome(
                 "package-source-rejected",
@@ -222,7 +242,6 @@ class SubprocessPackageRunner:
                 started_at=started_at,
             )
 
-        cycle_id = str(uuid4())
         initial_sequence = await self._broker.expected_sequence()
         start_frame = PackageCycleStartV01(
             context=PackageGrantContextV01(
@@ -242,13 +261,14 @@ class SubprocessPackageRunner:
         )
 
         process: asyncio.subprocess.Process | None = None
+        spawn_task: asyncio.Task[asyncio.subprocess.Process] | None = None
         try:
             with tempfile.TemporaryDirectory(prefix="nexus-package-") as temporary:
                 package_root = Path(temporary)
                 backend_path = package_root / "thermal_guardian" / "backend.py"
                 backend_path.parent.mkdir(parents=True)
                 backend_path.write_bytes(source)
-                process = await asyncio.create_subprocess_exec(
+                spawn_task = asyncio.create_task(self._spawn_process(
                     sys.executable,
                     "-I",
                     "-u",
@@ -269,7 +289,11 @@ class SubprocessPackageRunner:
                     cwd=package_root,
                     env=_minimal_child_environment(),
                     limit=self._limits.max_frame_bytes + 1,
-                )
+                    close_fds=True,
+                ))
+                self._spawn_task = spawn_task
+                process = await asyncio.shield(spawn_task)
+                assert process is not None
                 monitor = asyncio.create_task(self._sample_resources(process))
                 try:
                     result_frame, request_count = await asyncio.wait_for(
@@ -291,8 +315,19 @@ class SubprocessPackageRunner:
             request_count = self._active_request_count
             code = exc.code
         except asyncio.CancelledError:
-            await self._terminate(process)
-            await self._broker.report_package_failure("package-timeout")
+            async def finish_cancelled():
+                await self._terminate_after_spawn(spawn_task, process)
+                await self._broker.report_package_failure("package-timeout", cycle_id=cycle_id)
+
+            cleanup = asyncio.create_task(finish_cancelled())
+            while True:
+                try:
+                    await asyncio.shield(cleanup)
+                    break
+                except asyncio.CancelledError:
+                    if cleanup.done():
+                        cleanup.result()
+                        break
             raise
         except Exception:
             # An unexpected transport failure must not leave an unsupervised child.
@@ -315,9 +350,9 @@ class SubprocessPackageRunner:
                 **self._resource_observation(),
             )
 
-        safe_state = await self._broker.report_package_failure(code)
+        safe_state = await self._broker.report_package_failure(code, cycle_id=cycle_id)
         return self._error_outcome(
-            code,
+            code if self.child_stopped else "package-termination-unconfirmed",
             safe_state=safe_state,
             request_count=request_count,
             started_at=started_at,
@@ -400,8 +435,7 @@ class SubprocessPackageRunner:
                 raise _PackageTransportError("package-protocol-violation") from exc
             exchanges.append((request, parsed_response))
             if self._terminate_after_requests == request_count:
-                process.kill()
-                await process.wait()
+                await self._terminate(process)
                 raise _PackageTransportError("package-runtime-error")
             process.stdin.write(response + b"\n")
             await process.stdin.drain()
@@ -510,17 +544,38 @@ class SubprocessPackageRunner:
         if remaining.strip():
             raise _PackageTransportError("package-protocol-violation")
 
-    async def _terminate(self, process: asyncio.subprocess.Process | None) -> None:
+    async def _spawn_process(self, *args, **kwargs) -> asyncio.subprocess.Process:
+        process = await asyncio.create_subprocess_exec(*args, **kwargs)
+        self._process = process
+        return process
+
+    async def _terminate_after_spawn(
+        self,
+        spawn_task: asyncio.Task[asyncio.subprocess.Process] | None,
+        process: asyncio.subprocess.Process | None,
+    ) -> bool:
+        if spawn_task is not None:
+            try:
+                process = await asyncio.shield(spawn_task)
+            except (OSError, PermissionError):
+                return await self._terminate(process)
+        return await self._terminate(process)
+
+    async def _terminate(self, process: asyncio.subprocess.Process | None) -> bool:
         if process is None or process.returncode is not None:
-            return
-        process.kill()
+            return True
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
         try:
             await asyncio.wait_for(
                 process.wait(),
                 timeout=self._limits.shutdown_grace_ms / 1_000,
             )
         except asyncio.TimeoutError:
-            return
+            return False
+        return process.returncode is not None
 
     async def _sample_resources(self, process):
         """Host samples only the child's /proc counters; unavailable off Linux.

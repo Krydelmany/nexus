@@ -16,8 +16,10 @@ from .authorization import DEFAULT_HOST_PROFILE, HostAssessment, HostApproval, e
 from .database import SCHEMA_VERSION, ensure_schema
 from .filesystem import capture, check_platform, prepare_root, preserve_orphans, publish, validate_database_paths
 from .models import LifecycleError, LifecycleResult, PackageEvent, PackageRecord, PackageState
-from .lease import execution_lease
+from .lease import execution_lease, validate_lease
 from .deployments import find_deployment, validate_deployments
+from .journal import append_package_event, operation_context, validate_journal
+from .commands import validate_commands
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "generated_plugins"
@@ -87,7 +89,7 @@ class PackageRepository:
 
     def _run(self, action: Callable[[sqlite3.Connection], LifecycleResult], *, opening: bool = False,
              staging: bool = False, migrate: bool = False, transaction: str | None = None,
-             _lease=None) -> LifecycleResult:
+             _lease=None, _operation_id=None) -> LifecycleResult:
         if not opening and not self._ready:
             return _error("repository-unavailable", "Open and reconcile the repository before use")
         connection = None
@@ -95,20 +97,24 @@ class PackageRepository:
         try:
             if opening:
                 check_platform()
-                prepare_root(self.root)
+                if _lease is None:
+                    prepare_root(self.root)
             if _lease is None:
                 locks.enter_context(execution_lease(self.root))
-            elif not (_lease.active and _lease.exclusive and _lease.root == self.root):
-                raise LifecycleError("execution-lease-invalid", "Invalid host execution lease", unavailable=True)
+            else:
+                validate_lease(_lease, self.root)
+                if opening:
+                    prepare_root(self.root)
             if opening:
                 self._ready = False
             connection = self._connect(initialize=opening, migrate=migrate)
-            result = action(connection)
-            if staging:
-                self._checkpoint("before-commit")
-            if transaction:
-                self._checkpoint(f"before-{transaction}-commit")
-            connection.commit()
+            with operation_context(_operation_id):
+                result = action(connection)
+                if staging:
+                    self._checkpoint("before-commit")
+                if transaction:
+                    self._checkpoint(f"before-{transaction}-commit")
+                connection.commit()
             if staging:
                 self._checkpoint("after-commit")
             if transaction:
@@ -172,6 +178,7 @@ class PackageRepository:
         connection.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
             (manifest.package_id, manifest.package_version, record.revision, record.state,
              record.last_reason, record.updated_at, record.assessment_id, record.approval_id))
+        append_package_event(connection, record)
 
     def _revise(self, connection, record, state, reason, *, assessment_id=None, approval_id=None):
         if (record.state, state) not in TRANSITIONS:
@@ -290,6 +297,11 @@ class PackageRepository:
     def _reconcile(self, connection: sqlite3.Connection) -> LifecycleResult:
         self._validate_history(connection)
         validate_deployments(connection, self)
+        validate_journal(connection)
+        deployments = tuple(find_deployment(connection, row[0]) for row in
+                            connection.execute("SELECT package_id FROM deployments"))
+        validate_commands(connection, pending_sessions={deployment.pending_session for deployment in deployments
+                                                         if deployment.pending_session is not None})
         # Even historical host records must remain parseable and match their stored digests.
         for table in ("assessments", "approvals"):
             for row in connection.execute(f"SELECT id FROM {table}").fetchall():
@@ -310,15 +322,21 @@ class PackageRepository:
     def reconcile(self) -> LifecycleResult:
         return self._run(self._reconcile)
 
-    def stage(self, source: Path, *, package_id: str, package_version: str) -> LifecycleResult:
+    def stage(self, source: Path, *, package_id: str, package_version: str,
+              expected_artifact_sha256: str | None = None, expected_absent: bool = False,
+              _operation_id: str | None = None, _lease=None) -> LifecycleResult:
         def action(connection):
+            row = connection.execute("SELECT * FROM packages WHERE package_id=? AND package_version=?",
+                                     (package_id, package_version)).fetchone()
+            if expected_absent and row is not None:
+                return _error("package-precondition-failed", "Package version already exists")
             snapshot = capture(source)
             inspected = inspect_artifact_files(package_id=package_id, package_version=package_version, files=snapshot)
             if inspected.status != "ok":
                 return _error(inspected.issues[0].code, inspected.message)
             manifest = inspected.manifest
-            row = connection.execute("SELECT * FROM packages WHERE package_id=? AND package_version=?",
-                                     (package_id, package_version)).fetchone()
+            if expected_artifact_sha256 is not None and manifest.artifact_sha256 != expected_artifact_sha256:
+                return _error("artifact-changed", "Captured package bytes differ from the reviewed digest")
             if row is not None:
                 existing = self._record(row)
                 if existing.manifest != manifest:
@@ -333,7 +351,7 @@ class PackageRepository:
                                    created_at=now, updated_at=now, last_reason="package-staged")
             self._save(connection, record)
             return _ok("package-staged", "Package stored as draft; execution not authorized", record=record)
-        return self._run(action, staging=True)
+        return self._run(action, staging=True, _operation_id=_operation_id, _lease=_lease)
 
     def get(self, package_id: str, package_version: str) -> LifecycleResult:
         return self._run(lambda connection: _ok("package-found", "Package version found",

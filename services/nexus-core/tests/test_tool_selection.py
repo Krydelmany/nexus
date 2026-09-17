@@ -509,7 +509,7 @@ def test_regenere_tela_toda_targets_existing_html_instead_of_creating_another():
     assert 'ai_dynamic_html_create' not in selected
 
 
-def test_plain_widget_recommendation_selects_one_mature_default():
+def test_plain_widget_recommendation_does_not_authorize_creation():
     schemas = _schemas('ai_dynamic_html_create', 'pomodoro_create')
 
     selected = _selected_names(
@@ -517,7 +517,7 @@ def test_plain_widget_recommendation_selects_one_mature_default():
         [{'role': 'user', 'content': 'me recomenda um widget para produtividade'}],
     )
 
-    assert selected == {'pomodoro_create'}
+    assert selected == set()
 
 
 @pytest.mark.parametrize('prompt', [

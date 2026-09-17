@@ -44,7 +44,7 @@ jobs:
           python scripts/export_assurance_schemas.py --check
       - name: Run deterministic experimental checks
         run: >-
-          python -m pytest -q
+          python -m pytest -q -ra --junitxml=assurance-results.xml
           tests/test_plugin_contracts.py
           tests/test_capability_broker.py
           tests/test_package_runtime.py
@@ -56,5 +56,28 @@ jobs:
           tests/test_package_migration.py
           tests/test_package_execution.py
           tests/test_package_execution_migration.py
+          tests/test_package_runtime_owner.py
+          tests/test_package_control.py
+          tests/test_package_control_review.py
+          tests/test_package_control_commands.py
+          tests/test_package_control_online.py
+          tests/test_package_admin_commands.py
+          tests/test_package_review.py
+          tests/test_package_commands.py
+          tests/test_package_command_execution.py
+          tests/test_package_owner_state.py
+          tests/test_package_runner_cleanup.py
+          tests/test_package_catalog.py
+          tests/test_package_export.py
+          tests/test_package_export_safety.py
+          tests/test_package_journal.py
           tests/test_telemetry_schema.py
           tests/test_metrics.py
+      - name: Preserve deterministic test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assurance-test-results
+          path: services/nexus-core/assurance-results.xml
+          if-no-files-found: warn
+          retention-days: 14

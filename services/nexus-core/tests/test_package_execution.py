@@ -327,10 +327,10 @@ def test_async_session_excludes_other_hosts_and_repository_writes_without_sqlite
         started, release = asyncio.Event(), asyncio.Event()
 
         class WaitingRunner(SubprocessPackageRunner):
-            async def run_cycle(self):
+            async def run_cycle(self, *, cycle_id=None):
                 started.set()
                 await release.wait()
-                return await super().run_cycle()
+                return await super().run_cycle(cycle_id=cycle_id)
         monkeypatch.setattr(execution_module, "SubprocessPackageRunner", WaitingRunner)
         task = asyncio.create_task(host.run_cycle(PACKAGE))
         await started.wait()
@@ -355,7 +355,7 @@ def test_cancellation_waits_for_recovery_and_releases_the_lease(setup, monkeypat
         started = asyncio.Event()
 
         class WaitingRunner(SubprocessPackageRunner):
-            async def run_cycle(self):
+            async def run_cycle(self, *, cycle_id=None):
                 started.set()
                 await asyncio.Event().wait()
         monkeypatch.setattr(execution_module, "SubprocessPackageRunner", WaitingRunner)

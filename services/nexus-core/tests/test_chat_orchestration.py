@@ -671,6 +671,28 @@ def test_compound_coverage_requires_an_actionable_creation_request():
         assert expectation.unavailable == set(), prompt
 
 
+def test_compound_skin_keeps_its_target_before_an_unrelated_creation():
+    history = [{
+        'role': 'user',
+        'content': 'crie um monitor de sistema com skin retro e um timer de 5 minutos',
+    }]
+    expectation = chat_service._coverage_expectation(
+        history, {'system_stats_get', 'timer_create', 'layout_apply_skin'},
+        {'columns': 4, 'widgets': []},
+    )
+    monitor = {'plugin': 'system_stats', 'action': 'get', 'args': {}}
+    resize = {'plugin': 'layout', 'action': 'reorder_widget',
+              'args': {'widget_id': '__last_added__', 'size': 'small'}}
+    timer = {'plugin': 'timer', 'action': 'create', 'args': {'duration': 300}}
+    skin = expectation.deterministic_calls[0]
+
+    result = chat_service._calls_allowed_by_turn_contract(
+        [monitor, resize, timer, skin], expectation, record_telemetry=False,
+    )
+
+    assert result == [monitor, resize, skin, timer]
+
+
 def test_explicit_system_monitor_command_does_not_trigger_coverage_repair_from_offer():
     expectation = chat_service._coverage_expectation(
         [

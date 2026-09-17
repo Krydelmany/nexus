@@ -280,6 +280,54 @@ class CapabilityRequestDecidedData(StrictModel):
         return self
 
 
+class LifecycleEventData(StrictModel):
+    """Durable lifecycle fact exported from the SQLite authority journal."""
+
+    repository_id: UUID
+    domain: Literal["package", "deployment"]
+    phase: Literal["intent", "transition", "result"]
+    operation_id: UUID
+    package_id: str = Field(min_length=1, max_length=128)
+    package_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    package_revision: int | None = Field(default=None, ge=1)
+    deployment_revision: int | None = Field(default=None, ge=1)
+    state: str = Field(min_length=1, max_length=32)
+    reason_code: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    pending_action: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,64}$")
+    active_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    previous_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
+    artifact_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    backend_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    pluginspec_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    assessment_id: str | None = Field(default=None, min_length=1, max_length=128)
+    approval_id: str | None = Field(default=None, min_length=1, max_length=128)
+    grant_id: UUID | None = None
+    safe_state: Literal["not-needed", "confirmed", "failed"] = "not-needed"
+    cycle_status: Literal["ok", "degraded", "error"] | None = None
+    cycle_code: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,64}$")
+    signal_ids: list[UUID] = Field(default_factory=list)
+    violation_count: int | None = Field(default=None, ge=0)
+    observation_scope: Literal["host-state", "adapter-ack"] = "host-state"
+
+    @model_validator(mode="after")
+    def references_match_domain(self):
+        if self.domain == "package":
+            if self.package_version is None or self.package_revision is None:
+                raise ValueError("package events require version and package revision")
+            if self.deployment_revision is not None or self.pending_action not in {None, "assessment"}:
+                raise ValueError("package events cannot carry deployment fields")
+        else:
+            if self.deployment_revision is None or self.package_revision is not None:
+                raise ValueError("deployment events require only a deployment revision")
+        if (self.cycle_status is None) != (self.cycle_code is None):
+            raise ValueError("cycle status and code must agree")
+        if self.phase == "intent" and self.pending_action is None:
+            raise ValueError("intent events require a pending action")
+        if self.phase != "intent" and self.pending_action is not None:
+            raise ValueError("only intent events carry a pending action")
+        return self
+
+
 class TelemetryEnvelope(StrictModel):
     schema_version: Literal["1.0.0"] = SCHEMA_VERSION
     event_id: UUID
@@ -361,6 +409,20 @@ ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
     "pluginspec_validated": PluginSpecValidatedData,
     "pluginspec_rejected": PluginSpecRejectedData,
     "capability_request_decided": CapabilityRequestDecidedData,
+    "package_staged": LifecycleEventData,
+    "package_assessment_started": LifecycleEventData,
+    "package_assessed": LifecycleEventData,
+    "package_approved": LifecycleEventData,
+    "package_retired": LifecycleEventData,
+    "package_operation_started": LifecycleEventData,
+    "package_activated": LifecycleEventData,
+    "package_cycle_completed": LifecycleEventData,
+    "package_degraded": LifecycleEventData,
+    "package_quarantined": LifecycleEventData,
+    "package_rolled_back": LifecycleEventData,
+    "package_disabled": LifecycleEventData,
+    "package_recovered": LifecycleEventData,
+    "package_safe_state_failed": LifecycleEventData,
     "assurance_scenario_started": AssuranceScenarioStartedData,
     "assurance_scenario_completed": AssuranceScenarioCompletedData,
     "evidence_manifest_emitted": EvidenceManifestEmittedData,
@@ -374,13 +436,8 @@ PLANNED_EVENT_TYPES = frozenset({
     "plugin_synthesis_completed",
     "plugin_synthesis_failed",
     "package_reviewed",
-    "package_approved",
     "package_rejected",
     "package_installed",
-    "package_activated",
-    "package_degraded",
-    "package_quarantined",
-    "package_rolled_back",
     "agent_connected",
     "agent_disconnected",
     "agent_reconnected",

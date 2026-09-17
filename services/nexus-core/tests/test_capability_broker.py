@@ -729,8 +729,10 @@ async def test_broker_telemetry_is_strict_and_contains_no_arguments_or_results()
     )
     event_type, emitted = events[0]
     correlation_id = emitted.pop("correlation_id")
+    session_id = emitted.pop("session_id")
     assert event_type == "capability_request_decided"
     assert correlation_id is not None
+    assert session_id is not None
     validated = validate_event_payload(event_type, emitted)
     assert validated["decision"] == "allowed"
     assert validated["grant_id"] == str(broker.grant.grant_id)

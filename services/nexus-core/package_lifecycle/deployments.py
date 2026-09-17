@@ -3,6 +3,7 @@
 from plugin_contracts.canonical import canonical_sha256
 from .execution_models import DeploymentRecord, DeploymentEvent
 from .models import LifecycleError
+from .journal import append_deployment_event
 
 
 def _decode(row, model):
@@ -30,7 +31,8 @@ def deployment_history(connection, package_id):
 
 
 def save_deployment(connection, deployment, *, signal_ids=(), cycle_code=None,
-                    cycle_approval_id=None, violation_count=None):
+                    cycle_status=None, cycle_approval_id=None, violation_count=None,
+                    operation_id=None, event_target=None):
     event = DeploymentEvent(deployment=deployment, signal_ids=tuple(signal_ids), cycle_code=cycle_code,
                             cycle_approval_id=cycle_approval_id, violation_count=violation_count)
     connection.execute("""INSERT INTO deployments VALUES (?,?,?,?) ON CONFLICT(package_id)
@@ -38,6 +40,10 @@ def save_deployment(connection, deployment, *, signal_ids=(), cycle_code=None,
         (deployment.package_id, deployment.revision, deployment.model_dump_json(), canonical_sha256(deployment).value))
     connection.execute("INSERT INTO deployment_events VALUES (?,?,?,?)",
         (deployment.package_id, deployment.revision, event.model_dump_json(), canonical_sha256(event).value))
+    append_deployment_event(connection, deployment,
+        operation_id=operation_id or deployment.pending_session,
+        event_target=event_target, signal_ids=signal_ids, cycle_code=cycle_code,
+        cycle_status=cycle_status, violation_count=violation_count)
 
 
 def validate_deployments(connection, repository):
