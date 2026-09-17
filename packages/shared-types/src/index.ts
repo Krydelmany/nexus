@@ -390,7 +390,7 @@ export interface DeviceLayout {
     theme?: Record<string, string>
 }
 
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins'
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins'
 
 // ==========================================
 // 4. Design tokens do device — fonte única

@@ -5,13 +5,35 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const version = (v: unknown): v is string => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v)
 const revision = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 const reason = (v: unknown) => typeof v === 'string' && /^[a-z0-9-]{1,64}$/.test(v)
+const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
+const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(value => typeof value === 'string')
+const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v)
+function isReview(v: unknown): boolean {
+  if (!record(v) || !Array.isArray(v.capabilities) || !Array.isArray(v.providers) || !record(v.policy) || !record(v.evidence)
+    || !strings(v.widget_types) || !strings(v.state_fields) || !strings(v.required_scenario_families)
+    || typeof v.oracle_contract_version !== 'string' || !Array.isArray(v.exposed_actions) || v.exposed_actions.length !== 0) return false
+  const policy = v.policy, evidence = v.evidence
+  return v.capabilities.every(capability => record(capability) && typeof capability.requirement_id === 'string'
+    && typeof capability.capability === 'string' && typeof capability.operation === 'string'
+    && typeof capability.required === 'boolean' && typeof capability.unavailable_at_install === 'string'
+    && typeof capability.unavailable_at_runtime === 'string')
+    && v.providers.every(provider => record(provider) && typeof provider.requirement_id === 'string'
+      && typeof provider.provider_binding_id === 'string' && version(provider.provider_api_version))
+    && ['temperature_unit', 'comparison', 'safe_state_requirement_id', 'safe_state_operation'].every(key => typeof policy[key] === 'string')
+    && ['temperature_valid_min', 'temperature_valid_max', 'sampling_min_interval_ms', 'freshness_ttl_ms', 'read_timeout_ms', 'temperature_threshold', 'actuation_min_interval_ms', 'actuation_timeout_ms', 'safe_state_timeout_ms'].every(key => integer(policy[key]))
+    && typeof policy.confirmation_required === 'boolean' && typeof policy.safe_state_on === 'boolean'
+    && typeof evidence.status === 'string' && ['passed', 'failed'].includes(evidence.status)
+    && typeof evidence.condition === 'string' && typeof evidence.policy_origin === 'string'
+    && ['package_sha256', 'provider_binding_sha256', 'suite_sha256', 'pluginspec_sha256', 'backend_sha256', 'artifact_sha256'].every(key => hash(evidence[key]))
+}
 function isVersion(v: unknown): v is PluginVersion {
   if (!record(v) || !version(v.version) || !revision(v.revision) || !reason(v.last_reason)
     || typeof v.state !== 'string' || !['draft', 'tested', 'approved', 'quarantined', 'retired'].includes(v.state)) return false
+  if ('review' in v && v.review !== null && !isReview(v.review)) delete v.review
   const a = v.assessment
-  return a === null || (record(a) && typeof a.status === 'string' && ['passed', 'failed'].includes(a.status)
+  return (a === null || (record(a) && typeof a.status === 'string' && ['passed', 'failed'].includes(a.status)
     && typeof a.created_at === 'string' && Number.isFinite(Date.parse(a.created_at))
-    && Array.isArray(a.verification_codes) && a.verification_codes.every(c => typeof c === 'string'))
+    && Array.isArray(a.verification_codes) && a.verification_codes.every(c => typeof c === 'string')))
 }
 function isDeployment(v: unknown): v is PluginDeployment | null {
   return v === null || (record(v) && revision(v.revision) && reason(v.last_reason)

@@ -9,7 +9,13 @@ import { Sidebar } from '../layout/Sidebar'
 const pkg: CatalogPackage = {
   package_id: 'thermal-guardian', deployment: { state: 'active', revision: 1, active_version: '0.2.0', previous_version: null, last_reason: 'deployment-activated' },
   versions: [
-    { version: '0.2.0', state: 'approved', revision: 3, last_reason: 'host-approved', assessment: { status: 'passed', created_at: '2026-09-14T12:00:00Z', verification_codes: [] } },
+    { version: '0.2.0', state: 'approved', revision: 3, last_reason: 'host-approved', assessment: { status: 'passed', created_at: '2026-09-14T12:00:00Z', verification_codes: [] }, review: {
+      capabilities: [{ requirement_id: 'temperature_sensor', capability: 'sensor:dht22', operation: 'read', required: true, unavailable_at_install: 'reject_installation', unavailable_at_runtime: 'safe_state_and_degrade' }],
+      providers: [{ requirement_id: 'temperature_sensor', provider_binding_id: 'host-dht22', provider_api_version: '0.1.0' }],
+      policy: { temperature_unit: 'Cel', temperature_valid_min: 0, temperature_valid_max: 50, sampling_min_interval_ms: 2000, freshness_ttl_ms: 5000, read_timeout_ms: 1000, temperature_threshold: 30, comparison: 'gte', actuation_min_interval_ms: 1000, actuation_timeout_ms: 1000, confirmation_required: true, safe_state_timeout_ms: 1000, safe_state_requirement_id: 'status_led', safe_state_operation: 'set', safe_state_on: false },
+      widget_types: ['stat', 'text'], state_fields: ['temperature'], required_scenario_families: ['nominal'], oracle_contract_version: '0.1.0', exposed_actions: [],
+      evidence: { status: 'passed', condition: 'B2', policy_origin: 'derived', package_sha256: 'a'.repeat(64), provider_binding_sha256: 'b'.repeat(64), suite_sha256: 'c'.repeat(64), pluginspec_sha256: 'd'.repeat(64), backend_sha256: 'e'.repeat(64), artifact_sha256: 'f'.repeat(64) },
+    } },
     { version: '0.10.0', state: 'quarantined', revision: 2, last_reason: 'future-reason', assessment: { status: 'failed', created_at: '2026-09-14T13:00:00Z', verification_codes: ['future-check'] } },
     { version: '0.1.0', state: 'draft', revision: 1, last_reason: 'package-staged', assessment: null },
   ],
@@ -25,7 +31,7 @@ describe('Plugin catalog', () => {
   })
   it('separates Portuguese preparation and persisted execution with neutral unknown codes', () => {
     const html = renderToStaticMarkup(<PluginDetails pkg={pkg} />)
-    for (const label of ['Preparação das versões', 'Estado registrado de execução', 'Aprovada', 'Em quarentena', 'Rascunho', 'Reprovada', 'Sem avaliação referenciada', 'não observada', 'não confirma execução atual', 'future-reason', 'future-check', 'sem tradução disponível']) expect(html).toContain(label)
+    for (const label of ['Preparação das versões', 'Estado registrado de execução', 'Aprovada', 'Em quarentena', 'Rascunho', 'Reprovada', 'Sem avaliação referenciada', 'não observada', 'não confirma execução atual', 'future-reason', 'future-check', 'sem tradução disponível', 'Revisão de garantia', 'sensor:dht22', 'host-dht22', 'LED desligado', 'Pacote', 'Em quarentena: ações estão bloqueadas']) expect(html).toContain(label)
     expect(html.indexOf('Versão 0.10.0')).toBeLessThan(html.indexOf('Versão 0.2.0'))
   })
   it('treats inherited object names as unknown reason codes', () => {
@@ -33,9 +39,22 @@ describe('Plugin catalog', () => {
     expect(html).toContain('sem tradução disponível')
     expect(html).toContain('<code>constructor</code>')
   })
+  it('does not render a guarantee review without an approved review projection', () => {
+    const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, versions: [pkg.versions[2]] }} />)
+    expect(html).not.toContain('Revisão de garantia')
+  })
+  it('identifies the rollback source, destination, and reason', () => {
+    const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, deployment: { ...pkg.deployment!, active_version: '0.2.0', previous_version: '0.10.0', last_reason: 'deployment-rolled-back' } }} />)
+    expect(html).toContain('Rollback registrado: origem 0.10.0, destino 0.2.0, motivo')
+    expect(html).toContain('deployment-rolled-back')
+  })
   it('accepts empty catalogs and rejects malformed or incompatible snapshots', () => {
     expect(isPluginCatalog(catalog)).toBe(true)
     expect(isPluginCatalog({ ...catalog, packages: [] })).toBe(true)
+    const approvedReview = pkg.versions[0].review!
+    const malformedReview = { ...catalog, packages: [{ ...pkg, versions: [{ ...pkg.versions[0], review: { ...approvedReview, exposed_actions: ['execute'] } }] }] }
+    expect(isPluginCatalog(malformedReview)).toBe(true)
+    expect((malformedReview.packages[0].versions[0] as { review?: unknown }).review).toBeUndefined()
     for (const invalid of [null, {}, { ...catalog, host_availability: 'ready' }, { ...catalog, packages: [pkg, pkg] }, { ...catalog, packages: [{ ...pkg, versions: [{ ...pkg.versions[0], assessment: undefined }] }] }, { ...catalog, packages: [{ ...pkg, deployment: { ...pkg.deployment, active_version: '9.0.0' } }] }]) expect(isPluginCatalog(invalid)).toBe(false)
   })
   it('sorts version segments numerically', () => {

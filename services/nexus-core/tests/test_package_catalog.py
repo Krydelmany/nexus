@@ -100,7 +100,7 @@ def test_snapshot_contains_only_allowlisted_metadata(metadata_store, metadata_re
     assert json.loads(result.packages[0].model_dump_json()) == {
         "package_id": PACKAGE,
         "versions": [{"version": "0.1.0", "state": "draft", "revision": 1,
-                      "last_reason": "package-staged", "assessment": None}],
+                       "last_reason": "package-staged", "assessment": None, "review": None}],
         "deployment": None,
     }
     payload = result.model_dump_json()
@@ -182,6 +182,19 @@ def test_approved_observation_never_revalidates_or_executes_files(
     result = metadata_reader(repository)
     assert result.status == "ok" and result.packages[0].versions[0].state == "approved"
     assert "catalog-test-operator" not in result.model_dump_json()
+
+
+def test_approved_catalog_exposes_only_allowlisted_review(metadata_store, metadata_reader, catalog_evidence):
+    repository, _, _ = metadata_store
+    store_authority(metadata_store, catalog_evidence)
+    version = metadata_reader(repository).packages[0].versions[0]
+    assert version.review is not None
+    assert version.review.exposed_actions == ()
+    assert version.review.policy.safe_state_on is False
+    assert {item.capability for item in version.review.capabilities} == {"sensor:dht22", "actuator:led"}
+    payload = version.review.model_dump_json()
+    for private in (str(repository.root), "approval_id", "assessment_id", "grant", "reviewer", "path"):
+        assert private not in payload
 
 
 def test_rejected_evidence_is_history_not_database_corruption(

@@ -31,6 +31,21 @@ const reasons: Record<string, string> = {
 function Reason({ code }: { code: string }) {
   return <details><summary>{Object.hasOwn(reasons, code) ? reasons[code] : 'O backend registrou um motivo sem tradução disponível.'}</summary><code>{code}</code></details>
 }
+function Review({ version }: { version: CatalogPackage['versions'][number] }) {
+  const review = version.review
+  if (!review) return null
+  const { policy, evidence } = review
+  return <section className="plugin-review" aria-label={`Revisão de garantia da versão ${version.version}`}>
+    <h5>Revisão de garantia</h5>
+    <p>Esta é uma projeção somente de leitura da aprovação registrada; ela não autoriza execução.</p>
+    <div><strong>Capacidades solicitadas</strong><ul>{review.capabilities.map(capability => <li key={capability.requirement_id}><code>{capability.capability}</code> / <code>{capability.operation}</code></li>)}</ul></div>
+    <div><strong>Bindings de provider</strong><ul>{review.providers.map(provider => <li key={provider.requirement_id}><code>{provider.requirement_id}</code>: <code>{provider.provider_binding_id}</code> (API {provider.provider_api_version})</li>)}</ul></div>
+    <div><strong>Política física</strong><p>Limiar: {policy.comparison} {policy.temperature_threshold} {policy.temperature_unit}; frescor: {policy.freshness_ttl_ms} ms; leitura: até {policy.read_timeout_ms} ms. Estado seguro: LED desligado ({policy.safe_state_requirement_id}/{policy.safe_state_operation} = {String(policy.safe_state_on)}), até {policy.safe_state_timeout_ms} ms.</p></div>
+    <div><strong>Evidência</strong><p>{evidence.status === 'passed' ? 'Passou' : 'Falhou'} — condição {evidence.condition}, política {evidence.policy_origin}.</p>
+      <dl className="plugin-review-hashes"><div><dt>Pacote</dt><dd><code>{evidence.package_sha256}</code></dd></div><div><dt>Backend</dt><dd><code>{evidence.backend_sha256}</code></dd></div><div><dt>PluginSpec</dt><dd><code>{evidence.pluginspec_sha256}</code></dd></div><div><dt>Binding</dt><dd><code>{evidence.provider_binding_sha256}</code></dd></div><div><dt>Suite</dt><dd><code>{evidence.suite_sha256}</code></dd></div><div><dt>Artefato</dt><dd><code>{evidence.artifact_sha256}</code></dd></div></dl></div>
+    {version.assessment?.verification_codes.length ? <div><strong>Códigos de verificação</strong><ul>{version.assessment.verification_codes.map((code, index) => <li key={`${index}-${code}`}><code>{code}</code></li>)}</ul></div> : null}
+  </section>
+}
 export function PluginDetails({ pkg }: { pkg: CatalogPackage }) {
   const deployment = pkg.deployment
   return <article className="plugin-detail" aria-label={`Detalhes de ${pkg.package_id}`}>
@@ -51,6 +66,8 @@ export function PluginDetails({ pkg }: { pkg: CatalogPackage }) {
       {[...pkg.versions].sort(newestVersionFirst).map(v => <div className="plugin-version" key={v.version}>
         <div className="plugin-version-title"><h4>Versão {v.version}</h4><strong>{versionLabels[v.state]}</strong></div>
         <Reason code={v.last_reason} />
+        {v.state === 'quarantined' && <p className="plugin-quarantine"><strong>Em quarentena: ações estão bloqueadas.</strong></p>}
+        {deployment?.last_reason === 'deployment-rolled-back' && (deployment.active_version === v.version || deployment.previous_version === v.version) && <p className="plugin-rollback">Rollback registrado: origem {deployment.previous_version ?? 'desconhecida'}, destino {deployment.active_version ?? 'nenhum'}, motivo <code>{deployment.last_reason}</code>.</p>}
         <div className="plugin-assessment"><span>Avaliação registrada</span>
           {v.assessment ? <>
             <strong>{v.assessment.status === 'passed' ? 'Passou' : 'Reprovada'}</strong>
@@ -61,6 +78,7 @@ export function PluginDetails({ pkg }: { pkg: CatalogPackage }) {
             </details> : <span>Sem códigos de falha registrados.</span>}
           </> : <strong>Sem avaliação referenciada</strong>}
         </div>
+        <Review version={v} />
       </div>)}
     </section>
   </article>
