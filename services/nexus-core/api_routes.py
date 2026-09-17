@@ -1,9 +1,15 @@
 import copy
+import os
+from pathlib import Path
 import uuid
 from typing import Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from package_lifecycle.catalog import read_catalog
+from package_lifecycle.repository import PackageRepository, DEFAULT_ROOT
 
 from app_discovery import list_apps
 from chat_service import process_chat_request, stream_chat_request
@@ -137,6 +143,14 @@ class ProfileThemePreviewRequest(BaseModel):
 
 
 def register_api_routes(app: FastAPI, sio, ctx):
+  @app.get("/api/plugins")
+  async def plugins_catalog():
+    repository = PackageRepository(Path(os.environ.get("NEXUS_LIFECYCLE_ROOT") or DEFAULT_ROOT))
+    result = await run_in_threadpool(read_catalog, repository)
+    return JSONResponse(result.model_dump(mode="json"),
+                        status_code=200 if result.status == "ok" else 503,
+                        headers={"Cache-Control": "no-store"})
+
   @app.get('/api/model')
   async def get_model():
     current = get_current_model()

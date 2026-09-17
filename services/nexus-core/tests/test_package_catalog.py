@@ -100,7 +100,7 @@ def test_snapshot_contains_only_allowlisted_metadata(metadata_store, metadata_re
     assert json.loads(result.packages[0].model_dump_json()) == {
         "package_id": PACKAGE,
         "versions": [{"version": "0.1.0", "state": "draft", "revision": 1,
-                      "last_reason": "package-staged"}],
+                      "last_reason": "package-staged", "assessment": None}],
         "deployment": None,
     }
     payload = result.model_dump_json()

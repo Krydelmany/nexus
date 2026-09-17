@@ -16,9 +16,16 @@ from .models import LifecycleError, PackageState
 from .journal import validate_journal
 
 
+class CatalogAssessment(StrictFrozenModel):
+    status: Literal["passed", "failed"]
+    created_at: str
+    verification_codes: tuple[str, ...]
+
+
 class CatalogVersion(StrictFrozenModel):
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     state: PackageState
+    assessment: CatalogAssessment | None = None
     revision: int = Field(ge=1)
     last_reason: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
 
@@ -108,9 +115,14 @@ def project_catalog(connection, repository) -> tuple[CatalogPackage, ...]:
     for row in connection.execute("SELECT * FROM packages ORDER BY package_id,package_version"):
         record = repository._record(row)
         _validate_authority(connection, repository, record)
+        assessment = (repository._host_record(connection, "assessments", record.assessment_id)
+                      if record.assessment_id is not None else None)
         grouped.setdefault(record.manifest.package_id, []).append(CatalogVersion(
             version=record.manifest.package_version, state=record.state,
-            revision=record.revision, last_reason=record.last_reason))
+            revision=record.revision, last_reason=record.last_reason,
+            assessment=None if assessment is None else CatalogAssessment(
+                status=assessment.manifest.status, created_at=assessment.created_at,
+                verification_codes=assessment.verification_codes)))
     packages = []
     for package_id, versions in grouped.items():
         deployment = find_deployment(connection, package_id)

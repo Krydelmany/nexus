@@ -1,0 +1,29 @@
+.plugins-panel { flex: 1; min-width: 0; overflow: auto; padding: calc(28px * var(--ui-scale, 1)); font-size: calc(14px * var(--ui-scale, 1)); }
+.plugins-panel h1 { font-size: 2em; margin: 0; }
+.plugins-panel h2 { font-size: 1.4em; margin: 0 0 1em; overflow-wrap: anywhere; }
+.plugins-panel h3 { font-size: 1.1em; margin: 0 0 .8em; }
+.plugins-panel h4 { margin: 0; font-size: 1em; }
+.plugins-panel p { color: var(--plugin-muted); line-height: 1.6; }
+.plugins-header, .plugin-version-title { display: flex; justify-content: space-between; align-items: center; gap: 1em; flex-wrap: wrap; }
+.plugins-panel button { font: inherit; color: inherit; background: var(--plugin-surface); border: 1px solid var(--plugin-border); border-radius: 10px; padding: .8em 1em; cursor: pointer; }
+.plugins-panel button:hover, .plugins-panel button[aria-current] { background: var(--plugin-selected); }
+.plugins-panel button[aria-current] { border-inline-start: 4px solid currentColor; }
+.plugins-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.plugins-query { font-size: .9em; }
+.plugins-warning { border: 1px solid currentColor; border-radius: 10px; padding: 1em; margin: 1em 0; }
+.plugins-columns { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); gap: 1.8em; margin-top: 1.8em; align-items: start; }
+.plugins-list { display: grid; gap: .6em; }
+.plugins-list button { text-align: start; display: grid; gap: .5em; overflow-wrap: anywhere; }
+.plugins-list span { color: var(--plugin-muted); font-size: .9em; }
+.plugin-execution { background: var(--plugin-surface); border: 1px solid var(--plugin-border); border-radius: 12px; padding: 1.3em; margin-bottom: 1.8em; }
+.plugin-execution dl { display: flex; gap: 2em; flex-wrap: wrap; }
+.plugin-execution dt { color: var(--plugin-muted); }
+.plugin-execution dd { margin: .5em 0; font-weight: 600; }
+.plugin-version { border-top: 1px solid var(--plugin-border); padding: 1.2em 0; }
+.plugin-version-title { margin-bottom: .8em; }
+.plugins-panel details { margin-top: .7em; overflow-wrap: anywhere; }
+.plugins-panel summary { cursor: pointer; line-height: 1.5; }
+.plugins-panel code { display: inline-block; margin-top: .5em; overflow-wrap: anywhere; }
+.plugin-assessment { display: grid; gap: .5em; margin-top: 1.2em; border-inline-start: 2px solid var(--plugin-border); padding-inline-start: 1em; }
+.plugin-assessment > span, .plugin-assessment time { color: var(--plugin-muted); }
+@media (max-width: 850px) { .plugins-columns { grid-template-columns: 1fr; } .plugins-panel { padding: calc(16px * var(--ui-scale, 1)); } }

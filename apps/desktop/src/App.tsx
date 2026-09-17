@@ -7,6 +7,8 @@ import { RightPanel } from './components/layout/RightPanel'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
 
+const PluginsPanel = lazy(() => import('./components/plugins/PluginsPanel').then(module => ({ default: module.PluginsPanel })))
+
 const MetricsPanel = lazy(() => import('./components/metrics/MetricsPanel').then(module => ({
   default: module.MetricsPanel,
 })))
@@ -208,7 +210,9 @@ function ThemedApp() {
           </>
         ) : (
           <Suspense fallback={<PageLoading />}>
-            {activePage === 'metrics' ? (
+            {activePage === 'plugins' ? (
+              <PluginsPanel />
+            ) : activePage === 'metrics' ? (
               <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
                 <MetricsPanel />
               </div>
