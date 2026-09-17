@@ -4,7 +4,7 @@ import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetStudio } from './WidgetStudio'
 
 describe('WidgetStudio shell', () => {
-  it('opens as one three-mode studio with the device selected', () => {
+  it('opens as one two-mode studio with the device selected', () => {
     const markup = renderToStaticMarkup(
       <ThemeProvider>
         <WidgetStudio
@@ -24,7 +24,7 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('role="tablist"')
     expect(markup).toContain('>Layout</button>')
     expect(markup).toContain('>Widgets</button>')
-    expect(markup).toContain('>Skins</button>')
+    expect(markup).not.toContain('>Skins</button>')
     expect(markup).toContain('Core online')
     expect(markup).toContain('Pi offline')
     expect(markup).toContain('aria-selected="true"')
@@ -55,7 +55,6 @@ describe('WidgetStudio shell', () => {
 
     const deviceTab = openingTagContaining('button', '>Layout</button>')
     const catalogTab = openingTagContaining('button', '>Widgets</button>')
-    const skinsTab = openingTagContaining('button', '>Skins</button>')
     const activePanel = openingTagContaining('section', 'role="tabpanel"')
 
     expect(deviceTab).toContain('id="studio-tab-device"')
@@ -69,10 +68,7 @@ describe('WidgetStudio shell', () => {
     expect(catalogTab).not.toContain('aria-controls=')
     expect(catalogTab).toContain('tabindex="-1"')
 
-    expect(skinsTab).toContain('id="studio-tab-skins"')
-    expect(skinsTab).toContain('aria-selected="false"')
-    expect(skinsTab).not.toContain('aria-controls=')
-    expect(skinsTab).toContain('tabindex="-1"')
+    expect(markup).not.toContain('studio-tab-skins')
 
     expect(activePanel).toContain('id="studio-panel-device"')
     expect(activePanel).toContain('aria-labelledby="studio-tab-device"')

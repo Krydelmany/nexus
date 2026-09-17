@@ -54,6 +54,14 @@ npm run start
 
 O backend sobe na porta 8000. O app desktop fica em `http://localhost:5174` e o device em `http://localhost:5173`.
 
+Para abrir a tela do device no celular (mesma rede Wi‑Fi), use o modo pair:
+
+```bash
+npm run start:pair
+```
+
+Ele expõe backend/device/desktop na LAN, configura as origens CORS e imprime as URLs. No celular, escaneie o QR em **Estúdio → Layout → "Abrir no celular"**.
+
 ---
 
 ## Estrutura

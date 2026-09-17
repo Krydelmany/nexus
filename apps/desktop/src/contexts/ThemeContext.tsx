@@ -12,9 +12,9 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
-// O modo Mono Escuro traduz a identidade visual principal do Nexus. Os temas
-// coloridos continuam disponíveis no seletor, como preferências alternativas.
-const DEFAULT_THEME: ThemeKey = 'dark-mono'
+// iOS é o tema padrão (identidade colorida que a tela de Widgets usava antes da
+// identidade monocromática). O modo Mono Escuro continua disponível no seletor.
+const DEFAULT_THEME: ThemeKey = 'dark-ios'
 const STORAGE_KEY = 'nexus_theme_v1'
 
 function loadThemeKey(): ThemeKey {

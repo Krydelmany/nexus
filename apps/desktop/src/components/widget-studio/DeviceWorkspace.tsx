@@ -8,6 +8,7 @@ import {
 } from 'shared-types'
 import type { QuickActionResult } from '../../types/desktop'
 import { DeviceMiniature } from '../widgets/DeviceMiniature'
+import { DeviceMobileQrButton } from './DeviceMobileQrButton'
 
 export interface DeviceWorkspaceProps {
   widgets: Widget[]
@@ -154,11 +155,12 @@ export function DeviceWorkspace({
             Refazer
           </button>
         )}
+        <DeviceMobileQrButton />
         <span className="device-workspace__status" role="status" aria-live="polite">
           {workspaceMessage}
         </span>
       </div>
-      <section className="device-workspace__stage" aria-label="Layout atual do device">
+      <section className="device-workspace__stage" id="studio-device-stage" aria-label="Layout atual do device">
         <div className="device-workspace__device-frame">
           <PositionRuler
             columns={columns}
