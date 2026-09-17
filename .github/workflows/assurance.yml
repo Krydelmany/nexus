@@ -79,6 +79,9 @@ jobs:
           tests/test_api_routes.py
           tests/test_tool_selection.py
           tests/test_chat_orchestration.py
+          tests/test_llm_providers.py
+          tests/test_llm_tool_routing.py
+          tests/test_model_config.py
           tests/test_package_export.py
           tests/test_package_export_safety.py
           tests/test_package_journal.py
