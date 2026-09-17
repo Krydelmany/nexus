@@ -28,6 +28,49 @@ if (-not (Test-Path (Join-Path $coreDir ".env"))) {
     exit 1
 }
 
+# Encerra dev servers antigos deste repositorio que ainda seguram as portas.
+# Usa taskkill /T porque `uvicorn --reload` roda supervisor + worker: matar so o
+# listener deixa o worker (multiprocessing-fork) segurando o socket.
+function Stop-StaleDevServers {
+    $repoPath = (Resolve-Path $PSScriptRoot).Path
+
+    foreach ($port in @(8000, 5173, 5174)) {
+        $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+        foreach ($conn in $conns) {
+            $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($conn.OwningProcess)" -ErrorAction SilentlyContinue
+            if ($proc) {
+                $cmd = [string]$proc.CommandLine
+                if ($cmd -and $cmd -like "*$repoPath*") {
+                    Write-Host "[Preflight] Porta $port ocupada pelo PID $($conn.OwningProcess) ($($proc.Name)); encerrando arvore..." -ForegroundColor Yellow
+                    & taskkill /PID $conn.OwningProcess /T /F 2>$null | Out-Null
+                } else {
+                    Write-Host "[Preflight] ERRO: porta $port em uso pelo PID $($conn.OwningProcess) ($($proc.Name)), que nao parece ser deste projeto." -ForegroundColor Red
+                    Write-Host "           Encerre esse processo e tente novamente." -ForegroundColor Red
+                    exit 1
+                }
+            } else {
+                Write-Host "[Preflight] Porta $port com listener orfao (PID $($conn.OwningProcess)); limpando workers..." -ForegroundColor Yellow
+            }
+        }
+    }
+
+    # Workers orfaos do uvicorn (pai morto ou pai deste repo) que seguram o socket
+    Get-CimInstance Win32_Process |
+        Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -like '*multiprocessing-fork*' } |
+        ForEach-Object {
+            $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.ParentProcessId)" -ErrorAction SilentlyContinue
+            $orphan = (-not $parent) -or ([string]$parent.CommandLine -like "*$repoPath*")
+            if ($orphan) {
+                Write-Host "[Preflight] Encerrando worker orfao PID $($_.ProcessId)..." -ForegroundColor Yellow
+                & taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null
+            }
+        }
+
+    Start-Sleep -Milliseconds 900
+}
+
+Stop-StaleDevServers
+
 # IP da interface com rota default (evita adaptadores virtuais do Hyper-V/WSL)
 function Get-LanIp {
     try {
@@ -44,7 +87,7 @@ function Get-LanIp {
 # Modo pair: expoe os servidores na LAN e pre-configura as URLs dos QRs
 $lanIp = $null
 $hostArgs = ''
-$viteHostArgs = ''
+$viteArgs = @()
 $devicePrefix = ''
 $backendPrefix = ''
 if ($Pair) {
@@ -58,7 +101,7 @@ if ($Pair) {
         ) -join ','
         Write-Host "[Pair] IP da LAN detectado: $lanIp" -ForegroundColor Magenta
         $hostArgs = '--host 0.0.0.0'
-        $viteHostArgs = '-- --host'
+        $viteArgs = @('--', '--host')
         # Prefixos aplicados so na janela do processo correspondente
         $backendPrefix = "`$env:NEXUS_ALLOWED_ORIGINS='$origins'; "
         $devicePrefix = "`$env:VITE_BACKEND_URL='http://${lanIp}:8000'; `$env:VITE_DESKTOP_URL='http://${lanIp}:5174'; "
@@ -99,7 +142,7 @@ if ($backendReady) {
 
 # Inicia Device em nova janela
 Write-Host "[Frontend] Iniciando Device (5173)..." -ForegroundColor Yellow
-$deviceCmd = "cd '$PSScriptRoot'; ${devicePrefix}npm run dev --workspace=device $viteHostArgs"
+$deviceCmd = "cd '$PSScriptRoot'; ${devicePrefix}npm run dev --workspace=device $($viteArgs -join ' ')"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", $deviceCmd
 
 # Desktop roda nesta janela
@@ -130,4 +173,4 @@ Write-Host "  Pressione Ctrl+C para encerrar Desktop"  -ForegroundColor Gray
 Write-Host "  Feche as outras janelas para encerrar Backend e Device"  -ForegroundColor Gray
 Write-Host ""
 
-npm run dev --workspace=desktop $viteHostArgs
+npm run dev --workspace=desktop @viteArgs

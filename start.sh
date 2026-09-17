@@ -29,6 +29,34 @@ if [ ! -f "services/nexus-core/.env" ]; then
     exit 1
 fi
 
+# Encerra dev servers antigos deste repositorio que ainda seguram as portas
+stop_stale_dev_servers() {
+    if ! command -v lsof >/dev/null 2>&1; then
+        return 0
+    fi
+    for port in 8000 5173 5174; do
+        pids="$(lsof -ti tcp:"$port" 2>/dev/null || true)"
+        [ -z "$pids" ] && continue
+        for pid in $pids; do
+            args="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+            case "$args" in
+                *"$PWD"*|*uvicorn*|*vite*)
+                    echo "[Preflight] Porta $port ocupada pelo PID $pid; encerrando instancia antiga..."
+                    kill -9 "$pid" 2>/dev/null || true
+                    ;;
+                *)
+                    echo "[Preflight] ERRO: porta $port em uso pelo PID $pid ($args)." >&2
+                    echo "           Encerre esse processo e tente novamente." >&2
+                    exit 1
+                    ;;
+            esac
+        done
+    done
+    sleep 1
+}
+
+stop_stale_dev_servers
+
 # IP da interface usada para sair para a internet
 detect_lan_ip() {
     if command -v ip >/dev/null 2>&1; then
