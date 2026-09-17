@@ -632,3 +632,58 @@ def test_faz_o_2_still_falls_back_to_full_schemas():
     selected = select_tool_schemas(schemas, [{'role': 'user', 'content': 'faz o 2'}])
 
     assert selected == schemas
+
+
+def test_deck_clarification_answer_keeps_deck_tool_and_skips_media_and_skin():
+    """Regressão (log 2026-09-17 18:27 UTC).
+
+    O usuário respondeu ao briefing do deck listando apps. Como a resposta
+    começava com "Coloca" (verbo de criação), o contexto "deck de atalhos" era
+    descartado e a tool certa (controls_deck_create) não era oferecida; além
+    disso, "Visual Studio Code" era lido como pedido de skin ("visual ..."),
+    expondo layout_apply_skin. O modelo aplicou skin no Media Player.
+    """
+    schemas = _schemas(
+        'controls_deck_create',
+        'media_create',
+        'layout_apply_skin',
+    )
+    history = [
+        {'role': 'user', 'content': 'O que você pode fazer?'},
+        {
+            'role': 'model',
+            'content': (
+                'Dá uma olhada no que dá pra fazer: Deck de Atalhos e Automações, '
+                'Controle de Mídia, Widgets personalizados...'
+            ),
+        },
+        {'role': 'user', 'content': 'Adiciona o deck de atalhos então'},
+        {
+            'role': 'model',
+            'content': 'Quais atalhos entram no deck? Pode listar os seus.',
+        },
+        {
+            'role': 'user',
+            'content': 'Coloca Steam, Visual Studio Code, Discord, Spotify e o terminal',
+        },
+    ]
+    layout = {
+        'columns': 4,
+        'widgets': [{
+            'id': 'media_player_main', 'type': 'media_player',
+            'label': 'Media Player', 'size': 'large',
+        }],
+    }
+
+    selected = _selected_names(schemas, history, layout)
+
+    assert selected == {'controls_deck_create'}
+
+
+def test_visual_studio_is_not_a_skin_request():
+    from tool_selection import is_skin_request
+
+    assert not is_skin_request('coloca steam visual studio code discord spotify e o terminal')
+    # Um pedido real de skin continua sendo reconhecido.
+    assert is_skin_request('aplica um visual inspirado em GTA 6 no monitor')
+    assert is_skin_request('deixa o monitor com tema terminal')

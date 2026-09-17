@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import { changeChatModel, loadChatModels, type ChatModel } from './chatModelApi'
+import { PROVIDER_CHANGED_EVENT } from '../settings/providerApi'
 import { closeMenuOnFocusLeave } from './focusBoundary'
 import {
   cancelLatestRequest,
@@ -47,6 +48,8 @@ function ConnectedChatModelPicker() {
   const { T, themeKey } = useTheme()
   const [current, setCurrent] = useState<ChatModel | null>(null)
   const [models, setModels] = useState<ChatModel[]>([])
+  const [providerLabel, setProviderLabel] = useState<string | null>(null)
+  const [fallbackProviderLabel, setFallbackProviderLabel] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [loadState, setLoadState] = useState<LoadState>('loading')
@@ -57,10 +60,12 @@ function ConnectedChatModelPicker() {
   useEffect(() => {
     const controller = new AbortController()
     loadChatModels(controller.signal)
-      .then(({ current: nextCurrent, models: nextModels }) => {
+      .then(({ current: nextCurrent, models: nextModels, provider, fallbackProviderLabel: nextFallback }) => {
         if (controller.signal.aborted) return
         setCurrent(nextCurrent)
         setModels(nextModels)
+        setProviderLabel(provider?.label ?? null)
+        setFallbackProviderLabel(nextFallback)
         setLoadState('ready')
       })
       .catch(error => {
@@ -73,6 +78,15 @@ function ConnectedChatModelPicker() {
   }, [retryKey])
 
   useEffect(() => () => cancelLatestRequest(switchControllerRef), [])
+
+  // A troca de provider (tela de Configurações) muda o catálogo de modelos —
+  // recarrega para não exibir modelos do provider antigo.
+  useEffect(() => {
+    const onProviderChanged = () => setRetryKey(key => key + 1)
+    window.addEventListener(PROVIDER_CHANGED_EVENT, onProviderChanged)
+    return () => window.removeEventListener(PROVIDER_CHANGED_EVENT, onProviderChanged)
+  }, [])
+
   const retry = useCallback(() => {
     setLoadState('loading')
     setErrorMessage(null)
@@ -121,8 +135,8 @@ function ConnectedChatModelPicker() {
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Modelo: ${label}`}
-        title={errorMessage ?? label}
+        aria-label={`Modelo: ${label}${providerLabel ? ` (${providerLabel})` : ''}`}
+        title={errorMessage ?? (providerLabel ? `${providerLabel} · ${label}` : label)}
         style={{
           display: 'flex', alignItems: 'center', gap: 6,
           padding: '7px 10px', borderRadius: 10,
@@ -155,7 +169,11 @@ function ConnectedChatModelPicker() {
           transformOrigin: 'bottom right',
         }}>
           <div style={{ padding: '6px 8px 8px', color: T.t3, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))' }}>
-            Escolha como o Nexus responde
+            <div>Escolha como o Nexus responde</div>
+            <div data-model-provider={providerLabel ?? 'unknown'} style={{ marginTop: 4, color: T.t2 }}>
+              {providerLabel ? `Provider: ${providerLabel}` : 'Provider não informado'}
+              {fallbackProviderLabel ? ` · Fallback: ${fallbackProviderLabel}` : ''}
+            </div>
           </div>
           {errorMessage && <div role="alert" style={{ padding: '6px 8px 8px', color: T.amber, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.4 }}>{errorMessage}</div>}
           {models.map(model => {

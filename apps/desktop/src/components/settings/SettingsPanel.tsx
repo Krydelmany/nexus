@@ -1,6 +1,7 @@
 import { useTheme } from '../../contexts/ThemeContext'
 import { THEMES } from '../../themes'
 import type { ThemeKey } from '../../themes'
+import { LlmProviderSettings } from './LlmProviderSettings'
 
 export function SettingsPanel({
   showPreviewGrid,
@@ -55,6 +56,8 @@ export function SettingsPanel({
             </button>
           </div>
         </section>
+
+        <LlmProviderSettings />
 
         <section style={{ marginTop: 32 }}>
           <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>

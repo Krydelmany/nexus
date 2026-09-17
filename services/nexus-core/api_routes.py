@@ -17,7 +17,12 @@ from layout_store import save_layout, load_history, redo_count, redo_layout, rol
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from metrics import log_event, read_metrics, telemetry_scope
-from llm import get_current_model, set_current_model, GEMINI_MODELS
+from llm import (
+    get_model_catalogue,
+    list_selectable_providers,
+    set_active_provider,
+    set_current_model,
+)
 from user_profile_store import (
     save_profile_state,
     upsert_profile,
@@ -115,6 +120,10 @@ class SetModelRequest(BaseModel):
   model_id: str
 
 
+class SetProviderRequest(BaseModel):
+  provider_id: str
+
+
 class WidgetDecisionRequest(BaseModel):
   decision: Literal['approved', 'rejected']
 
@@ -153,19 +162,50 @@ def register_api_routes(app: FastAPI, sio, ctx):
 
   @app.get('/api/model')
   async def get_model():
-    current = get_current_model()
-    return {
-      'current_model': current,
-      'current_label': GEMINI_MODELS.get(current, current),
-      'available': [{'id': k, 'label': v} for k, v in GEMINI_MODELS.items()],
-    }
+    return get_model_catalogue()
 
   @app.post('/api/model')
   async def post_model(req: SetModelRequest):
     ok = set_current_model(req.model_id)
     if not ok:
       return {'status': 'error', 'message': f"Modelo '{req.model_id}' não disponível."}
-    return {'status': 'ok', 'current_model': req.model_id, 'label': GEMINI_MODELS[req.model_id]}
+    catalogue = get_model_catalogue()
+    return {
+      'status': 'ok',
+      'current_model': req.model_id,
+      'label': catalogue['current_label'],
+      'provider': catalogue['provider'],
+      'provider_label': catalogue['provider_label'],
+    }
+
+  @app.get('/api/provider')
+  async def get_provider_settings():
+    catalogue = get_model_catalogue()
+    return {
+      'current': catalogue['provider'],
+      'current_label': catalogue['provider_label'],
+      'current_model': catalogue['current_model'],
+      'current_model_label': catalogue['current_label'],
+      'providers': list_selectable_providers(),
+    }
+
+  @app.post('/api/provider')
+  async def post_provider(req: SetProviderRequest):
+    if not set_active_provider(req.provider_id):
+      return {
+        'status': 'error',
+        'message': (
+          f"Não foi possível ativar '{req.provider_id}'. "
+          "Verifique se a API key do provider está configurada no .env do Core."
+        ),
+      }
+    catalogue = get_model_catalogue()
+    return {
+      'status': 'ok',
+      'provider': catalogue['provider'],
+      'provider_label': catalogue['provider_label'],
+      'current_model': catalogue['current_model'],
+    }
 
   # ── User profile (perfis adaptativos) ───────────────────────────────────────
 

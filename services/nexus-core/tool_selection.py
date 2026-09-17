@@ -80,9 +80,11 @@ _SKIN_REQUEST_RE = re.compile(
     # Tema/visual/estilo com uma referência concreta: "tema do Homem de
     # Ferro", "tema terminal", "visual inspirado em GTA 6". Não tratamos
     # "tema claro/escuro/padrão" como skin para preservar o update nativo.
+    # "Visual Studio"/"Visual Studio Code" são nomes de produtos (listas de
+    # atalhos), não pedido de skin (bug real: deck de atalhos virou skin).
     r'\b(?:tema|visual|estilo)\s+(?:(?:do|da|de)\s+|'
     r'(?:inspirad\w*\s+(?:em\s+)?|tipo\s+))?'
-    r'(?!claro\b|escuro\b|padrao\b)[a-z0-9]|'
+    r'(?!claro\b|escuro\b|padrao\b|studio\b|code\b|basic\b)[a-z0-9]|'
     r'\binspirad\w*\s+(?:em\s+)?[a-z0-9]'
 )
 _COMPLETED_ACTION_RE = re.compile(
@@ -304,7 +306,6 @@ def _routing_text(history: list[dict]) -> str:
         return latest
     if _has_phrase(latest, 'nao era isso', 'desfaz', 'desfazer', 'reverte', 'rollback', 'undo'):
         return latest
-    has_explicit_create_command = bool(_EXPLICIT_CREATE_RE.search(latest))
     is_short_confirmation = is_short_affirmative(latest)
     previous_model = _previous_model_text(history)
 
@@ -326,7 +327,6 @@ def _routing_text(history: list[dict]) -> str:
     is_clarification_answer = _is_detail_clarification(previous_model)
     should_carry_context = (
         not previous_turn_completed
-        and not has_explicit_create_command
         and (is_short_confirmation or is_clarification_answer)
     )
     if not should_carry_context:
@@ -447,11 +447,15 @@ def requested_creation_tools(
 
     deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
     shortcut_deck_requested = bool(words & {'atalho', 'atalhos', 'app', 'apps'})
-    media_transport_requested = bool(words & {
-        'midia', 'musica', 'player', 'spotify', 'volume', 'play', 'pausar', 'proxima',
-        'anterior', 'faixa',
-    })
-    if media_transport_requested:
+    # Termos de transporte são inequivocamente mídia; já nomes de app (Spotify)
+    # podem ser itens de um deck em construção e não devem derrubar o deck.
+    media_transport_terms = {'midia', 'musica', 'player', 'volume', 'play', 'pausar', 'proxima', 'anterior', 'faixa'}
+    media_app_terms = {'spotify'}
+    media_transport_requested = bool(words & media_transport_terms)
+    media_requested = media_transport_requested or (
+        bool(words & media_app_terms) and not deck_intent
+    )
+    if media_requested:
         matches.add('media_create')
     if deck_intent and (not media_transport_requested or shortcut_deck_requested):
         matches.add('controls_deck_create')
@@ -529,7 +533,10 @@ def select_tool_schemas(
     words = _tokens(text)
     signals = analyze_intent(text)
     negated_creation = bool(_NEGATED_CREATION_RE.search(text))
-    informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(text))
+    # A pergunta informacional é ancorada no início. No texto de roteamento
+    # concatenado, uma pergunta antiga ("O que você pode fazer?") passaria a
+    # dominar e bloquear a criação pedida agora — por isso olhamos a fala atual.
+    informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(_latest_user_text(history)))
     # Pergunta de sugestão de skin ("qual skin sugere?"): só texto com opções,
     # nenhuma tool — agir aqui criava widget não pedido e skin com briefing eco.
     if is_skin_suggestion_question(_latest_user_text(history)):

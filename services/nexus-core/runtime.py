@@ -8,6 +8,7 @@ from layout_store import load_layout, save_layout
 from user_profile_store import load_profile_state, get_active_profile
 from metrics import log_event, start_writer as start_metrics_writer, stop_writer as stop_metrics_writer
 from llm_trace import start_writer as start_trace_writer
+from llm import apply_persisted_settings, get_active_provider_name, get_current_model
 from profile_theme import with_profile_theme
 
 
@@ -326,6 +327,12 @@ def create_lifespan(sio, ctx):
     active_id = ctx.user_profile_state.get('active_profile_id')
     n_profiles = len(ctx.user_profile_state.get('profiles', []))
     ctx.logger.info(f"Perfis carregados: {n_profiles} (ativo={active_id})")
+
+    # Restaura provider/modelo escolhidos na tela de Configurações (se houver)
+    apply_persisted_settings()
+    ctx.logger.info(
+        f"LLM: provider={get_active_provider_name()} model={get_current_model()}"
+    )
 
     ctx.logger.info('Starting background tick loop...')
     tick_task = asyncio.create_task(tick_loop(ctx, sio))
