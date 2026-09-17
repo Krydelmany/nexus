@@ -180,7 +180,11 @@ def test_compound_add_on_full_grid_is_rejected_atomically():
 
     assert result.working_layout['widgets'] == []
     assert result.all_new_widgets == []
-    assert any('Plano não executado' in text for text in result.text_additions)
+    assert any(
+        'não cabe no espaço livre do painel' in text
+        and 'Remova ou troque um cartão existente' in text
+        for text in result.text_additions
+    )
     assert result.ops_log[-1]['action'] == 'geometry_preflight'
 
 
