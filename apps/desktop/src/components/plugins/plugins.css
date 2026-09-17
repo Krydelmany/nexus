@@ -26,4 +26,13 @@
 .plugins-panel code { display: inline-block; margin-top: .5em; overflow-wrap: anywhere; }
 .plugin-assessment { display: grid; gap: .5em; margin-top: 1.2em; border-inline-start: 2px solid var(--plugin-border); padding-inline-start: 1em; }
 .plugin-assessment > span, .plugin-assessment time { color: var(--plugin-muted); }
+.plugin-review { display: grid; gap: .9em; margin-top: 1.2em; padding: 1em; border: 1px solid var(--plugin-border); border-radius: 10px; background: var(--plugin-surface); }
+.plugin-review h5 { margin: 0; font-size: 1em; }
+.plugin-review p { margin: .35em 0 0; }
+.plugin-review ul { margin: .45em 0 0; padding-inline-start: 1.4em; }
+.plugin-review-hashes { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .7em; margin: .45em 0 0; }
+.plugin-review-hashes dt { color: var(--plugin-muted); }
+.plugin-review-hashes dd { margin: .25em 0 0; }
+.plugin-quarantine { border-inline-start: 3px solid currentColor; padding-inline-start: .8em; }
+.plugin-rollback { overflow-wrap: anywhere; }
 @media (max-width: 850px) { .plugins-columns { grid-template-columns: 1fr; } .plugins-panel { padding: calc(16px * var(--ui-scale, 1)); } }

@@ -84,6 +84,13 @@ def test_assessment_summary(monkeypatch, metadata_store, metadata_reader, catalo
     assert package['versions'][0]['assessment'] == {
         'status': 'passed', 'created_at': record.created_at, 'verification_codes': [],
     }
+    if approved:
+        review = package['versions'][0]['review']
+        assert review['exposed_actions'] == []
+        assert review['policy']['safe_state_on'] is False
+        assert review['evidence']['status'] == 'passed'
+    else:
+        assert package['versions'][0]['review'] is None
 
 
 def test_authentication_runs_before_catalog(monkeypatch, tmp_path):
