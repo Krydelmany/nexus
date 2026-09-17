@@ -161,6 +161,17 @@ def test_compound_media_case_explicitly_forbids_fake_html():
     assert 'ai_dynamic_html_create' in case['forbidden_tools']
 
 
+def test_media_transport_case_uses_native_player_not_a_deck():
+    data = json.loads(GOLDEN_SET.read_text(encoding='utf-8'))
+    case = next(
+        case for case in data['cases']
+        if case['id'] == 'create-media-player-with-transport-terms'
+    )
+
+    assert case['expected_tools'] == ['media_create']
+    assert 'controls_deck_create' in case['forbidden_tools']
+
+
 def test_run_case_does_not_score_terminal_fallback_failure(monkeypatch):
     fake_llm = ModuleType('llm')
 

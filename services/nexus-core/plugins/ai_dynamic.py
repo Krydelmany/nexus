@@ -123,7 +123,8 @@ class AiDynamicPlugin(BasePlugin):
                 "(calendário, relógio analógico, contador animado, gráfico de barras, progresso circular, etc.). "
                 "Você NÃO escreve o HTML: descreva o widget no campo 'brief' — um gerador dedicado "
                 "transforma o briefing em HTML (iframe sandbox, sem rede/filesystem). "
-                "Para BOTÕES DE CONTROLE prefira controls_deck_create (deck nativo). "
+                "Para botões de atalhos, ações ou apps prefira controls_deck_create (deck nativo); "
+                "controle de mídia usa media_create, nunca HTML ou deck. "
                 "NÃO use para mostrar temperatura (use weather), preços (use http_monitor), stats (use system_stats) ou timers (use timer)."
             ),
             "parameters": {
@@ -525,8 +526,7 @@ class AiDynamicPlugin(BasePlugin):
             self.logger.warning(f"[AI_DYNAMIC] HTML com comandos inexistentes: {dead}")
             issues.append(
                 "este widget tem botões ligados a comandos que NÃO existem e não vão funcionar "
-                f"({', '.join(dead)}). Para controles que funcionam de verdade, peça um deck "
-                "(ex: 'cria um deck de controle de mídia')."
+                f"({', '.join(dead)}). Para atalhos que funcionam de verdade, peça um deck."
             )
 
         if issues:

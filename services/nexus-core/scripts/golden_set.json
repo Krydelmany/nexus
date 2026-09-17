@@ -261,6 +261,7 @@
       "layout": null,
       "requires_available_tool": "media_create",
       "expected_tools": ["media_create"],
+      "forbidden_tools": ["controls_deck_create", "ai_dynamic_html_create"],
       "when_unavailable": {
         "expected_tools": [],
         "expected_text_any_of": ["indisponível", "Windows", "plataforma"]
@@ -274,11 +275,13 @@
       "expected_tools": ["system_stats_get"]
     },
     {
-      "id": "create-deck-midia",
+      "id": "create-media-player-with-transport-terms",
       "category": "criacao",
       "history": [{ "role": "user", "content": "monta um deck com botões de play/pause, próxima e anterior" }],
       "layout": null,
-      "expected_tools": ["controls_deck_create"]
+      "requires_available_tool": "media_create",
+      "expected_tools": ["media_create"],
+      "forbidden_tools": ["controls_deck_create", "ai_dynamic_html_create"]
     },
     {
       "id": "create-html-relogio",

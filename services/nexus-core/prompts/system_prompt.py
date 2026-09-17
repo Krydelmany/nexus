@@ -60,7 +60,9 @@ from .core_rules import CORE_RULES
 # 3.13.0 = conselho antes de agir, esclarecimento de mensagens cortadas e escolha
 # contextual sem widgets extras; ajuda direta sem catálogo obrigatório e skins
 # aplicadas antes da próxima criação, respeitando alvos adiados pelo usuário.
-PROMPT_VERSION = "3.13.0"
+# 3.14.0 = controles de mídia usam o player nativo; conflitos de espaço/tipo exigem
+# proposta concreta e confirmação antes de emitir tools que falhariam.
+PROMPT_VERSION = "3.14.0"
 
 
 # ---------------------------------------------------------------------------

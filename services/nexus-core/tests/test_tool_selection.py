@@ -60,6 +60,28 @@ def test_selector_never_hides_expected_golden_set_tools():
         assert not selected & forbidden, case['id']
 
 
+def test_media_transport_terms_select_native_player_not_deck():
+    schemas = _schemas('media_create', 'controls_deck_create', 'ai_dynamic_html_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'monta um deck com play/pause, próxima e anterior'}],
+    )
+
+    assert selected == {'media_create'}
+
+
+def test_shortcut_deck_and_media_player_can_be_selected_together():
+    schemas = _schemas('media_create', 'controls_deck_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'adicione controle de mídia e um deck de atalhos'}],
+    )
+
+    assert selected == {'media_create', 'controls_deck_create'}
+
+
 def test_html_downsize_exposes_adaptation_and_geometry_tools():
     schemas = _schemas(
         'ai_dynamic_html_create',
