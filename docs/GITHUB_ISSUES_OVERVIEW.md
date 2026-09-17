@@ -12,6 +12,12 @@ completo. Próximo bloco após A3: administração humana online (Entrega B), de
 scheduler/budgets, lifespan e ensaio integrado. Contrato e limites:
 [administração local C5](experiments/c5-local-admin-next.md).
 
+**Adendo de 2026-09-17 (C5 integrado):** o catálogo/API (observacional) e a
+aprovação/retirada online entraram na `main` pelos PRs #39–#42 (merge `494dec9`), com a
+CI `assurance` verde em cada revisão. Isso conclui o bloco C5 da #25. O próximo bloco
+funcional é **#19-B** (adapters físicos DHT22/LED no Pi); #26 (apresentação) e a
+preparação do #27 (procedimento/lacunas) podem andar em paralelo.
+
 ## Sequência ativa
 
 **Planejamento conferido em 2026-09-14:** A3 e `stage`/`assess` online têm implementação
@@ -22,24 +28,25 @@ aprovação/retirada e conclusão da concorrência das avaliações. Sequência,
 
 `#32 → #23 → #24/#30/#19-A → #25 → #19-B → #27 → #28`
 
-O próximo bloco funcional é **C5 da #25**, com fakes. Só depois o fluxo deve avançar
-para confirmação no Raspberry Pi. #33/#34 apoiam a reprodução e devem estar verificadas
-antes da coleta. #26 é apresentação, #31 é trabalho futuro e #29 é pesquisa paralela.
+O bloco C5 da #25 **foi concluído** (PRs #39–#42). O próximo passo funcional é a
+**confirmação física do #19-B**; enquanto os sensores não chegam, #26 (apresentação) e a
+preparação do #27 seguem em paralelo. #33/#34 apoiam a reprodução e devem estar
+verificadas antes da coleta. #31 é trabalho futuro e #29 é pesquisa paralela.
 
 | Issue | Estado observado / entrega | Próximo passo e dependência |
 |---|---|---|
 | [#32](https://github.com/Krydelmany/nexus/issues/32) | Fechada: telemetria v1 | Preservar taxonomia e auditabilidade; #33 complementa os trials |
 | [#23](https://github.com/Krydelmany/nexus/issues/23) | Fechada: PluginSpec, B1/B2 e operadores | Manter equivalência nominal e contratos versionados |
-| [#24](https://github.com/Krydelmany/nexus/issues/24) | Aberta: fundação local implementada | Integrar grants/lifecycle #25 e medir no Pi; provider remoto fica fora |
+| [#24](https://github.com/Krydelmany/nexus/issues/24) | Aberta: broker já integrado aos grants/estados C3–C5; falta a medição no Pi | Validar recuperação idempotente e medir overhead p50/p95 no Pi (#19-B/#28); provider remoto fica fora |
 | [#30](https://github.com/Krydelmany/nexus/issues/30) | Fechada: runner assurance/runtime, oráculos e manifesto | #33 registra também rejeições pré-suíte; instalação ainda depende de #25 |
-| [#19](https://github.com/Krydelmany/nexus/issues/19) | Aberta: pacote humano e base fake existem (A); hardware (B) pendente | Concluir gate integrado #25 e depois confirmar DHT22/LED, safe state e timing no Pi |
-| [#25](https://github.com/Krydelmany/nexus/issues/25) | C1–C4: armazenamento, aprovação e execução/recuperação local | C5 catálogo/API e experimento pareado integrado; revisar/mesclar os checkpoints antes da coleta |
+| [#19](https://github.com/Krydelmany/nexus/issues/19) | Aberta: pacote humano e base fake existem (A); hardware (B) pendente (sem sensores à mão) | Gate integrado #25 concluído; falta ligar DHT22/LED e validar safe state, timing e overhead no Pi quando os sensores chegarem |
+| [#25](https://github.com/Krydelmany/nexus/issues/25) | C1–C5 concluídos: armazenamento, aprovação, execução/recuperação, catálogo/API e online (PRs #39–#42, `494dec9`) | Rodar o fluxo completo no ensaio físico; não reabrir escopo de C5 |
 | [#27](https://github.com/Krydelmany/nexus/issues/27) | Bloqueada pelo fluxo manual validado | Gerar uma vez, revisar e congelar um candidato; registrar origem/custo; reusar sem LLM |
 | [#28](https://github.com/Krydelmany/nexus/issues/28) | Protocolo existe; coleta principal pendente | Matriz pareada, piloto, emenda quantitativa e holdout congelado; separar erros do harness |
 | [#33](https://github.com/Krydelmany/nexus/issues/33) | Fechada; conferido em 2026-09-14 | Preservar rejeições, proveniência e auditoria de cobertura/pares na integração C5 |
 | [#34](https://github.com/Krydelmany/nexus/issues/34) | Fechada; conferido em 2026-09-14 | Exigir schemas/testes e resultado real do Actions para cada nova revisão |
 | [#35](https://github.com/Krydelmany/nexus/issues/35) | Fechada; conferido em 2026-09-14 | Manter mapa, documentação e tracker alinhados aos próximos checkpoints |
-| [#26](https://github.com/Krydelmany/nexus/issues/26) | Apresentação, fora do caminho crítico | Usar componentes existentes para versão/evidência/estado após #25; sem novo renderer genérico |
+| [#26](https://github.com/Krydelmany/nexus/issues/26) | Apresentação, fora do caminho crítico | #25 concluído; usar componentes existentes para versão/evidência/estado; sem novo renderer genérico |
 | [#29](https://github.com/Krydelmany/nexus/issues/29) | Pesquisa paralela | Autor/orientação definem profundidade final; mapeamento dirigido não é RSL exaustiva |
 | [#31](https://github.com/Krydelmany/nexus/issues/31) | Trabalho futuro | PC Agent, rede e providers remotos não são dependências do experimento local |
 
@@ -60,7 +67,7 @@ antes da coleta. #26 é apresentação, #31 é trabalho futuro e #29 é pesquisa
 - [Pré-registro](experiments/policy-drift-preregistration.md): hipóteses, unidade
   experimental, emendas e critérios antes do holdout.
 - [Runner](experiments/assurance-runner-v0.1.md): comportamento executável e limitações.
-- [Lifecycle](experiments/package-lifecycle-v0.1.md): C1–C4 e critérios pendentes C5.
+- [Lifecycle](experiments/package-lifecycle-v0.1.md): C1–C5 integrados (PRs #36–#42).
 - [Refinamento #25](https://github.com/Krydelmany/nexus/issues/25#issuecomment-5576724562):
   como integrar evidência, grants, execução e recuperação.
 - [Refinamento #28](https://github.com/Krydelmany/nexus/issues/28#issuecomment-5576724410):

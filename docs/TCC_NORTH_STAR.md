@@ -128,8 +128,10 @@ oráculos humanos e EvidenceManifest com hashes e observações. C1/C2 da #25 j�
 inventário e armazenamento transacional recuperável em `draft`. C3 acrescenta evidência
 produzida pelo host, revisão explícita e grants persistentes, com migração controlada do
 banco. C4 acrescenta slots persistentes, execução do snapshot aprovado e recuperação
-local com fakes. C5 (catálogo/API, telemetria integrada e experimento pareado sobre o
-lifecycle), UI de instalação e adapters físicos DHT22/LED continuam pendentes. Consulte os
+local com fakes. C5 (catálogo/API, administração/online e experimento pareado sobre o
+lifecycle) foi integrado à main pelos PRs #39–#42. UI de instalação (#26) e adapters
+físicos DHT22/LED (#19-B) continuam pendentes; a confirmação física e o benchmark do
+broker no Pi alimentam #19-B/#28. Consulte os
 [checkpoints do lifecycle](experiments/package-lifecycle-v0.1.md).
 
 Os refinamentos #33/#34 preservam tentativas rejeitadas, auditam pares B1/B2 e verificam

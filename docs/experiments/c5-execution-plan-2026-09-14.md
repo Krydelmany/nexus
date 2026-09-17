@@ -3,6 +3,11 @@
 Data: 2026-09-14. Planejamento baseado no checkout e em consultas ao GitHub nesta
 data; não representa implementação, publicação ou encerramento de issues.
 
+> **Status em 2026-09-17:** plano executado — C5 entrou na `main` pelos PRs #39–#42
+> (merge `494dec9`), com CI `assurance` verde. O texto abaixo permanece como registro do
+> ponto de partida de 2026-09-14; onde disser "aberto" ou "pendente" sobre C5, vale o
+> estado atual. Próximo bloco funcional: #19-B (hardware).
+
 ## Ponto de partida verificado
 
 - Worktree: `.worktrees/lifecycle-c5`, branch `feat/lifecycle-c5-integration`,

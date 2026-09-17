@@ -1,9 +1,10 @@
 # Lifecycle local v0.1 — implementação da #25
 
-Status em 2026-09-08: checkpoints C1–C4 integrados na main pelos PRs #36, #37 e #38;
-CI Assurance aprovada em `768c6c225ca5004a8a11f6e5c5d8db4ca0308ece`.
-C5 iniciado pelo catálogo somente leitura abaixo, ainda não concluído. O snapshot
-temporário `7a5b7f0` foi publicado em `codex/validate-lifecycle-c5-linux`, sem merge.
+Status em 2026-09-17: checkpoints C1–C5 integrados na main. C1–C4 pelos PRs #36, #37 e
+#38 (CI Assurance aprovada em `768c6c225ca5004a8a11f6e5c5d8db4ca0308ece`); C5 pelo
+catálogo/API observacional e pela aprovação/retirada online (PRs #39–#42, merge
+`494dec9`), com CI `assurance` verde. O snapshot temporário `7a5b7f0` em
+`codex/validate-lifecycle-c5-linux` foi superado pelos merges.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -48,7 +49,7 @@ e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 | C2 — concluído | Staging, repositório transacional e estados de armazenamento | Reinício/interrupção recuperáveis; conflitos não sobrescrevem versões; path traversal/symlinks bloqueados na captura; sem transição pública para aprovação/ativação |
 | C3 — implementado | Gate de evidência, revisão e grants persistentes | Evidência produzida pelo host; aprovação da revisão exata; revalidação de bytes, suíte e binding; migração C2 explícita |
 | C4 — implementado | Ativação, safe state, quarentena e rollback local | Slots atualizados atomicamente; snapshot verificado executado; cancelamento, sinal duplicado, crash e anterior corrompido cobertos |
-| C5 | Catálogo/API, telemetria e ensaio local integrado | Estados/versões sem dados sensíveis; operações idempotentes; reuso sem Gemini; pacote humano percorre fluxo completo |
+| C5 — concluído | Catálogo/API, administração online e ensaio local integrado | Estados/versões sem dados sensíveis; operações idempotentes; reuso sem Gemini; pacote humano percorre fluxo completo |
 
 Não expor uma API de ativação antes de C3/C4. O checkpoint C1 é uma inspeção de inventário:
 um resultado `ok` não significa código seguro, evidência aprovada, grant ou instalação.
@@ -71,7 +72,7 @@ descreve implementação, motivo e casos de falha. Antes de avançar:
   decisão/estado e confirmar reuso sem LLM. `draft`, rejeição pré-suíte e manifesto
   diagnóstico não contam como instalação, ativação ou efeito pós-admissão.
 
-Os checkpoints C3/C4 são detalhados abaixo; C5 segue pendente e não é entrega da instrumentação #33. Binding
+Os checkpoints C3/C4 são detalhados abaixo; C5 foi concluído (PRs #39–#42) e não é entrega da instrumentação #33. Binding
 B3 integral segue opcional; não ampliar estes checkpoints para rede ou UI genérica.
 
 ## Gate para avançar ao hardware
@@ -209,7 +210,7 @@ Resultado local do checkpoint: **115 testes focados e 744 testes do backend apro
 80 avisos de depreciação preexistentes na suíte completa. `git diff --check` e compilação
 Python dos módulos/CLI sem erros. Sem chamada ao Gemini ou ensaio físico neste checkpoint.
 
-Os checkpoints seguintes, C3/C4, estão implementados abaixo. A #25 permanece aberta para C5.
+Os checkpoints seguintes, C3/C4, estão implementados abaixo. A #25 fechou C5 pelos PRs #39–#42.
 
 ## C3 — evidência do host, revisão explícita e grants persistentes
 
@@ -319,7 +320,7 @@ python -m pytest tests/test_package_gate.py tests/test_package_migration.py test
 A CI inclui esses testes: fluxo real humano/fake pela CLI, B1 inelegível, suíte realmente
 reprovada, versões/hashes/spec/suíte/binding incompatíveis, revisão antiga, alteração durante
 o teste, cancelamento, concorrência, commit interrompido, reabertura e migração de schema 1.
-O checkpoint C4 é descrito abaixo; a #25 permanece aberta para C5.
+O checkpoint C4 é descrito abaixo; o C5 (catálogo/API e online) foi concluído pelos PRs #39–#42.
 
 ## C4 — execução governada e recuperação local
 
@@ -483,13 +484,12 @@ python scripts/manage_package_lifecycle.py export --destination ./lifecycle-jour
 python -m pytest tests/test_package_export.py tests/test_package_execution.py tests/test_package_execution_migration.py -q
 ```
 
-**C5 permanece pendente:** catálogo mínimo, eventos tipados e exportação JSONL estão
-entregues; falta o ensaio pareado integrado que use o lifecycle real, a exposição de
-estado/versão/decisão necessária à UI existente e, se surgirem endpoints, sua
-proteção. O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao
-produto. Também faltam agendamento/integração com o runtime da aplicação e
-monitoramento contínuo fora dos ciclos explícitos. Só depois avançar para #19-B, #27
-e coleta principal #28.
+**C5 concluído (PRs #39–#42):** catálogo/API observacional, eventos tipados, exportação
+JSONL e aprovação/retirada online. O harness B1/B2 diagnóstico continua separado; C4 não
+adiciona bypass B1 ao produto. Seguem fora do C5, para depois: agendamento/integração com
+o runtime da aplicação, monitoramento contínuo fora dos ciclos explícitos e o ensaio
+pareado sobre o motor real — que só se completa com o hardware do #19-B e alimenta #27 e
+a coleta principal #28.
 
 ## C5 — primeira fatia local: catálogo somente leitura
 
@@ -543,10 +543,10 @@ após adulteração não quarentena nem atua; a reconciliação explícita poste
 recupera a versão anterior. Ambos entram no workflow Assurance. Executar testes com
 fakes não valida GPIO, Pi, corte de energia ou atuação física.
 
-**Ainda pendente em C5:** proprietário residente, administração online pela CLI local,
-coordenador/agendamento por intervalo do spec, parada/reinício e ensaio pareado sobre o motor real de
-sessões/recuperação, com B1 exclusivo do harness. A #25 permanece aberta e esta fatia
-não libera #19-B.
+**Concluído em C5 (PRs #39–#42):** proprietário residente e administração online pela CLI
+local. Seguem pendentes, fora do C5: coordenador/agendamento por intervalo do spec,
+parada/reinício e o ensaio pareado sobre o motor real de sessões/recuperação (com B1
+exclusivo do harness), que depende do hardware do #19-B.
 
 O [run Linux do snapshot `7a5b7f0`](https://github.com/Krydelmany/nexus/actions/runs/34238452812)
 aprovou 335 testes com um skip esperado em Ubuntu 24.04/Python 3.12, incluindo os dois
