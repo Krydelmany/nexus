@@ -80,7 +80,7 @@ A arquitetura é organizada em 5 camadas bem separadas:
 ### Camada 1 — Device (Raspberry Pi)
 **O que é:** App React rodando na tela do Pi. Exibe o grid de widgets e processa toques/interações do usuário diretamente no hardware.
 
-**Responsabilidade:** renderizar widgets, capturar eventos de toque e enviar comandos ao backend via Socket.IO. Não tem lógica de negócio — é puro display e input.
+**Responsabilidade:** renderizar widgets, capturar eventos de toque e enviar comandos ao backend via Socket.IO. Não tem lógica de negócio — é puro display e input. Uma régua inferior (30px) mostra conexão, perfil ativo e relógio; sem widgets ativos, a tela vira um painel de espera com relógio e QR opcional para o desktop.
 
 **Tecnologia:** React 19 + TypeScript + Vite → porta 5173.
 

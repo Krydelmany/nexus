@@ -205,3 +205,6 @@ export interface DeviceLayout {
     rows?: number;
     theme?: Record<string, string>;
 }
+export declare const DEVICE_THEME_TOKENS: Record<string, string>;
+export declare const DEVICE_THEME_CSS: string;
+export declare function applyDeviceThemeTokens(target: HTMLElement): void;

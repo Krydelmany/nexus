@@ -305,12 +305,15 @@ NEXUS_API_TOKEN
 NEXUS_ALLOWED_ORIGINS
 VITE_BACKEND_URL
 VITE_NEXUS_TOKEN
+VITE_DESKTOP_URL
 NEXUS_HTML_MODEL
 ```
 
 Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
 
 Para executar o frontend em uma máquina e backend em outra, configure `VITE_BACKEND_URL` e inclua a origem correta no CORS do backend.
+
+`VITE_DESKTOP_URL` é opcional e só afeta o device: quando definida, o painel de espera (tela sem widgets) mostra um QR apontando para essa URL. Sem a variável, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e a URL deve usar o IP da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
 
 ---
 
