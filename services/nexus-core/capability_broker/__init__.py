@@ -10,6 +10,7 @@ from .adapters import (
 )
 from .broker import CapabilityBroker
 from .grants import create_active_grant
+from .physical_adapters import PhysicalDht22Adapter, PhysicalLedAdapter
 from .models import (
     ActiveGrantV01,
     BrokerLimitsV01,
@@ -30,6 +31,8 @@ __all__ = [
     "FakeAdapterFault",
     "FakeDht22Adapter",
     "FakeLedAdapter",
+    "PhysicalDht22Adapter",
+    "PhysicalLedAdapter",
     "ProviderRegistry",
     "QuarantineSignalV01",
     "create_active_grant",

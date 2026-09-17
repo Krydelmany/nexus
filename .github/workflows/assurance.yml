@@ -52,6 +52,7 @@ jobs:
           python -m pytest -q -ra --junitxml=assurance-results.xml
           tests/test_plugin_contracts.py
           tests/test_capability_broker.py
+          tests/test_physical_adapters.py
           tests/test_package_runtime.py
           tests/test_assurance.py
           tests/test_assurance_trials.py
