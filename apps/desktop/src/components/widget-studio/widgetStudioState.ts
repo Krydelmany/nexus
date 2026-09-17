@@ -1,6 +1,6 @@
 import type { Widget, WidgetSize } from 'shared-types'
 
-export type StudioTab = 'device' | 'catalog' | 'skins'
+export type StudioTab = 'device' | 'catalog'
 export type SkinWidgetType = 'media_player' | 'system_monitor' | 'button_grid'
 export type SkinFilterKey = 'all' | 'compatible' | SkinWidgetType
 
