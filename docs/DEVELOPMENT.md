@@ -324,6 +324,15 @@ O desktop tem um botão **"Abrir no celular"** (estúdio → aba Layout) com um 
 - O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
 - Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
 
+Para o celular de fato conectar, o backend também precisa estar acessível na LAN:
+
+```text
+uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload
+NEXUS_ALLOWED_ORIGINS=http://192.168.0.10:5173   # inclua a origem do device no celular
+```
+
+O default de `NEXUS_ALLOWED_ORIGINS` é só `localhost`/`127.0.0.1` (5173/5174) — sem incluir a origem do celular, o CORS/Socket recusa a conexão. Se a auth estiver ligada, o `VITE_NEXUS_TOKEN` do device precisa bater com o `NEXUS_API_TOKEN`.
+
 ---
 
 ## 13. Estado local que não deve ser commitado
