@@ -37,7 +37,6 @@ export interface WidgetStudioProps {
 const STUDIO_TABS: Array<{ id: StudioTab; label: string }> = [
   { id: 'device', label: 'Layout' },
   { id: 'catalog', label: 'Widgets' },
-  { id: 'skins', label: 'Skins' },
 ]
 
 function getStudioCopy(profile?: UserProfile | null) {
@@ -125,8 +124,10 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const [skinLibraryRevision, setSkinLibraryRevision] = useState(0)
   const [confirmedWidgetId, setConfirmedWidgetId] = useState<string | null>(null)
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
+  const [skinsExpandedFor, setSkinsExpandedFor] = useState<string | null>(null)
   const confirmationPulseRef = useRef<ConfirmationPulseController | null>(null)
   const mountedRef = useRef(true)
+  const inspectorSkinsRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -154,13 +155,26 @@ export function WidgetStudio(props: WidgetStudioProps) {
 
   const studioCopy = getStudioCopy(props.activeProfile)
 
+  // Skins do inspetor abrem apenas para o widget selecionado; trocar a seleção
+  // recolhe sozinho (estado derivado — sem efeito de reset).
+  const skinsExpanded = selectedWidgetId !== null && skinsExpandedFor === selectedWidgetId
+
+  const openInspectorSkins = () => {
+    setSkinsExpandedFor(selectedWidgetId)
+    requestAnimationFrame(() => inspectorSkinsRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  }
+
+  const scrollToDeviceStage = () => {
+    document.getElementById('studio-device-stage')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }
+
   return (
     <main className="widget-studio" style={studioThemeVariables(T)}>
       <div className="widget-studio__inner">
         <header className="widget-studio__commandbar">
           <div className="widget-studio__identity">
             <h1>{studioCopy.title}</h1>
-            <p className="widget-studio__visually-hidden">{studioCopy.description}</p>
+            <p className="widget-studio__subtitle">{studioCopy.description}</p>
           </div>
           <StudioTabs activeTab={activeTab} onChange={setActiveTab} />
           <div className="widget-studio__presence" aria-label="Estado das conexões">
@@ -193,19 +207,51 @@ export function WidgetStudio(props: WidgetStudioProps) {
               onUndo={props.undoLayout}
               onRedo={props.redoLayout}
               inspector={selectedWidget ? (
-                <WidgetInspector
-                  key={selectedWidget.id}
-                  widget={selectedWidget}
-                  onResize={props.resizeWidget}
-                  onRemove={props.removeWidget}
-                  onEditConfig={setConfigWidget}
-                  clearSkin={props.clearSkin}
-                  onOpenSkins={() => setActiveTab('skins')}
-                  onSkinLibraryChanged={() => {
-                    if (mountedRef.current) setSkinLibraryRevision(revision => revision + 1)
-                  }}
-                  onMutationConfirmed={confirmWidgetMutation}
-                />
+                <div className="widget-studio__inspector-stack">
+                  <WidgetInspector
+                    key={selectedWidget.id}
+                    widget={selectedWidget}
+                    onResize={props.resizeWidget}
+                    onRemove={props.removeWidget}
+                    onEditConfig={setConfigWidget}
+                    clearSkin={props.clearSkin}
+                    onOpenSkins={openInspectorSkins}
+                    onSkinLibraryChanged={() => {
+                      if (mountedRef.current) setSkinLibraryRevision(revision => revision + 1)
+                    }}
+                    onMutationConfirmed={confirmWidgetMutation}
+                  />
+                  <section
+                    ref={inspectorSkinsRef}
+                    className="widget-studio__inspector-skins"
+                    aria-label="Skins do widget selecionado"
+                  >
+                    <button
+                      type="button"
+                      className="widget-studio__inspector-skins-toggle"
+                      aria-expanded={skinsExpanded}
+                      aria-controls="studio-inspector-skins-body"
+                      onClick={() => setSkinsExpandedFor(expanded => (expanded === selectedWidgetId ? null : selectedWidgetId))}
+                    >
+                      <span>Skins compatíveis</span>
+                      <span aria-hidden="true">{skinsExpanded ? '−' : '+'}</span>
+                    </button>
+                    {skinsExpanded && (
+                      <div id="studio-inspector-skins-body">
+                        <SkinsGallery
+                          deviceWidgets={props.deviceWidgets}
+                          targetWidget={selectedWidget}
+                          reloadToken={skinLibraryRevision}
+                          onOpenDevice={scrollToDeviceStage}
+                          onSelectTarget={setSelectedWidgetId}
+                          applySkin={props.applySkin}
+                          clearSkin={props.clearSkin}
+                          onMutationConfirmed={confirmWidgetMutation}
+                        />
+                      </div>
+                    )}
+                  </section>
+                </div>
               ) : (
                 <div className="widget-studio__inspector-placeholder">
                   <span>Inspetor</span>
@@ -216,7 +262,7 @@ export function WidgetStudio(props: WidgetStudioProps) {
                 </div>
               )}
             />
-          ) : activeTab === 'catalog' ? (
+          ) : (
             <WidgetGallery
               handleQuickAction={props.handleQuickAction}
               removeWidget={props.removeWidget}
@@ -226,17 +272,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
                 setSelectedWidgetId(widgetId)
                 setActiveTab('device')
               }}
-            />
-          ) : (
-            <SkinsGallery
-              deviceWidgets={props.deviceWidgets}
-              targetWidget={selectedWidget}
-              reloadToken={skinLibraryRevision}
-              onOpenDevice={() => setActiveTab('device')}
-              onSelectTarget={setSelectedWidgetId}
-              applySkin={props.applySkin}
-              clearSkin={props.clearSkin}
-              onMutationConfirmed={confirmWidgetMutation}
             />
           )}
           </div>

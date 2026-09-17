@@ -1,29 +1,11 @@
 import { useRef, useState, useEffect } from 'react'
 import type { HtmlWidget as HtmlWidgetData, HtmlWidgetState, WidgetSize } from 'shared-types'
-// Geometria canônica do device (800×480) — fonte única em shared-types
-import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
+// Geometria canônica do device (800×480) + tokens do design system — fonte única em shared-types
+import { DEVICE_THEME_CSS, SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
 import { normalizeHtmlWidgetState } from '../../utils/htmlWidgetState'
 
 // CSS variables do design system injetadas no :root do iframe
-const CSS_VARS = `
-  --bg: #0c0c0e;
-  --surface-1: #1a1a1d;
-  --surface-2: #232326;
-  --surface-3: #2d2d31;
-  --border: #2d2d31;
-  --text-primary: #ececef;
-  --text-secondary: #a0a0a8;
-  --text-tertiary: #6b6b73;
-  --text-disabled: #4a4a52;
-  --accent: #0A84FF;
-  --success: #22C55E;
-  --error: #EF4444;
-  --timer-orange: #F59E0B;
-  --stat-cyan: #22D3EE;
-  --spotify-green: #1DB954;
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-`
+const CSS_VARS = DEVICE_THEME_CSS
 
 /**
  * Auto-fit injetado pelo HARNESS (não pelo LLM): mede o conteúdo REAL e aplica

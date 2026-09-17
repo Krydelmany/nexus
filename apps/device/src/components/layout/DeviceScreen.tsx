@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeviceLayout, ActionPayload, HtmlWidget, HtmlWidgetState, Widget } from 'shared-types'
-import { GRID_GEOMETRY, NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from 'shared-types'
+import { GRID_GEOMETRY } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
-import type { ActionFeedback } from '../../hooks/useDeviceController'
+import { DeviceStatusBar } from './DeviceStatusBar'
+import { DeviceIdlePanel } from './DeviceIdlePanel'
+import type { ActionFeedback, ActiveProfile, ConnectionState } from '../../hooks/useDeviceController'
 
 type DeviceScreenProps = {
   layout: DeviceLayout | null
-  connected: boolean
+  connection: ConnectionState
+  activeProfile?: ActiveProfile
   feedback?: ActionFeedback | null
   pendingWidget?: { namespace: string } | null
   onAction: (action: ActionPayload) => void
@@ -39,27 +42,10 @@ function SkeletonCard({ columns }: { columns: number }) {
   )
 }
 
-function NexusLogo() {
-  return (
-    <svg
-      width="72"
-      height="72"
-      viewBox={NEXUS_LOGO_VIEWBOX}
-      fill="currentColor"
-      role="img"
-      aria-label="Nexus"
-      focusable="false"
-      style={{ display: 'block', color: 'var(--text-primary)', flexShrink: 0 }}
-    >
-      {NEXUS_LOGO_RIBBONS.map((path, index) => <path key={index} d={path} />)}
-      <rect {...NEXUS_LOGO_CORE} />
-    </svg>
-  )
-}
-
 export function DeviceScreen({
   layout,
-  connected,
+  connection,
+  activeProfile,
   feedback,
   pendingWidget,
   onAction,
@@ -97,10 +83,6 @@ export function DeviceScreen({
   const isEmpty = !layout || layout.widgets.length === 0
   const showEmptyState = isEmpty && !exiting && !pendingWidget
 
-  // Acento com transparência derivado do token — o tema do perfil ativo (que
-  // sobrescreve --accent) passa a valer também no empty state, sem cor fixa.
-  const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${pct}%, transparent)`
-
   return (
     // theme: overrides de CSS vars do perfil ativo aplicados ao root — cascateiam para
     // todos os widgets NATIVOS via var(). (Widgets HTML em iframe recebem por injeção própria.)
@@ -113,86 +95,7 @@ export function DeviceScreen({
           e NUNCA rola; p-2.5/gap-2.5 = PADDING/GAP 10px da geometria canônica */}
       <div className="flex-1 overflow-hidden p-2.5" style={{ minHeight: 0 }}>
         {showEmptyState ? (
-          <div className="flex items-center justify-center h-full text-center">
-            <div className="flex flex-col items-center gap-5">
-              <NexusLogo />
-              <div className="flex flex-col items-center gap-1.5">
-                <p
-                  className="text-[10px] font-medium tracking-wider uppercase"
-                  style={{
-                    color: 'var(--text-secondary)',
-                    fontFamily: 'var(--font-mono)',
-                    letterSpacing: '0.14em',
-                  }}
-                >
-                  Nenhum widget ativo
-                </p>
-                <p
-                  className="text-[12px]"
-                  style={{
-                    color: 'var(--text-secondary)',
-                    fontFamily: 'var(--font-sans)',
-                  }}
-                >
-                  Use o chat para adicionar widgets
-                </p>
-                <button
-                  onClick={() => window.open('http://localhost:5174/', 'nexus-desktop')}
-                  style={{
-                    marginTop: 12,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    fontFamily: 'var(--font-sans)',
-                    fontSize: 13,
-                    fontWeight: 500,
-                    color: 'var(--text-primary)',
-                    background: `linear-gradient(135deg, ${accentMix(12)} 0%, ${accentMix(4)} 100%)`,
-                    border: `1px solid ${accentMix(15)}`,
-                    borderRadius: 12,
-                    padding: '12px 28px',
-                    cursor: 'pointer',
-                    letterSpacing: '0.02em',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
-                    boxShadow: `0 0 20px ${accentMix(6)}, inset 0 1px 0 rgba(255,255,255,0.04)`,
-                    transition: 'all 200ms ease',
-                    position: 'relative',
-                    overflow: 'hidden',
-                  }}
-                  onMouseEnter={e => {
-                    e.currentTarget.style.background = `linear-gradient(135deg, ${accentMix(20)} 0%, ${accentMix(8)} 100%)`
-                    e.currentTarget.style.borderColor = accentMix(30)
-                    e.currentTarget.style.boxShadow = `0 0 30px ${accentMix(12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-                    e.currentTarget.style.transform = 'translateY(-1px)'
-                  }}
-                  onMouseLeave={e => {
-                    e.currentTarget.style.background = `linear-gradient(135deg, ${accentMix(12)} 0%, ${accentMix(4)} 100%)`
-                    e.currentTarget.style.borderColor = accentMix(15)
-                    e.currentTarget.style.boxShadow = `0 0 20px ${accentMix(6)}, inset 0 1px 0 rgba(255,255,255,0.04)`
-                    e.currentTarget.style.transform = 'translateY(0)'
-                  }}
-                  onMouseDown={e => {
-                    e.currentTarget.style.transform = 'translateY(1px) scale(0.98)'
-                    e.currentTarget.style.boxShadow = `0 0 10px ${accentMix(4)}, inset 0 2px 4px rgba(0,0,0,0.3)`
-                  }}
-                  onMouseUp={e => {
-                    e.currentTarget.style.transform = 'translateY(-1px)'
-                    e.currentTarget.style.boxShadow = `0 0 30px ${accentMix(12)}, inset 0 1px 0 rgba(255,255,255,0.06)`
-                  }}
-                >
-                  {/* External link icon */}
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                    <polyline points="15 3 21 3 21 9" />
-                    <line x1="10" y1="14" x2="21" y2="3" />
-                  </svg>
-                  Abrir Desktop
-                </button>
-              </div>
-            </div>
-          </div>
+          <DeviceIdlePanel connection={connection} />
         ) : isEmpty && exiting ? (
           // "Limpar tudo": widgets antigos saindo em stagger antes do empty state
           <div
@@ -290,54 +193,14 @@ export function DeviceScreen({
         </div>
       )}
 
-      {/* Status bar */}
-      <div
-        className="flex items-center justify-between px-4 shrink-0"
-        style={{
-          height: GRID_GEOMETRY.STATUS_BAR_HEIGHT,
-          borderTop: '1px solid rgba(255,255,255,0.05)',
-          background: 'rgba(17,17,19,0.8)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-        }}
-      >
-        <div className="flex items-center gap-2">
-          {/* Connection dot stays steady; color alone conveys the connection state. */}
-          <span
-            style={{
-              display: 'inline-block',
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: connected ? 'var(--success)' : 'var(--text-disabled)',
-              flexShrink: 0,
-            }}
-          />
-          <span
-            className="text-[10px] font-medium"
-            style={{
-              color: 'var(--text-secondary)',
-              fontFamily: 'var(--font-mono)',
-              letterSpacing: '0.06em',
-            }}
-          >
-            {connected ? 'Nexus Core' : 'Offline'}
-          </span>
-        </div>
-
-        {layout && (
-          <span
-            className="text-[10px]"
-            style={{
-              color: 'var(--text-secondary)',
-              fontFamily: 'var(--font-mono)',
-              letterSpacing: '0.04em',
-            }}
-          >
-            {layout.widgets.length}w · {columns}×{rows}
-          </span>
-        )}
-      </div>
+      {/* Régua de telemetria: conexão · perfil · layout · relógio */}
+      <DeviceStatusBar
+        connection={connection}
+        profile={activeProfile}
+        widgetCount={layout?.widgets.length ?? 0}
+        columns={columns}
+        rows={rows}
+      />
     </div>
   )
 }
