@@ -487,6 +487,61 @@
   overflow: auto;
 }
 
+/* "Abrir no celular" — QR do device ancorado na toolbar do workspace */
+.device-qr {
+  position: relative;
+  display: inline-flex;
+}
+
+.device-qr__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: min(330px, 84vw);
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--nexus-radius-panel, 12px);
+  background: var(--studio-surface);
+  box-shadow: var(--studio-shadow);
+  animation: studio-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.device-qr__code {
+  flex: 0 0 auto;
+  padding: 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  line-height: 0;
+}
+
+.device-qr__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.device-qr__info strong {
+  color: var(--studio-text);
+  font: 650 calc(13px * var(--ui-scale, 1)) var(--studio-display);
+}
+
+.device-qr__info span {
+  color: var(--studio-muted);
+  font-size: calc(11px * var(--ui-scale, 1));
+  line-height: 1.4;
+}
+
+.device-qr__info code {
+  color: var(--studio-action-text);
+  font: 500 calc(10.5px * var(--ui-scale, 1)) var(--studio-mono);
+  word-break: break-all;
+}
+
 .device-workspace__device-frame {
   box-sizing: border-box;
   width: min(100%, 800px);

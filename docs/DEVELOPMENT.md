@@ -306,6 +306,7 @@ NEXUS_ALLOWED_ORIGINS
 VITE_BACKEND_URL
 VITE_NEXUS_TOKEN
 VITE_DESKTOP_URL
+VITE_DEVICE_URL
 NEXUS_HTML_MODEL
 ```
 
@@ -314,6 +315,14 @@ Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIE
 Para executar o frontend em uma máquina e backend em outra, configure `VITE_BACKEND_URL` e inclua a origem correta no CORS do backend.
 
 `VITE_DESKTOP_URL` é opcional e só afeta o device: quando definida, o painel de espera (tela sem widgets) mostra um QR apontando para essa URL. Sem a variável, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e a URL deve usar o IP da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
+
+#### Rodar o device no celular
+
+O desktop tem um botão **"Abrir no celular"** (estúdio → aba Layout) com um QR que abre a tela do device no celular:
+
+- `VITE_DEVICE_URL` (desktop, opcional) define a URL do device usada no QR. Sem ela, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
+- O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
+- Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
 
 ---
 

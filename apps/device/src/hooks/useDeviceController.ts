@@ -11,8 +11,8 @@ import {
   htmlWidgetStatesEqual,
   mergePendingHtmlWidgetStates,
 } from '../utils/htmlWidgetState'
+import { BACKEND_URL } from '../utils/backendUrl'
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
 
