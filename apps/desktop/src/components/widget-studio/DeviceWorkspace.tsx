@@ -158,7 +158,7 @@ export function DeviceWorkspace({
           {workspaceMessage}
         </span>
       </div>
-      <section className="device-workspace__stage" aria-label="Layout atual do device">
+      <section className="device-workspace__stage" id="studio-device-stage" aria-label="Layout atual do device">
         <div className="device-workspace__device-frame">
           <PositionRuler
             columns={columns}
