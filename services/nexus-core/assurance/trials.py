@@ -18,7 +18,7 @@ class TrialAbort(Exception):
         super().__init__(code)
         self.outcome = outcome
         self.code = code
-        self.rejection_codes = sorted({item.code for item in issues})[:32]
+        self.rejection_codes = sorted({getattr(item, "code", item) for item in issues})[:32]
 
 
 class TrialRecorder:

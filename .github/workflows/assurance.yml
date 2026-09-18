@@ -56,6 +56,7 @@ jobs:
           tests/test_package_runtime.py
           tests/test_assurance.py
           tests/test_assurance_trials.py
+          tests/test_install_stage_drift.py
           tests/test_package_artifacts.py
           tests/test_package_repository.py
           tests/test_package_gate.py
