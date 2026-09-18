@@ -51,50 +51,14 @@ Cada operador roda **uma vez por condição** com o mesmo `pair_id`. O cru fica 
    B1 chega à suíte e falha. Comportamento previsto pelo pré-registro.
 4. **`invalid-handling-omitted`**: B1 **deixou passar** (`suite_passed`) e B2 fechou — sinal
    consistente com H1 (B2 pega defeito canônico que B1 não pega). Não é taxa causal.
-5. **`rate-limit-factor-ten`**: **ambas passaram** — investigado na seção abaixo:
-   é **inobservabilidade** do operador na emulação atual, não equivalência B1=B2.
+5. **`rate-limit-factor-ten`**: **ambas passaram** — *false accept compartilhado*. Investigar
+   se é lacuna do cenário/oráculo de rate limit antes de qualquer leitura causal.
 6. **Fase de install funcionando**: `operation-renamed` e `binding-stage-swap` rejeitam no
    install (B1) / fail-closed (B2), sem manifesto fabricado e com códigos preservados.
 
-## Investigação: `rate-limit-factor-ten` é inobservável (mesma data)
-
-**Causa raiz.** O baseline humano lê o sensor **a cada ciclo** e só atua se a leitura
-passar. Os limites do broker derivam de `sampling.min_interval_ms` = **2000 ms** (leitura)
-e `actuation.min_interval_ms` = **1000 ms** (atuação). Como o limite de leitura é **maior**
-que o de atuação, o segundo ciclo é barrado na leitura **antes** de a atuação importar — e o
-operador só mexe na atuação (1000 → 100). O `cycle_interval_ms` do cenário é 0 por padrão,
-o que só reforça o efeito.
-
-**Evidência.** Com `cycle_interval_ms = 500` (experimento temporário, revertido), baseline e
-drift produzem **evidência idêntica** no `rate-limit-v1`:
-
-```text
-baseline  : passed | rate-limit-exceeded | req 1 | dht 1 | led [true,false] | [allowed, allowed, rate-limit-exceeded]
-drift x10 : passed | rate-limit-exceeded | req 1 | dht 1 | led [true,false] | [allowed, allowed, rate-limit-exceeded]
-```
-
-Nenhum espaçamento discrimina: abaixo de 2000 ms a leitura é negada (domina); a partir de
-2000 ms a atuação do baseline (1000 ms) já é permitida. O teste-guarda
-`tests/test_rate_limit_observability.py` fixa esse comportamento e falha se a
-observabilidade mudar.
-
-**Conclusão para a análise.** A célula **não** deve ser lida como "B1 = B2 neste operador".
-Ela é **não observável** com o pacote humano e os limites atuais.
-
-**Opções de emenda (pré-holdout, exigem decisão de escopo):**
-1. registrar o operador como **não observável na emulação** e excluí-lo das afirmações
-   causais (mantendo-o no relatório como limitação);
-2. emendar o **pacote/cenário** para que uma atuação ocorra sem nova leitura (ex.: pacote
-   que atue a partir de leitura fresca em cache), tornando a atuação o gargalo;
-3. emendar os **limites** para que a atuação seja o gargalo (ex.: leitura ≤ cadência de
-   atuação) — muda o baseline e exige reavaliação dos demais operadores.
-
-Recomendação: **opção 1** agora (honesta e barata); 2/3 só com emenda registrada e nova
-rodada completa da matriz.
-
 ## Próximos passos
 
-- Decidir a emenda para `rate-limit-factor-ten` (recomendação: registrar como não observável).
+- Investigar o falso aceite de `rate-limit-factor-ten` (cenário/oráculo), antes do piloto.
 - Piloto físico no Pi quando houver DHT22/LED (runbook `thermal-guardian-pi-runbook.md`).
 - Só então: fixar thresholds/repetições por emenda e abrir o holdout com artefatos congelados.
 - Reexecutar esta matriz após qualquer mudança de código (o `pair_id`/`code_ref` permitem auditoria).
