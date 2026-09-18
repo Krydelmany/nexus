@@ -363,6 +363,22 @@ na revisão inicial; a verificação de implementação usa o pin Pydantic 2.12.
 Essas observações orientam depuração e são dados de desenvolvimento, não holdout.
 Os cenários da suíte pública já inspecionada não podem depois ser chamados de inéditos.
 
+### 2026-09-18 — observabilidade do drift de atuação na emulação
+
+Motivo: a matriz de desenvolvimento completa (baseline + 9 operadores × B1/B2, fakes,
+10 pares) mostrou `rate-limit-factor-ten@1` passando nas duas condições. A causa é
+estrutural, não um falso aceite: o baseline humano lê o sensor a cada ciclo e o limite de
+leitura do broker (`sampling.min_interval_ms` = 2000 ms) excede o intervalo de atuação
+(`actuation.min_interval_ms` = 1000 ms); o ciclo seguinte é barrado na leitura antes de a
+atuação importar, e espaçar ciclos não discrimina (verificado com `cycle_interval_ms = 500`).
+
+Decisão: registrar como **limitação de observabilidade** e não usar essa célula em
+afirmações causais B1×B2; o operador permanece no relatório como limitação. Nenhum cenário,
+política ou rejeição foi alterado para forçar sinal. O teste
+`tests/test_rate_limit_observability.py` fixa o comportamento e falha se a observabilidade
+mudar. Observado em `a6a6a7f`; evidência em `matrix-development-2026-09-18.md`. Não altera
+hipóteses, métrica ou critérios de exclusão.
+
 Preservar quatro explicações distintas por operador/caso: rejeição de contrato antes
 da suíte; drift entre etapas; erro propagado pelo spec canônico; contenção pelo schema
 ou enforcement comum às condições. Não remover uma defesa comum para criar vantagem
