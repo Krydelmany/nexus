@@ -258,11 +258,47 @@ Notas: NaN/infinito são barrados no schema do host (`allow_inf_nan=False`) ante
 do range check; a rajada usa `min_actuation_interval_ms = 1000 ms`. Os 10 casos
 passaram no hardware (2026-09-18).
 
-### 8.4 Ainda pendente para §6
+### 8.4 Matriz de falhas de pacote/assurance (bancada)
 
-- DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir §8.2–§8.3
-  com o sensor do estudo.
+Script: `services/nexus-core/scripts/run_thermal_guardian_package_faults.py`
+(DHT fake injetado; LED físico pré-aceso e observado). Cada caso exige o código
+de falha, `safe_state=confirmed` e LED final apagado.
+
+| Caso | Código do host | Quarentena | LED final |
+|---|---|---|---|
+| Plugin trava (timeout de bancada 1,5 s) | `package-timeout` | não | off |
+| Plugin crash (exceção no ciclo) | `package-runtime-error` | não | off |
+| Pacote alterado após o grant | `package-integrity-mismatch` | sim | off |
+| Fonte fora da política AST (`import os`) | `package-source-rejected` | sim | off |
+| Ciclo seguinte com grant em quarentena | `package-quarantined` | sim | off |
+
+Nota: com o grant em quarentena o runner **nem inicia o subprocesso** — o safe
+state é aplicado direto (`package_runtime/runner.py`). Os 5 casos passaram no
+hardware (2026-09-18).
+
+### 8.5 Benchmark fake × hardware (bancada)
+
+Script: `services/nexus-core/scripts/benchmark_physical_adapters.py` (defaults;
+limiar de bancada 20 °C para exercitar a atuação em ambiente frio; DHT11 como
+stand-in). Pi 4, Python 3.13.5:
+
+| Medida | p50 (ms) | p95 (ms) |
+|---|---|---|
+| adapter fake `sensor:dht22.read` | 0,003 | 0,003 |
+| adapter fake `actuator:led.set` | 0,002 | 0,003 |
+| adapter físico `sensor:dht22.read` (DHT11) | 76,8 | 1253,9 |
+| adapter físico `actuator:led.set` (GPIO) | 0,43 | 0,50 |
+| broker físico `sensor:dht22.read` | 78,9 | 2431,2 |
+| broker físico `actuator:led.set` | 1,79 | 2,59 |
+
+Notas: a leitura do DHT11 é bimodal — quando a primeira tentativa falha, o retry
+interno de 1,1 s domina o p95 (4 falhas em 18 tentativas, 0 rejeições no broker);
+o `led.set` físico paga ~0,4 ms de GPIO + hop de thread sobre o fake
+(~0,002 ms). Números de bancada (DHT11); não substituem o DHT22 do estudo.
+
+### 8.6 Ainda pendente para §6
+
+- DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir
+  §8.2–§8.5 com o sensor do estudo.
 - Observação independente do LED com artefato (foto/vídeo) para
   `led_physically_observed`.
-- Cenários §5 dependentes de subprocesso/assurance (plugin travado, pacote
-  alterado após o manifesto) e comparação fake × hardware (§5.5).
