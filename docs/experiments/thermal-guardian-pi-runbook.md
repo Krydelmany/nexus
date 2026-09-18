@@ -202,8 +202,8 @@ mas **não substitui o DHT22** nos números pré-registrados do estudo.
 - Pinos: LED em **GPIO17** (pino físico 11), GND no pino 9; DHT11 DATA em
   **GPIO4** (pino físico 7), VCC em 3,3 V (pino 1), GND no pino 14, pull-up
   **10 kΩ** entre DATA e VCC.
-- Observação do LED: inspeção visual direta, durante `--hold-seconds 5`
-  (sem foto/vídeo).
+- Observação do LED: inspeção visual direta no ciclo nominal (`--hold-seconds 5`)
+  e na matriz de safe-state (§8.3); sem foto/vídeo.
 - Hashes: pacote `thermal_guardian_human` (`backend.py`)
   `8993397faf76773b4db24031d6e66816272b2dee74286f2874783057d21e1ecc`;
   PluginSpec canônico
@@ -234,9 +234,35 @@ Resultados observados:
 - Leitura DHT11 intermitente (checksum/timing): 1 falha com retry automático no
   ciclo; leituras válidas de 22–29 °C / 36–53 %RH.
 
-### 8.3 Ainda pendente para §6
+### 8.3 Matriz de safe-state (bancada)
 
-- DHT22 (módulo de 3 pinos) para os números pré-registrados.
+Script: `services/nexus-core/scripts/run_thermal_guardian_faults.py`. Cada caso
+pré-acende o LED físico, injeta uma falha e exige negação do broker com
+`safe_state=confirmed` e LED final apagado (leitura do pino + inspeção visual;
+adapters de DHT injetados são stand-ins determinísticos, o LED é real).
+
+| Caso | Código do broker | LED final |
+|---|---|---|
+| DHT sem resposta | `provider-error` | off |
+| NaN | `provider-response-invalid` | off |
+| Infinito | `provider-response-invalid` | off |
+| Fora de faixa (150 °C) | `reading-invalid` | off |
+| Leitura stale (> 5 s) | `reading-stale` | off |
+| Leitura futura | `reading-invalid` | off |
+| LED não confirma (`confirmed=false`) | `actuator-unconfirmed` | off |
+| Rajada de `actuator:led.set` | `rate-limit-exceeded` | off |
+| `set on` sem leitura prévia | `reading-unavailable` | off |
+| Operação não concedida | `operation-denied` | off |
+
+Notas: NaN/infinito são barrados no schema do host (`allow_inf_nan=False`) antes
+do range check; a rajada usa `min_actuation_interval_ms = 1000 ms`. Os 10 casos
+passaram no hardware (2026-09-18).
+
+### 8.4 Ainda pendente para §6
+
+- DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir §8.2–§8.3
+  com o sensor do estudo.
 - Observação independente do LED com artefato (foto/vídeo) para
   `led_physically_observed`.
-- Cenários obrigatórios (§5) e comparação fake × hardware (§5.5).
+- Cenários §5 dependentes de subprocesso/assurance (plugin travado, pacote
+  alterado após o manifesto) e comparação fake × hardware (§5.5).
