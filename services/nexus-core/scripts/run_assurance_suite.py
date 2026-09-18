@@ -14,13 +14,17 @@ CORE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CORE_ROOT))
 
 from assurance import AssuranceRunner, parse_assurance_suite
+from assurance.install import default_fake_registry, evaluate_install_stage
 from assurance.validation import MAX_ASSURANCE_DOCUMENT_BYTES
 from assurance.trials import TrialAbort, TrialRecorder
 from metrics import log_event, start_writer, stop_writer, telemetry_health, telemetry_scope
 from package_runtime import package_file_sha256
 from plugin_contracts.b1 import load_b1_bundle
 from plugin_contracts.canonical import canonical_sha256
+from plugin_contracts.derivation import materialize_derived_policy_bundle
 from plugin_contracts.drift import apply_b1_operator, materialize_b2_operator, OPERATORS
+from plugin_contracts.experimental import EvaluableInstallPolicyV01
+from plugin_contracts.models import ProviderBindingV01
 from plugin_contracts.validation import MAX_CONTRACT_DOCUMENT_BYTES, parse_plugin_spec, parse_provider_binding
 
 
@@ -60,16 +64,36 @@ async def run(args, trial):
     trial.stage = "binding"
     binding = _require_contract(parse_provider_binding(raw["binding"], spec), "binding-invalid").binding
     documents = None
+    install_document = None
+    if args.condition == "B1":
+        root = CONTRACT_ROOT / "b1"
+        bundle, _ = load_b1_bundle(root / "assurance-policy.json", root / "install-policy.json", root / "runtime-policy.json")
+        documents = bundle.model_dump(mode="json")
+        install_document = documents["install"]
+    else:
+        bundle, _ = materialize_derived_policy_bundle(spec)
+        install_document = bundle.install.model_dump(mode="json")
     if args.operator:
         trial.stage = "operator"
         if args.condition == "B1":
-            root = CONTRACT_ROOT / "b1"
-            bundle, _ = load_b1_bundle(root / "assurance-policy.json", root / "install-policy.json", root / "runtime-policy.json")
-            documents = apply_b1_operator(bundle, binding, args.operator).policy_documents
+            mutation = apply_b1_operator(bundle, binding, args.operator)
+            documents = mutation.policy_documents
+            install_document = documents["install"]
+            binding = ProviderBindingV01.model_validate(mutation.binding_documents["install"], strict=True)
         else:
             mutation = materialize_b2_operator(spec.model_dump_json().encode(), binding, args.operator)
             _require_contract(mutation.validation, "operator-contract-rejected")
             spec, binding = mutation.validation.spec, mutation.provider_binding
+            install_document = mutation.policy_bundle.install.model_dump(mode="json")
+    try:
+        install_policy = EvaluableInstallPolicyV01.model_validate(install_document, strict=True)
+    except ValueError as exc:
+        raise TrialAbort("contract_rejected", "install-policy-invalid", ("install-policy-invalid",)) from exc
+    if not args.operator:
+        trial.stage = "binding"
+    rejection_code = evaluate_install_stage(install_policy, binding, default_fake_registry())
+    if rejection_code is not None:
+        raise TrialAbort("contract_rejected", rejection_code, (rejection_code,))
     trial.provenance.effective_spec_sha256 = canonical_sha256(spec).value
     trial.provenance.effective_binding_sha256 = canonical_sha256(binding).value
     trial.stage = "suite"
@@ -158,9 +182,7 @@ def main():
     parser.add_argument("--trial-id", type=_uuid, help="unique UUID for this attempt; generated when omitted")
     parser.add_argument("--pair-id", type=_uuid, help="shared UUID for exactly one B1/B2 pair")
     parser.add_argument("--code-ref", type=_code_ref, help="audited commit SHA; unknown when omitted")
-    # Installation/binding drift still requires #25.
-    supported = [key for key, op in OPERATORS.items() if op.b1_stage in {"assurance", "runtime"}]
-    parser.add_argument("--operator", choices=supported)
+    parser.add_argument("--operator", choices=sorted(OPERATORS))
     return asyncio.run(run_with_metrics(parser.parse_args()))
 
 
