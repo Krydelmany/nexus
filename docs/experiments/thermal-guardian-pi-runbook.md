@@ -56,6 +56,34 @@ O `ProviderRegistry` é resolvido pelo host. O plugin continua chamando
 `capability_client.call("sensor:dht22", "read", {})` e
 `capability_client.call("actuator:led", "set", {"on": ...})`.
 
+### Smoke de GPIO (LED + PIR) sem o sensor térmico
+
+Quando o DHT22/DHT11 ainda não estiver disponível, use o script standalone
+`services/nexus-core/scripts/pi_gpio_smoke.py` para validar **só o caminho físico**
+(fiação, permissões, lógica 3,3 V e "LED desligado" como estado seguro). Ele **não** é o
+estudo pré-registrado: um PIR reporta movimento (0/1), não temperatura, então esta é uma
+validação de engenharia, não uma célula de H1–H3.
+
+Fiação default (ajustável por flags):
+
+- LED: `GPIO17` → resistor 220–330 Ω → LED → GND
+- PIR: `VCC` 5 V (HC-SR501) ou 3,3 V (AM312), `GND` comum, `OUT` → `GPIO27` (saída 3,3 V)
+
+```bash
+cd services/nexus-core
+python scripts/pi_gpio_smoke.py                    # pisca o LED e observa o PIR por 20 s
+python scripts/pi_gpio_smoke.py --skip-pir         # só LED
+python scripts/pi_gpio_smoke.py --skip-led --watch-seconds 30
+```
+
+Saída esperada: `[led] ... estado final = OFF (safe state)` e transições de movimento do
+PIR ao aproximar a mão. O LED é sempre deixado apagado, mesmo em interrupção. Sem
+`gpiozero`, o script explica como instalar (`python3-gpiozero`/`pip install gpiozero`).
+
+Registrar no ensaio: modelo do PIR, pinos usados, resultado (transições observadas) e se o
+LED apagou. Isso destrava a fiação; a validação **térmica** continua exigindo DHT22
+(ou DHT11 com a emenda de acurácia).
+
 ## 4. Três fatos separados (não confundir)
 
 | Fato | Origem | Como registrar |
