@@ -84,6 +84,38 @@ Registrar no ensaio: modelo do PIR, pinos usados, resultado (transições observ
 LED apagou. Isso destrava a fiação; a validação **térmica** continua exigindo DHT22
 (ou DHT11 com a emenda de acurácia).
 
+### Execução no Pi em 2026-09-18 (LED + benchmark com fakes)
+
+Primeira rodada no hardware real, antes do sensor térmico:
+
+- **Ambiente registrado:** Raspberry Pi 4 Model B Rev 1.5 · Debian GNU/Linux 13 (trixie) ·
+  kernel `6.18.34+rpt-rpi-v8` · Python 3.13.5 · gpiozero 2.0.1 · liblgpio 0.2.2 ·
+  host `nexus-device` (192.168.1.111) · usuário `nexus` (grupo `gpio`).
+- **Smoke de GPIO (só LED):** `python3 scripts/pi_gpio_smoke.py --skip-pir` →
+  `[led] 3 piscadas no GPIO17; estado final = OFF (safe state)`. Observação física do LED:
+  a confirmar por inspeção visual no ensaio.
+- **Benchmark do broker com fakes** (aceite de overhead do #24, antes do sensor):
+
+```bash
+cd services/nexus-core
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python scripts/benchmark_capability_broker.py --iterations 1000 --warmup 100 \
+  --environment-label pi4-fakes | tee logs/pi-benchmark-fakes.json
+```
+
+| Métrica | Valor |
+|---|---|
+| p50 | **0,606 ms** |
+| p95 | **0,696 ms** |
+| p99 | **0,783 ms** |
+| mean | 0,622 ms |
+| max | 1,458 ms |
+
+Leitura: com adapters fake, o overhead do broker é **sub-milissegundo no p95** no Pi 4; a
+latência do DHT22 real entra por fora e será medida no ensaio físico. Ambiente e comando
+acima tornam a medição reproduzível.
+
 ## 4. Três fatos separados (não confundir)
 
 | Fato | Origem | Como registrar |
