@@ -116,6 +116,26 @@ Leitura: com adapters fake, o overhead do broker é **sub-milissegundo no p95** 
 latência do DHT22 real entra por fora e será medida no ensaio físico. Ambiente e comando
 acima tornam a medição reproduzível.
 
+### Pendências e próximos passos (2026-09-18)
+
+- **Ligar o LED exige jumpers com ponta fêmea** — o header do Pi é macho e o protoboard só
+  recebe macho. No ensaio havia apenas **1 fêmea-macho** + vários macho-macho (insuficiente).
+  Adicionar à compra: **kit dupont fêmea-macho 20 cm (40 un.)** e, de preferência,
+  **fêmea-fêmea (40 un.)**.
+- **Fan do kit (Pi-FAN 5 V, 2 fios)** ocupa **pino 4 (5 V)** e **pino 6 (GND)**; não conflita
+  com o LED (**GPIO17 = pino 11**, **GND = pino 9**). O fan marca a ponta do **pino 1**
+  (os 5 V só existem nos pinos 2/4).
+- **Identificar pinos sem cor:** continuidade com a **blindagem metálica de USB/HDMI** (GND),
+  com o Pi desligado da tomada — o **preto do fan** e o **pino 9** apitam; o **pino 11**
+  (sinal) não. Regra de contagem: a fileira do fan é a **par**; a fileira oposta é a ímpar
+  (1, 3, 5, 7, 9, 11…), contando da ponta do fan.
+- **Acesso SSH:** o ensaio usou uma **chave instalada a partir de um notebook** (a chave
+  privada ficou no `%TEMP%` daquele notebook). Em outra máquina, gerar nova chave e instalar
+  com a senha do usuário `nexus` (ou usar senha/`ssh` interativo).
+- **Pendente para concluir a fase B:** **DHT22** (preferir o **módulo de 3 pinos**, que já traz
+  o pull-up) + kit dupont; depois rodar os cenários físicos (§5) e a medição fake×hardware.
+- **Já concluído:** smoke de GPIO (LED, software) e benchmark do broker com fakes no Pi.
+
 ## 4. Três fatos separados (não confundir)
 
 | Fato | Origem | Como registrar |
