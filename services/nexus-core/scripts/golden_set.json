@@ -156,6 +156,51 @@
           "time": "15:00"
         }
       ]
+    },
+    "full4": {
+      "columns": 4,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "timer_full",
+          "type": "timer",
+          "label": "5 min",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "mode": "countdown",
+          "duration": 300,
+          "remaining": 300,
+          "running": false
+        },
+        {
+          "id": "sys_monitor",
+          "type": "system_monitor",
+          "label": "System Monitor",
+          "gridColumn": 2,
+          "gridRow": 0,
+          "size": "large",
+          "cpu_percent": 12.5,
+          "ram_used_mb": 8192,
+          "ram_total_mb": 16384
+        },
+        {
+          "id": "deck_media",
+          "type": "button_grid",
+          "label": "Controle de Mídia",
+          "gridColumn": 0,
+          "gridRow": 2,
+          "size": "large"
+        },
+        {
+          "id": "deck_atalhos",
+          "type": "button_grid",
+          "label": "Atalhos",
+          "gridColumn": 2,
+          "gridRow": 2,
+          "size": "large"
+        }
+      ]
     }
   },
   "cases": [
@@ -551,6 +596,31 @@
         "layout_reorder_widget"
       ],
       "forbidden_tools": ["ai_dynamic_html_create"]
+    },
+    {
+      "id": "no-space-replace-media-deck",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "muda o controle de midia para o widget de midia pronto"
+        }
+      ],
+      "layout": "full4",
+      "expected_tools": [],
+      "forbidden_tools": [
+        "media_create",
+        "controls_deck_create",
+        "ai_dynamic_html_create",
+        "layout_remove_widget"
+      ],
+      "expected_text_any_of": [
+        "posso",
+        "remover",
+        "trocar",
+        "substituir",
+        "confirma"
+      ]
     }
   ]
 }

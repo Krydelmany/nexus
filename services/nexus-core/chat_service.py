@@ -1379,6 +1379,7 @@ class _FunctionCallResult:
     plugin_namespaces: set[str] = field(default_factory=set)  # todos os plugins que efetivamente adicionaram widgets
     generation_models: set[str] = field(default_factory=set)  # modelos usados no estágio 2 HTML/skin
     telemetry_candidate_ids: list[str] = field(default_factory=list)
+    geometry_blocked: bool = False  # preflight de geometria rejeitou o lote (sem operações)
 
 
 def _risk_plugin_namespace(result: _FunctionCallResult) -> str | None:
@@ -1432,12 +1433,83 @@ async def _attach_pending_widget_decision(
     result_payload['proposal_id'] = proposal_id
 
 
+_GEOMETRY_REPAIR_INSTRUCTION = (
+    "A alteração pedida NÃO foi aplicada: {error} "
+    "Responda SOMENTE com texto, sem tools: explique em uma frase e proponha a menor "
+    "mudança concreta usando os labels do CURRENT LAYOUT — remover ou trocar um cartão "
+    "específico pelo widget ideal, ou usar um tamanho menor — e pergunte se pode aplicar. "
+    "Não repita a ferramenta que falhou."
+)
+
+
+async def _repair_geometry_failure(
+    *,
+    error: str,
+    ctx: NexusContext,
+    working_layout: dict,
+    user_profile: dict | None,
+    history: list | None,
+    orchestration_context: str,
+    action_data: dict | None,
+) -> str | None:
+    """Uma única tentativa de transformar a falha de geometria em explicação + proposta.
+
+    Nunca executa as tools devolvidas: a proposta exige confirmação do usuário. Serve a
+    qualquer conflito do tipo (sem espaço, substituição necessária, tipo inadequado).
+    """
+    if not history:
+        return None
+    log_event('chat_geometry_repair_started', error=error)
+    try:
+        repair_data = await get_action_from_history(
+            history,
+            current_layout=working_layout,
+            user_profile=user_profile,
+            orchestration_context=(
+                f"{orchestration_context} "
+                f"{_GEOMETRY_REPAIR_INSTRUCTION.format(error=error.strip().rstrip('.'))}"
+            ).strip(),
+        )
+    except Exception as exc:
+        log_event('chat_geometry_repair_failed', error=type(exc).__name__)
+        return None
+
+    if not repair_data or repair_data.get('status') != 'success':
+        log_event('chat_geometry_repair_failed', error='llm_status')
+        return None
+
+    if action_data is not None:
+        for key in ('t_llm_ms', 'tokens_in', 'tokens_out', 'retry_count'):
+            action_data[key] = int(action_data.get(key) or 0) + int(repair_data.get(key) or 0)
+        action_data['tools_sent'] = sorted(set(action_data.get('tools_sent') or []) | set(
+            repair_data.get('tools_sent') or []
+        ))
+        action_data['initial_model'] = (
+            action_data.get('initial_model')
+            or action_data.get('model')
+            or repair_data.get('initial_model')
+        )
+        action_data['model'] = repair_data.get('model') or action_data.get('model')
+        action_data['fallback_used'] = bool(
+            action_data.get('fallback_used') or repair_data.get('fallback_used')
+        )
+        action_data['geometry_repair_used'] = True
+
+    proposal = (repair_data.get('text_response') or '').strip()
+    log_event('chat_geometry_repair_completed', has_proposal=bool(proposal))
+    return proposal or None
+
+
 async def _execute_function_calls(
     fc_list: list[dict],
     ctx: NexusContext,
     working_layout: dict,
     user_profile_id: str | None = None,
     user_prompt: str | None = None,
+    *,
+    history: list | None = None,
+    orchestration_context: str = "",
+    action_data: dict | None = None,
 ) -> _FunctionCallResult:
     """
     Itera sobre todos os function calls retornados pelo LLM e executa cada um.
@@ -1520,12 +1592,24 @@ async def _execute_function_calls(
 
     preflight_error = _preflight_geometry(fc_list, ctx, result.working_layout)
     if preflight_error:
-        message = (
+        result.geometry_blocked = True
+        fallback = (
             'Não consegui adicionar ou redimensionar esse cartão porque ele não cabe '
             'no espaço livre do painel. Remova ou troque um cartão existente e peça '
             'novamente — posso ajudar a escolher a menor mudança necessária.'
         )
-        result.text_additions.append(message)
+        # Uma ida extra ao LLM transforma a falha em explicação + proposta concreta,
+        # pedindo confirmação. As tools devolvidas NÃO são executadas aqui.
+        proposal = await _repair_geometry_failure(
+            error=preflight_error,
+            ctx=ctx,
+            working_layout=result.working_layout,
+            user_profile=profile,
+            history=history,
+            orchestration_context=orchestration_context,
+            action_data=action_data,
+        )
+        result.text_additions.append(proposal or fallback)
         result.ops_log.append(_ops_log_entry(
             'geometry_preflight', {}, 'error', error=preflight_error,
         ))
@@ -1534,6 +1618,7 @@ async def _execute_function_calls(
             stage='geometry_preflight',
             error=preflight_error,
             tool_count=len(fc_list),
+            repair_proposed=bool(proposal),
         )
         return result
 
@@ -2250,6 +2335,9 @@ async def process_chat_request(
         working_layout,
         user_profile_id,
         user_prompt=latest_user_prompt,
+        history=history,
+        orchestration_context=orchestration_context,
+        action_data=action_data,
     )
 
     # 3. Voz do assistente e avisos de sistema seguem SEPARADOS: text_response é só
@@ -2671,6 +2759,9 @@ async def stream_chat_request(
         working_layout,
         user_profile_id,
         user_prompt=latest_user_prompt,
+        history=history,
+        orchestration_context=orchestration_context,
+        action_data=action_data,
     )
 
     # 4. Monta o payload final — voz do LLM e avisos de sistema em campos separados
