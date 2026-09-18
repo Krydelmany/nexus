@@ -62,7 +62,7 @@ from .core_rules import CORE_RULES
 # aplicadas antes da próxima criação, respeitando alvos adiados pelo usuário.
 # 3.14.0 = controles de mídia usam o player nativo; conflitos de espaço/tipo exigem
 # proposta concreta e confirmação antes de emitir tools que falhariam.
-PROMPT_VERSION = "3.14.0"
+PROMPT_VERSION = "3.15.0"
 
 
 # ---------------------------------------------------------------------------

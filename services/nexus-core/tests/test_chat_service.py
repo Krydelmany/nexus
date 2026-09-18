@@ -256,3 +256,84 @@ def test_geometry_only_classifier_is_conservative():
     assert _is_geometry_only_request(
         'crie uma versão maior que ocupe toda a tela e me dê exemplos, tudo'
     ) is False
+
+
+def _full_two_column_layout():
+    return {
+        'columns': 2,
+        'widgets': [
+            {'id': 'timer_1', 'type': 'timer', 'label': '5 min', 'size': 'large',
+             'gridColumn': 0, 'gridRow': 0},
+            {'id': 'sys_1', 'type': 'system_monitor', 'label': 'System Monitor',
+             'size': 'large', 'gridColumn': 0, 'gridRow': 2},
+        ],
+    }
+
+
+def _full_grid_ctx():
+    plugins = {
+        'media': _FakeCreatePlugin('media', 'media_player', 'Media Player'),
+        'system_stats': _FakeCreatePlugin('system_stats', 'system_monitor', 'System Monitor'),
+    }
+    return NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+
+
+def test_geometry_failure_turns_into_a_proposal_and_never_executes_tools(monkeypatch):
+    import chat_service
+
+    calls = {'n': 0}
+
+    async def fake_action(history, **kwargs):
+        calls['n'] += 1
+        return {
+            'status': 'success',
+            'text_response': (
+                'A grade está cheia; posso remover o deck "Controle de Mídia" e colocar o '
+                'Mídia no lugar? Confirma?'
+            ),
+            # Mesmo devolvendo uma tool, o reparo NÃO pode executá-la sem confirmação.
+            'function_calls': [{'plugin': 'media', 'action': 'create', 'args': {}}],
+            't_llm_ms': 40, 'tokens_in': 11, 'tokens_out': 7, 'model': 'fake-model',
+        }
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', fake_action)
+    ctx = _full_grid_ctx()
+    action_data: dict = {}
+    result = asyncio.run(_execute_function_calls(
+        [{'plugin': 'media', 'action': 'create', 'args': {}}],
+        ctx,
+        _full_two_column_layout(),
+        history=[{'role': 'user', 'content': 'muda o controle de midia para o widget de midia pronto'}],
+        orchestration_context='ORQUESTRAÇÃO: foco em mídia.',
+        action_data=action_data,
+    ))
+
+    assert calls['n'] == 1
+    assert result.geometry_blocked is True
+    assert len(result.text_additions) == 1
+    assert 'posso remover' in result.text_additions[0]
+    assert 'não cabe' not in result.text_additions[0]
+    assert result.ops_performed == []
+    assert len(result.working_layout['widgets']) == 2  # nada foi criado
+    assert action_data['geometry_repair_used'] is True
+    assert action_data['t_llm_ms'] == 40
+    assert action_data['model'] == 'fake-model'
+    assert result.ops_log[-1]['action'] == 'geometry_preflight'
+
+
+def test_geometry_repair_failure_keeps_the_deterministic_fallback(monkeypatch):
+    import chat_service
+
+    async def boom(history, **kwargs):
+        raise RuntimeError('provider down')
+
+    monkeypatch.setattr(chat_service, 'get_action_from_history', boom)
+    result = asyncio.run(_execute_function_calls(
+        [{'plugin': 'media', 'action': 'create', 'args': {}}],
+        _full_grid_ctx(),
+        _full_two_column_layout(),
+        history=[{'role': 'user', 'content': 'muda o controle de midia'}],
+    ))
+
+    assert result.geometry_blocked is True
+    assert any('não cabe no espaço livre do painel' in text for text in result.text_additions)
