@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
 from tool_selection import select_tool_schemas
+from typesafe_router import judge_turn
 from telemetry_pricing import usage_from_metadata
 from llm_providers import LLMProvider, LLMResponse, ToolSpec, get_provider
 from llm_providers.config import normalize_provider_name
@@ -958,6 +959,7 @@ async def _run_action_attempt(
     required_tool_names: set[str] | None = None,
     forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
+    typesafe_signals=None,
 ) -> dict:
     """
     Um ciclo completo de orquestração contra UM provider (com retry e fallback de
@@ -973,7 +975,9 @@ async def _run_action_attempt(
         wanted = forced_tool_names & available_names
         selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
     else:
-        selected_schemas = select_tool_schemas(schemas, history, current_layout)
+        selected_schemas = select_tool_schemas(
+            schemas, history, current_layout, typesafe=typesafe_signals,
+        )
         required = (required_tool_names or set()) & available_names
         selected_names = {schema['name'] for schema in selected_schemas}
         if required - selected_names:
@@ -1210,10 +1214,15 @@ async def get_action_from_history(
     if _provider_missing_key():
         raise ValueError("Gemini API key is not configured.")
 
+    typesafe_signals = None
+    if forced_tool_names is None:
+        typesafe_signals = await judge_turn(history, current_layout)
+
     result = await _run_action_attempt(
         get_llm_provider(), _PROVIDER_NAME, _current_model,
         history, current_layout, user_profile,
         required_tool_names, forced_tool_names, orchestration_context,
+        typesafe_signals,
     )
     result.setdefault('provider', _PROVIDER_NAME)
     result['fallback_provider_used'] = False
@@ -1235,6 +1244,7 @@ async def get_action_from_history(
         fallback_provider, fb_name, fb_model,
         history, current_layout, user_profile,
         required_tool_names, forced_tool_names, orchestration_context,
+        typesafe_signals,
     )
     primary_ms = int(result.get('t_llm_ms') or 0)
     fb_result['t_llm_ms'] = primary_ms + int(fb_result.get('t_llm_ms') or 0)
@@ -1262,6 +1272,7 @@ async def _stream_with_provider(
     required_tool_names: set[str] | None = None,
     forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
+    typesafe_signals=None,
 ):
     """
     Streaming contra UM provider (com retry e fallback de modelo dentro dele).
@@ -1273,7 +1284,9 @@ async def _stream_with_provider(
         wanted = forced_tool_names & available_names
         selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
     else:
-        selected_schemas = select_tool_schemas(schemas, history, current_layout)
+        selected_schemas = select_tool_schemas(
+            schemas, history, current_layout, typesafe=typesafe_signals,
+        )
         required = (required_tool_names or set()) & available_names
         selected_names = {schema['name'] for schema in selected_schemas}
         if required - selected_names:
@@ -1544,12 +1557,17 @@ async def stream_llm_response(
         yield {"type": "error", "content": "Gemini API key não configurada."}
         return
 
+    typesafe_signals = None
+    if forced_tool_names is None:
+        typesafe_signals = await judge_turn(history, current_layout)
+
     emitted = False
     primary_error: dict | None = None
     async for event in _stream_with_provider(
         get_llm_provider(), _PROVIDER_NAME, _current_model,
         history, current_layout, user_profile,
         required_tool_names, forced_tool_names, orchestration_context,
+        typesafe_signals,
     ):
         if event['type'] == 'error':
             primary_error = event
@@ -1576,6 +1594,7 @@ async def stream_llm_response(
         fallback_provider, fb_name, fb_model,
         history, current_layout, user_profile,
         required_tool_names, forced_tool_names, orchestration_context,
+        typesafe_signals,
     ):
         if event['type'] == 'error':
             fb_error = event

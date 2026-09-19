@@ -13,6 +13,7 @@ from intent_signals import (
     normalize_text,
     text_tokens,
 )
+from typesafe_router import TurnSignals
 
 
 _LAYOUT_TOOLS = frozenset({
@@ -31,6 +32,25 @@ _SKIN_COMPATIBLE_CREATION_TOOLS = frozenset({
     'media_create',
     'system_stats_get',
 })
+
+_TYPESAFE_DOMAIN_TOOLS = {
+    'timer': 'timer_create',
+    'reminder': 'reminder_create',
+    'weather': 'weather_get',
+    'http_monitor': 'http_monitor_create',
+    'system_monitor': 'system_stats_get',
+    'media': 'media_create',
+    'shortcuts_deck': 'controls_deck_create',
+    'custom_html': 'ai_dynamic_html_create',
+    'custom_computation': 'ai_dynamic_create',
+}
+_TYPESAFE_ACTION_TOOLS = {
+    'remove': 'layout_remove_widget',
+    'move_or_resize': 'layout_reorder_widget',
+    'apply_skin': 'layout_apply_skin',
+    'change_columns': 'layout_change_columns',
+    'undo': 'layout_rollback',
+}
 
 _CONVERSATIONAL_PHRASES = (
     'oi',
@@ -513,12 +533,67 @@ def is_actionable_creation_request(text: str) -> bool:
     )
 
 
+def _typesafe_desired_tools(
+    typesafe: TurnSignals | None,
+    widgets: list[dict],
+) -> set[str]:
+    """Tools que o julgamento semântico apoia, sem filtrar disponibilidade.
+
+    Sinal aditivo: o chamador só acrescenta esses candidatos à seleção, nunca
+    remove tools que a regex já reconheceu.
+    """
+    if typesafe is None:
+        return set()
+
+    if typesafe.primary_action == 'create':
+        if not typesafe.creation_domain:
+            return set()
+        return {_TYPESAFE_DOMAIN_TOOLS[typesafe.creation_domain]}
+
+    if typesafe.primary_action == 'update':
+        has_html = any(
+            isinstance(widget, dict) and widget.get('type') == 'html'
+            for widget in widgets
+        )
+        has_native = any(
+            isinstance(widget, dict) and widget.get('type') != 'html'
+            for widget in widgets
+        )
+        desired: set[str] = set()
+        if has_native or not widgets:
+            desired.add('layout_update_widget')
+        if has_html:
+            desired.add('layout_update_html_widget')
+        return desired
+
+    tool_name = _TYPESAFE_ACTION_TOOLS.get(typesafe.primary_action or '')
+    return {tool_name} if tool_name else set()
+
+
+def _typesafe_conversational_only(typesafe: TurnSignals | None) -> bool:
+    """Turno de conversa sem nenhuma ação/domínio apoiado pelo julgamento."""
+    return bool(
+        typesafe is not None
+        and typesafe.conversational
+        and typesafe.primary_action is None
+        and typesafe.creation_domain is None
+    )
+
+
 def select_tool_schemas(
     schemas: list[dict],
     history: list[dict],
     current_layout: dict | None = None,
+    *,
+    typesafe: TurnSignals | None = None,
 ) -> list[dict]:
-    """Retorna schemas relevantes, preservando todos em intenções desconhecidas."""
+    """Retorna schemas relevantes, preservando todos em intenções desconhecidas.
+
+    ``typesafe`` (opcional) é o julgamento semântico do turno. Em intenções já
+    reconhecidas ele é aditivo (acrescenta candidatos, nunca remove); em turnos
+    não reconhecidos, força texto para conversa ou estreita o fallback global
+    para a família de tools correspondente.
+    """
     if not schemas:
         return []
     if requires_text_response(history):
@@ -555,7 +630,7 @@ def select_tool_schemas(
         selected.add('layout_rollback')
         recognized = True
 
-    if words & {'apaga', 'apague', 'exclui', 'excluir', 'remove', 'remova', 'remover', 'retira', 'retirar'}:
+    if words & {'apaga', 'apague', 'exclui', 'excluir', 'remove', 'remova', 'remover', 'retira', 'retirar', 'tira', 'tire', 'tirar'}:
         selected.add('layout_remove_widget')
         recognized = True
 
@@ -695,10 +770,21 @@ def select_tool_schemas(
         selected.add('layout_apply_skin')
         recognized = True
 
+    semantic_tools = _typesafe_desired_tools(typesafe, widgets)
+
     if not recognized:
         if any(phrase in text for phrase in _CONVERSATIONAL_PHRASES):
             return []
+        if _typesafe_conversational_only(typesafe):
+            return []
+        semantic_available = semantic_tools & available.keys()
+        if semantic_available:
+            return [schema for schema in schemas if schema.get('name') in semantic_available]
         return schemas
+
+    # Em intenção reconhecida o julgamento é aditivo: acrescenta candidatos que
+    # apoia, nunca remove os que a regex já selecionou.
+    selected |= semantic_tools
 
     # Se uma capacidade reconhecida não existe nesta plataforma (ex.: media no
     # Linux), não oferecemos uma tool diferente como substituto enganoso.
