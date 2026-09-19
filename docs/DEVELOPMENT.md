@@ -308,7 +308,19 @@ VITE_NEXUS_TOKEN
 VITE_DESKTOP_URL
 VITE_DEVICE_URL
 NEXUS_HTML_MODEL
+TYPESAFE_API_KEY
+NEXUS_TYPESAFE_ENABLED
+NEXUS_TYPESAFE_MODEL
+NEXUS_TYPESAFE_TIMEOUT
+NEXUS_TYPESAFE_CONVERSATIONAL_MIN
+NEXUS_TYPESAFE_CONFIDENCE_MIN
 ```
+
+`TYPESAFE_API_KEY` é opcional e habilita o roteamento semântico descrito em
+[`ARCHITECTURE.md`](ARCHITECTURE.md#seleção-de-tools-e-roteamento-semântico-opcional);
+sem ela o Nexus usa apenas o roteador de regex. Os parâmetros restantes de TypeSafe
+(`NEXUS_TYPESAFE_*`) ajustam modelo, timeout e pisos de confiança; os valores default
+estão em `typesafe_router.py` e em `.env.example`.
 
 Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
 

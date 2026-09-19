@@ -140,6 +140,12 @@ validação / sandbox / operação existente
 
 `NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
 
+### Seleção de tools e roteamento semântico opcional
+
+`tool_selection.select_tool_schemas()` é um roteador conservador de regex: ele não decide a ação, apenas remove schemas claramente irrelevantes e preserva todas as tools quando não reconhece a intenção.
+
+Quando `TYPESAFE_API_KEY` está configurada (e `NEXUS_TYPESAFE_ENABLED` não é `0`), `typesafe_router.judge_turn()` faz uma única chamada em lote ao System One/Jev perguntando se o turno é conversa e qual ação/domínio de criação foi pedido. O resultado é aditivo: em intenções que a regex reconheceu, acrescenta candidatos confiantes (nunca remove tools já selecionadas); em turnos não reconhecidos, força resposta em texto para conversa ou estreita o fallback global para a família de tools correspondente. Sem chave, com timeout ou em falha da API, o comportamento é exatamente o anterior — a orquestração nunca depende da TypeSafe para funcionar.
+
 ### Redimensionamento adaptativo de HTML
 
 Widgets HTML distinguem geometria de composição:
