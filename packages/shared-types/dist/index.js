@@ -1,4 +1,8 @@
 export { NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from './branding.js';
+// Título-sentinela do estado ocioso do media_player (espelha _IDLE_TITLE em
+// services/nexus-core/plugins/media_control/plugin.py). Sem faixa ativa não
+// existe capa: o layout pode guardar a última, e o card não deve exibi-la.
+export const MEDIA_IDLE_TITLE = 'Nenhuma mídia ativa';
 // ==========================================
 // 3. Layout Structure
 // ==========================================

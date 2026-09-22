@@ -64,6 +64,7 @@ export interface StatWidget extends BaseWidget {
     last_updated?: string | null;
     interval: number;
 }
+export declare const MEDIA_IDLE_TITLE = "Nenhuma m\u00EDdia ativa";
 export interface MediaPlayerWidget extends BaseWidget {
     type: 'media_player';
     title: string;

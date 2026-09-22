@@ -104,6 +104,11 @@ export interface StatWidget extends BaseWidget {
     interval: number
 }
 
+// Título-sentinela do estado ocioso do media_player (espelha _IDLE_TITLE em
+// services/nexus-core/plugins/media_control/plugin.py). Sem faixa ativa não
+// existe capa: o layout pode guardar a última, e o card não deve exibi-la.
+export const MEDIA_IDLE_TITLE = 'Nenhuma mídia ativa'
+
 export interface MediaPlayerWidget extends BaseWidget {
     type: 'media_player'
     title: string

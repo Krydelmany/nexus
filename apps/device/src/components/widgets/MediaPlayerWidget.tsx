@@ -3,7 +3,7 @@ import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload, WidgetS
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
-import { SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
+import { MEDIA_IDLE_TITLE, SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
 import { buildSkinSrcDoc } from '../../utils/skinUtils'
 import { S, P, getWidgetForm } from './widgetForm'
 
@@ -215,15 +215,18 @@ function MediaPlayerNative({
   const [localVolume, setLocalVolume] = useState<number | null>(null)
   const volumeResetRef = useRef<number>(0)
 
-  const { displayThumb, exitingThumb } = useMediaThumbnailCrossfade(widget.thumbnail_b64)
+  const hasTrack = Boolean(widget.title) && widget.title !== MEDIA_IDLE_TITLE
+  // Sem mídia ativa o backend pode manter o ÚLTIMO thumbnail no layout — o card
+  // dizia "Nenhuma mídia" exibindo a capa da faixa anterior (parecia bug). A capa
+  // só existe quando existe faixa; o crossfade cuida do fade out da antiga.
+  const { displayThumb, exitingThumb } = useMediaThumbnailCrossfade(hasTrack ? widget.thumbnail_b64 : null)
   const displayVolume = localVolume ?? (widget.volume ?? 50)
 
   // Modos por forma física — o card encolhe com elegância em vez de espremer
   const mode: 'micro' | 'strip' | 'standard' | 'roomy' =
     form.single ? (form.width < 260 ? 'micro' : 'strip') : form.roomy ? 'roomy' : 'standard'
   const accent = 'var(--media-accent, var(--accent))'
-  const hasTrack = !!widget.title
-  const title = widget.title || 'Nenhuma mídia'
+  const title = widget.title || 'Nenhuma mídia ativa'
   const subtitle = hasTrack ? [widget.artist, widget.album].filter(Boolean).join(' · ') : 'Toque em reproduzir'
 
   const commitVolume = (v: number) => {
@@ -346,11 +349,20 @@ function MediaPlayerNative({
               >
                 {title}
               </span>
-              {widget.artist && (
-                <span className="truncate" style={{ fontSize: S(roomy ? 14 : 12), lineHeight: 1.15, color: 'rgba(255,255,255,0.58)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
-              )}
-              {widget.album && (
-                <span className="truncate" style={{ fontSize: S(roomy ? 12 : 11), lineHeight: 1.15, color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
+              {hasTrack ? (
+                <>
+                  {widget.artist && (
+                    <span className="truncate" style={{ fontSize: S(roomy ? 14 : 12), lineHeight: 1.15, color: 'rgba(255,255,255,0.58)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
+                  )}
+                  {widget.album && (
+                    <span className="truncate" style={{ fontSize: S(roomy ? 12 : 11), lineHeight: 1.15, color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
+                  )}
+                </>
+              ) : (
+                // Estado ocioso é convite, não vazio: diz o que fazer.
+                <span style={{ fontSize: S(roomy ? 13 : 12), lineHeight: 1.15, color: 'rgba(255,255,255,0.45)', fontFamily: 'var(--font-sans)' }}>
+                  {subtitle}
+                </span>
               )}
             </div>
 
@@ -360,7 +372,10 @@ function MediaPlayerNative({
           </div>
         </div>
 
-        <MediaProgressSlider widget={widget} onAction={onAction} compact={compactForScale && !roomy} barHeight={barHeight} />
+        {/* Progresso só faz sentido com faixa carregada — 0:00/0:00 é chrome morto */}
+        {hasTrack && (
+          <MediaProgressSlider widget={widget} onAction={onAction} compact={compactForScale && !roomy} barHeight={barHeight} />
+        )}
 
         {/* Volume */}
         <div

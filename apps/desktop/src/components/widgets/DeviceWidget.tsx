@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 
 /**
@@ -1023,6 +1023,8 @@ function MediaPlayerPreview({
     fontFamily: 'var(--font-sans)', fontSize: scaled(compactForScale ? 9.5 : 10.5),
     fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"',
   }
+  // Mesma regra do device: sem faixa não há capa (o layout pode guardar a última).
+  const hasTrack = Boolean(widget.title) && widget.title !== MEDIA_IDLE_TITLE
 
   return (
     <div data-layout={compactForScale ? 'scaled-compact' : 'standard'} style={{
@@ -1032,7 +1034,7 @@ function MediaPlayerPreview({
       border: '1px solid rgba(255,255,255,0.07)',
     }}>
       {/* Fundo blur da capa */}
-      {widget.thumbnail_b64 && (
+      {hasTrack && widget.thumbnail_b64 && (
         <div style={{
           position: 'absolute', inset: 0, pointerEvents: 'none',
           backgroundImage: `url(data:image/jpeg;base64,${widget.thumbnail_b64})`,
@@ -1059,7 +1061,7 @@ function MediaPlayerPreview({
             boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
             border: '1px solid rgba(255,255,255,0.06)',
           }}>
-            {widget.thumbnail_b64 ? (
+            {hasTrack && widget.thumbnail_b64 ? (
               <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <>

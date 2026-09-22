@@ -440,3 +440,37 @@ def test_run_in_linux_volume_invokes_subprocess_without_shell(monkeypatch):
     assert captured['cmd'] == ['pactl', 'get-sink-volume', '@DEFAULT_SINK@']
     assert captured['kwargs'].get('shell', False) is False
     assert 'timeout' in captured['kwargs']
+
+
+# ---------------------------------------------------------------------------
+# on_tick — capa de sessão encerrada não pode sobreviver a um restart
+# ---------------------------------------------------------------------------
+
+def test_on_tick_limpa_thumbnail_obsoleto_apos_restart(monkeypatch):
+    """Bug real: com _last_sent_thumb vazio (backend recém-reiniciado), o branch
+    "mantém o que já tem" preservava para sempre a capa da sessão anterior —
+    o device dizia "Nenhuma mídia ativa" exibindo a arte antiga."""
+    from plugins.media_control.plugin import _IDLE_TITLE, MediaControlPlugin
+
+    plugin = MediaControlPlugin()
+
+    async def fake_read_state():
+        return {
+            'title': _IDLE_TITLE, 'artist': '', 'album': '',
+            'playing': False, 'position_s': 0, 'duration_s': 0,
+            'thumbnail_b64': None,
+        }
+
+    monkeypatch.setattr(plugin, '_read_state', fake_read_state)
+    monkeypatch.setattr(plugin, '_get_current_volume', lambda: 40)
+
+    widget = {
+        'type': 'media_player', 'id': 'media_player_main',
+        'title': _IDLE_TITLE, 'artist': '', 'album': '', 'playing': False,
+        'position_s': 0, 'duration_s': 0, 'volume': 40,
+        'thumbnail_b64': 'AAABBBBCCCC',
+    }
+
+    out = asyncio.run(plugin.on_tick(widget))
+
+    assert out['thumbnail_b64'] is None

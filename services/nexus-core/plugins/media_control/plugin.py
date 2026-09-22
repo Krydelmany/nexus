@@ -15,6 +15,11 @@ else:
     from .session import SMTCMixin as SessionMixin
     from .thumbnail import ThumbnailMixin as ThumbnailMixin
 
+# Título-sentinela do estado ocioso. O frontend espelha este literal em
+# shared-types/MEDIA_IDLE_TITLE (device e previews usam para não exibir capa
+# de sessão encerrada).
+_IDLE_TITLE = 'Nenhuma mídia ativa'
+
 
 class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, BasePlugin):
     """
@@ -55,7 +60,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         self._last_sent_thumb: str | None = None
         self._last_state: dict = {
             "playing": False,
-            "title": "Nenhuma mídia ativa",
+            "title": _IDLE_TITLE,
             "artist": "",
             "album": "",
             "position_s": 0,
@@ -237,13 +242,16 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         volume = self._get_current_volume()
 
         # Mantém thumbnail anterior apenas se há mídia ativa (evita mostrar capa de sessão encerrada)
-        has_active_media = state["title"] != "Nenhuma mídia ativa"
+        has_active_media = state["title"] != _IDLE_TITLE
         thumbnail = state["thumbnail_b64"] or (widget.get("thumbnail_b64") if has_active_media else None)
 
-        # Só envia thumbnail_b64 quando mudou (evita ~200KB/s redundante)
+        # Só envia thumbnail_b64 quando mudou (evita ~200KB/s redundante).
+        # ATENÇÃO: com thumbnail calculado None, o que está no layout é lixo de
+        # sessão encerrada (ex: sobrou de antes de um restart do backend, quando
+        # _last_sent_thumb volta a None) — precisa ser LIMPO, não preservado.
         last_sent = getattr(self, '_last_sent_thumb', None)
         if thumbnail == last_sent:
-            thumb_to_send = widget.get("thumbnail_b64")  # mantém o que já tem
+            thumb_to_send = widget.get("thumbnail_b64") if thumbnail else None
         else:
             self._last_sent_thumb = thumbnail
             thumb_to_send = thumbnail
