@@ -4,12 +4,14 @@ Nexus Core — Ações de sistema (Tier 2: capacidades reais curadas)
 Dois plugins, mesmo modelo de segurança (whitelist local, o LLM/botão referencia
 por NOME — nunca caminhos, URLs ou comandos crus):
 
-AppControlPlugin (namespace 'app', Windows-only):
+AppControlPlugin (namespace 'app', Windows e Linux):
   Abre apps do desktop a partir de um CATÁLOGO descoberto (app_discovery): App Paths +
-  atalhos do Menu Iniciar. É o modelo Elgato — lista curada, não exec arbitrário:
+  atalhos do Menu Iniciar no Windows; arquivos .desktop no Linux. É o modelo Elgato —
+  lista curada, não exec arbitrário:
     - O LLM só referencia apps que EXISTEM no catálogo (injetado como AVAILABLE APPS).
-    - O launch usa SÓ caminhos resolvidos do catálogo, nunca string vinda do LLM.
-    - os.startfile() abre .exe ou .lnk via o shell (sem linha de comando → sem injeção).
+    - O launch usa SÓ entradas do catálogo, nunca string vinda do LLM.
+    - Windows: os.startfile() abre .exe/.lnk via o shell (sem linha de comando).
+    - Linux: subprocess.Popen com argv em lista, sem shell (Exec= do .desktop).
     - Toda execução vira evento de auditoria (app_open).
 
 SystemActionsPlugin (namespace 'system', cross-platform):
@@ -24,7 +26,6 @@ Nenhum dos dois cria widget próprio: os botões são montados pelo deck nativo
 (controls_deck_create). get_tool_schema() vazio; só get_actions() entra no registro.
 """
 import asyncio
-import os
 
 import requests
 
@@ -76,7 +77,7 @@ class AppControlPlugin(BasePlugin):
             return {'status': 'error', 'message': f"App '{query}' não encontrado no catálogo."}
 
         try:
-            os.startfile(app['target'])  # noqa: S606 — caminho do catálogo, sem shell
+            app_discovery.launch(app)
         except Exception as exc:
             log_event('app_open', app=app['name'], success=False, reason=str(exc)[:80])
             self.logger.warning(f"[APP] falha ao abrir {app['name']}: {exc}")

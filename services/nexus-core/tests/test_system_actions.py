@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from unittest.mock import patch, MagicMock
 
 from nexus_context import NexusContext
-from plugins.system_actions import SystemActionsPlugin
+from plugins.system_actions import AppControlPlugin, SystemActionsPlugin
 import system_actions_store
 
 
@@ -181,6 +181,50 @@ def test_macro_unknown_name_lists_available():
         r = _run(plugin.execute('macro', {'name': 'nope'}))
     assert r['status'] == 'error'
     assert 'foco' in r['message']
+
+
+# ---------------------------------------------------------------------------
+# AppControlPlugin (open_app) — catálogo + launch (cross-platform)
+# ---------------------------------------------------------------------------
+
+def test_app_control_open_launches_catalog_entry(monkeypatch):
+    import plugins.system_actions as module
+
+    plugin = AppControlPlugin()
+    record = {'name': 'Spotify', 'target': '/usr/share/applications/spotify.desktop',
+              'argv': ['/usr/bin/spotify']}
+    launched = []
+    monkeypatch.setattr(module.app_discovery, 'resolve', lambda q: record)
+    monkeypatch.setattr(module.app_discovery, 'launch', lambda app: launched.append(app))
+    r = _run(plugin.execute('open', {'app': 'spotify'}))
+    assert r['status'] == 'success'
+    assert launched == [record]
+
+
+def test_app_control_open_unknown_app_is_structured_error(monkeypatch):
+    import plugins.system_actions as module
+
+    plugin = AppControlPlugin()
+    monkeypatch.setattr(module.app_discovery, 'resolve', lambda q: None)
+    r = _run(plugin.execute('open', {'app': 'inexistente'}))
+    assert r['status'] == 'error'
+    assert 'inexistente' in r['message']
+
+
+def test_app_control_open_launch_failure_is_structured_error(monkeypatch):
+    import plugins.system_actions as module
+
+    plugin = AppControlPlugin()
+    record = {'name': 'Spotify', 'target': '/x', 'argv': ['/x']}
+    monkeypatch.setattr(module.app_discovery, 'resolve', lambda q: record)
+
+    def _boom(app):
+        raise OSError('sem display')
+
+    monkeypatch.setattr(module.app_discovery, 'launch', _boom)
+    r = _run(plugin.execute('open', {'app': 'spotify'}))
+    assert r['status'] == 'error'
+    assert 'Spotify' in r['message']
 
 
 # ---------------------------------------------------------------------------
