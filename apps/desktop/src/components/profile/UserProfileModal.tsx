@@ -8,6 +8,7 @@ import type {
   UserProfile,
   VisualNeeds,
 } from '../../types/desktop'
+import './user-profile-modal.css'
 
 interface UserProfileModalProps {
   open: boolean
@@ -19,7 +20,7 @@ interface UserProfileModalProps {
   onRemove: (id: string) => Promise<void>
 }
 
-type RadioOption<T extends string> = { value: T; label: string }
+type RadioOption<T extends string> = { value: T; label: string; hint?: string }
 
 const AGE_OPTIONS: RadioOption<AgeRange>[] = [
   { value: 'child', label: 'Criança' },
@@ -45,6 +46,28 @@ const STYLE_OPTIONS: RadioOption<InteractionStyle>[] = [
   { value: 'balanced', label: 'Equilibrado' },
   { value: 'minimal', label: 'Mais simples' },
 ]
+
+// Rótulo curto do perfil na lista — dá contexto sem abrir o formulário.
+const AGE_TAG: Record<AgeRange, string> = {
+  child: 'CRIANÇA',
+  teen: 'ADOLESCENTE',
+  adult: 'ADULTO',
+  elderly: 'IDOSO',
+}
+
+const VISUAL_TAG: Record<VisualNeeds, string> = {
+  standard: 'PADRÃO',
+  low_vision: 'LETRAS MAIORES',
+  high_contrast: 'ALTO CONTRASTE',
+}
+
+function profileTag(profile: UserProfile): string {
+  return `${AGE_TAG[profile.age_range]} · ${VISUAL_TAG[profile.visual_needs]}`
+}
+
+function profileInitial(name: string): string {
+  return Array.from(name.trim())[0]?.toUpperCase() ?? '?'
+}
 
 function ProfileIcon({ size = 20 }: { size?: number }) {
   return (
@@ -97,6 +120,18 @@ export function UserProfileModal({
   // Tokens de tema derivados do rascunho — mesma fonte do config_update real
   // (profile_theme.derive_theme_tokens via /api/user_profile/preview_theme).
   const [previewTokens, setPreviewTokens] = useState<Record<string, string>>({})
+  // Cada resposta da prévia reanima o anel de pulso (o modal "sente" a mudança).
+  const [previewTick, setPreviewTick] = useState(0)
+
+  // ESC fecha — atalho esperado em qualquer modal, e não existia aqui.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
 
   useEffect(() => {
     if (!open) return
@@ -112,7 +147,11 @@ export function UserProfileModal({
       }),
     })
       .then(r => r.json())
-      .then(d => { if (!cancelled) setPreviewTokens(d.tokens ?? {}) })
+      .then(d => {
+        if (cancelled) return
+        setPreviewTokens(d.tokens ?? {})
+        setPreviewTick(t => t + 1)
+      })
       .catch(() => { if (!cancelled) setPreviewTokens({}) })
     return () => { cancelled = true }
   }, [open, draft.age_range, draft.visual_needs, draft.tech_familiarity, draft.interaction_style])
@@ -120,6 +159,22 @@ export function UserProfileModal({
   const selectedProfile = useMemo(
     () => profiles.find(p => p.id === selectedId) ?? null,
     [profiles, selectedId],
+  )
+
+  const activeProfile = useMemo(
+    () => profiles.find(p => p.id === activeProfileId) ?? null,
+    [profiles, activeProfileId],
+  )
+
+  // Baseline do rascunho: mostra "alterações não salvas" sem mentir no caso de
+  // perfil novo (baseline = formulário vazio).
+  const baseline = useMemo(
+    () => (isNew ? emptyProfile() : selectedProfile ?? emptyProfile()),
+    [isNew, selectedProfile],
+  )
+  const isDirty = useMemo(
+    () => JSON.stringify(draft) !== JSON.stringify(baseline),
+    [draft, baseline],
   )
 
   useEffect(() => {
@@ -155,7 +210,7 @@ export function UserProfileModal({
   const handleSave = async () => {
     setError(null)
     if (!draft.name.trim()) {
-      setError('Nome é obrigatório')
+      setError('Dê um nome ao perfil para salvar.')
       return
     }
     setBusy(true)
@@ -188,7 +243,7 @@ export function UserProfileModal({
   const handleRemove = async () => {
     if (!selectedProfile) return
     if (selectedProfile.id === activeProfileId) {
-      setError('Não é possível excluir o perfil ativo. Troque o perfil ativo primeiro.')
+      setError('Não é possível excluir o perfil ativo. Ative outro perfil primeiro.')
       return
     }
     if (!confirm(`Excluir o perfil "${selectedProfile.name}"?`)) return
@@ -207,311 +262,269 @@ export function UserProfileModal({
 
   const isActive = !!selectedProfile && selectedProfile.id === activeProfileId
   const showForm = isNew || !!selectedProfile
+  const isDark = themeKey.startsWith('dark')
+
+  // Cores do tema ativo entram como custom properties escopadas ao modal — o
+  // CSS cuida de hover/foco/movimento, o TS só entrega os valores.
+  const themeVars = {
+    '--pm-bg': isDark ? 'rgba(22, 22, 27, 0.94)' : 'rgba(255, 255, 255, 0.97)',
+    '--pm-rail': isDark ? 'rgba(13, 13, 17, 0.74)' : 'rgba(243, 243, 248, 0.92)',
+    '--pm-card': isDark ? 'rgba(37, 37, 45, 0.68)' : 'rgba(248, 248, 251, 0.95)',
+    '--pm-card-strong': isDark ? 'rgba(45, 45, 55, 0.88)' : '#ffffff',
+    '--pm-hover': isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(0, 0, 0, 0.04)',
+    '--pm-line': isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.08)',
+    '--pm-line-strong': isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.14)',
+    '--pm-topline': isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.9)',
+    '--pm-t1': T.t1,
+    '--pm-t2': T.t2,
+    '--pm-t3': T.t3,
+    '--pm-accent': T.violet,
+    '--pm-accent-text': T.violet2,
+    '--pm-accent-soft': T.violetG,
+    '--pm-accent-line': T.borderV,
+    '--pm-on-accent': T.violetT,
+    '--pm-green': T.green,
+    '--pm-danger': T.rose,
+    '--pm-danger-soft': isDark ? 'rgba(255, 69, 58, 0.12)' : 'rgba(180, 35, 24, 0.08)',
+    '--pm-amber': T.amber,
+    '--pm-shadow': isDark
+      ? '0 32px 80px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.05)'
+      : '0 32px 72px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.6)',
+    '--pm-sans': T.sans,
+    '--pm-mono': T.mono,
+  } as Record<string, string>
 
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 50,
-        background: 'rgba(0,0,0,0.5)',
-        backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: 24,
-      }}
-      onClick={onClose}
-    >
+    <div className="profile-modal-backdrop" onClick={onClose}>
       <div
+        className="profile-modal"
+        style={themeVars as React.CSSProperties}
         onClick={e => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-modal-title"
-        style={{
-          width: '100%', maxWidth: 880,
-          background: themeKey.startsWith('dark') ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.9)',
-          backdropFilter: 'blur(32px)',
-          WebkitBackdropFilter: 'blur(32px)',
-          border: `1px solid ${T.spec}`,
-          borderRadius: 16,
-          boxShadow: '0 24px 64px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05)',
-          display: 'flex', flexDirection: 'column',
-          maxHeight: '90vh', overflow: 'hidden',
-        }}
       >
-        {/* Header */}
-        <div style={{
-          padding: '16px 20px',
-          borderBottom: `1px solid ${T.border}`,
-          display: 'flex', alignItems: 'center', gap: 10,
-          flexShrink: 0,
-        }}>
-          <div style={{
-            width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-            background: T.s3,
-            border: `1px solid ${T.border}`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: T.t2,
-          }}>
-            <ProfileIcon size={16} />
+        {/* Header — quem é o painel agora + fechar */}
+        <header className="profile-modal__header">
+          <div className="profile-modal__mark">
+            <ProfileIcon size={17} />
           </div>
-          <div style={{ flex: 1 }}>
-            <div id="profile-modal-title" style={{ fontFamily: T.sans, fontSize: 'calc(17px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-              Perfis de usuário
-            </div>
-            <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, marginTop: 2 }}>
-              Personalize o device para cada pessoa que vai usá-lo.
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="profile-modal__eyebrow">Configuração do device</div>
+            <div id="profile-modal-title" className="profile-modal__title">Perfis de usuário</div>
+            <div className="profile-modal__subtitle">
+              Quem usa o painel, e como ele se adapta a essa pessoa.
             </div>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Fechar perfis"
-            style={{
-              width: 32, height: 32, borderRadius: 8,
-              background: T.s2, border: `1px solid ${T.border}`,
-              color: T.t2, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          {activeProfile && (
+            <span className="profile-modal__active-pill" title={`Ativo agora: ${activeProfile.name}`}>
+              <span className="profile-modal__active-dot" aria-hidden="true" />
+              <span>Ativo:</span>
+              <strong>{activeProfile.name}</strong>
+            </span>
+          )}
+          <button className="profile-modal__close" onClick={onClose} aria-label="Fechar perfis">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>
-        </div>
+        </header>
 
-        {/* Body — duas colunas */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-          {/* Coluna esquerda — lista */}
-          <div style={{
-            width: 240,
-            borderRight: `1px solid ${T.border}`,
-            display: 'flex', flexDirection: 'column',
-            background: T.s2,
-          }}>
-            <div className="nexus-scroll" style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
-              {profiles.map(p => {
-                const active = p.id === activeProfileId
-                const selected = p.id === selectedId && !isNew
-                return (
-                  <button
-                    key={p.id}
-                    onClick={() => handleSelect(p.id)}
-                    style={{
-                      width: '100%',
-                      display: 'flex', alignItems: 'center', gap: 10,
-                      padding: '10px 12px',
-                      marginBottom: 4,
-                      borderRadius: 8,
-                      background: selected ? T.violetG : 'transparent',
-                      border: `1px solid ${selected ? T.borderV : 'transparent'}`,
-                      color: selected ? T.violet2 : T.t2,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, flexShrink: 0, color: selected ? T.violet2 : T.t3 }}>
-                      <ProfileIcon />
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{
-                        fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500,
-                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                      }}>
-                        {p.name}
-                      </div>
-                      {active && (
-                        <div style={{
-                          fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 600, color: T.violet2,
-                          letterSpacing: '0.04em', marginTop: 2,
-                        }}>
-                          ATIVO
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                )
-              })}
+        <div className="profile-modal__body">
+          {/* Trilho de pessoas */}
+          <aside className="profile-modal__rail">
+            <div className="profile-modal__rail-head">
+              <span>Pessoas</span>
+              <span>{profiles.length}</span>
             </div>
-            <div style={{ padding: 8, borderTop: `1px solid ${T.border}` }}>
+            <div className="profile-modal__list nexus-scroll" role="listbox" aria-label="Perfis de usuário">
+              {profiles.length === 0 ? (
+                <div className="profile-modal__rail-empty">
+                  Nenhum perfil ainda.
+                  <br />
+                  Crie o primeiro para o painel se adaptar a alguém.
+                </div>
+              ) : (
+                profiles.map(p => {
+                  const active = p.id === activeProfileId
+                  const selected = p.id === selectedId && !isNew
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className="profile-row"
+                      data-selected={selected}
+                      onClick={() => handleSelect(p.id)}
+                    >
+                      <span className="profile-row__bar" aria-hidden="true" />
+                      <span className="profile-row__avatar" aria-hidden="true">
+                        {profileInitial(p.name)}
+                      </span>
+                      <span className="profile-row__body">
+                        <span className="profile-row__name">{p.name}</span>
+                        <span className="profile-row__meta">
+                          {active && (
+                            <span className="profile-row__badge">
+                              <span className="profile-row__badge-dot" aria-hidden="true" />
+                              ATIVO
+                            </span>
+                          )}
+                          <span className="profile-row__tag">{profileTag(p)}</span>
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+            <div className="profile-modal__rail-foot">
               <button
+                type="button"
+                className="profile-new"
+                data-active={isNew}
+                aria-pressed={isNew}
                 onClick={handleNew}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: 8,
-                  background: isNew ? T.violetG : T.s3,
-                  border: `1px dashed ${isNew ? T.borderV : T.border}`,
-                  color: isNew ? T.violet2 : T.t2,
-                  cursor: 'pointer',
-                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 500,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                }}
               >
-                <span style={{ fontSize: 'calc(14px * var(--ui-scale, 1))' }}>+</span> Novo perfil
+                <span className="profile-new__plus" aria-hidden="true">+</span>
+                Novo perfil
               </button>
             </div>
-          </div>
+          </aside>
 
-          {/* Coluna direita — formulário */}
-          <div className="nexus-scroll" style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+          {/* Formulário */}
+          <section className="profile-modal__content nexus-scroll">
             {!showForm ? (
-              <div style={{
-                height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: T.t3, fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))',
-              }}>
-                Selecione um perfil ou crie um novo.
+              <div className="profile-empty">
+                <ProfileIcon size={26} />
+                <span>Selecione um perfil à esquerda ou crie um novo.</span>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                <DeviceThemePreview tokens={previewTokens} T={T} />
+              <div className="profile-form">
+                <ProfilePreview tokens={previewTokens} name={draft.name} pulseKey={previewTick} />
 
-                <Field label="Nome" T={T}>
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-name">Nome</label>
                   <input
+                    id="profile-name"
+                    className="profile-input"
                     value={draft.name}
                     onChange={e => handleField('name', e.target.value)}
                     placeholder="Ex: Maria, 75 anos"
-                    style={inputStyle(T)}
                   />
-                </Field>
+                </div>
 
-                <RadioGroup
-                  label="Faixa etária"
-                  options={AGE_OPTIONS}
-                  value={draft.age_range}
-                  onChange={v => handleField('age_range', v)}
-                  T={T}
-                />
+                <div className="profile-grid">
+                  <ChoiceGroup
+                    label="Faixa etária"
+                    options={AGE_OPTIONS}
+                    value={draft.age_range}
+                    onChange={v => handleField('age_range', v)}
+                  />
+                  <ChoiceGroup
+                    label="Preferências visuais"
+                    hint="Muda tamanho de texto e contraste no painel."
+                    options={VISUAL_OPTIONS}
+                    value={draft.visual_needs}
+                    onChange={v => handleField('visual_needs', v)}
+                  />
+                  <ChoiceGroup
+                    label="Experiência com tecnologia"
+                    hint="Quanta instrução o painel deve dar."
+                    options={TECH_OPTIONS}
+                    value={draft.tech_familiarity}
+                    onChange={v => handleField('tech_familiarity', v)}
+                  />
+                  <ChoiceGroup
+                    label="Estilo de interação"
+                    hint="Quanto o painel mostra de uma vez."
+                    options={STYLE_OPTIONS}
+                    value={draft.interaction_style}
+                    onChange={v => handleField('interaction_style', v)}
+                  />
+                </div>
 
-                <RadioGroup
-                  label="Preferências visuais"
-                  options={VISUAL_OPTIONS}
-                  value={draft.visual_needs}
-                  onChange={v => handleField('visual_needs', v)}
-                  T={T}
-                />
-
-                <RadioGroup
-                  label="Experiência com tecnologia"
-                  options={TECH_OPTIONS}
-                  value={draft.tech_familiarity}
-                  onChange={v => handleField('tech_familiarity', v)}
-                  T={T}
-                />
-
-                <RadioGroup
-                  label="Estilo de interação"
-                  options={STYLE_OPTIONS}
-                  value={draft.interaction_style}
-                  onChange={v => handleField('interaction_style', v)}
-                  T={T}
-                />
-
-                <Field label="Contexto de uso" T={T}>
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-context">Contexto de uso</label>
                   <input
+                    id="profile-context"
+                    className="profile-input"
                     value={draft.context}
                     onChange={e => handleField('context', e.target.value)}
                     placeholder="Ex: cozinha de casa, sala de aula, estúdio profissional"
-                    style={inputStyle(T)}
                   />
-                </Field>
+                </div>
 
-                <Field label="Observações (precedência sobre as diretrizes)" T={T}>
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-notes">Observações</label>
+                  <span className="profile-field__hint">Tem precedência sobre as diretrizes automáticas do perfil.</span>
                   <textarea
+                    id="profile-notes"
+                    className="profile-textarea"
                     value={draft.notes}
                     onChange={e => handleField('notes', e.target.value)}
-                    placeholder="Ex: prefere widgets grandes com cores vibrantes; precisa de botão para chamar a filha"
+                    placeholder="Ex: prefere widgets grandes com cores vibrantes; precisa de um botão para chamar a filha"
                     rows={4}
-                    style={{ ...inputStyle(T), resize: 'vertical', fontFamily: T.sans }}
+                    style={{ resize: 'vertical' }}
                   />
-                </Field>
+                </div>
 
                 {error && (
-                  <div style={{
-                    padding: '8px 12px',
-                    background: 'rgba(248,113,113,0.1)',
-                    border: `1px solid ${T.rose}`,
-                    borderRadius: 8,
-                    color: T.rose,
-                    fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
-                  }}>
-                    {error}
+                  <div className="profile-error" role="alert">
+                    <span aria-hidden="true">⚠</span>
+                    <span>{error}</span>
                   </div>
                 )}
               </div>
             )}
-          </div>
+          </section>
         </div>
 
-        {/* Footer */}
+        {/* Footer — estado do rascunho + hierarquia clara de ações */}
         {showForm && (
-          <div style={{
-            padding: '12px 20px',
-            borderTop: `1px solid ${T.border}`,
-            display: 'flex', alignItems: 'center', gap: 8,
-            flexShrink: 0,
-          }}>
+          <footer className="profile-footer">
             <button
+              type="button"
+              className="profile-btn profile-btn--danger"
               onClick={handleRemove}
               disabled={busy || isNew || isActive}
-              style={{
-                padding: '8px 14px', borderRadius: 8,
-                background: 'transparent',
-                border: `1px solid ${isActive || isNew ? T.border : 'rgba(248,113,113,0.3)'}`,
-                color: isActive || isNew ? T.t4 : T.rose,
-                cursor: busy || isNew || isActive ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
-                opacity: busy || isNew || isActive ? 0.5 : 1,
-              }}
               title={isActive ? 'Troque o perfil ativo antes de excluir' : ''}
             >
               Excluir
             </button>
 
-            <div style={{ flex: 1 }} />
+            <span className="profile-footer__gap" />
 
-            <button
-              onClick={onClose}
-              style={{
-                padding: '8px 14px', borderRadius: 8,
-                background: 'transparent',
-                border: `1px solid ${T.border}`,
-                color: T.t2,
-                cursor: 'pointer',
-                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))',
-              }}
-            >
+            {isDirty && (
+              <span className="profile-footer__status">
+                <span className="profile-footer__status-dot" aria-hidden="true" />
+                {isNew ? 'Perfil não criado' : 'Alterações não salvas'}
+              </span>
+            )}
+
+            <button type="button" className="profile-btn" onClick={onClose}>
               Fechar
             </button>
 
             <button
+              type="button"
+              className="profile-btn profile-btn--accent"
               onClick={handleSetActive}
               disabled={busy || isNew || isActive || !selectedProfile}
-              style={{
-                padding: '8px 14px', borderRadius: 8,
-                background: 'transparent',
-                border: `1px solid ${T.borderV}`,
-                color: T.violet2,
-                cursor: busy || isNew || isActive || !selectedProfile ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 500,
-                opacity: busy || isNew || isActive || !selectedProfile ? 0.4 : 1,
-              }}
             >
               {isActive ? '✓ Ativo' : 'Tornar ativo'}
             </button>
 
             <button
+              type="button"
+              className="profile-btn profile-btn--primary"
               onClick={handleSave}
               disabled={busy || !draft.name.trim()}
-              style={{
-                padding: '8px 16px', borderRadius: 8,
-                background: T.violetG,
-                border: `1px solid ${T.borderV}`,
-                color: T.violet2,
-                cursor: busy || !draft.name.trim() ? 'not-allowed' : 'pointer',
-                fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
-                opacity: busy || !draft.name.trim() ? 0.5 : 1,
-              }}
             >
-              {busy ? 'Salvando...' : isNew ? 'Criar perfil' : 'Salvar'}
+              {busy ? 'Salvando…' : isNew ? 'Criar perfil' : 'Salvar'}
             </button>
-          </div>
+          </footer>
         )}
       </div>
     </div>
@@ -522,43 +535,50 @@ export function UserProfileModal({
 // Subcomponents
 // ---------------------------------------------------------------------------
 
-type ThemeT = ReturnType<typeof useTheme>['T']
-
-function inputStyle(T: ThemeT): React.CSSProperties {
-  return {
-    width: '100%',
-    padding: '8px 10px',
-    background: T.s2,
-    border: `1px solid ${T.border}`,
-    borderRadius: 8,
-    color: T.t1,
-    fontFamily: T.sans,
-    fontSize: 'calc(14px * var(--ui-scale, 1))',
-    outline: 'none',
-  }
-}
-
-function Field({ label, children, T }: { label: string; children: React.ReactNode; T: ThemeT }) {
+function ChoiceGroup<T extends string>({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  hint?: string
+  options: RadioOption<T>[]
+  value: T
+  onChange: (v: T) => void
+}) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <label style={{
-        fontFamily: T.sans,
-        fontSize: 'calc(10px * var(--ui-scale, 1))',
-        color: T.t2,
-        letterSpacing: '0.1em',
-        textTransform: 'uppercase',
-      }}>
-        {label}
-      </label>
-      {children}
+    <div className="profile-field">
+      <span className="profile-field__label">{label}</span>
+      {hint && <span className="profile-field__hint">{hint}</span>}
+      <div className="profile-chips" role="radiogroup" aria-label={label}>
+        {options.map(opt => {
+          const selected = opt.value === value
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              className="profile-chip"
+              data-selected={selected}
+              onClick={() => onChange(opt.value)}
+            >
+              <span className="profile-chip__dot" aria-hidden="true" />
+              {opt.label}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// DeviceThemePreview — mini-device com os tokens REAIS que este perfil aplica.
-// Mostra o "antes de salvar": muda visual_needs/idade/estilo e o preview reage.
-// Defaults espelham o tema base do device (apps/device/src/index.css).
+// ProfilePreview — mini-device com os tokens REAIS que este perfil aplica.
+// Este é o hero do modal: mostra "antes de salvar" o que a escolha faz com o
+// painel, incluindo a régua de status (mesma anatomia da régua real do device).
 // ---------------------------------------------------------------------------
 
 const DEVICE_DEFAULTS: Record<string, string> = {
@@ -567,141 +587,113 @@ const DEVICE_DEFAULTS: Record<string, string> = {
   '--surface-3': '#2d2d31',
   '--text-primary': '#ececef',
   '--text-tertiary': '#6b6b73',
+  '--text-disabled': '#4a4a52',
   '--accent': '#0A84FF',
   '--timer-orange': '#F59E0B',
 }
 
-function DeviceThemePreview({ tokens, T }: { tokens: Record<string, string>; T: ThemeT }) {
-  const tk = (name: string) => tokens[name] ?? DEVICE_DEFAULTS[name] ?? '#888'
+function ProfilePreview({
+  tokens,
+  name,
+  pulseKey,
+}: {
+  tokens: Record<string, string>
+  name: string
+  pulseKey: number
+}) {
+  const tk = (token: string) => tokens[token] ?? DEVICE_DEFAULTS[token] ?? '#888'
   const scale = parseFloat(tokens['--ui-scale'] ?? '1')
   const s = (px: number) => px * scale
   const isAdapted = Object.keys(tokens).length > 0
+  const profileLabel = name.trim() ? name.trim().toUpperCase() : 'SEM PERFIL'
 
   return (
-    <Field label="Prévia no device (ao vivo)" T={T}>
-      <div style={{
-        borderRadius: 12,
-        border: `1px solid ${T.border}`,
-        background: tk('--bg'),
-        padding: 12,
-        display: 'flex', gap: 10, alignItems: 'stretch',
-        transition: 'background 300ms ease',
-      }}>
-        {/* Mini timer — anel + tempo, como no device */}
-        <div style={{
-          flex: 1, borderRadius: 10, background: tk('--surface-1'),
-          border: '1px solid rgba(255,255,255,0.07)',
-          padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6,
-          transition: 'background 300ms ease',
-        }}>
-          <span style={{ fontFamily: T.sans, fontSize: s(9), color: tk('--text-tertiary'), fontWeight: 500 }}>
-            Timer
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: s(34), height: s(34), borderRadius: '50%', flexShrink: 0,
-              border: `2.5px solid ${tk('--timer-orange')}`,
-              borderRightColor: tk('--surface-3'),
-              transition: 'all 300ms ease',
-            }} />
-            <span style={{
-              fontFamily: T.sans, fontSize: s(18), fontWeight: 600,
-              color: tk('--text-primary'), letterSpacing: '-0.03em',
-            }}>
-              12:34
+    <div className="profile-preview">
+      <div className="profile-preview__head">
+        <span className="profile-preview__label">Prévia no device</span>
+        <span className="profile-preview__live">
+          <span className="profile-preview__live-dot" aria-hidden="true" />
+          ao vivo
+        </span>
+      </div>
+
+      <div className="profile-preview__screen" style={{ background: tk('--bg') }}>
+        <div className="profile-preview__stage">
+          {/* Mini timer — anel + tempo, como no device */}
+          <div className="profile-preview__card" style={{ background: tk('--surface-1') }}>
+            <span className="profile-preview__card-label" style={{ fontSize: s(9), color: tk('--text-tertiary') }}>
+              Timer
+            </span>
+            <div className="profile-preview__timer-row">
+              <div
+                className="profile-preview__ring"
+                style={{
+                  width: s(34),
+                  height: s(34),
+                  border: `2.5px solid ${tk('--timer-orange')}`,
+                  borderRightColor: tk('--surface-3'),
+                }}
+              />
+              <span className="profile-preview__time" style={{ fontSize: s(18), color: tk('--text-primary') }}>
+                12:34
+              </span>
+            </div>
+          </div>
+
+          {/* Mini lembrete — texto + botão de acento */}
+          <div className="profile-preview__card" style={{ background: tk('--surface-1') }}>
+            <span className="profile-preview__card-label" style={{ fontSize: s(9), color: tk('--text-tertiary') }}>
+              Lembrete
+            </span>
+            <span className="profile-preview__reminder-title" style={{ fontSize: s(13), color: tk('--text-primary') }}>
+              Beber água
+            </span>
+            <span
+              className="profile-preview__cta"
+              style={{ padding: `${s(3)}px ${s(10)}px`, background: tk('--accent'), color: '#0c0c0e', fontSize: s(9) }}
+            >
+              Feito
             </span>
           </div>
         </div>
 
-        {/* Mini lembrete — texto + botão de acento */}
-        <div style={{
-          flex: 1, borderRadius: 10, background: tk('--surface-1'),
-          border: '1px solid rgba(255,255,255,0.07)',
-          padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6,
-          transition: 'background 300ms ease',
-        }}>
-          <span style={{ fontFamily: T.sans, fontSize: s(9), color: tk('--text-tertiary'), fontWeight: 500 }}>
-            Lembrete
-          </span>
-          <span style={{ fontFamily: T.sans, fontSize: s(13), fontWeight: 600, color: tk('--text-primary') }}>
-            Beber água
-          </span>
-          <div style={{
-            alignSelf: 'flex-start',
-            padding: `${s(3)}px ${s(10)}px`, borderRadius: 6,
-            background: tk('--accent'), color: '#0c0c0e',
-            fontFamily: T.sans, fontSize: s(9), fontWeight: 700,
-            transition: 'background 300ms ease',
-          }}>
-            Feito
-          </div>
+        {/* Régua de status — espelha a régua real do painel */}
+        <div
+          className="profile-preview__status"
+          style={{ background: tk('--surface-1'), fontSize: s(8.5), color: tk('--text-tertiary') }}
+        >
+          <span className="profile-preview__status-dot" style={{ background: tk('--accent') }} aria-hidden="true" />
+          <span>conectado</span>
+          <span className="profile-preview__status-sep" aria-hidden="true" />
+          <span style={{ color: tk('--text-primary') }}>PERFIL {profileLabel}</span>
+          <span className="profile-preview__status-gap" />
+          <span>12:34</span>
         </div>
       </div>
 
       {/* Linha de tokens — o que o perfil muda de fato */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+      <div className="profile-preview__tokens">
         {isAdapted ? (
           <>
             {['--accent', '--bg', '--text-primary'].filter(n => tokens[n]).map(n => (
-              <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 3, background: tokens[n], border: `1px solid ${T.border}` }} />
-                <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4 }}>{n.slice(2)}</span>
+              <span key={n} className="profile-preview__token">
+                <span className="profile-preview__swatch" style={{ background: tokens[n] }} />
+                {n.slice(2)}
               </span>
             ))}
             {tokens['--ui-scale'] && (
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t3, fontWeight: 600 }}>
-                escala ×{tokens['--ui-scale']}
-              </span>
+              <span className="profile-preview__scale">escala ×{tokens['--ui-scale']}</span>
             )}
           </>
         ) : (
-          <span style={{ fontFamily: T.sans, fontSize: 'calc(9px * var(--ui-scale, 1))', color: T.t4 }}>
-            perfil neutro — device fica no tema padrão
+          <span className="profile-preview__neutral">
+            perfil neutro — o painel fica no tema padrão
           </span>
         )}
       </div>
-    </Field>
-  )
-}
 
-function RadioGroup<T extends string>({
-  label, options, value, onChange, T: theme,
-}: {
-  label: string
-  options: RadioOption<T>[]
-  value: T
-  onChange: (v: T) => void
-  T: ThemeT
-}) {
-  return (
-    <Field label={label} T={theme}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {options.map(opt => {
-          const selected = opt.value === value
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => onChange(opt.value)}
-              aria-pressed={selected}
-              style={{
-                padding: '7px 12px',
-                borderRadius: 7,
-                background: selected ? theme.violetG : theme.s2,
-                border: `1px solid ${selected ? theme.borderV : theme.border}`,
-                color: selected ? theme.violet2 : theme.t2,
-                cursor: 'pointer',
-                fontFamily: theme.sans,
-                fontSize: 'calc(12px * var(--ui-scale, 1))',
-                fontWeight: selected ? 600 : 400,
-                transition: 'all 0.15s',
-              }}
-            >
-              {opt.label}
-            </button>
-          )
-        })}
-      </div>
-    </Field>
+      {/* Reanima a cada mudança de token: o modal "sente" a prévia atualizar */}
+      <div key={pulseKey} className="profile-preview__pulse" aria-hidden="true" />
+    </div>
   )
 }
