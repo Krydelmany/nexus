@@ -410,7 +410,11 @@ O perfil ativo deve ser lido no fluxo de chat; confira `user_profile_store`/`cha
 
 ### Media indisponível em Linux
 
-É esperado. O suporte é Windows-only atualmente.
+No Linux o widget `media_player` usa MPRIS: prefere o CLI `playerctl`
+(`sudo apt install playerctl` no Raspberry Pi OS) e cai para `dbus-send` quando ele
+não existe. Sem player MPRIS ativo o comando devolve erro estruturado — não é bug.
+Volume usa `pactl`/`wpctl`/`amixer` em ordem de disponibilidade. No Windows o
+caminho continua sendo SMTC/WinRT.
 
 ---
 

@@ -3,8 +3,6 @@ import base64
 import io
 import time
 
-from PIL import Image
-
 CACHE_TTL_DAYS = 30
 THUMB_SIZE = (300, 300)
 THUMB_QUALITY = 80
@@ -24,6 +22,10 @@ class ThumbnailMixin:
     def _compress_thumbnail(self, raw_bytes: bytes) -> str:
         """Redimensiona e comprime thumbnail para JPEG 300x300 q80 (~15KB vs ~200KB)."""
         try:
+            # Pillow é opcional no Linux: no Windows vem via pyautogui
+            # (requirements-windows); sem ele o fallback abaixo manda base64 cru.
+            from PIL import Image
+
             img = Image.open(io.BytesIO(raw_bytes))
             img = img.convert('RGB')
             img.thumbnail(THUMB_SIZE, Image.LANCZOS)

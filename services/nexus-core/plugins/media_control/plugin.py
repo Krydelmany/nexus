@@ -1,27 +1,33 @@
 import asyncio
+import sys
 from pathlib import Path
 
 from ..base import BasePlugin
-from .session import SMTCMixin
 from .state import StateMixin
-from .thumbnail import ThumbnailMixin
 from .volume import VolumeMixin
 
+if sys.platform.startswith('linux'):
+    # Linux: MPRIS via playerctl/dbus-send + capa por mpris:artUrl.
+    from .mpris import MprisMixin as SessionMixin
+    from .thumbnail_linux import LinuxThumbnailMixin as ThumbnailMixin
+else:
+    # Windows: SMTC/WinRT (comportamento inalterado).
+    from .session import SMTCMixin as SessionMixin
+    from .thumbnail import ThumbnailMixin as ThumbnailMixin
 
-class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, BasePlugin):
+
+class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, BasePlugin):
     """
-    Media Control Plugin — SMTC via polling direto.
+    Media Control Plugin — sessão de mídia do sistema via polling direto.
+
+    Backend por plataforma (mesma fachada/estado):
+    - Windows: SMTC/WinRT (try_get_media_properties_async a cada tick).
+    - Linux: MPRIS via playerctl (preferido) ou dbus-send (fallback).
 
     Estratégia:
-    - Chama try_get_media_properties_async() todo tick (~1ms IPC local).
+    - Lê metadados/timeline todo tick.
     - Detecta troca de música comparando título com cache interno.
     - Thumbnail é baixada em background numa thread separada quando o título muda.
-
-    Thumbnail em thread separada (por quê):
-    O event loop do uvicorn não faz pump de mensagens COM do Windows.
-    Isso causa deadlock nos callbacks WinRT (open_read_async fica pendente eternamente).
-    A solução é rodar toda a leitura WinRT numa thread com asyncio.run() próprio,
-    onde o COM apartment é limpo e os callbacks são entregues corretamente.
     """
 
     @property
@@ -71,7 +77,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
                 "Creates a media control widget on the device screen. "
                 "This is a SINGLE rich widget that shows the current playing media "
                 "(track name, artist, album art, progress bar, playback controls, and volume). "
-                "It auto-updates in real time via SMTC (System Media Transport Controls). "
+                "It auto-updates in real time from the system media session. "
                 "No parameters needed — just call it."
             ),
             "parameters": {
@@ -147,19 +153,23 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SMTCMixin, Bas
                         asyncio.create_task(self._prefetch_after_skip())
                     return {"status": "success", "message": f"{action} ok"}
                 except Exception as e:
-                    self.logger.warning(f"SMTC {action} failed: {e}")
+                    self.logger.warning(f"Media session {action} failed: {e}")
 
-            # Fallback: media keys
-            try:
-                import pyautogui
-                key = {'play_pause': 'playpause', 'next': 'nexttrack', 'previous': 'prevtrack'}[action]
-                pyautogui.press(key)
-                if action in ('next', 'previous'):
-                    self._cached_thumbnail_title = None
-                    asyncio.create_task(self._prefetch_after_skip())
-                return {"status": "success", "message": f"{action} via media key"}
-            except Exception:
-                return {"status": "error", "message": f"{action} failed"}
+            if sys.platform == 'win32':
+                # Fallback: media keys (pyautogui vem de requirements-windows)
+                try:
+                    import pyautogui
+                    key = {'play_pause': 'playpause', 'next': 'nexttrack', 'previous': 'prevtrack'}[action]
+                    pyautogui.press(key)
+                    if action in ('next', 'previous'):
+                        self._cached_thumbnail_title = None
+                        asyncio.create_task(self._prefetch_after_skip())
+                    return {"status": "success", "message": f"{action} via media key"}
+                except Exception:
+                    return {"status": "error", "message": f"{action} failed"}
+
+            return {"status": "error",
+                    "message": f"{action} falhou: nenhum player de mídia ativo"}
 
         elif action == 'set_volume':
             value = args.get('value')
