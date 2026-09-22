@@ -104,6 +104,28 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
         <path d="M3 9.5H9A2 2 0 0 0 9 5.5C8.7 5.5 8.4 5.6 8.2 5.7A3 3 0 0 0 2.5 7C1.7 7.2 1 7.7 1 8.5C1 9.1 1.9 9.5 3 9.5Z" fill={color}/>
       </svg>
     ),
+    clock: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <circle cx="6" cy="6" r="5" stroke={color} strokeWidth="1.1"/>
+        <line x1="6" y1="6" x2="6" y2="3" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="6" y1="6" x2="8.2" y2="7.4" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+      </svg>
+    ),
+    stopwatch: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <circle cx="6" cy="7" r="4" stroke={color} strokeWidth="1.1"/>
+        <line x1="6" y1="7" x2="6" y2="4.5" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="4.5" y1="1.5" x2="7.5" y2="1.5" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="6" y1="1.5" x2="6" y2="3" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+      </svg>
+    ),
+    battery: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <rect x="1" y="3.5" width="9" height="5" rx="1.2" stroke={color} strokeWidth="1.1"/>
+        <line x1="11" y1="5" x2="11" y2="7" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <rect x="2.4" y="4.9" width="4" height="2.2" rx="0.5" fill={color}/>
+      </svg>
+    ),
   }
   return <>{p[type]}</>
 }

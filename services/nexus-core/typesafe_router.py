@@ -50,6 +50,9 @@ CREATION_DOMAINS: tuple[str, ...] = (
     'shortcuts_deck',
     'custom_html',
     'custom_computation',
+    'clock',
+    'stopwatch',
+    'battery',
     'none',
 )
 
@@ -176,10 +179,13 @@ def _build_questions() -> dict:
                     'Grade de botões/atalhos para abrir apps ou executar comandos.'
                 ),
                 'custom_html': (
-                    'Widget visual personalizado (relógio, calendário, checklist, '
+                    'Widget visual personalizado (calendário, checklist, '
                     'jogo, painel, gráfico...).'
                 ),
                 'custom_computation': 'Cálculo, conversão, contador ou código simples.',
+                'clock': 'Relógio, hora ou data atual.',
+                'stopwatch': 'Cronômetro crescente, com voltas.',
+                'battery': 'Bateria do computador, nível de carga ou carregamento.',
                 'none': 'Não é um pedido de criação, ou o tipo não se aplica.',
             },
         ),

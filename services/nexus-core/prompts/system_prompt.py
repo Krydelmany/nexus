@@ -19,6 +19,7 @@ As dimensões em px têm UMA fonte: build_dimensions_context (por nº de colunas
 import json
 import re
 from layout_ops import get_widget_size, DEFAULT_COLUMNS, DEFAULT_ROWS
+from layout_grid import SIZE_DIMENSIONS, SIZE_HEIGHT_PX
 from user_profile_store import is_neutral_profile
 
 from .identity import IDENTITY
@@ -62,18 +63,14 @@ from .core_rules import CORE_RULES
 # aplicadas antes da próxima criação, respeitando alvos adiados pelo usuário.
 # 3.14.0 = controles de mídia usam o player nativo; conflitos de espaço/tipo exigem
 # proposta concreta e confirmação antes de emitir tools que falhariam.
-PROMPT_VERSION = "3.15.0"
+# 3.15.1 = 12 presets de tamanho (novos: wide, big, banner, column, portrait, hero)
+# espelhados de shared-types/layout_grid nas dimensões do prompt.
+PROMPT_VERSION = "3.16.0"
 
 
 # ---------------------------------------------------------------------------
 # Builders de contexto dinâmico
 # ---------------------------------------------------------------------------
-
-# Span (colunas, linhas) de cada size — espelha shared-types/HtmlWidget.
-_SIZE_SPAN = {
-    'small': (1, 1), 'medium': (2, 1), 'tall': (1, 2),
-    'large': (2, 2), 'full': (4, 1), 'screen': (4, 4),
-}
 
 
 def build_layout_context(current_layout: dict | None) -> str:
@@ -118,7 +115,7 @@ def build_layout_context(current_layout: dict | None) -> str:
         c0, r0 = w.get('gridColumn'), w.get('gridRow')
         if c0 is None or r0 is None:
             continue
-        span_c, span_r = _SIZE_SPAN.get(get_widget_size(w), (1, 1))
+        span_c, span_r = SIZE_DIMENSIONS.get(get_widget_size(w), (1, 1))
         label = (w.get('label') or w.get('type') or '?')[:7]
         for r in range(r0, min(r0 + span_r, rows)):
             for c in range(c0, min(c0 + span_c, columns)):
@@ -142,10 +139,9 @@ def build_layout_context(current_layout: dict | None) -> str:
 # Espelha GRID_GEOMETRY/SIZE_HEIGHT em packages/shared-types/src/index.ts (canvas
 # canônico do Pi: 800×480, status bar 30, padding 10, gap 10, 4 linhas de 100px) —
 # a largura real de um widget HTML depende do nº de colunas do grid, NÃO é fixa em 780.
+# Colspan/alturas vêm de layout_grid (fonte única do backend p/ os 12 presets).
 _GRID_TOTAL_W = 780
 _GRID_GAP = 10
-_SIZE_COLSPAN = {'small': 1, 'medium': 2, 'tall': 1, 'large': 2, 'full': 4, 'screen': 4}
-_SIZE_HEIGHT_PX = {'small': 100, 'medium': 100, 'tall': 210, 'large': 210, 'full': 100, 'screen': 430}
 
 
 def build_dimensions_context(current_layout: dict | None) -> str:
@@ -161,13 +157,13 @@ def build_dimensions_context(current_layout: dict | None) -> str:
     col_w = (_GRID_TOTAL_W - (columns - 1) * _GRID_GAP) / columns
 
     def _w(size: str) -> int:
-        eff = min(_SIZE_COLSPAN[size], columns)
+        eff = min(SIZE_DIMENSIONS[size][0], columns)
         return round(eff * col_w + (eff - 1) * _GRID_GAP)
 
     lines = []
-    for size in ('small', 'medium', 'tall', 'large', 'full', 'screen'):
-        note = ' (precisa de 4 colunas; limitado à largura atual)' if size in ('full', 'screen') and columns < 4 else ''
-        lines.append(f"  {size:<7} → {_w(size)}×{_SIZE_HEIGHT_PX[size]}px{note}")
+    for size, (cols, _rows) in SIZE_DIMENSIONS.items():
+        note = ' (precisa de 4 colunas; limitado à largura atual)' if cols >= 4 and columns < 4 else ''
+        lines.append(f"  {size:<9} → {_w(size)}×{SIZE_HEIGHT_PX[size]}px{note}")
 
     return (
         f"\n\nACTUAL WIDGET DIMENSIONS — grid ATUAL = {columns} colunas. Projete "
@@ -215,6 +211,9 @@ _CREATION_CAPABILITY_LABELS = {
     'controls_deck_create': 'deck de botões',
     'reminder_create': 'lembrete diário',
     'media_create': 'controle de mídia',
+    'clock_create': 'relógio',
+    'stopwatch_create': 'cronômetro',
+    'battery_get': 'bateria do host',
 }
 
 

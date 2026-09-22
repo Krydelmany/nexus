@@ -160,7 +160,17 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.13.0"
+        assert PROMPT_VERSION == "3.16.0"
+
+    def test_dimensoes_listam_os_doze_presets(self):
+        p, _ = build_full_prompt(_layout([TIMER_WIDGET], columns=4), None, "oi")
+        for size in (
+            'small', 'medium', 'wide', 'full', 'tall', 'large',
+            'big', 'banner', 'column', 'portrait', 'hero', 'screen',
+        ):
+            assert f"  {size:<9} →" in p
+        assert "hero      → 780×320px" in p
+        assert "portrait  → 385×320px" in p
 
     def test_capacidades_refletem_as_tools_reais_da_plataforma(self):
         p, _ = build_full_prompt(

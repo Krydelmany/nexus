@@ -6,9 +6,15 @@ export { NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from './brand
 export const WIDGET_SIZE_DIMENSIONS = {
     small: { cols: 1, rows: 1 },
     medium: { cols: 2, rows: 1 },
+    wide: { cols: 3, rows: 1 },
+    full: { cols: 4, rows: 1 },
     tall: { cols: 1, rows: 2 },
     large: { cols: 2, rows: 2 },
-    full: { cols: 4, rows: 1 },
+    big: { cols: 3, rows: 2 },
+    banner: { cols: 4, rows: 2 },
+    column: { cols: 1, rows: 3 },
+    portrait: { cols: 2, rows: 3 },
+    hero: { cols: 4, rows: 3 },
     screen: { cols: 4, rows: 4 }, // ocupa todas as colunas e linhas — modo foco de tela cheia
 };
 // ==========================================
@@ -32,18 +38,30 @@ export const GRID_GEOMETRY = {
 export const SIZE_HEIGHT = {
     small: GRID_GEOMETRY.ROW_HEIGHT, // 100
     medium: GRID_GEOMETRY.ROW_HEIGHT, // 100
+    wide: GRID_GEOMETRY.ROW_HEIGHT, // 100
+    full: GRID_GEOMETRY.ROW_HEIGHT, // 100
     tall: GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP, // 210
     large: GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP, // 210
-    full: GRID_GEOMETRY.ROW_HEIGHT, // 100
+    big: GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP, // 210
+    banner: GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP, // 210
+    column: GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2, // 320
+    portrait: GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2, // 320
+    hero: GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2, // 320
     screen: GRID_GEOMETRY.GRID_HEIGHT, // 430 — tela cheia
 };
 // Span de colunas de cada size (atalho para WIDGET_SIZE_DIMENSIONS[size].cols)
 export const SIZE_COL_SPAN = {
     small: WIDGET_SIZE_DIMENSIONS.small.cols,
     medium: WIDGET_SIZE_DIMENSIONS.medium.cols,
+    wide: WIDGET_SIZE_DIMENSIONS.wide.cols,
+    full: WIDGET_SIZE_DIMENSIONS.full.cols,
     tall: WIDGET_SIZE_DIMENSIONS.tall.cols,
     large: WIDGET_SIZE_DIMENSIONS.large.cols,
-    full: WIDGET_SIZE_DIMENSIONS.full.cols,
+    big: WIDGET_SIZE_DIMENSIONS.big.cols,
+    banner: WIDGET_SIZE_DIMENSIONS.banner.cols,
+    column: WIDGET_SIZE_DIMENSIONS.column.cols,
+    portrait: WIDGET_SIZE_DIMENSIONS.portrait.cols,
+    hero: WIDGET_SIZE_DIMENSIONS.hero.cols,
     screen: WIDGET_SIZE_DIMENSIONS.screen.cols,
 };
 // Largura real em px de um widget dado o span e o nº de colunas do grid
@@ -66,7 +84,44 @@ export const DEFAULT_WIDGET_SIZE = {
     pomodoro: 'large',
     reminder: 'large',
     weather: 'large',
+    clock: 'large',
+    stopwatch: 'large',
+    battery: 'small',
 };
+// ==========================================
+// Rótulos genéricos — quando o card não precisa se apresentar
+// ==========================================
+// O nome do TIPO ("Relógio", "Bateria", "Media Player") repetido no topo do card
+// não informa nada — o visual já diz o que ele é. Rótulo CUSTOM (ex: "Remédio da
+// Maria", "Beber água") continua sendo mostrado: é intenção do usuário.
+export const GENERIC_WIDGET_LABELS = {
+    button: ['botão', 'botao', 'button'],
+    button_grid: ['deck', 'deck de botões', 'deck de botoes', 'atalhos', 'programas'],
+    slider: ['ajuste', 'slider', 'controle'],
+    text: ['texto', 'text', 'notas'],
+    timer: ['timer', 'temporizador'],
+    stat: ['leitura', 'indicador', 'stat'],
+    media_player: ['media player', 'mídia', 'midia', 'controle de mídia', 'controle de midia'],
+    html: ['widget dinâmico', 'widget dinamico', 'widget html', 'html'],
+    system_monitor: ['sistema', 'monitor do sistema', 'system monitor'],
+    pomodoro: ['pomodoro'],
+    reminder: ['lembrete', 'lembrete diário', 'lembrete diario'],
+    weather: ['clima', 'tempo'],
+    clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
+    stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
+    battery: ['bateria', 'battery'],
+};
+/**
+ * Título visível do widget: devolve '' quando o rótulo é o genérico do tipo
+ * (o card fica sem nameplate e cede o espaço ao conteúdo).
+ */
+export function widgetTitle(type, label) {
+    const value = (label ?? '').trim();
+    if (!value)
+        return '';
+    const generics = GENERIC_WIDGET_LABELS[type] ?? [];
+    return generics.includes(value.toLowerCase()) ? '' : value;
+}
 const CONTENT_SCALE_CAP_BY_ROWS = {
     1: 1.08,
     2: 1.15,
@@ -155,6 +210,16 @@ export const DEVICE_THEME_TOKENS = {
     '--ios-blue-light': '#5AC8FA',
     '--font-sans': "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
     '--font-mono': "'JetBrains Mono', 'Fira Code', monospace",
+    // Escala de movimento — uma fonte só para o device e os previews. Antes cada
+    // componente repetia 120/350/380ms e curvas soltas, o que fazia a mesma
+    // interação ter "peso" diferente em telas diferentes.
+    '--motion-instant': '90ms', // feedback de toque (press)
+    '--motion-fast': '160ms', // hover/chip/troca de estado local
+    '--motion-base': '240ms', // entrada de conteúdo, troca de dados
+    '--motion-slow': '400ms', // transição de tela/painel, saída em stagger
+    '--ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
+    '--ease-emphasis': 'cubic-bezier(0.16, 1, 0.3, 1)',
+    '--ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
 };
 // Mesmo record como texto CSS, para injetar num :root de iframe isolado (var()
 // não atravessa a fronteira do iframe, a injeção precisa ser manual).

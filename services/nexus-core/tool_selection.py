@@ -43,6 +43,9 @@ _TYPESAFE_DOMAIN_TOOLS = {
     'shortcuts_deck': 'controls_deck_create',
     'custom_html': 'ai_dynamic_html_create',
     'custom_computation': 'ai_dynamic_create',
+    'clock': 'clock_create',
+    'stopwatch': 'stopwatch_create',
+    'battery': 'battery_get',
 }
 _TYPESAFE_ACTION_TOOLS = {
     'remove': 'layout_remove_widget',
@@ -148,7 +151,10 @@ _CLARIFICATION_DETAIL_RE = re.compile(
 )
 _CREATION_CAPABILITY_PATTERNS = {
     'pomodoro_create': re.compile(r'\bpomodoro\b'),
-    'timer_create': re.compile(r'\b(?:cronometro|timer|contagem\s+regressiva)\b'),
+    'timer_create': re.compile(r'\b(?:timer|contagem\s+regressiva)\b'),
+    'stopwatch_create': re.compile(r'\b(?:cronometro)\b'),
+    'clock_create': re.compile(r'\b(?:relogio)\b'),
+    'battery_get': re.compile(r'\b(?:bateria|carga|carregando)\b'),
     'reminder_create': re.compile(r'\b(?:lembrete|lembrar|lembra|remedio)\b'),
     'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b'),
     'http_monitor_create': re.compile(r'\b(?:api|bitcoin|cotacao|cripto|dolar|ethereum|euro)\b'),
@@ -445,8 +451,15 @@ def requested_creation_tools(
 
     if 'pomodoro' in words:
         matches.add('pomodoro_create')
-    elif words & {'cronometro', 'timer'} or _has_phrase(text, 'contagem regressiva'):
+    elif 'cronometro' in words:
+        matches.add('stopwatch_create')
+    elif 'timer' in words or 'despertador' in words or _has_phrase(text, 'contagem regressiva'):
         matches.add('timer_create')
+
+    if 'relogio' in words:
+        matches.add('clock_create')
+    if words & {'bateria'} or _has_phrase(text, 'na tomada'):
+        matches.add('battery_get')
 
     if words & {'lembrete', 'lembrar', 'lembra', 'remedio'}:
         matches.add('reminder_create')
@@ -482,7 +495,9 @@ def requested_creation_tools(
 
     custom_specific = bool(words & {
         'calendario', 'checklist', 'dashboard', 'diagrama', 'explicacao', 'grafico', 'habitos',
-        'jogo', 'lousa', 'progresso', 'relogio', 'simulador', 'trilha', 'tutorial',
+        'jogo', 'lousa', 'progresso', 'simulador', 'trilha', 'tutorial',
+        # "relógio analógico/estilizado" continua sendo HTML: o clock nativo é digital.
+        'analogico',
     })
     generic_custom = bool(words & {'dashboard', 'painel', 'widget'})
     custom_visual = custom_specific or (generic_custom and not matches)

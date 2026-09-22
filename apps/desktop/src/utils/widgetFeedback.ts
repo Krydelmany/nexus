@@ -5,9 +5,15 @@ import type { ChatMessage } from '../types/desktop'
 const SIZE_FOOTPRINT: Record<WidgetSize, string> = {
   small: '1×1',
   medium: '2×1',
+  wide: '3×1',
+  full: '4×1',
   tall: '1×2',
   large: '2×2',
-  full: '4×1',
+  big: '3×2',
+  banner: '4×2',
+  column: '1×3',
+  portrait: '2×3',
+  hero: '4×3',
   screen: '4×4 (tela cheia)',
 }
 
@@ -86,6 +92,14 @@ function describeWidget(widget: Widget): string {
       return 'Atalho acionável diretamente pela tela.'
     case 'html':
       return 'Widget visual personalizado.'
+    case 'clock':
+      return `Relógio${w.timezone ? ` (${w.timezone})` : ''} com hora e data.`
+    case 'stopwatch':
+      return 'Cronômetro com iniciar, pausar, voltas e zerar.'
+    case 'battery':
+      return w.present === false
+        ? 'Estado da bateria (host sem bateria).'
+        : 'Nível da bateria, carregamento e tempo restante.'
   }
 }
 

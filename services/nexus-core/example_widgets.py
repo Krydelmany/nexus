@@ -28,7 +28,7 @@ EXAMPLE_WIDGETS: list[dict] = [
     {
         "id": "clock-minimal",
         "name": "Relógio Minimalista",
-        "when_to_use": "mostrar a hora/data atual (relógio digital limpo)",
+        "when_to_use": "relógio ANALÓGICO ou estilizado (o relógio digital nativo é clock_create)",
         "intent": "standard",
         "size": "large",
         "tags": ["relogio", "relógio", "hora", "horas", "clock", "data", "time", "calendario"],

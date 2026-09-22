@@ -1282,6 +1282,9 @@ _PREFLIGHT_WIDGET_TYPES = {
     'reminder': 'reminder',
     'media': 'media_player',
     'ai_dynamic': 'html',
+    'clock': 'clock',
+    'stopwatch': 'stopwatch',
+    'battery': 'battery',
 }
 
 # Estas tools alteram estado fora do layout e não oferecem compensação confiável.
@@ -2439,8 +2442,11 @@ _THINKING_HINTS: list[tuple[set[str], str]] = [
     ({'bitcoin', 'cotacao', 'cotação', 'dolar', 'dólar', 'euro', 'preco', 'preço', 'moeda'}, 'Buscando a cotação...'),
     ({'move', 'mover', 'troca', 'trocar', 'remove', 'remover', 'organiza', 'reorganiza',
       'colunas', 'desfaz', 'desfazer', 'tamanho'}, 'Reorganizando o painel...'),
-    ({'widget', 'html', 'relogio', 'relógio', 'calendario', 'calendário', 'jogo',
+    ({'widget', 'html', 'calendario', 'calendário', 'jogo',
       'desenha', 'bonito', 'bonita', 'tema', 'skin'}, 'Desenhando o widget...'),
+    ({'relogio', 'relógio', 'hora', 'horas'}, 'Ajustando o relógio...'),
+    ({'cronometro', 'cronômetro'}, 'Preparando o cronômetro...'),
+    ({'bateria', 'carga'}, 'Lendo a bateria...'),
 ]
 
 _PLUGIN_LABELS = {
@@ -2453,6 +2459,9 @@ _PLUGIN_LABELS = {
     'system_stats': 'Lendo o sistema',
     'controls': 'Montando o deck',
     'ai_dynamic': 'Desenhando o widget',
+    'clock': 'Ajustando o relógio',
+    'stopwatch': 'Preparando o cronômetro',
+    'battery': 'Lendo a bateria',
     'layout': 'Reorganizando o painel',
     'app': 'Preparando o atalho',
     'system': 'Preparando a ação',

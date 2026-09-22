@@ -8,7 +8,10 @@ const CATALOG_CARD_NAMES = [
   'Timer',
   'Pomodoro',
   'Monitor do Sistema',
+  'Relógio',
+  'Cronômetro',
   'Clima',
+  'Bateria',
   'Preço do Bitcoin',
   'Cotação do Dólar',
   'Controle de Mídia',
@@ -42,7 +45,7 @@ describe('WidgetGallery', () => {
     expect(markup).toContain('studio-catalog')
     expect(markup).toContain('>Widgets</h2>')
     expect([...markup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match => match[1])).toEqual(CATALOG_CARD_NAMES)
-    expect(markup.match(/<article\b/g)).toHaveLength(10)
+    expect(markup.match(/<article\b/g)).toHaveLength(13)
     expect(markup).toContain('Timer 25 min')
     expect(markup).toContain('no device')
     expect(markup).not.toContain('Galeria de Widgets')

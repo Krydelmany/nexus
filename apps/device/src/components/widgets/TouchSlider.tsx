@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 
-export function TouchSlider({ value, trackColor, fillColor, height, knob, onChange, onChangeEnd }: {
+export function TouchSlider({ value, trackColor, fillColor, height, knob, cursor, onChange, onChangeEnd }: {
   value: number
   trackColor?: string
   fillColor?: string
   height?: string
   knob?: boolean
+  /** Notch vertical sempre visível na posição do valor — leitura de instrumento. */
+  cursor?: boolean
   onChange: (v: number) => void
   onChangeEnd: (v: number) => void
 }) {
@@ -24,6 +26,7 @@ export function TouchSlider({ value, trackColor, fillColor, height, knob, onChan
   const h = height ?? '6px'
   const track = trackColor ?? 'rgba(255,255,255,0.08)'
   const fill = fillColor ?? 'rgba(255,255,255,0.45)'
+  const pct = Math.max(0, Math.min(100, value))
 
   return (
     <div
@@ -54,14 +57,31 @@ export function TouchSlider({ value, trackColor, fillColor, height, knob, onChan
     >
       <div className="w-full rounded-full overflow-hidden" style={{ background: track, height: h }}>
         <div className="h-full rounded-full" style={{
-          width: `${value}%`,
+          width: `${pct}%`,
           background: fill,
           transition: dragging ? 'none' : 'width 150ms ease',
         }} />
       </div>
+      {cursor && (
+        <div
+          aria-hidden="true"
+          className="absolute rounded-full pointer-events-none"
+          style={{
+            left: `${pct}%`,
+            top: '50%',
+            width: 2,
+            height: 'calc(100% - 12px)',
+            marginLeft: -1,
+            transform: 'translateY(-50%)',
+            background: fill,
+            boxShadow: `0 0 6px ${fill}`,
+            transition: dragging ? 'none' : 'left 150ms ease',
+          }}
+        />
+      )}
       {showKnob && (
         <div className="absolute rounded-full -ml-[7px] pointer-events-none" style={{
-          left: `${value}%`,
+          left: `${pct}%`,
           width: '14px',
           height: '14px',
           background: '#fff',

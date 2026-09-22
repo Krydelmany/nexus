@@ -17,6 +17,9 @@ import { HtmlWidget } from './HtmlWidget'
 import { SystemMonitorWidget } from './SystemMonitorWidget'
 import { PomodoroWidget } from './PomodoroWidget'
 import { WeatherWidget } from './WeatherWidget'
+import { ClockWidget } from './ClockWidget'
+import { StopwatchWidget } from './StopwatchWidget'
+import { BatteryWidget } from './BatteryWidget'
 
 function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
@@ -84,6 +87,12 @@ export function WidgetRenderer({
         return <StatWidget widget={widget} />
       case 'weather':
         return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} />
+      case 'clock':
+        return <ClockWidget widget={widget} />
+      case 'stopwatch':
+        return <StopwatchWidget widget={widget} onAction={onAction} />
+      case 'battery':
+        return <BatteryWidget widget={widget} />
       case 'system_monitor':
         return (
           <SystemMonitorWidget

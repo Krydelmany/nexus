@@ -3,6 +3,7 @@ import type { HtmlWidget as HtmlWidgetData, HtmlWidgetState, WidgetSize } from '
 // Geometria canônica do device (800×480) + tokens do design system — fonte única em shared-types
 import { DEVICE_THEME_CSS, SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
 import { normalizeHtmlWidgetState } from '../../utils/htmlWidgetState'
+import { WidgetEmpty } from './InstrumentParts'
 
 // CSS variables do design system injetadas no :root do iframe
 const CSS_VARS = DEVICE_THEME_CSS
@@ -197,19 +198,22 @@ export function HtmlWidget({
   }, [onStateSave, widget.id])
 
   const hasConfig = !!widget._config_schema?.length
+  const hasHtml = !!widget.html?.trim()
 
   return (
     // Wrapper externo relativo — sem overflow:hidden para não clipar o botão ⚙️
     <div style={{ position: 'relative', width: '100%', height: h, flexShrink: 0 }}>
       {hasConfig && onConfigEdit && (
         <button
+          type="button"
           onPointerUp={() => onConfigEdit(widget)}
+          aria-label="Configurar widget"
+          className="touchable"
           style={{
-            position: 'absolute', top: 6, right: 6, zIndex: 10,
-            width: 32, height: 32,
+            position: 'absolute', top: 8, right: 8, zIndex: 10,
+            width: 30, height: 30,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            borderRadius: 8, background: 'rgba(0,0,0,0.55)',
-            backdropFilter: 'blur(4px)',
+            borderRadius: 9, background: 'var(--surface-2)',
             border: '1px solid rgba(255,255,255,0.12)',
             color: 'var(--text-secondary)', cursor: 'pointer',
           }}
@@ -221,18 +225,27 @@ export function HtmlWidget({
         </button>
       )}
       {/* Inner div com overflow:hidden — o iframe não pode vazar */}
-      <div style={{ width: '100%', height: h, borderRadius: 12, overflow: 'hidden', background: 'var(--surface-1)' }}>
-        <iframe
-          ref={iframeRef}
-          srcDoc={buildSrcDoc(widget.html, w, h, themeToCss(theme))}
-          onLoad={handleLoad}
-          sandbox="allow-scripts"
-          width={w}
-          height={h}
-          style={{ border: 'none', display: 'block' }}
-          title={widget.label ?? 'HTML Widget'}
-        />
-      </div>
+      {hasHtml ? (
+        <div style={{ width: '100%', height: h, borderRadius: 26, overflow: 'hidden', background: 'var(--surface-1)', border: '1px solid rgba(255,255,255,0.07)' }}>
+          <iframe
+            ref={iframeRef}
+            srcDoc={buildSrcDoc(widget.html, w, h, themeToCss(theme))}
+            onLoad={handleLoad}
+            sandbox="allow-scripts"
+            width={w}
+            height={h}
+            style={{ border: 'none', display: 'block' }}
+            title={widget.label ?? 'HTML Widget'}
+          />
+        </div>
+      ) : (
+        <div
+          className="widget-card h-full"
+          style={{ background: 'var(--surface-1)', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', padding: 10 }}
+        >
+          <WidgetEmpty title="Widget vazio" hint={onConfigEdit && hasConfig ? 'Toque em ⚙ para configurar' : 'Gere o conteúdo no app'} compact={h <= SIZE_HEIGHT.small} />
+        </div>
+      )}
     </div>
   )
 }
