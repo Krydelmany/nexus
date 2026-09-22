@@ -4,14 +4,15 @@ from pathlib import Path
 import uuid
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from package_lifecycle.catalog import read_catalog
 from package_lifecycle.repository import PackageRepository, DEFAULT_ROOT
 
-from app_discovery import list_apps
+import app_icons
+from app_discovery import list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
@@ -665,10 +666,25 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/apps')
   async def get_apps():
     """
-    Catálogo de programas instalados (Tier 2, app_discovery) — só os NOMES, que é o
-    que um botão app.open referencia. Fora do Windows a lista vem vazia.
+    Catálogo de programas instalados (Tier 2, app_discovery): nome + slug. O slug é
+    o que o deck usa para pedir o ícone real em /api/app-icons/{slug}. Vazio em
+    plataformas sem catálogo (fora de Windows/Linux).
     """
-    return {'apps': [{'name': a['name']} for a in list_apps()]}
+    return {'apps': [{'name': app['name'], 'slug': slug} for slug, app in list_catalog()]}
+
+  @app.get('/api/app-icons/{slug}')
+  async def get_app_icon(slug: str):
+    """
+    Ícone real do app (PNG/SVG) extraído do sistema e cacheado em disco. O desktop
+    embute o resultado como data URL no botão do deck, então o device renderiza sem
+    rede/auth extra. Slug fora do catálogo → 404 (nenhum caminho é lido por slug).
+    """
+    resolved = await run_in_threadpool(app_icons.get_icon, slug)
+    if resolved is None:
+      raise HTTPException(status_code=404, detail='Ícone indisponível para este app.')
+    path, media_type = resolved
+    return FileResponse(path, media_type=media_type,
+                        headers={'Cache-Control': 'public, max-age=86400'})
 
   @app.post('/api/chat/stream')
   async def stream_chat(req: ChatRequest):

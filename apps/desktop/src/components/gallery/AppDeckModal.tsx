@@ -3,6 +3,11 @@ import type { WidgetSize } from 'shared-types'
 import type { QuickAction, QuickActionResult } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { SERVER_URL } from '../../config'
+import {
+  forEachLimit,
+  loadAppIcon,
+  type AppIcon,
+} from '../../utils/appIcon'
 
 /**
  * AppDeckModal — monta um deck de programas (Tier 2) a partir do catálogo real
@@ -39,10 +44,12 @@ function emojiFor(name: string): string {
   return '🚀'
 }
 
+type CatalogApp = { name: string; slug: string }
+
 type CatalogState =
   | { phase: 'loading' }
   | { phase: 'error'; message: string }
-  | { phase: 'ready'; apps: string[] }
+  | { phase: 'ready'; apps: CatalogApp[] }
 
 export function AppDeckModal({ onClose, onAdd, isGenerating }: {
   onClose: () => void
@@ -58,6 +65,9 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
   const sizeTouched = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Ícones reais carregados sob demanda (4 por vez) — a lista abre na hora com o
+  // emoji e cada linha troca para a imagem (PNG 64×64 normalizado) quando chega.
+  const [icons, setIcons] = useState<Record<string, AppIcon>>({})
 
   const loadCatalog = async () => {
     setCatalog({ phase: 'loading' })
@@ -65,8 +75,12 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
       const res = await fetch(`${SERVER_URL}/api/apps`)
       if (!res.ok) throw new Error(`Servidor respondeu ${res.status}`)
       const data = await res.json()
-      const names: string[] = (data.apps ?? []).map((a: { name: string }) => a.name)
-      setCatalog({ phase: 'ready', apps: names })
+      const apps: CatalogApp[] = (data.apps ?? []).map((a: { name: string; slug?: string }) => ({
+        name: a.name,
+        // Backend antigo (sem slug) cai no próprio nome — o ícone só não carrega.
+        slug: a.slug || a.name,
+      }))
+      setCatalog({ phase: 'ready', apps })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Erro desconhecido'
       setCatalog({ phase: 'error', message: msg })
@@ -75,11 +89,22 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
   useEffect(() => { loadCatalog() }, [])
 
+  useEffect(() => {
+    if (catalog.phase !== 'ready') return
+    let cancelled = false
+    void forEachLimit(catalog.apps, 4, async app => {
+      const icon = await loadAppIcon(app.slug)
+      if (!icon || cancelled) return
+      setIcons(prev => (prev[app.slug] ? prev : { ...prev, [app.slug]: icon }))
+    })
+    return () => { cancelled = true }
+  }, [catalog])
+
   const filtered = useMemo(() => {
     if (catalog.phase !== 'ready') return []
     const q = query.trim().toLowerCase()
     if (!q) return catalog.apps
-    return catalog.apps.filter(name => name.toLowerCase().includes(q))
+    return catalog.apps.filter(app => app.name.toLowerCase().includes(q))
   }, [catalog, query])
 
   const toggle = (name: string) => {
@@ -98,25 +123,43 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
     if (busy || selected.length === 0) return
     setBusy(true)
     setError(null)
-    const qa: QuickAction = {
-      namespace: 'controls',
-      action: 'deck_create',
-      args: {
-        label: deckLabel.trim() || 'Programas',
-        buttons: selected.map(name => ({
+    try {
+      const catalogApps = catalog.phase === 'ready' ? catalog.apps : []
+      const buttons = await Promise.all(selected.map(async name => {
+        const app = catalogApps.find(a => a.name === name)
+        let icon: AppIcon | undefined = app ? icons[app.slug] : undefined
+        if (!icon && app) {
+          // Ícone ainda não carregou na lista (usuário clicou rápido) — busca agora.
+          icon = (await loadAppIcon(app.slug)) ?? undefined
+        }
+        return {
           label: name,
           command: 'app.open',
           args: { app: name },
           icon: emojiFor(name),
-        })),
-      },
-    }
-    const result = await onAdd(qa, deckLabel.trim() || 'Programas', size)
-    setBusy(false)
-    if (result.status === 'success') {
-      onClose()
-    } else {
-      setError(result.message ?? 'Não foi possível criar o deck.')
+          // PNG 64×64 normalizado (o backend valida e aceita data:image/).
+          ...(icon?.dataUrl ? { icon_b64: icon.dataUrl } : {}),
+          ...(icon?.accent ? { accent: icon.accent } : {}),
+        }
+      }))
+      const qa: QuickAction = {
+        namespace: 'controls',
+        action: 'deck_create',
+        args: {
+          label: deckLabel.trim() || 'Programas',
+          buttons,
+        },
+      }
+      const result = await onAdd(qa, deckLabel.trim() || 'Programas', size)
+      if (result.status === 'success') {
+        onClose()
+      } else {
+        setError(result.message ?? 'Não foi possível criar o deck.')
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Erro ao montar o deck.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -154,7 +197,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           </button>
         </div>
         <p style={{ margin: 0, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>
-          Escolha até {MAX_APPS} programas instalados — cada um vira um botão que abre o app direto do device.
+          Escolha até {MAX_APPS} programas instalados — cada botão usa o ícone real do app e abre direto do device.
         </p>
 
         {/* Nome + tamanho */}
@@ -219,13 +262,14 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
                 : 'Nenhum programa bate com a busca.'}
             </span>
           )}
-          {catalog.phase === 'ready' && filtered.map(name => {
-            const isSelected = selected.includes(name)
+          {catalog.phase === 'ready' && filtered.map(app => {
+            const isSelected = selected.includes(app.name)
             const atCap = !isSelected && selected.length >= MAX_APPS
+            const icon = icons[app.slug]
             return (
               <button
-                key={name}
-                onClick={() => toggle(name)}
+                key={app.slug}
+                onClick={() => toggle(app.name)}
                 disabled={atCap}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
@@ -237,8 +281,15 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
                   opacity: atCap ? 0.4 : 1,
                 }}
               >
-                <span style={{ width: 18, textAlign: 'center' }}>{emojiFor(name)}</span>
-                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                <span style={{
+                  width: 20, height: 20, flexShrink: 0, display: 'inline-flex',
+                  alignItems: 'center', justifyContent: 'center',
+                }}>
+                  {icon
+                    ? <img src={icon.dataUrl} alt="" width={18} height={18} style={{ display: 'block', objectFit: 'contain' }} />
+                    : <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))' }}>{emojiFor(app.name)}</span>}
+                </span>
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{app.name}</span>
                 {isSelected && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))' }}>✓</span>}
               </button>
             )

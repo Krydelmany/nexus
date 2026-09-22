@@ -56,6 +56,10 @@ export interface ButtonItem {
     sublabel?: string
     action: ActionPayload
     accent?: string   // cor de acento opcional (chip do ícone) para diferenciar categorias
+    // Ícone REAL do app (data URL PNG/SVG), extraído do sistema pelo AppDeckModal.
+    // Quando presente, o device renderiza a imagem no lugar do emoji — e o accent
+    // acima costuma vir da cor dominante do próprio ícone (deck "veste" o programa).
+    icon_b64?: string
 }
 
 // Deck estilo Stream Deck: grade de botões NATIVOS funcionais (substitui os
