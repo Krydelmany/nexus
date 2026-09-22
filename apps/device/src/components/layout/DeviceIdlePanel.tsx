@@ -30,7 +30,15 @@ export function DeviceIdlePanel({
 
   return (
     <div className="flex items-center justify-center h-full text-center">
-      <div className="flex flex-col items-center" style={{ gap: 22 }}>
+      <div
+        className="flex flex-col items-center"
+        style={{
+          gap: 22,
+          // Entra depois dos widgets antigos saírem (DeviceScreen mantém o exit
+          // em stagger antes de montar o empty state) — sem corte seco.
+          animation: 'idleIn var(--motion-slow, 400ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both',
+        }}
+      >
         {/* Relógio — hero da tela ociosa */}
         <div className="flex flex-col items-center" style={{ gap: 2 }}>
           <span
@@ -87,6 +95,7 @@ export function DeviceIdlePanel({
           <NexusLogo size={28} />
           <span className="flex items-center" style={{ gap: 6 }}>
             <span
+              className={connection === 'reconnecting' ? 'indicator-breathe' : undefined}
               style={{
                 display: 'inline-block',
                 width: 6,

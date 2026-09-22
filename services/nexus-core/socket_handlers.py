@@ -7,6 +7,10 @@ from nexus_auth import token_ok, ENFORCED
 from layout_store import save_layout
 from html_widget_state import validate_html_widget_state
 
+# Namespaces cujas ações de sucesso não mudam nenhum widget e por isso merecem
+# toast no device (o resto já tem feedback visual no próprio widget).
+_FEEDBACK_SUCCESS_NAMESPACES = {'app', 'system'}
+
 
 def register_socket_handlers(sio, ctx):
   device_sids: set[str] = set()
@@ -180,14 +184,18 @@ def register_socket_handlers(sio, ctx):
                     await sio.emit('config_update', {'layout': themed})
                     break
         elif result and result.get('message'):
-          # Ações GLOBAIS (app.open, system.webhook/macro/set_profile...) não mudam
-          # widget nenhum — sem isto, quem apertou não vê nada acontecer. Toast no
-          # device que originou o toque, com o resultado real da execução.
-          await sio.emit('action_feedback', {
-            'command': command,
-            'status': 'error' if result.get('status') == 'error' else 'success',
-            'message': result['message'],
-          }, to=sid)
+          # Toast só quando o toque NÃO tem feedback visual próprio:
+          #   - erro: sempre (qualquer namespace);
+          #   - sucesso: só em ações globais (abrir app, webhook, macro, perfil) —
+          #     mídia/timer/cronômetro já mostram o resultado no próprio widget, e
+          #     um toast "play_pause ok" ali era ruído puro.
+          is_error = result.get('status') == 'error'
+          if is_error or namespace in _FEEDBACK_SUCCESS_NAMESPACES:
+            await sio.emit('action_feedback', {
+              'command': command,
+              'status': 'error' if is_error else 'success',
+              'message': result['message'],
+            }, to=sid)
 
         log_event('user_action',
                   command=command,

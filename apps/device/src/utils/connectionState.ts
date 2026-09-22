@@ -9,8 +9,11 @@ export const CONNECTION_LABEL: Record<ConnectionState, string> = {
   offline: 'Offline',
 }
 
+// Cor do LED/marca de conexão — MONOCROMÁTICA por padrão: o painel é
+// monocromático e o ponto verde destoava. Reconectar é a única exceção
+// semântica (âmbar, respirando); offline simplesmente apaga.
 export const CONNECTION_COLOR: Record<ConnectionState, string> = {
-  connected: 'var(--success)',
+  connected: 'var(--text-secondary)',
   reconnecting: 'var(--timer-orange)',
   offline: 'var(--text-disabled)',
 }

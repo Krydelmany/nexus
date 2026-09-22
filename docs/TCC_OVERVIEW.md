@@ -80,7 +80,7 @@ A arquitetura é organizada em 5 camadas bem separadas:
 ### Camada 1 — Device (Raspberry Pi)
 **O que é:** App React rodando na tela do Pi. Exibe o grid de widgets e processa toques/interações do usuário diretamente no hardware.
 
-**Responsabilidade:** renderizar widgets, capturar eventos de toque e enviar comandos ao backend via Socket.IO. Não tem lógica de negócio — é puro display e input. Uma régua inferior (30px) mostra conexão, perfil ativo e relógio; sem widgets ativos, a tela vira um painel de espera com relógio e QR opcional para o desktop.
+**Responsabilidade:** renderizar widgets, capturar eventos de toque e enviar comandos ao backend via Socket.IO. Não tem lógica de negócio — é puro display e input. Uma régua superior (30px) mostra conexão, perfil ativo e relógio; sem widgets ativos, a tela vira um painel de espera com relógio e QR opcional para o desktop.
 
 **Tecnologia:** React 19 + TypeScript + Vite → porta 5173.
 
@@ -124,7 +124,7 @@ A arquitetura é organizada em 5 camadas bem separadas:
 
 ## O que já está implementado
 
-### Plugins (11 no total)
+### Plugins (14 no total)
 
 | Plugin | O que faz | Funciona em tempo real? |
 |---|---|---|
@@ -136,13 +136,22 @@ A arquitetura é organizada em 5 camadas bem separadas:
 | `ai_dynamic` | Gera widgets HTML completos pelo LLM, com lógica JavaScript própria | Sim — re-executa código a cada tick |
 | `controls` | Deck de botões nativos estilo Stream Deck — cada botão dispara um comando real | Não (estático até o usuário reconfigurar) |
 | `reminder` | Lembrete recorrente diário (remédio, água, tarefa) com estado que persiste e dispara de verdade | Sim — recomputa "chegou a hora" e reseta à meia-noite |
-| `app` | Tier 2: abre apps de um catálogo de programas instalados descoberto automaticamente | Não (ação pontual via botão, Windows-only) |
+| `clock` | Relógio com data, segundos e fuso opcional — o device calcula o horário localmente | Sim — sem tick do servidor |
+| `stopwatch` | Cronômetro crescente com voltas, pausa e reset | Sim — o device interpola centésimos, o backend corrige a deriva |
+| `battery` | Bateria do host: percentual, carregando e tempo restante | Sim — telemetria via psutil |
+| `app` | Tier 2: abre apps de um catálogo de programas instalados descoberto automaticamente | Não (ação pontual via botão; Windows e Linux) |
 | `system` | Tier 2: dispara webhooks, troca de perfil e roda macros — tudo por nome, nunca comando cru | Não (ação pontual via botão) |
-| `media` | Controla o player de música do Windows (Spotify, etc.) com thumbnail | Sim — SMTC polling (Windows-only) |
+| `media` | Controla o player de música do sistema (Spotify, etc.) com thumbnail | Sim — SMTC no Windows, MPRIS (playerctl/dbus-send) no Linux |
 
-### Tipos de widget (12 no total)
+### Tipos de widget (15 no total)
 
-`button`, `button_grid`, `slider`, `text`, `timer`, `stat`, `media_player`, `html`, `pomodoro`, `system_monitor`, `reminder`, `weather`
+`button`, `button_grid`, `slider`, `text`, `timer`, `stat`, `media_player`, `html`, `pomodoro`, `system_monitor`, `reminder`, `weather`, `clock`, `stopwatch`, `battery`
+
+Os widgets nativos compartilham a mesma anatomia visual ("instrumento modular") e
+aceitam 12 presets de tamanho: `small` 1×1, `medium` 2×1, `wide` 3×1, `full` 4×1,
+`tall` 1×2, `large` 2×2, `big` 3×2, `banner` 4×2, `column` 1×3, `portrait` 2×3,
+`hero` 4×3 e `screen` 4×4 — cada widget degrada ou enriquece conforme o orçamento
+de altura/largura.
 
 ### Sistemas adicionais implementados
 
