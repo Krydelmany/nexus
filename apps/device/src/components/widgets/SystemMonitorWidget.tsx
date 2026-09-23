@@ -112,10 +112,11 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
 
   const chart = hasChart && !singleBars && (
     <svg
-      width="100%" height={form.roomy ? '100%' : chartH}
+      width="100%"
       viewBox={`0 0 ${chartW} ${chartH}`}
       preserveAspectRatio="none"
-      style={{ display: 'block' }}
+      // Altura acompanha o perfil (atributo de SVG não aceita calc).
+      style={{ display: 'block', height: form.roomy ? '100%' : S(chartH) }}
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -144,6 +145,7 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
     <div style={{ flexShrink: 0 }}>
       <div className="flex items-baseline" style={{ gap: 2 }}>
         <span
+          key={mainPct.toFixed(1)}
           style={{
             fontFamily: 'var(--font-mono)',
             fontSize: P(form.stage ? 64 : form.roomy ? 54 : form.single ? 34 : 50),
@@ -152,6 +154,9 @@ function SystemMonitorNative({ widget }: { widget: SystemMonitorData }) {
             fontFeatureSettings: '"tnum"',
             letterSpacing: '-0.03em',
             lineHeight: 0.95,
+            // O número é custom (não passa pelo Readout), então o pulso de
+            // atualização vem daqui — key por valor reanima o keyframe.
+            animation: 'valueTick 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both',
           }}
         >
           {mainPct.toFixed(1)}

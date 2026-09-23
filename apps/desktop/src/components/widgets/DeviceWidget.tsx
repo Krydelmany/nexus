@@ -664,17 +664,19 @@ function WeatherPreview({
           }}>
             {displayTemp}°
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
-            </svg>
-            <span style={{
-              fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>
-              {widget.city || widget.label}
-            </span>
-          </div>
+          {(widget.city ?? '').trim() && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
+              </svg>
+              <span style={{
+                fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {widget.city}
+              </span>
+            </div>
+          )}
         </div>
         {!isLoading && <div style={{ flexShrink: 0 }}><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
       </div>

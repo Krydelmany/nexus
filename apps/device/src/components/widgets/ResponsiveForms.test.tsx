@@ -150,6 +150,55 @@ describe('weather across presets', () => {
     expect(markup).toContain('Nublado')
     expect(markup).toContain('Acima de ontem')
   })
+
+  it('keeps the condition without inventing a city from the generic label', () => {
+    const markup = renderToStaticMarkup(
+      <WeatherWidget
+        widget={{
+          id: 'w2',
+          type: 'weather',
+          label: 'Clima',
+          city: '',
+          value: '24',
+          unit: '°C',
+          condition: 'rain',
+          is_day: true,
+          temp_trend: 'same',
+          forecast: [],
+          interval: 600,
+          size: 'large',
+        }}
+      />,
+    )
+
+    expect(markup).toContain('Chuva')
+    // Rótulo genérico não pode voltar como se fosse cidade.
+    expect(markup).not.toContain('>Clima<')
+  })
+
+  it('scales the condition icon with the active profile (ui-scale)', () => {
+    const markup = renderToStaticMarkup(
+      <WeatherWidget
+        widget={{
+          id: 'w3',
+          type: 'weather',
+          label: 'Clima',
+          city: 'São Paulo',
+          value: '24',
+          unit: '°C',
+          condition: 'clouds',
+          is_day: true,
+          temp_trend: 'same',
+          forecast: [],
+          interval: 600,
+          size: 'full',
+        }}
+      />,
+    )
+
+    // Antes o texto escalava e o ícone ficava fixo em px.
+    expect(markup).toContain('calc(36px * var(--ui-scale, 1))')
+  })
 })
 
 describe('empty and error states', () => {
@@ -283,5 +332,26 @@ describe('system monitor presets', () => {
     expect(markup).toContain('NET')
     // Com uma única amostra o painel já desenha a linha tracejada do nível atual.
     expect(markup).toContain('sysgrad')
+  })
+
+  it('ticks the main number when the value updates', () => {
+    const markup = renderToStaticMarkup(
+      <SystemMonitorWidget
+        widget={{
+          id: 'sys-3',
+          type: 'system_monitor',
+          label: 'Sistema',
+          cpu_percent: 42,
+          ram_used_mb: 1024,
+          ram_total_mb: 4096,
+          size: 'large',
+        }}
+        effectiveCols={2}
+        layoutColumns={4}
+      />,
+    )
+
+    // O número é custom (não usa Readout) — o pulso vem do keyframe valueTick.
+    expect(markup).toContain('valueTick')
   })
 })

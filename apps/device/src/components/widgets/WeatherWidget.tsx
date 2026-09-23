@@ -15,7 +15,10 @@ import { S, getWidgetForm } from './widgetForm'
  */
 
 type ConditionVisual = {
-  icon: (isDay: boolean, size: number) => React.ReactNode
+  // `size` aceita comprimento CSS (ex: S(58)) — atributo width/height de SVG não
+  // aceita calc, então o tamanho vai por style e o ícone acompanha o --ui-scale
+  // do perfil (One UI: conteúdo escalável; antes o texto crescia e o ícone não).
+  icon: (isDay: boolean, size: number | string) => React.ReactNode
 }
 
 // Céus estilo iPhone — gradientes VERTICAIS de cores de céu reais (topo mais
@@ -40,9 +43,9 @@ const CONDITION_TEXT: Record<WeatherCondition, string> = {
   snow:   'Neve',
 }
 
-function SunIcon({ size }: { size: number }) {
+function SunIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none">
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block' }}>
       <defs>
         <radialGradient id="sunCore" cx="40%" cy="35%" r="65%">
           <stop offset="0%" stopColor="#FFF3CE" />
@@ -60,9 +63,9 @@ function SunIcon({ size }: { size: number }) {
   )
 }
 
-function MoonIcon({ size }: { size: number }) {
+function MoonIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none">
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block' }}>
       <defs>
         <radialGradient id="moonCore" cx="35%" cy="30%" r="75%">
           <stop offset="0%" stopColor="#FFFFFF" />
@@ -86,9 +89,9 @@ function CloudShape({ fill, opacity = 1 }: { fill: string, opacity?: number }) {
   )
 }
 
-function CloudsIcon({ isDay, size }: { isDay: boolean; size: number }) {
+function CloudsIcon({ isDay, size }: { isDay: boolean; size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none" style={{ animation: 'weatherCloudDrift 6s ease-in-out infinite' }}>
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block', animation: 'weatherCloudDrift 6s ease-in-out infinite' }}>
       {!isDay && (
         <circle cx="27" cy="12" r="7" fill="#EDEAFF" opacity="0.95" />
       )}
@@ -97,9 +100,9 @@ function CloudsIcon({ isDay, size }: { isDay: boolean; size: number }) {
   )
 }
 
-function FogIcon({ size }: { size: number }) {
+function FogIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none" style={{ animation: 'weatherFogBreathe 3s ease-in-out infinite' }}>
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block', animation: 'weatherFogBreathe 3s ease-in-out infinite' }}>
       <rect x="6" y="14" width="30" height="4" rx="2" fill="var(--text-tertiary)" opacity="0.7" />
       <rect x="3" y="21" width="36" height="4" rx="2" fill="var(--text-tertiary)" />
       <rect x="9" y="28" width="24" height="4" rx="2" fill="var(--text-tertiary)" opacity="0.7" />
@@ -107,9 +110,9 @@ function FogIcon({ size }: { size: number }) {
   )
 }
 
-function RainIcon({ size }: { size: number }) {
+function RainIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none">
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block' }}>
       <CloudShape fill="#DCE5F0" />
       {[13, 21, 29].map((x, i) => (
         <ellipse
@@ -121,9 +124,9 @@ function RainIcon({ size }: { size: number }) {
   )
 }
 
-function StormIcon({ size }: { size: number }) {
+function StormIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none">
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block' }}>
       <CloudShape fill="#C9C3E4" />
       <polygon
         points="24,26 18,35 22,35 19,42 30,30 25,30 27,26"
@@ -134,9 +137,9 @@ function StormIcon({ size }: { size: number }) {
   )
 }
 
-function SnowIcon({ size }: { size: number }) {
+function SnowIcon({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 42 42" fill="none">
+    <svg viewBox="0 0 42 42" fill="none" style={{ width: size, height: size, display: 'block' }}>
       <CloudShape fill="#CFEFF7" />
       {[13, 21, 29].map((x, i) => (
         <circle
@@ -193,6 +196,9 @@ export function WeatherWidget({
   const conditionText = isLoading ? 'Sincronizando' : CONDITION_TEXT[widget.condition] ?? 'Clima'
 
   const iconSize = form.stage ? 76 : form.roomy ? 58 : form.single ? 36 : 44
+  // Local é dado, não rótulo: sem `city` o card NÃO cai no label do tipo
+  // ("Clima"), senão o nome genérico volta pela porta dos fundos.
+  const place = (widget.city ?? '').trim()
   const forecast = widget.forecast ?? []
   const forecastTemps = forecast.map(d => d.temp).filter(t => Number.isFinite(t))
   const fMin = forecastTemps.length ? Math.min(...forecastTemps) : 0
@@ -226,12 +232,14 @@ export function WeatherWidget({
             className="weather-readout"
           />
           <div className="flex flex-col" style={{ minWidth: 0, flex: 1 }}>
-            <span
-              className="truncate"
-              style={{ fontFamily: 'var(--font-sans)', fontSize: S(12), fontWeight: 600, color: '#fff', lineHeight: 1.15 }}
-            >
-              {widget.city || widget.label}
-            </span>
+            {place && (
+              <span
+                className="truncate"
+                style={{ fontFamily: 'var(--font-sans)', fontSize: S(12), fontWeight: 600, color: '#fff', lineHeight: 1.15 }}
+              >
+                {place}
+              </span>
+            )}
             <span
               className="truncate"
               style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'rgba(255,255,255,0.62)', letterSpacing: '0.06em', textTransform: 'uppercase' }}
@@ -246,7 +254,7 @@ export function WeatherWidget({
                 <div
                   key={day.label}
                   className="flex flex-col items-center"
-                  style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 8, padding: '3px 6px', minWidth: 40 }}
+                  style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 8, padding: '3px 6px', minWidth: S(40) }}
                 >
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>
                     {day.label}
@@ -258,7 +266,7 @@ export function WeatherWidget({
               ))}
             </div>
           )}
-          {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, iconSize)}</div>}
+          {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
         </div>
       ) : (
         <>
@@ -275,16 +283,20 @@ export function WeatherWidget({
                 className="weather-readout"
               />
               <div className="flex items-center" style={{ gap: S(6), marginTop: compactForScale ? 5 : 8, minWidth: 0 }}>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                  <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" />
-                  <circle cx="12" cy="9" r="2.5" />
-                </svg>
-                <span
-                  className="truncate"
-                  style={{ fontFamily: 'var(--font-sans)', fontSize: S(13), color: 'rgba(255,255,255,0.78)', fontWeight: 500 }}
-                >
-                  {widget.city || widget.label}
-                </span>
+                {place && (
+                  <>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                      <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" />
+                      <circle cx="12" cy="9" r="2.5" />
+                    </svg>
+                    <span
+                      className="truncate"
+                      style={{ fontFamily: 'var(--font-sans)', fontSize: S(13), color: 'rgba(255,255,255,0.78)', fontWeight: 500 }}
+                    >
+                      {place}
+                    </span>
+                  </>
+                )}
                 <span
                   style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.06em', textTransform: 'uppercase', flexShrink: 0 }}
                 >
@@ -292,7 +304,7 @@ export function WeatherWidget({
                 </span>
               </div>
             </div>
-            {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, iconSize)}</div>}
+            {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
           </div>
 
           {/* 3–4 linhas: frase comparativa (contexto qualitativo) */}
@@ -327,7 +339,7 @@ export function WeatherWidget({
                       padding: form.roomy ? '6px 2px' : '4px 2px',
                       minWidth: 0,
                       gap: 4,
-                      height: form.roomy ? 58 : 42,
+                      height: S(form.roomy ? 58 : 42),
                     }}
                   >
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>
@@ -336,7 +348,7 @@ export function WeatherWidget({
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(12), fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>
                       {day.temp}°
                     </span>
-                    <div style={{ width: '54%', height: form.roomy ? 18 : 8, borderRadius: 999, background: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'flex-end', overflow: 'hidden' }}>
+                    <div style={{ width: '54%', height: S(form.roomy ? 18 : 8), borderRadius: 999, background: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'flex-end', overflow: 'hidden' }}>
                       <div style={{ width: '100%', height: `${barPct}%`, background: 'rgba(255,255,255,0.8)', borderRadius: 999, transition: 'height 400ms cubic-bezier(0.22, 1, 0.36, 1)' }} />
                     </div>
                   </div>
