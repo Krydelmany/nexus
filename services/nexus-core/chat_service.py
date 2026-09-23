@@ -300,7 +300,16 @@ def _coverage_expectation(
     )
     if signals.regenerate or not is_actionable_creation_request(text):
         return _CoverageExpectation(set(), set())
-    allowed_creation = frozenset(requested & available_tool_names)
+    # `requested` colapsa implementações alternativas do mesmo widget (contador em
+    # Python × contador HTML) para não EXIGIR as duas; `allowed_creation` mantém as
+    # duas válidas, senão o modelo é punido por escolher a variante "errada" e o
+    # turno termina sem nada (bug real: contador de dias sumia na orquestração).
+    allowed_creation = frozenset(
+        requested_creation_tools(
+            text,
+            allow_recommendation_default=recommendation_is_authorized(history),
+        ) & available_tool_names
+    )
     unavailable = requested - available_tool_names
     skin_requested = is_skin_request(text)
     required: set[str] = set()

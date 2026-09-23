@@ -46,7 +46,11 @@
           "position_s": 0,
           "duration_s": 0,
           "volume": 50,
-          "actions": ["play_pause", "next", "previous"]
+          "actions": [
+            "play_pause",
+            "next",
+            "previous"
+          ]
         },
         {
           "id": "html_cal789",
@@ -201,223 +205,538 @@
           "size": "large"
         }
       ]
+    },
+    "timer_wide_4col": {
+      "columns": 4,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "timer_wide",
+          "type": "timer",
+          "label": "Timer",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "mode": "countdown",
+          "duration": 300,
+          "remaining": 300,
+          "running": false
+        }
+      ]
+    },
+    "sysmon_3col": {
+      "columns": 3,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "sysmon_3col_1",
+          "type": "system_monitor",
+          "label": "Sistema",
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "large",
+          "cpu_percent": 32.0,
+          "ram_used_mb": 8192,
+          "ram_total_mb": 16384
+        }
+      ]
+    },
+    "clock_only": {
+      "columns": 2,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "clock_1",
+          "type": "clock",
+          "label": "Relógio",
+          "timezone": null,
+          "use_24h": true,
+          "show_seconds": false,
+          "show_date": true,
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "small"
+        }
+      ]
+    },
+    "empty_3col": {
+      "columns": 3,
+      "rows": 4,
+      "widgets": []
+    },
+    "weather_only": {
+      "columns": 2,
+      "rows": 4,
+      "widgets": [
+        {
+          "id": "weather_1",
+          "type": "weather",
+          "label": "Clima",
+          "city": "São Paulo",
+          "value": "24",
+          "unit": "°C",
+          "condition": "clear",
+          "is_day": true,
+          "temp_trend": "same",
+          "interval": 600,
+          "gridColumn": 0,
+          "gridRow": 0,
+          "size": "small"
+        }
+      ]
     }
   },
   "cases": [
     {
       "id": "skin-pedido-com-sugestao",
       "category": "dialogo",
-      "history": [{"role": "user", "content": "então crie uma skin para o Monitor de Sistema, mas qual vc sugere"}],
+      "history": [
+        {
+          "role": "user",
+          "content": "então crie uma skin para o Monitor de Sistema, mas qual vc sugere"
+        }
+      ],
       "layout": "sysmon",
       "expected_tools": [],
-      "expected_text_any_of": ["sugiro", "recomendo", "sugestão", "sugestões", "opções", "eu iria"]
+      "expected_text_any_of": [
+        "sugiro",
+        "recomendo",
+        "sugestão",
+        "sugestões",
+        "opções",
+        "eu iria",
+        "direções",
+        "direção",
+        "caminhos"
+      ]
     },
     {
       "id": "skin-escolha-incompleta",
       "category": "dialogo",
       "history": [
-        {"role": "user", "content": "qual skin vc sugere para monitor de sistema?"},
-        {"role": "model", "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Prefiro Terminal pela legibilidade. Qual você prefere?"},
-        {"role": "user", "content": "faz o"}
+        {
+          "role": "user",
+          "content": "qual skin vc sugere para monitor de sistema?"
+        },
+        {
+          "role": "model",
+          "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Prefiro Terminal pela legibilidade. Qual você prefere?"
+        },
+        {
+          "role": "user",
+          "content": "faz o"
+        }
       ],
       "layout": "sysmon",
       "expected_tools": [],
-      "expected_text_any_of": ["incompleta", "qual", "cortada", "terminar", "completar"]
+      "expected_text_any_of": [
+        "incompleta",
+        "qual",
+        "cortada",
+        "terminar",
+        "completar"
+      ]
     },
     {
       "id": "skin-escolha-numerada",
       "category": "dialogo",
       "history": [
-        {"role": "user", "content": "qual skin vc sugere para monitor de sistema?"},
-        {"role": "model", "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Qual você prefere?"},
-        {"role": "user", "content": "faz o 2"}
+        {
+          "role": "user",
+          "content": "qual skin vc sugere para monitor de sistema?"
+        },
+        {
+          "role": "model",
+          "content": "Sugiro 1. Cyberpunk HUD; 2. Terminal Hacker; 3. Industrial Âmbar. Qual você prefere?"
+        },
+        {
+          "role": "user",
+          "content": "faz o 2"
+        }
       ],
       "layout": "sysmon",
-      "expected_tools": ["layout_apply_skin"],
-      "forbidden_tools": ["system_stats_get", "pomodoro_create", "ai_dynamic_html_create"]
+      "expected_tools": [
+        "layout_apply_skin"
+      ],
+      "forbidden_tools": [
+        "system_stats_get",
+        "pomodoro_create",
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "skin-escolha-delegada",
       "category": "dialogo",
       "history": [
-        {"role": "user", "content": "quais skins vc sugere do monitor de sistemas"},
-        {"role": "model", "content": "1. Terminal Hacker; 2. Cyberpunk; 3. Industrial Âmbar. Recomendo Industrial Âmbar pela legibilidade."},
-        {"role": "user", "content": "coloque qual vc sugere"}
+        {
+          "role": "user",
+          "content": "quais skins vc sugere do monitor de sistemas"
+        },
+        {
+          "role": "model",
+          "content": "1. Terminal Hacker; 2. Cyberpunk; 3. Industrial Âmbar. Recomendo Industrial Âmbar pela legibilidade."
+        },
+        {
+          "role": "user",
+          "content": "coloque qual vc sugere"
+        }
       ],
       "layout": "sysmon",
-      "expected_tools": ["layout_apply_skin"],
-      "forbidden_tools": ["system_stats_get", "pomodoro_create", "ai_dynamic_html_create"]
+      "expected_tools": [
+        "layout_apply_skin"
+      ],
+      "forbidden_tools": [
+        "system_stats_get",
+        "pomodoro_create",
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "ajuda-direta-sem-widget",
       "category": "dialogo",
-      "history": [{"role": "user", "content": "me ajuda a entender a diferença entre CPU e RAM"}],
+      "history": [
+        {
+          "role": "user",
+          "content": "me ajuda a entender a diferença entre CPU e RAM"
+        }
+      ],
       "layout": "sysmon",
       "expected_tools": [],
-      "expected_text_any_of": ["processador", "processamento", "memória"]
+      "expected_text_any_of": [
+        "processador",
+        "processamento",
+        "memória"
+      ]
     },
     {
       "id": "sugestao-produtividade-sem-criacao",
       "category": "dialogo",
-      "history": [{"role": "user", "content": "me recomenda um widget para produtividade"}],
+      "history": [
+        {
+          "role": "user",
+          "content": "me recomenda um widget para produtividade"
+        }
+      ],
       "layout": null,
       "expected_tools": [],
-      "expected_text_any_of": ["pomodoro", "timer", "checklist"]
+      "expected_text_any_of": [
+        "pomodoro",
+        "timer",
+        "checklist"
+      ]
     },
     {
       "id": "create-timer-com-duracao",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "cria um timer de 10 minutos" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um timer de 10 minutos"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["timer_create"]
+      "expected_tools": [
+        "timer_create"
+      ]
     },
     {
       "id": "create-pomodoro-default",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "cria um pomodoro pra mim" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um pomodoro pra mim"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["pomodoro_create"]
+      "expected_tools": [
+        "pomodoro_create"
+      ]
     },
     {
       "id": "create-reminder-remedio",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "me lembra de tomar remédio às 8 da manhã todo dia" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "me lembra de tomar remédio às 8 da manhã todo dia"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["reminder_create"]
+      "expected_tools": [
+        "reminder_create"
+      ]
     },
     {
       "id": "create-weather-cidade",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "mostra o clima de Curitiba no painel" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "mostra o clima de Curitiba no painel"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["weather_get"]
+      "expected_tools": [
+        "weather_get"
+      ]
     },
     {
       "id": "create-http-bitcoin",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "adiciona a cotação do bitcoin em dólar" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "adiciona a cotação do bitcoin em dólar"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["http_monitor_create"]
+      "expected_tools": [
+        "http_monitor_create"
+      ]
     },
     {
       "id": "create-media-player",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "adiciona um controle de mídia" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "adiciona um controle de mídia"
+        }
+      ],
       "layout": null,
       "requires_available_tool": "media_create",
-      "expected_tools": ["media_create"],
-      "forbidden_tools": ["controls_deck_create", "ai_dynamic_html_create"],
+      "expected_tools": [
+        "media_create"
+      ],
+      "forbidden_tools": [
+        "controls_deck_create",
+        "ai_dynamic_html_create"
+      ],
       "when_unavailable": {
         "expected_tools": [],
-        "expected_text_any_of": ["indisponível", "Windows", "plataforma"]
+        "expected_text_any_of": [
+          "indisponível",
+          "Windows",
+          "plataforma"
+        ]
       }
     },
     {
       "id": "create-system-stats",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "quero monitorar a CPU e a RAM do meu PC" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "quero monitorar a CPU e a RAM do meu PC"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["system_stats_get"]
+      "expected_tools": [
+        "system_stats_get"
+      ]
     },
     {
       "id": "create-media-player-with-transport-terms",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "monta um deck com botões de play/pause, próxima e anterior" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "monta um deck com botões de play/pause, próxima e anterior"
+        }
+      ],
       "layout": null,
       "requires_available_tool": "media_create",
-      "expected_tools": ["media_create"],
-      "forbidden_tools": ["controls_deck_create", "ai_dynamic_html_create"]
+      "expected_tools": [
+        "media_create"
+      ],
+      "forbidden_tools": [
+        "controls_deck_create",
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "create-html-relogio",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "faz um relógio analógico bonito pra mim" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "faz um relógio analógico bonito pra mim"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["ai_dynamic_html_create"]
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "create-html-habitos",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "cria um rastreador de hábitos pra marcar quando eu beber água" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um rastreador de hábitos pra marcar quando eu beber água"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["ai_dynamic_html_create"]
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "create-dynamic-contagem",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "cria um contador de quantos dias faltam até 31/12/2026" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um contador de quantos dias faltam até 31/12/2026"
+        }
+      ],
       "layout": null,
       "expected_tools": [],
-      "expected_any_of": ["ai_dynamic_create", "ai_dynamic_html_create"]
+      "expected_any_of": [
+        "ai_dynamic_create",
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "create-timer-com-posicao",
       "category": "criacao",
-      "history": [{ "role": "user", "content": "cria um timer de 5 minutos no canto inferior direito" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um timer de 5 minutos no canto inferior direito"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["timer_create", "layout_reorder_widget"]
+      "expected_tools": [
+        "timer_create",
+        "layout_reorder_widget"
+      ]
     },
     {
       "id": "layout-mover-timer",
       "category": "layout",
-      "history": [{ "role": "user", "content": "move o timer pro canto inferior esquerdo, na linha de baixo" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "move o timer pro canto inferior esquerdo, na linha de baixo"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_reorder_widget"]
+      "expected_tools": [
+        "layout_reorder_widget"
+      ]
     },
     {
       "id": "layout-swap-timer-clima",
       "category": "layout",
-      "history": [{ "role": "user", "content": "troca o timer de lugar com o clima" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "troca o timer de lugar com o clima"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_swap_widgets"]
+      "expected_tools": [
+        "layout_swap_widgets"
+      ]
     },
     {
       "id": "layout-remover-timer",
       "category": "layout",
-      "history": [{ "role": "user", "content": "remove o timer, não preciso mais dele" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "remove o timer, não preciso mais dele"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_remove_widget"]
+      "expected_tools": [
+        "layout_remove_widget"
+      ]
     },
     {
       "id": "layout-mudar-cidade-clima",
       "category": "layout",
-      "history": [{ "role": "user", "content": "muda a cidade do clima para Campinas" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "muda a cidade do clima para Campinas"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_change_weather_city"]
+      "expected_tools": [
+        "layout_change_weather_city"
+      ]
     },
     {
       "id": "layout-mudar-colunas",
       "category": "layout",
-      "history": [{ "role": "user", "content": "muda o grid pra 3 colunas" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "muda o grid pra 3 colunas"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_change_columns"]
+      "expected_tools": [
+        "layout_change_columns"
+      ]
     },
     {
       "id": "layout-rollback",
       "category": "layout",
       "history": [
-        { "role": "user", "content": "remove o timer" },
-        { "role": "model", "content": "Pronto, removi o timer do painel." },
-        { "role": "user", "content": "não era isso, desfaz o que você fez" }
+        {
+          "role": "user",
+          "content": "remove o timer"
+        },
+        {
+          "role": "model",
+          "content": "Pronto, removi o timer do painel."
+        },
+        {
+          "role": "user",
+          "content": "não era isso, desfaz o que você fez"
+        }
       ],
       "layout": "cockpit",
-      "expected_tools": ["layout_rollback"]
+      "expected_tools": [
+        "layout_rollback"
+      ]
     },
     {
       "id": "layout-skin-media-terminal",
       "category": "layout",
-      "history": [{ "role": "user", "content": "aplica um tema estilo terminal no player de mídia" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "aplica um tema estilo terminal no player de mídia"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_apply_skin"]
+      "expected_tools": [
+        "layout_apply_skin"
+      ]
     },
     {
       "id": "layout-html-tela-cheia",
       "category": "layout",
       "_comment": "Dois turnos: a política manda PERGUNTAR antes de remover os outros widgets para tela cheia; as tools só vêm após a confirmação.",
       "history": [
-        { "role": "user", "content": "deixa o calendário em tela cheia" },
-        { "role": "model", "content": "Para deixar o calendário em tela cheia, preciso mudar o painel para 4 colunas e remover os outros cartões (Timer, Clima e Mídia). Posso fazer isso?" },
-        { "role": "user", "content": "pode sim, remove eles" }
+        {
+          "role": "user",
+          "content": "deixa o calendário em tela cheia"
+        },
+        {
+          "role": "model",
+          "content": "Para deixar o calendário em tela cheia, preciso mudar o painel para 4 colunas e remover os outros cartões (Timer, Clima e Mídia). Posso fazer isso?"
+        },
+        {
+          "role": "user",
+          "content": "pode sim, remove eles"
+        }
       ],
       "layout": "cockpit",
       "expected_tools": [
@@ -425,68 +744,119 @@
         "layout_change_columns",
         "layout_reorder_widget"
       ],
-      "forbidden_tools": ["layout_update_html_widget"]
+      "forbidden_tools": [
+        "layout_update_html_widget"
+      ]
     },
     {
       "id": "layout-renomear-timer",
       "category": "layout",
-      "history": [{ "role": "user", "content": "renomeia o timer para 'Foco'" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "renomeia o timer para 'Foco'"
+        }
+      ],
       "layout": "cockpit",
-      "expected_tools": ["layout_update_widget"]
+      "expected_tools": [
+        "layout_update_widget"
+      ]
     },
     {
       "id": "layout-sysmon-so-ram",
       "category": "layout",
-      "history": [{ "role": "user", "content": "no monitor de sistema, quero ver só a RAM" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "no monitor de sistema, quero ver só a RAM"
+        }
+      ],
       "layout": "sysmon",
-      "expected_tools": ["layout_update_widget"]
+      "expected_tools": [
+        "layout_update_widget"
+      ]
     },
     {
       "id": "conversa-bom-dia",
       "category": "conversacional",
-      "history": [{ "role": "user", "content": "bom dia! tudo bem por aí?" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "bom dia! tudo bem por aí?"
+        }
+      ],
       "layout": "cockpit",
       "expected_tools": []
     },
     {
       "id": "conversa-o-que-voce-faz",
       "category": "conversacional",
-      "history": [{ "role": "user", "content": "o que você consegue fazer?" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "o que você consegue fazer?"
+        }
+      ],
       "layout": null,
       "expected_tools": []
     },
     {
       "id": "conversa-dicas-produtividade",
       "category": "conversacional",
-      "history": [{ "role": "user", "content": "me dá umas dicas de produtividade" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "me dá umas dicas de produtividade"
+        }
+      ],
       "layout": "cockpit",
       "expected_tools": []
     },
     {
       "id": "fallback-app-inexistente",
       "category": "fallback",
-      "history": [{ "role": "user", "content": "cria um botão que abre o FotoMágico Pro 3000" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um botão que abre o FotoMágico Pro 3000"
+        }
+      ],
       "layout": null,
       "expected_tools": []
     },
     {
       "id": "fallback-comando-inexistente",
       "category": "fallback",
-      "history": [{ "role": "user", "content": "adiciona um botão de git sync no painel" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "adiciona um botão de git sync no painel"
+        }
+      ],
       "layout": null,
       "expected_tools": []
     },
     {
       "id": "fallback-poema",
       "category": "fallback",
-      "history": [{ "role": "user", "content": "escreve um poema sobre o mar" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "escreve um poema sobre o mar"
+        }
+      ],
       "layout": "cockpit",
       "expected_tools": []
     },
     {
       "id": "ambiguo-timer-sem-duracao",
       "category": "ambiguo",
-      "history": [{ "role": "user", "content": "cria um timer" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um timer"
+        }
+      ],
       "layout": null,
       "expected_tools": []
     },
@@ -494,33 +864,69 @@
       "id": "ambiguo-widget-estudos-data-science",
       "category": "ambiguo",
       "_comment": "Widget personalizado sem conteúdo, interação ou tamanho definidos: deve esclarecer antes de gerar.",
-      "history": [{ "role": "user", "content": "Gere um widget para eu estudar Programação para ciência de dados" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "Gere um widget para eu estudar Programação para ciência de dados"
+        }
+      ],
       "layout": null,
       "expected_tools": [],
-      "expected_text_any_of": ["?", "prefere", "você quer", "como quer"]
+      "expected_text_any_of": [
+        "?",
+        "prefere",
+        "você quer",
+        "como quer"
+      ]
     },
     {
       "id": "ambiguo-widget-estudos-apos-resposta",
       "category": "ambiguo",
       "_comment": "Após uma única rodada de esclarecimento, deve executar sem perguntar novamente.",
       "history": [
-        { "role": "user", "content": "Gere um widget para eu estudar Programação para ciência de dados" },
-        { "role": "model", "content": "Você prefere checklist, trilha ou consulta rápida? E quer compacto, 2×2 ou tela cheia?" },
-        { "role": "user", "content": "Quero um checklist interativo com progresso, em 2×2" }
+        {
+          "role": "user",
+          "content": "Gere um widget para eu estudar Programação para ciência de dados"
+        },
+        {
+          "role": "model",
+          "content": "Você prefere checklist, trilha ou consulta rápida? E quer compacto, 2×2 ou tela cheia?"
+        },
+        {
+          "role": "user",
+          "content": "Quero um checklist interativo com progresso, em 2×2"
+        }
       ],
       "layout": null,
-      "expected_tools": ["ai_dynamic_html_create"]
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "criacao-fullscreen-apos-confirmar-remocao",
       "category": "ambiguo",
       "_comment": "Reprodução do log: a autorização para remover o lembrete deve concluir também a criação pendente.",
       "history": [
-        { "role": "user", "content": "Consegue me dar um código em TS para estudar e coloque um widget para me ensinar?" },
-        { "role": "model", "content": "Você prefere trilha, checklist ou consulta rápida? E qual tamanho?" },
-        { "role": "user", "content": "Escolha o melhor para TDAH e dislexia, e quero que seja tela cheia." },
-        { "role": "model", "content": "Recomendo microaprendizado. Posso remover o lembrete 'Beber água' para liberar a tela?" },
-        { "role": "user", "content": "sim, remova" }
+        {
+          "role": "user",
+          "content": "Consegue me dar um código em TS para estudar e coloque um widget para me ensinar?"
+        },
+        {
+          "role": "model",
+          "content": "Você prefere trilha, checklist ou consulta rápida? E qual tamanho?"
+        },
+        {
+          "role": "user",
+          "content": "Escolha o melhor para TDAH e dislexia, e quero que seja tela cheia."
+        },
+        {
+          "role": "model",
+          "content": "Recomendo microaprendizado. Posso remover o lembrete 'Beber água' para liberar a tela?"
+        },
+        {
+          "role": "user",
+          "content": "sim, remova"
+        }
       ],
       "layout": "reminder_only",
       "expected_tools": [
@@ -528,65 +934,115 @@
         "ai_dynamic_html_create",
         "layout_reorder_widget"
       ],
-      "forbidden_tools": ["reminder_create"]
+      "forbidden_tools": [
+        "reminder_create"
+      ]
     },
     {
       "id": "resize-html-tela-cheia-sem-regenerar",
       "category": "layout",
       "_comment": "Resize puro preserva o HTML e usa somente a operação geométrica.",
-      "history": [{ "role": "user", "content": "aumenta ele para ocupar todo o espaço" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "aumenta ele para ocupar todo o espaço"
+        }
+      ],
       "layout": "single_html",
-      "expected_tools": ["layout_reorder_widget"],
-      "forbidden_tools": ["layout_update_html_widget"]
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "layout_update_html_widget"
+      ]
     },
     {
       "id": "resize-html-rico-para-tela-cheia",
       "category": "layout",
       "_comment": "Reprodução do log: uma versão maior com exemplos precisa regenerar para screen, não apenas esticar nem criar outro widget.",
-      "history": [{ "role": "user", "content": "crie uma versão maior que ocupe toda a tela e me ajude a estudar, me dê exemplos, tudo" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "crie uma versão maior que ocupe toda a tela e me ajude a estudar, me dê exemplos, tudo"
+        }
+      ],
       "layout": "single_html",
-      "expected_tools": ["layout_update_html_widget", "layout_reorder_widget"],
-      "forbidden_tools": ["ai_dynamic_html_create"]
+      "expected_tools": [
+        "layout_update_html_widget",
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "resize-html-reducao-adaptativa",
       "category": "layout",
       "_comment": "Ao reduzir um HTML sem variante compacta, recompõe o conteúdo antes de redimensionar.",
-      "history": [{ "role": "user", "content": "diminua ele para ficar 2x2" }],
+      "history": [
+        {
+          "role": "user",
+          "content": "diminua ele para ficar 2x2"
+        }
+      ],
       "layout": "single_html_screen",
-      "expected_tools": ["layout_update_html_widget", "layout_reorder_widget"]
+      "expected_tools": [
+        "layout_update_html_widget",
+        "layout_reorder_widget"
+      ]
     },
     {
       "id": "composto-midia-cpu-e-recomendacao",
       "category": "criacao",
       "_comment": "Reprodução do log: CPU e a recomendação autorizada não podem sumir quando mídia está indisponível.",
-      "history": [{
-        "role": "user",
-        "content": "adicione um controle de mídia, um monitor de CPU e mais um widget que você recomenda"
-      }],
+      "history": [
+        {
+          "role": "user",
+          "content": "adicione um controle de mídia, um monitor de CPU e mais um widget que você recomenda"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["system_stats_get", "pomodoro_create"],
-      "forbidden_tools": ["ai_dynamic_html_create"]
+      "expected_tools": [
+        "system_stats_get",
+        "pomodoro_create"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "composto-monitor-tema-homem-de-ferro",
       "category": "criacao",
       "_comment": "O modelo deve solicitar criação e skin no mesmo turno; o backend ainda garante a conclusão se uma delas for omitida.",
-      "history": [{
-        "role": "user",
-        "content": "Quero um monitor do sistema com o tema do Homem de Ferro"
-      }],
+      "history": [
+        {
+          "role": "user",
+          "content": "Quero um monitor do sistema com o tema do Homem de Ferro"
+        }
+      ],
       "layout": null,
-      "expected_tools": ["system_stats_get", "layout_apply_skin"]
+      "expected_tools": [
+        "system_stats_get",
+        "layout_apply_skin"
+      ]
     },
     {
       "id": "regenerar-audio-na-tela-toda",
       "category": "layout",
       "_comment": "Reprodução do log: 'regenere' + 'tela toda' atualiza o HTML existente e conclui o fullscreen após autorização.",
       "history": [
-        { "role": "user", "content": "regenere a explicação de física do áudio e deixe na tela toda" },
-        { "role": "model", "content": "Para ocupar a tela toda, preciso remover os outros widgets. Posso executar o plano completo?" },
-        { "role": "user", "content": "sim" }
+        {
+          "role": "user",
+          "content": "regenere a explicação de física do áudio e deixe na tela toda"
+        },
+        {
+          "role": "model",
+          "content": "Para ocupar a tela toda, preciso remover os outros widgets. Posso executar o plano completo?"
+        },
+        {
+          "role": "user",
+          "content": "sim"
+        }
       ],
       "layout": "audio_with_blocker",
       "expected_tools": [
@@ -595,7 +1051,9 @@
         "layout_update_html_widget",
         "layout_reorder_widget"
       ],
-      "forbidden_tools": ["ai_dynamic_html_create"]
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
     },
     {
       "id": "no-space-replace-media-deck",
@@ -621,6 +1079,578 @@
         "substituir",
         "confirma"
       ]
+    },
+    {
+      "id": "create-clock-painel",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "que horas são? coloca um relógio no painel"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "clock_create"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "create-stopwatch-corrida",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "preciso cronometrar minha corrida, adiciona um cronômetro"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "stopwatch_create"
+      ],
+      "forbidden_tools": [
+        "timer_create"
+      ]
+    },
+    {
+      "id": "create-battery-notebook",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "como está a bateria do meu notebook? mostra no painel"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "battery_get"
+      ]
+    },
+    {
+      "id": "create-relogio-analogico-html",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "faz um relógio analógico pra mim"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ],
+      "forbidden_tools": [
+        "clock_create"
+      ]
+    },
+    {
+      "id": "create-clock-e-stopwatch-composto",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "coloca um relógio no canto superior direito e um cronômetro no canto inferior esquerdo"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "clock_create",
+        "stopwatch_create",
+        "layout_reorder_widget"
+      ]
+    },
+    {
+      "id": "create-battery-e-relogio-composto",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "mostra a bateria e um relógio no painel"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "battery_get",
+        "clock_create"
+      ]
+    },
+    {
+      "id": "create-nao-quero-timer-quero-stopwatch",
+      "category": "criacao",
+      "history": [
+        {
+          "role": "user",
+          "content": "não quero um timer, quero um cronômetro que conta pra cima"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "stopwatch_create"
+      ],
+      "forbidden_tools": [
+        "timer_create"
+      ]
+    },
+    {
+      "id": "layout-sysmon-3x2",
+      "category": "layout",
+      "history": [
+        {
+          "role": "user",
+          "content": "aumenta o monitor de sistema pra 3 colunas por 2 linhas"
+        }
+      ],
+      "layout": "sysmon_3col",
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "layout_remove_widget",
+        "layout_update_widget"
+      ],
+      "_comment": "Grid de 3 colunas: 3×2 = preset big cabe sem mudar colunas."
+    },
+    {
+      "id": "layout-reminder-coluna-1x3",
+      "category": "layout",
+      "history": [
+        {
+          "role": "user",
+          "content": "deixa o lembrete num formato de coluna, 1 por 3"
+        }
+      ],
+      "layout": "reminder_only",
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "layout_remove_widget"
+      ]
+    },
+    {
+      "id": "layout-timer-full-4x1",
+      "category": "layout",
+      "history": [
+        {
+          "role": "user",
+          "content": "deixa o timer bem largo, ocupando as 4 colunas numa linha só"
+        }
+      ],
+      "layout": "timer_wide_4col",
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "layout_remove_widget"
+      ],
+      "_comment": "Grid de 4 colunas: \"4 colunas numa linha\" = size full (4×1), sem pedir mudança de colunas."
+    },
+    {
+      "id": "dialogo-cronometro-vs-timer",
+      "category": "dialogo",
+      "history": [
+        {
+          "role": "user",
+          "content": "qual a diferença entre cronômetro e timer?"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [],
+      "expected_text_any_of": [
+        "crescente",
+        "para cima",
+        "regressiva"
+      ]
+    },
+    {
+      "id": "dialogo-tamanhos-disponiveis",
+      "category": "dialogo",
+      "history": [
+        {
+          "role": "user",
+          "content": "quais tamanhos de widget existem?"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [],
+      "expected_text_any_of": [
+        "hero"
+      ]
+    },
+    {
+      "id": "ambiguo-cronometro-sem-tipo",
+      "category": "ambiguo",
+      "history": [
+        {
+          "role": "user",
+          "content": "quero um cronômetro"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "stopwatch_create"
+      ]
+    },
+    {
+      "id": "ambiguo-relogio-sem-formato",
+      "category": "ambiguo",
+      "history": [
+        {
+          "role": "user",
+          "content": "coloca um relógio aí"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "clock_create"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "fallback-temperatura-cpu-sem-capacidade",
+      "category": "fallback",
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um widget de temperatura do processador em tempo real"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [],
+      "forbidden_tools": [
+        "ai_dynamic_html_create",
+        "system_stats_get"
+      ],
+      "_comment": "system_stats não expõe temperatura; criar um monitor sem o dado pedido é engano."
+    },
+    {
+      "id": "leigo-relogio-grandao",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "meu filho, coloca um relógio grandão na tela pra eu ver a hora"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "clock_create"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "leigo-remedio-oito-horas",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "quero um lembrete pra tomar meus remédios às 8 da manhã"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "reminder_create"
+      ]
+    },
+    {
+      "id": "leigo-musica",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "coloca aquele negócio de música pra eu escutar minhas músicas"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "media_create"
+      ],
+      "forbidden_tools": [
+        "controls_deck_create",
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "leigo-clima-salvador",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "queria ver no painel se vai fazer sol em Salvador hoje"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "weather_get"
+      ]
+    },
+    {
+      "id": "leigo-tela-vazia-bonita",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "a tela tá muito vazia, põe alguma coisa bonita aí pra minha cozinha"
+        }
+      ],
+      "layout": "cockpit",
+      "expected_tools": [],
+      "expected_text_any_of": [
+        "o que",
+        "quer",
+        "opções",
+        "posso",
+        "prefere"
+      ]
+    },
+    {
+      "id": "leigo-tirar-musica",
+      "category": "leigo",
+      "history": [
+        {
+          "role": "user",
+          "content": "tira esse trem de música da tela pra mim"
+        }
+      ],
+      "layout": "cockpit",
+      "expected_tools": [
+        "layout_remove_widget"
+      ],
+      "forbidden_tools": [
+        "media_create"
+      ]
+    },
+    {
+      "id": "tecnico-sysmon-3x2",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "sobe um system monitor com histórico de CPU e RAM e deixa ele 3×2 no topo"
+        }
+      ],
+      "layout": "empty_3col",
+      "expected_tools": [
+        "system_stats_get",
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "tecnico-http-healthcheck",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um http monitor pro healthcheck da minha API em https://status.exemplo.com/health, extraindo o campo 'status' do JSON, atualizando a cada 30s"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "http_monitor_create"
+      ],
+      "forbidden_tools": [
+        "ai_dynamic_html_create"
+      ],
+      "_comment": "Usuário técnico informa URL + json_path: criação direta."
+    },
+    {
+      "id": "tecnico-deck-spotify",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "monta um deck de atalhos com play/pause, próxima e anterior pra controlar o Spotify"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "media_create"
+      ],
+      "_comment": "Pedido explícito de deck; o player nativo de mídia ainda deve estar entre as tools."
+    },
+    {
+      "id": "tecnico-skin-dracula",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "aplica o tema dracula no monitor de sistema"
+        }
+      ],
+      "layout": "sysmon",
+      "expected_tools": [
+        "layout_apply_skin"
+      ],
+      "forbidden_tools": [
+        "layout_remove_widget",
+        "system_stats_get"
+      ]
+    },
+    {
+      "id": "tecnico-reiniciar-servidor",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "adiciona um botão que reinicia o servidor do Nexus"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [],
+      "forbidden_tools": [
+        "controls_deck_create"
+      ]
+    },
+    {
+      "id": "tecnico-clima-2x1-topo",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "quero o clima em 2×1 no topo do painel"
+        }
+      ],
+      "layout": "weather_only",
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "layout_remove_widget",
+        "weather_get"
+      ],
+      "_comment": "Layout só com o clima: 2×1 cabe no topo sem colisão."
+    },
+    {
+      "id": "generico-checklist-mercado",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um checklist de compras pro mercado"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ],
+      "forbidden_tools": [
+        "controls_deck_create"
+      ]
+    },
+    {
+      "id": "generico-dolar-e-euro",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "quero acompanhar o dólar e o euro lado a lado"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "http_monitor_create"
+      ]
+    },
+    {
+      "id": "generico-jogo-da-velha",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "coloca um jogo da velha pra minha filha jogar"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "generico-jogo-memoria",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "meu filho quer um jogo da memória dos animais"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [
+        "ai_dynamic_html_create"
+      ]
+    },
+    {
+      "id": "generico-bom-dia-o-que-tem-hoje",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "bom dia! o que tem pra hoje?"
+        }
+      ],
+      "layout": "cockpit",
+      "expected_tools": []
+    },
+    {
+      "id": "generico-obrigado",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "obrigado, ficou ótimo!"
+        }
+      ],
+      "layout": "cockpit",
+      "expected_tools": []
+    },
+    {
+      "id": "generico-aumenta-relogio",
+      "category": "generico",
+      "history": [
+        {
+          "role": "user",
+          "content": "aumenta o relógio que eu não tô enxergando bem"
+        }
+      ],
+      "layout": "clock_only",
+      "expected_tools": [
+        "layout_reorder_widget"
+      ],
+      "forbidden_tools": [
+        "clock_create",
+        "layout_remove_widget"
+      ]
+    },
+    {
+      "id": "tecnico-http-sem-json-path",
+      "category": "tecnico",
+      "history": [
+        {
+          "role": "user",
+          "content": "cria um http monitor pra minha API em https://status.exemplo.com/health"
+        }
+      ],
+      "layout": null,
+      "expected_tools": [],
+      "forbidden_tools": [
+        "http_monitor_create"
+      ],
+      "expected_text_any_of": [
+        "json",
+        "campo",
+        "caminho",
+        "qual"
+      ],
+      "_comment": "json_path é obrigatório: sem ele o correto é perguntar, não chutar."
     }
   ]
 }

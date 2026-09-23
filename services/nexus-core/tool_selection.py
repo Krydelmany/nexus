@@ -78,7 +78,8 @@ _EXPLICIT_CREATE_RE = re.compile(
 )
 _REORDER_RE = re.compile(
     r'\b(?:aument\w*|compact\w*|diminu\w*|expand\w*|maximiz\w*|mov[aeiou]\w*|'
-    r'maior|menor|posicion\w*|reduz\w*|redimension\w*|reposicion\w*)\b'
+    r'maior|menor|posicion\w*|reduz\w*|redimension\w*|reposicion\w*|'
+    r'larg[oa]\w*|estreit\w*)\b'
 )
 _UPDATE_RE = re.compile(
     r'\b(?:ajust\w*|arrum\w*|consert\w*|corrig\w*|quebrad\w*|renome\w*|'
@@ -137,6 +138,37 @@ _EXTRA_RECOMMENDATION_RE = re.compile(
     r'\b(?:e\s+mais\s+(?:um|uma)|e\s+outro|e\s+outra)\b.{0,48}'
     r'\b(?:recomend\w*|suger\w*|indic\w*)\b'
 )
+# Cláusula de AÇÃO explícita dentro de uma frase que começa como pergunta
+# ("como está a bateria? mostra no painel"). Só verbos de exibição/colocação —
+# verbos de criação ("cria uma skin, mas qual você sugere") continuam sob o gate
+# de conselho, que exige a resposta antes de agir.
+_ACTION_CLAUSE_RE = re.compile(
+    r'\b(?:mostra|mostrar|exibe|exibir|bota|botar|poe|p[oõ]e)\b'
+)
+# Pedido de geometria (tamanho/posição) reconhecido pelo seletor: oferece a tool de
+# reorder mesmo quando a frase não usa verbos como "aumenta"/"move" (ex.: "deixa ele
+# 3×2 no topo"). Oferecer o schema a mais é inócuo; quem não pediu geometria continua
+# recebendo o mesmo conjunto de antes.
+_GEOMETRY_WORDS = frozenset({
+    'canto', 'linha', 'posicao', 'tamanho', 'topo', 'base', 'centro', 'meio',
+    # Tamanho coloquial (pessoa leiga): "um relógio grandão", "bem pequenininho"
+    'grandao', 'grande', 'gigante', 'enorme', 'pequeno', 'pequena',
+    'pequenininho', 'minusculo',
+})
+_GEOMETRY_SPAN_RE = re.compile(r'\b[1-4]\s*(?:[x×]|por)\s*[1-4]\b')
+_GEOMETRY_PHRASES = ('tela cheia', 'ocupa tudo', 'modo foco', 'canto ', 'no topo', 'na base')
+
+
+def has_geometry_intent(text: str) -> bool:
+    """True quando a fala pede tamanho/posição explícita de um cartão."""
+    normalized = _normalize(text)
+    words = _tokens(normalized)
+    return bool(
+        _GEOMETRY_SPAN_RE.search(normalized)
+        or _REORDER_RE.search(normalized)
+        or words & _GEOMETRY_WORDS
+        or any(phrase in normalized for phrase in _GEOMETRY_PHRASES)
+    )
 _CHOICE_FOLLOWUP_RE = re.compile(
     r'^(?:(?:faz|faca|aplica|aplique|coloca|coloque|quero|prefiro|escolho)\s+)?'
     r'(?:(?:o|a)\s+)?(?:opcao\s+)?(?:[1-9]|primeir[oa]|segund[oa]|terceir[oa])'
@@ -156,7 +188,8 @@ _CREATION_CAPABILITY_PATTERNS = {
     'clock_create': re.compile(r'\b(?:relogio)\b'),
     'battery_get': re.compile(r'\b(?:bateria|carga|carregando)\b'),
     'reminder_create': re.compile(r'\b(?:lembrete|lembrar|lembra|remedio)\b'),
-    'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b'),
+    'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b|'
+                              r'\b(?:vai fazer sol|faz sol|vai chover|vai fazer calor|vai fazer frio)\b'),
     'http_monitor_create': re.compile(r'\b(?:api|bitcoin|cotacao|cripto|dolar|ethereum|euro)\b'),
     'system_stats_get': re.compile(
         r'\b(?:cpu|disco|memoria|ram|sistem\w*|system|sistrm|monitor)\b'
@@ -310,11 +343,20 @@ def requires_text_response(history: list[dict]) -> bool:
     apenas impede o reparo de cobertura de converter conversa em execução.
     """
     latest = _latest_user_text(history)
+    # Uma pergunta pode carregar uma ação concreta na sequência ("...? mostra no
+    # painel"). Nesse caso a ação vence: bloquear as tools tornaria o pedido
+    # impossível de atender.
+    action_clause = bool(_ACTION_CLAUSE_RE.search(latest))
     return bool(
         is_incomplete_action(latest)
         or _is_conversational_turn(latest)
-        or _INFORMATIONAL_REQUEST_RE.search(latest)
-        or _ADVICE_REQUEST_RE.search(latest)
+        or (
+            not action_clause
+            and (
+                _INFORMATIONAL_REQUEST_RE.search(latest)
+                or _ADVICE_REQUEST_RE.search(latest)
+            )
+        )
     )
 
 
@@ -456,14 +498,17 @@ def requested_creation_tools(
     elif 'timer' in words or 'despertador' in words or _has_phrase(text, 'contagem regressiva'):
         matches.add('timer_create')
 
-    if 'relogio' in words:
+    if 'relogio' in words and 'analogico' not in words:
         matches.add('clock_create')
     if words & {'bateria'} or _has_phrase(text, 'na tomada'):
         matches.add('battery_get')
 
     if words & {'lembrete', 'lembrar', 'lembra', 'remedio'}:
         matches.add('reminder_create')
-    if words & {'clima', 'previsao', 'temperatura'}:
+    if words & {'clima', 'previsao', 'temperatura'} or _has_phrase(
+        text, 'vai fazer sol', 'faz sol', 'vai chover', 'vai fazer calor',
+        'vai fazer frio', 'previsao do tempo',
+    ):
         matches.add('weather_get')
     if words & {'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro'}:
         matches.add('http_monitor_create')
@@ -479,7 +524,6 @@ def requested_creation_tools(
         matches.add('system_stats_get')
 
     deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
-    shortcut_deck_requested = bool(words & {'atalho', 'atalhos', 'app', 'apps'})
     # Termos de transporte são inequivocamente mídia; já nomes de app (Spotify)
     # podem ser itens de um deck em construção e não devem derrubar o deck.
     media_transport_terms = {'midia', 'musica', 'player', 'volume', 'play', 'pausar', 'proxima', 'anterior', 'faixa'}
@@ -490,7 +534,12 @@ def requested_creation_tools(
     )
     if media_requested:
         matches.add('media_create')
-    if deck_intent and (not media_transport_requested or shortcut_deck_requested):
+    # Um deck que só lista TRANSPORTE ("play/pause, próxima, anterior") é o caso
+    # que o prompt proíbe: resolve no media_player nativo. Já "controle de mídia
+    # E um deck de atalhos" (sem verbos de transporte) mantém os dois — por isso a
+    # supressão olha só os verbos, não os substantivos de mídia.
+    media_transport_verbs = {'play', 'pausar', 'pausa', 'tocar', 'proxima', 'anterior'}
+    if deck_intent and not (words & media_transport_verbs):
         matches.add('controls_deck_create')
 
     custom_specific = bool(words & {
@@ -626,7 +675,12 @@ def select_tool_schemas(
     # A pergunta informacional é ancorada no início. No texto de roteamento
     # concatenado, uma pergunta antiga ("O que você pode fazer?") passaria a
     # dominar e bloquear a criação pedida agora — por isso olhamos a fala atual.
-    informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(_latest_user_text(history)))
+    # Pergunta + ação concreta ("...? mostra no painel") não é turno informativo.
+    latest_user_text = _latest_user_text(history)
+    informational_request = bool(
+        _INFORMATIONAL_REQUEST_RE.search(latest_user_text)
+        and not _ACTION_CLAUSE_RE.search(latest_user_text)
+    )
     # Pergunta de sugestão de skin ("qual skin sugere?"): só texto com opções,
     # nenhuma tool — agir aqui criava widget não pedido e skin com briefing eco.
     if is_skin_suggestion_question(_latest_user_text(history)):
@@ -663,12 +717,7 @@ def select_tool_schemas(
         recognized = True
 
     full_screen_intent = signals.fullscreen
-    size_intent = bool(
-        full_screen_intent
-        or _REORDER_RE.search(text)
-        or re.search(r'\b[1-4]\s*[x×]\s*[1-4]\b', text)
-        or words & {'canto', 'linha', 'posicao', 'tamanho'}
-    )
+    size_intent = full_screen_intent or has_geometry_intent(text)
     if size_intent:
         selected.add('layout_reorder_widget')
         recognized = True
@@ -765,7 +814,10 @@ def select_tool_schemas(
         # global de schemas fechado nesses dois casos inequívocos.
         if negated_creation or informational_request:
             recognized = True
-        if creation_matches and (negated_creation or informational_request):
+        # Pergunta pura não autoriza criação; já a negação é POR TOOL (tratada em
+        # requested_creation_tools) — "não quero timer, quero um cronômetro" tem
+        # uma negação e um pedido positivo na mesma frase, e o positivo vale.
+        if creation_matches and informational_request:
             creation_matches.clear()
 
         # Pedido explícito de criação sem domínio reconhecido é, por definição,

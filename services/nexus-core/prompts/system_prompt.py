@@ -65,7 +65,24 @@ from .core_rules import CORE_RULES
 # proposta concreta e confirmação antes de emitir tools que falhariam.
 # 3.15.1 = 12 presets de tamanho (novos: wide, big, banner, column, portrait, hero)
 # espelhados de shared-types/layout_grid nas dimensões do prompt.
-PROMPT_VERSION = "3.16.0"
+# 3.16.0 = widgets nativos clock/stopwatch/battery no roteamento e nas capacidades.
+# 3.17.0 = coerência de tamanhos: os 12 presets aparecem no núcleo estático (antes só
+# 6 — o modelo negava que 3×2 existia), tradução pedido-numérico→preset, defaults por
+# tipo completos, skins não-compatíveis incluem clock/stopwatch/battery, posição
+# pedida exige criação+reorder, system_stats sem temperatura, guia HTML com px/alturas
+# reais e composição dos presets novos.
+# 3.17.1 = posicionamento composto (uma chamada de reorder por widget posicionado) e
+# plano ativo completo (remoção + criação + posição no mesmo turno).
+# 3.18.0 = APIs verificadas sem contradição com o plugin (wttr.in bloqueada; umidade
+# via Open-Meteo) e json_path obrigatório para URL própria (perguntar, não chutar).
+# 3.18.1 = checklist/lista/jogo com finalidade clara já é briefing suficiente (criar
+# com defaults), sem interrogatório de itens.
+# 3.18.2 = posicionamento com exemplo de monitor 3×2 no topo; "vou posicionar" sem
+# reorder no lote é promessa vazia.
+# 3.19.0 = tratamento preferido derivado de first_name/last_name do perfil.
+# 3.19.1 = vocativo é o primeiro nome (idoso ganha tom respeitoso, sem honorífico
+# de sobrenome — no Brasil "Sr./Sra." soa estrangeiro e exigiria gênero).
+PROMPT_VERSION = "3.19.1"
 
 
 # ---------------------------------------------------------------------------
@@ -445,12 +462,24 @@ def build_user_profile_context(profile: dict | None) -> str:
         return ""
 
     name = profile.get("name", "Sem nome")
+    first = (profile.get("first_name") or "").strip()
+    last = (profile.get("last_name") or "").strip()
     age = profile.get("age_range", "adult")
     visual = profile.get("visual_needs", "standard")
     tech = profile.get("tech_familiarity", "medium")
     style = profile.get("interaction_style", "balanced")
     context = (profile.get("context") or "").strip() or "uso geral"
     notes = (profile.get("notes") or "").strip()
+
+    # Vocativo é o primeiro nome: no Brasil o tratamento formal por sobrenome
+    # ("Sr./Sra.") soa estrangeiro — e exigiria gênero, que o perfil não tem.
+    # Para idoso, o respeito vem do tom, não do honorífico.
+    if age == "elderly" and first:
+        treatment = f"chame a pessoa pelo primeiro nome ('{first}'), com tom respeitoso — sem gírias nem informalidade excessiva"
+    elif first:
+        treatment = f"chame a pessoa pelo primeiro nome ('{first}')"
+    else:
+        treatment = "use o nome informado, sem apelidos"
 
     block = f"""
 
@@ -459,6 +488,7 @@ def build_user_profile_context(profile: dict | None) -> str:
 Você está gerando widgets para uma pessoa específica. Considere SEMPRE este perfil ao responder e ao criar qualquer widget (especialmente via ai_dynamic_html_create):
 
 - Nome: {name}
+- Tratamento preferido: {treatment}
 - Faixa etária: {_AGE_LABELS.get(age, age)}
 - Necessidades visuais: {_VISUAL_LABELS.get(visual, visual)}
 - Familiaridade técnica: {_TECH_LABELS.get(tech, tech)}
@@ -476,6 +506,7 @@ Para widgets HTML (ai_dynamic_html_create):
 - interaction_style=playful: uso livre de cores do design system, ícones grandes, microanimações em hover.
 
 Para mensagens de texto no chat:
+- Tratamento: siga o "Tratamento preferido" do perfil — nunca invente apelidos nem formalidade extra.
 - tech_familiarity=low: linguagem cotidiana, sem termos técnicos (evite "widget", "layout", "parâmetro") — prefira "cartão", "tela", "opção".
 - tech_familiarity=high: pode usar vocabulário técnico livremente.
 

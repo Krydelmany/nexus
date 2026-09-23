@@ -143,8 +143,11 @@ async def run_case(
     orchestration_context = ""
     llm_kwargs: dict = {}
     if mode == "orchestrated":
+        from intent_signals import is_short_affirmative
         from chat_service import (
+            _build_fullscreen_pending_plan,
             _coverage_expectation,
+            _pending_orchestration_context,
             _required_tools_orchestration_context,
         )
 
@@ -155,6 +158,24 @@ async def run_case(
         )
         required_tool_names = set(expectation.required)
         orchestration_context = _required_tools_orchestration_context(required_tool_names)
+
+        # Espelha o PLANO PENDENTE persistido: quando o usuário responde "sim" a uma
+        # pergunta de tela cheia do turno anterior, o chat real injeta o plano
+        # estruturado (remoção + criação + posicionamento) e o torna obrigatório.
+        # Sem isto a avaliação mede um cenário que o usuário nunca vê.
+        if is_short_affirmative(effective_case["history"][-1].get("content") if effective_case["history"] else ""):
+            previous_model = next(
+                (m.get("content") for m in reversed(effective_case["history"][:-1])
+                 if m.get("role") == "model"),
+                None,
+            )
+            pending_plan = _build_fullscreen_pending_plan(
+                effective_case["history"], layout, previous_model, tool_inventory,
+            )
+            if pending_plan:
+                required_tool_names = set(pending_plan.get("required_tools", [])) & tool_inventory
+                orchestration_context = _pending_orchestration_context(pending_plan, layout)
+
         if required_tool_names:
             llm_kwargs = {
                 "required_tool_names": required_tool_names,

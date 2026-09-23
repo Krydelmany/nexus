@@ -127,7 +127,8 @@ class TestOrchestratorPrompt:
 
     def test_resize_html_puro_nao_regenera_documento(self):
         p, _ = build_full_prompt(None, None, "deixe o calendário em tela cheia")
-        assert "resize puro PARA CIMA usa SOMENTE layout_reorder_widget" in p
+        assert "aumento de tamanho de HTML → use APENAS" in p
+        assert "layout_reorder_widget" in p
         assert "pode apagar estado do usuário" in p
 
     def test_resize_html_semantico_e_reducao_adaptam_composicao(self):
@@ -148,6 +149,23 @@ class TestOrchestratorPrompt:
         assert "## CONTEXTO DO USUÁRIO ATIVO" in p
         assert p.index("## CONTEXTO DO USUÁRIO ATIVO") > p.index("# COMO DECIDIR")
 
+    def test_tratamento_usa_primeiro_nome(self):
+        base = {
+            "id": "m", "name": "Maria Souza", "first_name": "Maria", "last_name": "Souza",
+            "age_range": "elderly", "visual_needs": "standard",
+            "tech_familiarity": "medium", "interaction_style": "balanced",
+            "context": "casa", "notes": "",
+        }
+        p, _ = build_full_prompt(None, base, "oi")
+        assert "primeiro nome ('Maria')" in p
+        assert "tom respeitoso" in p
+        assert "Sr./Sra." not in p
+
+        adult = {**base, "age_range": "adult"}
+        p2, _ = build_full_prompt(None, adult, "oi")
+        assert "primeiro nome ('Maria')" in p2
+        assert "tom respeitoso" not in p2
+
     def test_notes_nao_tem_precedencia_total(self):
         profile = {
             "id": "x", "name": "X", "age_range": "adult",
@@ -160,7 +178,7 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.16.0"
+        assert PROMPT_VERSION == "3.19.1"
 
     def test_dimensoes_listam_os_doze_presets(self):
         p, _ = build_full_prompt(_layout([TIMER_WIDGET], columns=4), None, "oi")

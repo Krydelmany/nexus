@@ -41,7 +41,7 @@ def test_selector_never_hides_expected_golden_set_tools():
         'layout_reorder_widget', 'layout_rollback', 'layout_swap_widgets',
         'layout_update_html_widget', 'layout_update_widget', 'media_create',
         'pomodoro_create', 'reminder_create', 'system_stats_get', 'timer_create',
-        'weather_get',
+        'weather_get', 'clock_create', 'stopwatch_create', 'battery_get',
     }
     schemas = _schemas(*sorted(all_names))
 
