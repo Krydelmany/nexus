@@ -687,3 +687,56 @@ def test_visual_studio_is_not_a_skin_request():
     # Um pedido real de skin continua sendo reconhecido.
     assert is_skin_request('aplica um visual inspirado em GTA 6 no monitor')
     assert is_skin_request('deixa o monitor com tema terminal')
+
+
+FULL_LAYOUT = {
+    'columns': 4,
+    'rows': 4,
+    'widgets': [
+        {'id': 'w1', 'type': 'timer', 'label': 'Timer', 'size': 'large', 'gridColumn': 0, 'gridRow': 0},
+        {'id': 'w2', 'type': 'system_monitor', 'label': 'Sistema', 'size': 'large', 'gridColumn': 2, 'gridRow': 0},
+        {'id': 'w3', 'type': 'button_grid', 'label': 'Mídia', 'size': 'large', 'gridColumn': 0, 'gridRow': 2},
+        {'id': 'w4', 'type': 'button_grid', 'label': 'Atalhos', 'size': 'large', 'gridColumn': 2, 'gridRow': 2},
+    ],
+}
+
+
+def test_full_grid_creation_request_becomes_text_only():
+    """Grade cheia: criação vira conversa (propor remover/trocar), sem tools."""
+    schemas = _schemas('media_create', 'layout_update_widget', 'layout_remove_widget')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'muda o controle de mídia para o widget de mídia pronto'}],
+        FULL_LAYOUT,
+    )
+
+    assert selected == set()
+
+
+def test_full_grid_creation_passes_when_turn_frees_space():
+    """Remover/trocar no MESMO turno libera espaço — a criação não é bloqueada."""
+    schemas = _schemas('media_create', 'layout_remove_widget', 'layout_reorder_widget')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o timer e cria um controle de mídia'}],
+        FULL_LAYOUT,
+    )
+
+    assert 'layout_remove_widget' in selected
+    assert 'media_create' in selected
+
+
+def test_full_grid_gate_ignores_follow_up_confirmation():
+    """O gate olha a fala ATUAL: um 'sim' de follow-up não muda de resultado por a
+    grade estar cheia (o plano pendente é injetado pelo chat_service, não aqui)."""
+    schemas = _schemas('layout_remove_widget', 'layout_reorder_widget', 'ai_dynamic_html_create')
+    history = [
+        {'role': 'user', 'content': 'crie um widget para estudar áudio na tela toda'},
+        {'role': 'model', 'content': 'Posso remover os outros cartões para liberar a tela?'},
+        {'role': 'user', 'content': 'sim'},
+    ]
+    partial = {**FULL_LAYOUT, 'widgets': FULL_LAYOUT['widgets'][:1]}
+
+    assert _selected_names(schemas, history, FULL_LAYOUT) == _selected_names(schemas, history, partial)

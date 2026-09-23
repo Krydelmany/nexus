@@ -169,6 +169,27 @@ def has_geometry_intent(text: str) -> bool:
         or words & _GEOMETRY_WORDS
         or any(phrase in normalized for phrase in _GEOMETRY_PHRASES)
     )
+
+
+# Palavras que LIBERAM espaço no mesmo pedido (remoção, troca, encolhimento ou
+# mudança de colunas): com elas, a criação deixa de ser bloqueada pela grade cheia.
+_FREES_SPACE_RE = re.compile(
+    r'\b(?:apaga\w*|exclu\w*|remov\w*|retir\w*|tir[ae]\w*|troc\w*|swap|substitu\w*|'
+    r'diminu\w*|reduz\w*|compact\w*|coluna\w*|colunas|grid)\b'
+)
+
+
+def _layout_is_full(layout: dict | None) -> bool:
+    """True quando todas as células da grade estão ocupadas (nenhum preset cabe)."""
+    from layout_grid import DEFAULT_COLUMNS, DEFAULT_ROWS, build_occupied_grid
+
+    widgets = (layout or {}).get('widgets') or []
+    if not widgets:
+        return False
+    columns = int((layout or {}).get('columns') or DEFAULT_COLUMNS)
+    rows = int((layout or {}).get('rows') or DEFAULT_ROWS)
+    grid = build_occupied_grid(widgets, columns, rows)
+    return bool(grid) and all(all(row) for row in grid)
 _CHOICE_FOLLOWUP_RE = re.compile(
     r'^(?:(?:faz|faca|aplica|aplique|coloca|coloque|quero|prefiro|escolho)\s+)?'
     r'(?:(?:o|a)\s+)?(?:opcao\s+)?(?:[1-9]|primeir[oa]|segund[oa]|terceir[oa])'
@@ -825,6 +846,25 @@ def select_tool_schemas(
         # global para frases que o roteador realmente não entendeu.
         if explicit_creation and not creation_matches and not negated_creation:
             creation_matches.add('ai_dynamic_html_create')
+
+        # Grade 100% ocupada: nenhum preset cabe. Emitir criação aqui só geraria
+        # preflight rejeitado; a pré-condição do prompt manda responder SÓ texto,
+        # propondo remover/trocar. Olha SOMENTE a fala atual (um "sim" de follow-up
+        # não pode ser bloqueado por criação do contexto antigo) e pedidos que
+        # liberam espaço no mesmo turno (remoção/troca/encolher/colunas) passam.
+        latest_text = _latest_user_text(history)
+        latest_normalized = _normalize(latest_text)
+        latest_creations = requested_creation_tools(
+            latest_text,
+            allow_recommendation_default=False,
+        )
+        latest_explicit_creation = bool(_EXPLICIT_CREATE_RE.search(latest_normalized))
+        if (
+            (latest_creations or latest_explicit_creation)
+            and _layout_is_full(current_layout)
+            and not _FREES_SPACE_RE.search(latest_normalized)
+        ):
+            return []
 
         if creation_matches:
             selected.update(creation_matches)
