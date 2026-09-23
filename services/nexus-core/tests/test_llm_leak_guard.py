@@ -51,3 +51,35 @@ def test_empty_or_none_text_is_not_flagged():
 def test_leading_whitespace_still_detected():
     text = "  \n  tool_code\nprint(default_api.reminder_create(title='x', time='08:00'))"
     assert _looks_like_leaked_tool_call(text) is True
+
+
+# ── Vazamento em bloco de invocação com pipe fullwidth (provider openai-compat) ──
+# Montado com escape unicode para o teste não conter o bloco literal como markup.
+_FW = '\uff5c'
+DSML_LEAK_SAMPLE = (
+    f"{_FW}{_FW}DSML{_FW}{_FW} calls\n"
+    f"{_FW}{_FW} invoke name=\"layout_remove_widget\"\n"
+    f"{_FW}{_FW} parameter name=\"widget_id\" string=\"true\"\n"
+)
+XML_INVOKE_LEAK_SAMPLE = '<function_calls>\n<invoke name="layout_remove_widget">\n'
+
+
+def test_detects_fullwidth_pipe_tool_call_leak():
+    assert _looks_like_leaked_tool_call(DSML_LEAK_SAMPLE) is True
+
+
+def test_detects_xml_invoke_leak():
+    assert _looks_like_leaked_tool_call(XML_INVOKE_LEAK_SAMPLE) is True
+
+
+def test_detects_leak_after_prose():
+    text = "Vou trocar o deck pelo player nativo.\n\n" + DSML_LEAK_SAMPLE
+    assert _looks_like_leaked_tool_call(text) is True
+
+
+def test_fullwidth_pipe_without_tool_words_is_not_flagged():
+    assert _looks_like_leaked_tool_call(f"tabela: a {_FW} b {_FW} c") is False
+
+
+def test_xml_tag_without_name_attribute_is_not_flagged():
+    assert _looks_like_leaked_tool_call('<function_calls> só um exemplo de tag') is False

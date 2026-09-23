@@ -373,14 +373,32 @@ def _usage_from_response(response: LLMResponse | None) -> dict[str, int | None]:
 # Observado tanto em modelos preview quanto em GA (gemini-2.5-flash).
 # ---------------------------------------------------------------------------
 _TOOL_CODE_LEAK_RE = re.compile(r'^\s*(```)?\s*tool_code\b', re.IGNORECASE)
+# Provider openai-compat às vezes emite a invocação como TEXTO num formato de
+# pipe fullwidth (bloco "DSML"/invoke com atributo name) em vez de function_call
+# estruturada. Detectado em turnos sem tools: o texto vazaria para o chat com o
+# usuário. O pipe fullwidth é raro em prosa normal, então exigimos pipe + palavra
+# de invocação para reduzir falso positivo.
+_DSML_PIPE = '\uff5c'
+_DSML_PIPE_RE = re.compile(_DSML_PIPE)
+_DSML_TOOL_WORD_RE = re.compile(r'\b(?:DSML|invoke|function_calls|parameter)\b', re.IGNORECASE)
+_XML_INVOKE_LEAK_RE = re.compile(r'<\s*(?:function_calls|invoke)\b[^>]{0,80}\bname\s*=', re.IGNORECASE)
 
 
 def _looks_like_leaked_tool_call(text: str) -> bool:
-    """True se `text` parece ser uma tool call vazada como pseudo-código
-    (`tool_code` no início + referência a `default_api.` logo em seguida)."""
+    """True se `text` parece ser uma tool call vazada como texto.
+
+    Cobre dois formatos já observados: pseudo-código (`tool_code` + `default_api.`)
+    e o bloco de invocação com pipes fullwidth ("DSML"/invoke) que o provider
+    openai-compat emite quando não consegue usar function_call estruturada.
+    """
     if not text:
         return False
-    return bool(_TOOL_CODE_LEAK_RE.match(text[:300])) and 'default_api.' in text[:600]
+    head = text[:600]
+    if _TOOL_CODE_LEAK_RE.match(text[:300]) and 'default_api.' in head:
+        return True
+    if _DSML_PIPE_RE.search(head) and _DSML_TOOL_WORD_RE.search(head):
+        return True
+    return bool(_XML_INVOKE_LEAK_RE.search(head))
 
 
 # ---------------------------------------------------------------------------
