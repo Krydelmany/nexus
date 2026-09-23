@@ -42,10 +42,13 @@ def _fake_response(**overrides) -> LLMResponse:
 
 @pytest.mark.parametrize('streaming', [False, True])
 @pytest.mark.parametrize('with_valid_call', [False, True])
-def test_unoffered_tool_rejects_the_entire_batch(monkeypatch, streaming, with_valid_call):
+def test_unoffered_tool_triggers_full_selection_recovery(monkeypatch, streaming, with_valid_call):
+    """Tool fora da seleção não derruba o turno: refaz com TODAS as tools do registry.
+
+    'pomodoro_create' existe no registry mas o seletor liberou só 'timer_create'.
+    A recuperação reenvia o registry completo e o lote passa a ser válido.
+    """
     schemas = [_schema('timer_create'), _schema('pomodoro_create')]
-    # 'pomodoro_create' nunca é ofertada (a seleção só libera 'timer_create'),
-    # então mesmo vindo junto de uma call válida o lote inteiro deve ser rejeitado.
     calls = [ToolCall(name='pomodoro_create', args={})]
     if with_valid_call:
         calls.insert(0, ToolCall(name='timer_create', args={'duration': 300}))
@@ -62,6 +65,37 @@ def test_unoffered_tool_rejects_the_entire_batch(monkeypatch, streaming, with_va
     ))
     monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn))
     history = [{'role': 'user', 'content': 'cria um timer de 5 minutos' if with_valid_call else 'oi'}]
+
+    if streaming:
+        async def collect():
+            return [chunk async for chunk in llm.stream_llm_response(history)]
+        chunks = asyncio.run(collect())
+        assert chunks[-1]['type'] == 'complete'
+        assert chunks[-1]['result']['selection_recovered'] is True
+    else:
+        result = asyncio.run(llm.get_action_from_history(history))
+        assert result['status'] == 'success'
+        assert result['selection_recovered'] is True
+        assert any(call['plugin'] == 'pomodoro' for call in result['function_calls'])
+
+
+@pytest.mark.parametrize('streaming', [False, True])
+def test_tool_outside_registry_errors_after_recovery(monkeypatch, streaming):
+    """Tool que nem existe no registry continua rejeitada mesmo após a recuperação."""
+    schemas = [_schema('timer_create')]
+    response = _fake_response(tool_calls=[ToolCall(name='git_sync', args={})])
+
+    async def generate_fn(**_kwargs):
+        return response
+
+    async def stream_fn(**_kwargs):
+        yield {'type': 'complete', 'response': response}
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
+        schemas, {'timer_create': ('timer', 'create')},
+    ))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn))
+    history = [{'role': 'user', 'content': 'faz um git sync'}]
 
     if streaming:
         async def collect():

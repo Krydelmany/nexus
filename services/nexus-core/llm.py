@@ -960,6 +960,7 @@ async def _run_action_attempt(
     forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
     typesafe_signals=None,
+    use_full_selection: bool = False,
 ) -> dict:
     """
     Um ciclo completo de orquestração contra UM provider (com retry e fallback de
@@ -968,12 +969,19 @@ async def _run_action_attempt(
 
     user_profile (opcional): perfil ativo do usuário; quando não-neutro, é injetado
     no fim do system prompt para adaptar decisões estéticas dos widgets gerados.
+
+    use_full_selection: ignora o seletor e envia TODAS as tools do registry (ainda
+    limitadas pelo teto do provider). Usado como recuperação quando o modelo tentou
+    uma tool que o seletor escondeu — segurança preservada, pois só entram tools
+    registradas.
     """
     schemas, tool_name_map = _load_tool_schemas()
     available_names = {schema['name'] for schema in schemas}
     if forced_tool_names is not None:
         wanted = forced_tool_names & available_names
         selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
+    elif use_full_selection:
+        selected_schemas = list(schemas)
     else:
         selected_schemas = select_tool_schemas(
             schemas, history, current_layout, typesafe=typesafe_signals,
@@ -1227,6 +1235,32 @@ async def get_action_from_history(
     result.setdefault('provider', _PROVIDER_NAME)
     result['fallback_provider_used'] = False
 
+    # O seletor pode ter escondido exatamente a tool que o modelo precisava
+    # (ex.: "grandão" sem palavra de geometria reconhecida). Em vez de derrubar o
+    # turno, refaz UMA vez com todas as tools do registry — o teto do provider
+    # continua valendo e nenhuma tool fora do registry entra.
+    if result.get('status') == 'error' and result.get('error_reason') == 'UNSELECTED_TOOL':
+        logger.warning("Tool fora da seleção; refazendo o turno com todas as tools do registry.")
+        log_event(
+            'llm_selection_recovery',
+            tools_sent=result.get('tools_sent'),
+        )
+        recovered = await _run_action_attempt(
+            get_llm_provider(), _PROVIDER_NAME, _current_model,
+            history, current_layout, user_profile,
+            required_tool_names, forced_tool_names, orchestration_context,
+            typesafe_signals,
+            use_full_selection=True,
+        )
+        recovered.setdefault('provider', _PROVIDER_NAME)
+        recovered['fallback_provider_used'] = False
+        recovered['t_llm_ms'] = int(result.get('t_llm_ms') or 0) + int(recovered.get('t_llm_ms') or 0)
+        recovered['retry_count'] = int(result.get('retry_count') or 0) + 1 + int(recovered.get('retry_count') or 0)
+        recovered['selection_recovered'] = True
+        if recovered.get('status') != 'error':
+            return recovered
+        result = recovered
+
     if result.get('status') != 'error':
         return result
 
@@ -1273,16 +1307,22 @@ async def _stream_with_provider(
     forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
     typesafe_signals=None,
+    use_full_selection: bool = False,
 ):
     """
     Streaming contra UM provider (com retry e fallback de modelo dentro dele).
     Emite 'text' e, ao final, 'complete'; em falha terminal emite 'error' e encerra.
+
+    use_full_selection: mesma recuperação do caminho não-streaming — reenvia todas
+    as tools do registry quando o modelo tenta uma tool que o seletor escondeu.
     """
     schemas, tool_name_map = _load_tool_schemas()
     available_names = {schema['name'] for schema in schemas}
     if forced_tool_names is not None:
         wanted = forced_tool_names & available_names
         selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
+    elif use_full_selection:
+        selected_schemas = list(schemas)
     else:
         selected_schemas = select_tool_schemas(
             schemas, history, current_layout, typesafe=typesafe_signals,
@@ -1380,7 +1420,24 @@ async def _stream_with_provider(
                         received_output = True
                         mapping = tool_name_map.get(call.name)
                         if not mapping or call.name not in selected_tool_names:
-                            logger.warning(f"[stream] tool not offered in this turn: '{call.name}'. Rejecting batch.")
+                            logger.warning(f"[stream] tool not offered in this turn: '{call.name}'.")
+                            if not use_full_selection:
+                                log_event(
+                                    'llm_selection_recovery',
+                                    tools_sent=selected_tool_names,
+                                    stream=True,
+                                )
+                                recovered = await _run_action_attempt(
+                                    provider, provider_name, model,
+                                    history, current_layout, user_profile,
+                                    required_tool_names, forced_tool_names,
+                                    orchestration_context, typesafe_signals,
+                                    use_full_selection=True,
+                                )
+                                if recovered.get('status') != 'error':
+                                    recovered['selection_recovered'] = True
+                                    yield {"type": "complete", "result": recovered}
+                                    return
                             yield _stream_error_chunk(
                                 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?',
                                 'UNSELECTED_TOOL',
