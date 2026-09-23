@@ -513,3 +513,40 @@ def test_tool_list_is_not_capped_for_gemini(monkeypatch):
 
     asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'faz tudo'}]))
     assert len(captured['tools']) == 20
+
+
+FULL_GRID_LAYOUT = {
+    'columns': 4,
+    'rows': 4,
+    'widgets': [
+        {'id': 'w1', 'type': 'timer', 'label': 'Timer', 'size': 'large', 'gridColumn': 0, 'gridRow': 0},
+        {'id': 'w2', 'type': 'system_monitor', 'label': 'Sistema', 'size': 'large', 'gridColumn': 2, 'gridRow': 0},
+        {'id': 'w3', 'type': 'button_grid', 'label': 'Mídia', 'size': 'large', 'gridColumn': 0, 'gridRow': 2},
+        {'id': 'w4', 'type': 'button_grid', 'label': 'Atalhos', 'size': 'large', 'gridColumn': 2, 'gridRow': 2},
+    ],
+}
+
+
+def test_full_grid_creation_gets_text_only_instruction(monkeypatch):
+    """Sem tools por grade cheia, o prompt avisa explicitamente para propor remoção."""
+    schemas = [_schema('media_create')]
+    captured = {}
+
+    async def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return _fake_response(text='Posso remover o deck Mídia para colocar o player nativo?')
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
+        schemas, {'media_create': ('media', 'create')},
+    ))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
+
+    result = asyncio.run(llm.get_action_from_history(
+        [{'role': 'user', 'content': 'muda o controle de mídia para o widget de mídia pronto'}],
+        current_layout=FULL_GRID_LAYOUT,
+    ))
+
+    assert captured['tools'] is None
+    assert 'TURNO SEM FERRAMENTAS' in captured['system']
+    assert result['status'] == 'success'
+    assert result['function_calls'] == []

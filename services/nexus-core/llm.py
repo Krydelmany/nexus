@@ -7,7 +7,7 @@ from logger import setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
-from tool_selection import select_tool_schemas
+from tool_selection import full_grid_creation_blocked, select_tool_schemas
 from typesafe_router import judge_turn
 from telemetry_pricing import usage_from_metadata
 from llm_providers import LLMProvider, LLMResponse, ToolSpec, get_provider
@@ -382,6 +382,18 @@ _DSML_PIPE = '\uff5c'
 _DSML_PIPE_RE = re.compile(_DSML_PIPE)
 _DSML_TOOL_WORD_RE = re.compile(r'\b(?:DSML|invoke|function_calls|parameter)\b', re.IGNORECASE)
 _XML_INVOKE_LEAK_RE = re.compile(r'<\s*(?:function_calls|invoke)\b[^>]{0,80}\bname\s*=', re.IGNORECASE)
+
+# Turno sem tools PORQUE a grade está cheia: o modelo, sem saber o motivo, tende
+# a inventar a chamada (inclusive como texto). Este aviso explica a ausência e
+# pede a proposta de remoção/troca — ver full_grid_creation_blocked().
+_FULL_GRID_TEXT_ONLY_NOTE = (
+    "\n\n## TURNO SEM FERRAMENTAS (grade cheia)\n\n"
+    "A grade está 100% ocupada e o pedido é de criação, então NENHUMA ferramenta foi "
+    "liberada neste turno. Não chame ferramenta alguma, nem escreva a chamada como "
+    "texto. Responda em 1–2 frases: diga que não há espaço e proponha a menor mudança "
+    "concreta (remover ou trocar um cartão existente, citando o label) e pergunte se "
+    "pode aplicar."
+)
 
 
 def _looks_like_leaked_tool_call(text: str) -> bool:
@@ -1039,6 +1051,8 @@ async def _run_action_attempt(
         available_tool_names=available_names,
         orchestration_context=orchestration_context,
     )
+    if not selected_schemas and full_grid_creation_blocked(history, current_layout):
+        full_system_prompt += _FULL_GRID_TEXT_ONLY_NOTE
 
     response: LLMResponse | None = None
     t_llm_start = time.perf_counter()
@@ -1378,6 +1392,8 @@ async def _stream_with_provider(
         available_tool_names=available_names,
         orchestration_context=orchestration_context,
     )
+    if not selected_schemas and full_grid_creation_blocked(history, current_layout):
+        full_system_prompt += _FULL_GRID_TEXT_ONLY_NOTE
 
     accumulated_text = ""
     accumulated_fc: list[dict] = []

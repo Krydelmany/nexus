@@ -190,6 +190,29 @@ def _layout_is_full(layout: dict | None) -> bool:
     rows = int((layout or {}).get('rows') or DEFAULT_ROWS)
     grid = build_occupied_grid(widgets, columns, rows)
     return bool(grid) and all(all(row) for row in grid)
+
+
+def full_grid_creation_blocked(history: list[dict], layout: dict | None) -> bool:
+    """True quando a fala ATUAL pede criação mas a grade está 100% ocupada.
+
+    Nesse turno o seletor devolve zero tools de propósito: emitir criação só
+    geraria preflight rejeitado. O chamador (llm) usa isto para avisar o modelo
+    a responder com uma proposta de remoção/troca em texto, sem tentar tool
+    alguma. Olha só a fala atual (um "sim" de follow-up não pode ser bloqueado
+    por contexto antigo) e pedidos que liberam espaço no mesmo turno passam.
+    """
+    latest_text = _latest_user_text(history)
+    latest_normalized = _normalize(latest_text)
+    latest_creations = requested_creation_tools(
+        latest_text,
+        allow_recommendation_default=False,
+    )
+    latest_explicit_creation = bool(_EXPLICIT_CREATE_RE.search(latest_normalized))
+    return bool(
+        (latest_creations or latest_explicit_creation)
+        and _layout_is_full(layout)
+        and not _FREES_SPACE_RE.search(latest_normalized)
+    )
 _CHOICE_FOLLOWUP_RE = re.compile(
     r'^(?:(?:faz|faca|aplica|aplique|coloca|coloque|quero|prefiro|escolho)\s+)?'
     r'(?:(?:o|a)\s+)?(?:opcao\s+)?(?:[1-9]|primeir[oa]|segund[oa]|terceir[oa])'
@@ -849,21 +872,8 @@ def select_tool_schemas(
 
         # Grade 100% ocupada: nenhum preset cabe. Emitir criação aqui só geraria
         # preflight rejeitado; a pré-condição do prompt manda responder SÓ texto,
-        # propondo remover/trocar. Olha SOMENTE a fala atual (um "sim" de follow-up
-        # não pode ser bloqueado por criação do contexto antigo) e pedidos que
-        # liberam espaço no mesmo turno (remoção/troca/encolher/colunas) passam.
-        latest_text = _latest_user_text(history)
-        latest_normalized = _normalize(latest_text)
-        latest_creations = requested_creation_tools(
-            latest_text,
-            allow_recommendation_default=False,
-        )
-        latest_explicit_creation = bool(_EXPLICIT_CREATE_RE.search(latest_normalized))
-        if (
-            (latest_creations or latest_explicit_creation)
-            and _layout_is_full(current_layout)
-            and not _FREES_SPACE_RE.search(latest_normalized)
-        ):
+        # propondo remover/trocar (o llm ainda avisa isso explicitamente).
+        if full_grid_creation_blocked(history, current_layout):
             return []
 
         if creation_matches:
