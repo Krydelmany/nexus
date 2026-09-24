@@ -39,6 +39,21 @@ def _layout():
     }
 
 
+def test_direct_action_endpoints_exist():
+    """Contrato front↔back: a UI chama estes endpoints diretos (widgetStudioApi)."""
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    paths = {getattr(route, 'path', None) for route in app.routes}
+    assert {
+        '/api/widget/remove',
+        '/api/widget/resize',
+        '/api/widget/move',
+        '/api/widget/config',
+    } <= paths
+
+
 def test_resize_widget_uses_canonical_layout_operation(monkeypatch):
     applied = []
 
@@ -129,3 +144,106 @@ def test_apply_saved_skin_rejects_cross_type_skin_before_applying(monkeypatch):
         'status': 'error',
         'message': "Skin de 'media_player' não pode ser aplicada a widget 'button_grid'.",
     }
+
+
+def _layout_with_gap():
+    return {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {
+                'id': 'timer-1',
+                'type': 'timer',
+                'label': 'Foco',
+                'size': 'small',
+                'gridColumn': 0,
+                'gridRow': 0,
+            },
+            {
+                'id': 'clock-1',
+                'type': 'clock',
+                'label': 'Relógio',
+                'size': 'medium',
+                'gridColumn': 2,
+                'gridRow': 0,
+            },
+        ],
+    }
+
+
+def test_move_widget_uses_canonical_layout_operation(monkeypatch):
+    applied = []
+
+    async def fake_apply(ctx, sio, layout, summary='', operation='', _skip_history=False):
+        applied.append((layout, summary, operation))
+        ctx.current_layout = layout
+
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', fake_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout_with_gap(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/move')(
+        api_routes.MoveWidgetRequest(widget_id='timer-1', grid_column=1, grid_row=0)
+    ))
+
+    assert result['status'] == 'ok'
+    assert result['layout']['widgets'][0]['gridColumn'] == 1
+    assert ctx.current_layout['widgets'][0]['gridColumn'] == 1
+    assert applied[0][2] == 'move_widget'
+
+
+def test_move_widget_rejects_occupied_position_without_applying(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('layout must not be applied')
+
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout_with_gap(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/move')(
+        api_routes.MoveWidgetRequest(widget_id='timer-1', grid_column=2, grid_row=0)
+    ))
+
+    assert result['status'] == 'error'
+    assert 'ocupada' in result['message']
+
+
+def test_update_widget_config_patches_instance(monkeypatch):
+    applied = []
+
+    async def fake_apply(ctx, sio, layout, summary='', operation='', _skip_history=False):
+        applied.append((layout, summary, operation))
+        ctx.current_layout = layout
+
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', fake_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/config')(
+        api_routes.UpdateWidgetConfigRequest(widget_id='timer-1', config={'duration': 600})
+    ))
+
+    assert result['status'] == 'ok'
+    assert result['layout']['widgets'][0]['_config'] == {'duration': 600}
+    assert ctx.current_layout['widgets'][0]['_config'] == {'duration': 600}
+    assert applied[0][2] == 'update_widget_config'
+
+
+def test_update_widget_config_rejects_unknown_widget(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('layout must not be applied')
+
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/config')(
+        api_routes.UpdateWidgetConfigRequest(widget_id='missing', config={'duration': 600})
+    ))
+
+    assert result['status'] == 'error'
+    assert 'não encontrado' in result['message']
