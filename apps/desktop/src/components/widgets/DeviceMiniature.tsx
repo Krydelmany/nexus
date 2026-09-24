@@ -4,15 +4,12 @@ import { createPortal } from 'react-dom'
 import {
   DndContext,
   DragOverlay,
-  MeasuringStrategy,
   PointerSensor,
-  pointerWithin,
   useDraggable,
-  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragOverEvent,
+  type DragMoveEvent,
   type DragStartEvent,
   type Modifier,
 } from '@dnd-kit/core'
@@ -28,9 +25,9 @@ import { DeviceWidget } from './DeviceWidget'
 import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
 import { WIDGET_SIZE_LABELS, WIDGET_TYPE_LABELS } from '../widget-studio/widgetCatalog'
 import {
-  cellDroppableId,
+  anchorFromPoint,
   dropPreviewRect,
-  parseCellDroppableId,
+  pointerFromDrag,
   resolveDropAnchor,
   resolvePointerAnchor,
   widgetFootprint,
@@ -233,18 +230,6 @@ export function DeviceMiniatureGrid({
   })
 }
 
-function DropCell({ column, row }: CellAnchor) {
-  const { setNodeRef } = useDroppable({ id: cellDroppableId(column, row) })
-  return (
-    <div
-      ref={setNodeRef}
-      className="device-miniature__move-target device-miniature__move-target--drag"
-      style={{ gridColumn: column + 1, gridRow: row + 1 }}
-      aria-hidden="true"
-    />
-  )
-}
-
 // Um único retângulo cobrindo o footprint inteiro — lê melhor do que células
 // soltas piscando, e mostra exatamente onde o widget vai encaixar.
 function DropPreview({ widget, anchor, columns }: { widget: Widget; anchor: CellAnchor; columns: number }) {
@@ -288,43 +273,58 @@ export function DeviceMiniature({
   const { ref, scale } = useFitScale(STAGE_W, stageHeight, 'width')
   const cols = Math.max(2, columns)
 
-  // Drag direto no canvas (dnd-kit): o alvo é a célula 1×1 sob o ponteiro e a
-  // disponibilidade usa a mesma matemática do backend (widgetPlacement).
+  // Drag direto no canvas (dnd-kit). O destino NÃO usa o `over` do dnd-kit: com
+  // o palco escalado por transform a colisão fica instável (delta preso no zero),
+  // então a célula vem da geometria real da grade sob o ponteiro.
   const dragEnabled = Boolean(onMoveWidget)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [previewAnchor, setPreviewAnchor] = useState<CellAnchor | null>(null)
+  const previewAnchorRef = useRef<CellAnchor | null>(null)
+  const gridRef = useRef<HTMLDivElement | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
   const draggingWidget = draggingId
     ? widgets.find(widget => widget.id === draggingId) ?? null
     : null
 
-  const handleDragStart = (event: DragStartEvent) => {
-    setDraggingId(String(event.active.id))
-    setPreviewAnchor(null)
+  const cellFromDragEvent = (
+    event: DragStartEvent | DragMoveEvent | DragEndEvent,
+  ): CellAnchor | null => {
+    const node = gridRef.current
+    const point = pointerFromDrag(event.activatorEvent, event.delta)
+    if (!node || !point) return null
+    return anchorFromPoint(point, node.getBoundingClientRect(), cols)
   }
 
-  const handleDragOver = (event: DragOverEvent) => {
-    const cell = parseCellDroppableId(event.over?.id)
+  // Resolve a âncora final (centralizada no ponteiro, com fallback na célula).
+  const anchorForWidget = (widget: Widget, cell: CellAnchor | null) =>
+    cell ? resolvePointerAnchor(widgets, widget, cell, cols) : null
+
+  const setPreview = (anchor: CellAnchor | null) => {
+    previewAnchorRef.current = anchor
+    setPreviewAnchor(anchor)
+  }
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setDraggingId(String(event.active.id))
+    setPreview(null)
+  }
+
+  const handleDragMove = (event: DragMoveEvent) => {
     const widget = widgets.find(candidate => candidate.id === String(event.active.id)) ?? null
-    if (!widget) {
-      setPreviewAnchor(null)
-      return
-    }
-    // Fora da grade (gap/borda) mantém o último alvo válido — soltar ali ainda
-    // encaixa; sobre uma célula, o destino é centralizado no ponteiro.
-    if (!cell) return
-    setPreviewAnchor(resolvePointerAnchor(widgets, widget, cell, cols))
+    if (!widget) return
+    const next = anchorForWidget(widget, cellFromDragEvent(event))
+    // Fora da grade mantém o último alvo válido — soltar ali ainda encaixa.
+    if (next) setPreview(next)
   }
 
   const handleDragEnd = (event: DragEndEvent) => {
-    const cell = parseCellDroppableId(event.over?.id)
     const widget = widgets.find(candidate => candidate.id === String(event.active.id)) ?? null
-    const anchor = cell && widget
-      ? resolvePointerAnchor(widgets, widget, cell, cols) ?? previewAnchor
-      : previewAnchor
+    const anchor = widget
+      ? anchorForWidget(widget, cellFromDragEvent(event)) ?? previewAnchorRef.current
+      : null
     setDraggingId(null)
-    setPreviewAnchor(null)
+    setPreview(null)
     if (!anchor || !widget || !onMoveWidget) return
     if (resolveDropAnchor(widgets, widget, anchor, cols)) {
       onMoveWidget(widget.id, anchor.column, anchor.row)
@@ -333,32 +333,37 @@ export function DeviceMiniature({
 
   const handleDragCancel = () => {
     setDraggingId(null)
-    setPreviewAnchor(null)
+    setPreview(null)
   }
 
-  // Anúncios em pt-BR para leitores de tela durante o arrasto.
-  const announcements = useMemo(() => ({
-    onDragStart: ({ active }: DragStartEvent) => {
-      const widget = widgets.find(candidate => candidate.id === String(active.id))
-      return `Pegou ${widget?.label ?? 'o widget'}. Arraste para um espaço livre e solte.`
-    },
-    onDragOver: ({ active, over }: DragOverEvent) => {
-      const cell = parseCellDroppableId(over?.id)
-      const widget = widgets.find(candidate => candidate.id === String(active.id))
-      if (!cell || !widget) return 'Fora da grade.'
-      return resolvePointerAnchor(widgets, widget, cell, cols)
-        ? `Sobre a coluna ${cell.column + 1}, linha ${cell.row + 1}.`
-        : 'Espaço indisponível.'
-    },
-    onDragEnd: ({ active, over }: DragEndEvent) => {
-      const cell = parseCellDroppableId(over?.id)
-      const widget = widgets.find(candidate => candidate.id === String(active.id))
-      if (!cell || !widget || !resolvePointerAnchor(widgets, widget, cell, cols)) return 'Movimento cancelado.'
-      return `Soltou ${widget.label ?? 'o widget'} na coluna ${cell.column + 1}, linha ${cell.row + 1}.`
-    },
-    onDragCancel: () => 'Movimento cancelado.',
-  }), [widgets, cols])
+  // Anúncios em pt-BR para leitores de tela. O dnd-kit entrega só {active, over}
+  // aqui (sem delta), então a célula vem da última âncora válida do arrasto.
+  const announcements = useMemo(() => {
+    const labelOf = (activeId: string | number) =>
+      widgets.find(candidate => candidate.id === String(activeId))?.label ?? 'o widget'
+    const describe = () => {
+      const cell = previewAnchorRef.current
+      return cell ? `Sobre a coluna ${cell.column + 1}, linha ${cell.row + 1}.` : 'Fora da grade.'
+    }
+    return {
+      onDragStart: ({ active }: DragStartEvent) =>
+        `Pegou ${labelOf(active.id)}. Arraste para um espaço livre e solte.`,
+      onDragMove: describe,
+      onDragOver: describe,
+      // No fim o movimento já foi aplicado: descreve o destino alcançado.
+      onDragEnd: ({ active }: DragEndEvent) => {
+        const cell = previewAnchorRef.current
+        return cell
+          ? `Soltou ${labelOf(active.id)} na coluna ${cell.column + 1}, linha ${cell.row + 1}.`
+          : 'Movimento cancelado.'
+      },
+      onDragCancel: () => 'Movimento cancelado.',
+    }
+  }, [widgets, cols])
 
+  // A grade do palco (as células reais dos widgets). `position: relative` para
+  // ancorar a camada de drop, que é absoluta e NÃO pode virar item do grid —
+  // senão ela cai numa linha implícita e espreme as 4 linhas explícitas a 0.
   const gridLayerStyle: React.CSSProperties = {
     display: 'grid',
     gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
@@ -387,11 +392,9 @@ export function DeviceMiniature({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={pointerWithin}
-      measuring={{ strategy: MeasuringStrategy.Always, frequency: 'optimized' }}
       accessibility={{ announcements }}
       onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
+      onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
@@ -419,6 +422,7 @@ export function DeviceMiniature({
           >
             {header}
             <div
+              ref={gridRef}
               className="device-miniature__grid-layer"
               style={gridLayerStyle}
             >
@@ -432,27 +436,8 @@ export function DeviceMiniature({
                 onEditConfig={onEditConfig}
                 dragEnabled={dragEnabled}
               />
-              {dragEnabled && (
-                <div
-                  className="device-miniature__move-targets device-miniature__move-targets--drag"
-                  aria-hidden="true"
-                  style={gridLayerStyle}
-                >
-                  {Array.from({ length: GRID_GEOMETRY.ROWS * cols }, (_, index) => {
-                    const column = index % cols
-                    const row = Math.floor(index / cols)
-                    return (
-                      <DropCell
-                        key={`${column}:${row}`}
-                        column={column}
-                        row={row}
-                      />
-                    )
-                  })}
-                  {draggingWidget && previewAnchor && (
-                    <DropPreview widget={draggingWidget} anchor={previewAnchor} columns={cols} />
-                  )}
-                </div>
+              {dragEnabled && draggingWidget && previewAnchor && (
+                <DropPreview widget={draggingWidget} anchor={previewAnchor} columns={cols} />
               )}
             </div>
           </div>

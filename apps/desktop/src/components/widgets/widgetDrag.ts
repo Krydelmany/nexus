@@ -3,26 +3,17 @@ import type { Widget, WidgetSize } from 'shared-types'
 import { moveTargetsForWidget } from '../widget-studio/widgetPlacement'
 
 /**
- * Lógica pura do drag do canvas (dnd-kit): ids das células-alvo, validação da
- * âncora de soltura e o retângulo do preview. Sem DOM — testável em unidade.
+ * Lógica pura do drag do canvas: validação da âncora de soltura, retângulo do
+ * preview e conversão de coordenadas do ponteiro para célula. Sem DOM.
  */
 
 export type CellAnchor = { column: number; row: number }
 
 export type DropPreviewRect = CellAnchor & { columns: number; rows: number }
 
-const CELL_PREFIX = 'grid-cell:'
+export type Point = { x: number; y: number }
 
-export function cellDroppableId(column: number, row: number): string {
-  return `${CELL_PREFIX}${column}:${row}`
-}
-
-export function parseCellDroppableId(id: string | number | null | undefined): CellAnchor | null {
-  if (typeof id !== 'string' || !id.startsWith(CELL_PREFIX)) return null
-  const [column, row] = id.slice(CELL_PREFIX.length).split(':').map(Number)
-  if (!Number.isInteger(column) || !Number.isInteger(row)) return null
-  return { column, row }
-}
+export type GridRect = { left: number; top: number; width: number; height: number }
 
 export function widgetFootprint(widget: Widget, columns: number) {
   const size = (widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small') as WidgetSize
@@ -61,14 +52,8 @@ export function dropPreviewRect(widget: Widget, anchor: CellAnchor, columns: num
  *
  * Sem isso, pegar o widget pela ponta faz o eixo de movimento acompanhar o
  * ponto de pega — a área de destino não bate com o que se vê sendo arrastado.
- * Com a ancoragem central, o eixo é sempre o meio do widget e o destino
- * destacado coincide com o ghost.
  */
-export function centeredAnchor(
-  cell: CellAnchor,
-  widget: Widget,
-  columns: number,
-): CellAnchor {
+export function centeredAnchor(cell: CellAnchor, widget: Widget, columns: number): CellAnchor {
   const footprint = widgetFootprint(widget, columns)
   return {
     column: Math.max(0, Math.min(cell.column - Math.floor(footprint.columns / 2), columns - footprint.columns)),
@@ -91,4 +76,38 @@ export function resolvePointerAnchor(
   if (resolveDropAnchor(widgets, widget, centered, columns)) return centered
   if (resolveDropAnchor(widgets, widget, cell, columns)) return cell
   return null
+}
+
+/**
+ * Célula da grade sob um ponto da tela (px de viewport).
+ *
+ * O `over` do dnd-kit não é confiável quando o palco é escalado por transform —
+ * o ponteiro é convertido para o espaço da grade pela geometria real do palco.
+ * Retorna null fora da grade.
+ */
+export function anchorFromPoint(point: Point, gridRect: GridRect, columns: number): CellAnchor | null {
+  // Altura da grade (fora a régua de status, se houver): 4×100 + 3×10 + 2×10.
+  const gridHeight = GRID_GEOMETRY.GRID_HEIGHT + GRID_GEOMETRY.PADDING * 2
+  const scaleX = gridRect.width / GRID_GEOMETRY.STAGE_WIDTH
+  const scaleY = gridRect.height / gridHeight
+  if (!scaleX || !scaleY) return null
+
+  const localX = (point.x - gridRect.left) / scaleX
+  const localY = (point.y - gridRect.top) / scaleY
+  const colWidth = (GRID_GEOMETRY.TOTAL_WIDTH - (columns - 1) * GRID_GEOMETRY.GAP) / columns
+  const column = Math.floor((localX - GRID_GEOMETRY.PADDING) / (colWidth + GRID_GEOMETRY.GAP))
+  const row = Math.floor((localY - GRID_GEOMETRY.PADDING) / (GRID_GEOMETRY.ROW_HEIGHT + GRID_GEOMETRY.GAP))
+
+  if (column < 0 || row < 0 || column >= columns || row >= GRID_GEOMETRY.ROWS) return null
+  return { column, row }
+}
+
+/** Ponto do ponteiro = coordenada do evento de ativação + delta do dnd-kit. */
+export function pointerFromDrag(
+  activatorEvent: Event | null | undefined,
+  delta: { x: number; y: number },
+): Point | null {
+  if (!activatorEvent || !('clientX' in activatorEvent)) return null
+  const event = activatorEvent as PointerEvent
+  return { x: event.clientX + delta.x, y: event.clientY + delta.y }
 }
