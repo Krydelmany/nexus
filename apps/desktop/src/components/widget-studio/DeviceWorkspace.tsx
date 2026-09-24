@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 import {
   DEFAULT_WIDGET_SIZE,
   GRID_GEOMETRY,
   WIDGET_SIZE_DIMENSIONS,
+  getEffectiveWidgetCols,
   type Widget,
 } from 'shared-types'
-import type { QuickActionResult } from '../../types/desktop'
+import type { QuickActionResult, UserProfile } from '../../types/desktop'
 import { DeviceMiniature } from '../widgets/DeviceMiniature'
-import { DeviceMobileQrButton } from './DeviceMobileQrButton'
+import { canMoveWidgetTo } from './widgetPlacement'
+import { StageRuler } from './StageRuler'
+import { StudioStatusBar } from './StudioStatusBar'
+import type { ToastKind } from './StudioToast'
 
 export interface DeviceWorkspaceProps {
   widgets: Widget[]
@@ -16,25 +20,14 @@ export interface DeviceWorkspaceProps {
   uiScale: number
   selectedWidgetId: string | null
   confirmedWidgetId?: string | null
+  connected?: boolean
+  activeProfile?: UserProfile | null
   onSelectWidget: (widgetId: string) => void
-  onOpenCatalog: () => void
   onMoveWidget?: (widgetId: string, gridColumn: number, gridRow: number) => Promise<QuickActionResult>
-  onUndo?: () => Promise<QuickActionResult>
-  onRedo?: () => Promise<QuickActionResult>
-  inspector: ReactNode
+  onNotify?: (kind: ToastKind, text: string) => void
 }
 
-function EmptyDevice({ onOpenCatalog }: { onOpenCatalog: () => void }) {
-  return (
-    <div className="device-workspace__empty">
-      <strong>Adicione seu primeiro widget</strong>
-      <p>Comece pelo widget que você quer ter à mão no device.</p>
-      <button type="button" onClick={onOpenCatalog}>
-        Adicionar widget
-      </button>
-    </div>
-  )
-}
+const DRAG_HINT_KEY = 'nexus.studio.drag-hint-seen'
 
 function PositionRuler({
   columns,
@@ -47,13 +40,14 @@ function PositionRuler({
 }) {
   const size = selectedWidget?.size ?? (selectedWidget ? DEFAULT_WIDGET_SIZE[selectedWidget.type] : null)
   const footprint = size ? WIDGET_SIZE_DIMENSIONS[size] : null
-  const position = selectedWidget && footprint
-    ? `C${(selectedWidget.gridColumn ?? 0) + 1}–${(selectedWidget.gridColumn ?? 0) + footprint.cols} · L${(selectedWidget.gridRow ?? 0) + 1}–${(selectedWidget.gridRow ?? 0) + footprint.rows} · ${footprint.cols}×${footprint.rows}`
+  const effectiveCols = selectedWidget ? getEffectiveWidgetCols(selectedWidget, columns) : null
+  const position = selectedWidget && footprint && effectiveCols !== null
+    ? `C${(selectedWidget.gridColumn ?? 0) + 1}–${(selectedWidget.gridColumn ?? 0) + effectiveCols} · L${(selectedWidget.gridRow ?? 0) + 1}–${(selectedWidget.gridRow ?? 0) + footprint.rows} · ${effectiveCols}×${footprint.rows}`
     : null
 
   return (
     <div className="device-workspace__ruler" aria-live="polite">
-      <span>800 × 480</span>
+      <span>{GRID_GEOMETRY.STAGE_WIDTH} × {GRID_GEOMETRY.STAGE_HEIGHT}</span>
       <span>Grade {columns}×{GRID_GEOMETRY.ROWS}</span>
       <strong>{position ?? 'Selecione um widget para ver sua posição'}</strong>
       {selectedWidget && confirmedWidgetId === selectedWidget.id && <em>Sincronizado</em>}
@@ -61,137 +55,130 @@ function PositionRuler({
   )
 }
 
+/**
+ * Coluna central do estúdio: a bancada. O painel do device aparece 1:1 (com a
+ * régua de status real), com as réguas de calibragem nas bordas da grade.
+ * Ações vivem na barra superior; o inspetor é coluna própria.
+ */
 export function DeviceWorkspace({
   widgets,
   columns,
   uiScale,
   selectedWidgetId,
   confirmedWidgetId,
+  connected = false,
+  activeProfile,
   onSelectWidget,
-  onOpenCatalog,
   onMoveWidget,
-  onUndo,
-  onRedo,
-  inspector,
+  onNotify,
 }: DeviceWorkspaceProps) {
-  const [movingWidgetId, setMovingWidgetId] = useState<string | null>(null)
   const [movePending, setMovePending] = useState(false)
-  const [historyPending, setHistoryPending] = useState(false)
-  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null)
-  const movePendingRef = useRef(false)
-  const historyPendingRef = useRef(false)
+  // Contador (não booleano): permite mover outro widget enquanto um anterior
+  // ainda confirma no socket, sem liberar o mesmo widget duas vezes.
+  const pendingMovesRef = useRef(0)
+  const [hintVisible, setHintVisible] = useState(
+    () => typeof window !== 'undefined' && window.localStorage.getItem(DRAG_HINT_KEY) !== 'true',
+  )
   const selectedWidget = selectedWidgetId
     ? widgets.find(widget => widget.id === selectedWidgetId) ?? null
     : null
 
-  const runHistoryOperation = async (operation: (() => Promise<QuickActionResult>) | undefined) => {
-    if (!operation || historyPendingRef.current) return
-    historyPendingRef.current = true
-    setHistoryPending(true)
-    try {
-      const result = await operation()
-      setWorkspaceMessage(result.status === 'success' ? 'Alteração restaurada no dispositivo.' : result.message ?? 'Não foi possível alterar o layout.')
-    } catch {
-      setWorkspaceMessage('Não foi possível alterar o layout.')
-    } finally {
-      historyPendingRef.current = false
-      setHistoryPending(false)
-    }
-  }
-
-  const handleMove = async (gridColumn: number, gridRow: number) => {
-    if (!movingWidgetId || !onMoveWidget || movePendingRef.current) return
-    const widget = widgets.find(candidate => candidate.id === movingWidgetId)
+  const handleMove = async (widgetId: string, gridColumn: number, gridRow: number) => {
+    if (!onMoveWidget) return
+    const widget = widgets.find(candidate => candidate.id === widgetId)
     if (!widget) return
-    movePendingRef.current = true
+    pendingMovesRef.current += 1
     setMovePending(true)
     try {
       const result = await onMoveWidget(widget.id, gridColumn, gridRow)
       if (result.status === 'success') {
-        setMovingWidgetId(null)
-        setWorkspaceMessage(`${widget.label ?? 'Widget'} movido para o novo espaço.`)
+        onNotify?.('success', `${widget.label ?? 'Widget'} movido para o novo espaço.`)
+        setHintVisible(false)
+        window.localStorage.setItem(DRAG_HINT_KEY, 'true')
         return
       }
-      setWorkspaceMessage(result.message ?? 'Esse espaço não está disponível.')
+      onNotify?.('error', result.message ?? 'Esse espaço não está disponível.')
     } catch {
-      setWorkspaceMessage('Não foi possível mover o widget.')
+      onNotify?.('error', 'Não foi possível mover o widget.')
     } finally {
-      movePendingRef.current = false
-      setMovePending(false)
+      pendingMovesRef.current = Math.max(0, pendingMovesRef.current - 1)
+      setMovePending(pendingMovesRef.current > 0)
+    }
+  }
+
+  // Teclado: com o palco focado, as setas movem o widget selecionado célula a
+  // célula (mesma matemática do arrasto — não precisa entrar num "modo mover").
+  const handleStageKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (!selectedWidget || !onMoveWidget || movePending) return
+    const directions: Record<string, [number, number]> = {
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+    }
+    const direction = directions[event.key]
+    if (!direction) return
+    event.preventDefault()
+    const column = (selectedWidget.gridColumn ?? 0) + direction[0]
+    const row = (selectedWidget.gridRow ?? 0) + direction[1]
+    if (canMoveWidgetTo(widgets, selectedWidget, columns, column, row)) {
+      void handleMove(selectedWidget.id, column, row)
     }
   }
 
   return (
-    <div className="device-workspace">
-      <div className="device-workspace__toolbar" aria-label="Ações do dispositivo">
-        <button type="button" className="studio-button" onClick={onOpenCatalog}>
-          Adicionar widget
-        </button>
-        {selectedWidget && onMoveWidget && (
-          <button
-            type="button"
-            className="studio-button"
-            aria-pressed={movingWidgetId === selectedWidget.id}
-            disabled={movePending}
-            onClick={() => {
-              setMovingWidgetId(current => current === selectedWidget.id ? null : selectedWidget.id)
-              setWorkspaceMessage(
-                movingWidgetId === selectedWidget.id
-                  ? 'Movimento cancelado.'
-                  : `Escolha um espaço livre para ${selectedWidget.label ?? 'este widget'}.`,
-              )
-            }}
-          >
-            {movingWidgetId === selectedWidget.id ? 'Cancelar movimento' : 'Mover'}
-          </button>
-        )}
-        {onUndo && (
-          <button type="button" className="studio-button studio-button--quiet" disabled={historyPending} onClick={() => void runHistoryOperation(onUndo)}>
-            {historyPending ? 'Atualizando…' : 'Desfazer'}
-          </button>
-        )}
-        {onRedo && (
-          <button type="button" className="studio-button studio-button--quiet" disabled={historyPending} onClick={() => void runHistoryOperation(onRedo)}>
-            Refazer
-          </button>
-        )}
-        <DeviceMobileQrButton />
-        <span className="device-workspace__status" role="status" aria-live="polite">
-          {workspaceMessage}
-        </span>
-      </div>
-      <section className="device-workspace__stage" id="studio-device-stage" aria-label="Layout atual do device">
-        <div className="device-workspace__device-frame">
-          <PositionRuler
-            columns={columns}
-            selectedWidget={selectedWidget}
-            confirmedWidgetId={confirmedWidgetId}
-          />
-          <div className="device-workspace__screen">
-          {widgets.length === 0 ? (
-            <EmptyDevice onOpenCatalog={onOpenCatalog} />
-          ) : (
-            <DeviceMiniature
-              widgets={widgets}
+    <section className="device-workspace" aria-label="Palco do device">
+      <div
+        className="device-workspace__stage"
+        id="studio-device-stage"
+        tabIndex={selectedWidget ? 0 : undefined}
+        onKeyDown={handleStageKeyDown}
+        aria-label={selectedWidget
+          ? `Palco do device. ${selectedWidget.label ?? 'Widget'} selecionado — use as setas para mover.`
+          : 'Palco do device'}
+      >
+        <div className="device-workspace__bench">
+          <StageRuler columns={columns} selectedWidget={selectedWidget} />
+          <div className="device-workspace__device-frame">
+            <PositionRuler
               columns={columns}
-              uiScale={uiScale}
-              selectedWidgetId={selectedWidgetId}
+              selectedWidget={selectedWidget}
               confirmedWidgetId={confirmedWidgetId}
-              onSelectWidget={widget => {
-                setMovingWidgetId(null)
-                onSelectWidget(widget.id)
-              }}
-               movingWidgetId={movingWidgetId}
-               movePending={movePending}
-               onMoveWidget={(gridColumn, gridRow) => { void handleMove(gridColumn, gridRow) }}
             />
-          )}
+            <div className="device-workspace__screen">
+              {widgets.length === 0 ? (
+                <div className="device-workspace__empty">
+                  <strong>Escolha um widget na biblioteca</strong>
+                  <p>Ele aparece aqui em 1:1 com o device; arraste para mover.</p>
+                </div>
+              ) : (
+                <DeviceMiniature
+                  widgets={widgets}
+                  columns={columns}
+                  uiScale={uiScale}
+                  selectedWidgetId={selectedWidgetId}
+                  confirmedWidgetId={confirmedWidgetId}
+                  onSelectWidget={onSelectWidget}
+                  onMoveWidget={(widgetId, gridColumn, gridRow) => { void handleMove(widgetId, gridColumn, gridRow) }}
+                  header={(
+                    <StudioStatusBar
+                      connected={connected}
+                      widgetCount={widgets.length}
+                      columns={columns}
+                      profile={activeProfile}
+                    />
+                  )}
+                />
+              )}
+            </div>
           </div>
+          {hintVisible && widgets.length > 0 && (
+            <p className="device-workspace__hint">
+              Arraste um widget para mover · setas também movem com o palco selecionado
+            </p>
+          )}
         </div>
-      </section>
-      <aside className="device-workspace__inspector" aria-label="Inspetor do widget">
-        {inspector}
-      </aside>
-    </div>
+      </div>
+    </section>
   )
 }

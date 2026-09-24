@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetGallery } from './WidgetGallery'
 
-const CATALOG_CARD_NAMES = [
+const CATALOG_ITEM_NAMES = [
   'Timer',
   'Pomodoro',
   'Monitor do Sistema',
@@ -19,9 +19,8 @@ const CATALOG_CARD_NAMES = [
   'Deck de Botões',
   'Deck de Programas',
 ]
-
 describe('WidgetGallery', () => {
-  it('renders the deterministic catalog as an embedded studio section', () => {
+  it('renders the library rail with one row per widget and a search field', () => {
     const markup = renderToStaticMarkup(
       <ThemeProvider>
         <WidgetGallery
@@ -42,16 +41,36 @@ describe('WidgetGallery', () => {
       </ThemeProvider>,
     )
 
-    expect(markup).toContain('studio-catalog')
-    expect(markup).toContain('>Widgets</h2>')
-    expect([...markup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match => match[1])).toEqual(CATALOG_CARD_NAMES)
-    expect(markup.match(/<article\b/g)).toHaveLength(13)
+    expect(markup).toContain('class="studio-lib"')
+    expect(markup).toContain('>Biblioteca</h2>')
+    expect(markup).toContain('placeholder="Buscar widget…"')
+    expect([...markup.matchAll(/<h4>([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(CATALOG_ITEM_NAMES)
+    expect(markup.match(/<li\b/g)).toHaveLength(13)
     expect(markup).toContain('Timer 25 min')
     expect(markup).toContain('no device')
     expect(markup).not.toContain('Galeria de Widgets')
   })
 
-  it('keeps inline presentation out of studio catalog markup', () => {
+  it('groups the library with collapsible sections', () => {
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <WidgetGallery
+          handleQuickAction={vi.fn()}
+          removeWidget={vi.fn()}
+          deviceWidgets={[]}
+          isGenerating={false}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(markup).toContain('studio-lib__group')
+    expect(markup).toContain('aria-expanded="true"')
+    expect(markup).toContain('Essenciais')
+    expect(markup).toContain('Ambiente &amp; Dados')
+    expect(markup).toContain('Controles')
+  })
+
+  it('keeps inline presentation out of studio library markup', () => {
     const markup = renderToStaticMarkup(
       <ThemeProvider>
         <WidgetGallery
@@ -69,9 +88,9 @@ describe('WidgetGallery', () => {
     expect(styledStudioTags).toHaveLength(0)
   })
 
-  it('derives the external preview surface from the studio theme', () => {
+  it('derives the library preview surface from the studio theme', () => {
     const previewRule = studioStylesheet.match(
-      /\.widget-studio \.studio-card__preview\s*\{([^}]*)\}/s,
+      /\.studio-lib__preview\s*\{([^}]*)\}/s,
     )?.[1]
 
     expect(previewRule).toMatch(/\bbackground\s*:\s*var\(--studio-device-canvas\)\s*;/)

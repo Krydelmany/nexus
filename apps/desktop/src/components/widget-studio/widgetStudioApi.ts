@@ -1,3 +1,4 @@
+import { WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import type { DeviceLayout, Widget, WidgetSize } from 'shared-types'
 import { SERVER_URL } from '../../config'
 import type { SkinMeta, StoredSkinMeta } from './widgetStudioState'
@@ -37,12 +38,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isWidgetSize(value: unknown): value is WidgetSize {
-  return value === 'small'
-    || value === 'medium'
-    || value === 'tall'
-    || value === 'large'
-    || value === 'full'
-    || value === 'screen'
+  // Fonte única: a lista de tamanhos vem de shared-types (12 presets).
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(WIDGET_SIZE_DIMENSIONS, value)
 }
 
 function isFiniteNumber(value: unknown): value is number {

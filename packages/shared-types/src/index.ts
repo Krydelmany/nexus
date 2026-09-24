@@ -362,7 +362,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     pomodoro: 'large',
     reminder: 'large',
     weather: 'large',
-    clock: 'large',
+    clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
 }

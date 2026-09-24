@@ -1,5 +1,7 @@
 # Estúdio de Widgets do Nexus
 
+> **Status:** documento histórico. O estúdio atual divergiu deste spec (duas abas Layout/Widgets, skins no inspetor e drag-and-drop no canvas). Use o código como fonte de verdade.
+
 ## Objetivo
 
 Unificar as áreas desktop de Widgets e Skins em uma única experiência de composição, sem misturar suas regras de domínio. A nova página deve permitir entender o que está no device, selecionar uma instância real e então adicionar, redimensionar, personalizar, salvar ou remover com alvo e resultado explícitos.

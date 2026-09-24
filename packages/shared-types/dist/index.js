@@ -88,7 +88,7 @@ export const DEFAULT_WIDGET_SIZE = {
     pomodoro: 'large',
     reminder: 'large',
     weather: 'large',
-    clock: 'large',
+    clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
 };

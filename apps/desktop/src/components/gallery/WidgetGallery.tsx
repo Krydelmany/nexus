@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { DEFAULT_WIDGET_SIZE } from 'shared-types'
 import type { Widget, WidgetSize } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import type { QuickAction, QuickActionResult } from '../../types/desktop'
 import { WidgetMiniature } from '../widgets/DeviceMiniature'
 import { AppDeckModal } from './AppDeckModal'
 import {
   CATALOG_GROUP_META,
   WIDGET_CATALOG_ITEMS,
-  formatWidgetSize,
   type WidgetCatalogGroup,
   type WidgetCatalogItem,
 } from '../widget-studio/widgetCatalog'
+import { SizeFootprintPicker } from '../widget-studio/SizeFootprintPicker'
+import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
 
 const APP_DECK_PREVIEW: Widget = {
   id: 'gallery-app-deck',
@@ -23,57 +24,40 @@ const APP_DECK_PREVIEW: Widget = {
     { label: 'Navegador', icon: '🌐', action: { command: 'app.open' } },
   ],
 }
+
+const GROUP_ORDER: WidgetCatalogGroup[] = ['essentials', 'data', 'controls']
+
 const APP_DECK_KEY = 'app-deck'
 
 type Feedback = { kind: 'success' | 'error' | 'info'; text: string }
 
-const GROUP_ORDER: WidgetCatalogGroup[] = ['essentials', 'data', 'controls']
-
-function OccupancyRail({ size }: { size: WidgetSize }) {
-  const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
-  const cells = Array.from({ length: 16 }, (_, i) => {
-    const r = Math.floor(i / 4)
-    const c = i % 4
-    const occupied = r < rows && c < cols
-    return (
-      <span
-        key={i}
-        className="studio-occupancy-cell"
-        data-occupied={occupied}
-        aria-hidden="true"
-      />
-    )
-  })
-
-  return (
-    <div className="studio-occupancy-rail" aria-hidden="true">
-      <div className="studio-occupancy-rail__grid" data-cols={cols} data-rows={rows}>
-        {cells}
-      </div>
-      <span className="studio-occupancy-rail__label">
-        ocupa {cols}×{rows} no 800×480
-      </span>
-    </div>
-  )
-}
-
+/**
+ * Biblioteca do estúdio: rail estreita com busca, grupos colapsáveis e uma linha
+ * por widget. A ação primária é "Adicionar"; o tamanho é escolhido na própria
+ * linha (pegadas da grade) e o preview mostra o resultado naquele tamanho.
+ */
 export function WidgetGallery({
   handleQuickAction,
   removeWidget,
   deviceWidgets,
   isGenerating,
   onWidgetAdded,
+  onSelectWidget,
 }: {
   handleQuickAction: (qa: QuickAction, label?: string, size?: WidgetSize) => Promise<QuickActionResult>
   removeWidget: (widgetId: string, label?: string) => Promise<QuickActionResult>
   deviceWidgets: Widget[]
   isGenerating: boolean
   onWidgetAdded?: (widgetId: string) => void
+  onSelectWidget?: (widgetId: string) => void
 }) {
+  const [query, setQuery] = useState('')
   const [selectedSizes, setSelectedSizes] = useState<Record<string, WidgetSize>>({})
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({})
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [appDeckOpen, setAppDeckOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [sizesOpen, setSizesOpen] = useState<Record<string, boolean>>({})
   const timeouts = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   useEffect(() => {
@@ -105,12 +89,31 @@ export function WidgetGallery({
     else flash(key, { kind: 'error', text: result.message ?? 'Algo deu errado — tente de novo.' })
   }
 
+  const normalizedQuery = query.trim().toLowerCase()
+  const matches = (item: WidgetCatalogItem) => (
+    !normalizedQuery
+    || item.name.toLowerCase().includes(normalizedQuery)
+    || item.description.toLowerCase().includes(normalizedQuery)
+  )
+  // O Deck de Programas pertence a Controles; entra na busca pelos termos dele.
+  const appDeckVisible = !normalizedQuery
+    || 'deck de programas apps atalhos abrir aplicativo'.includes(normalizedQuery)
+  const visibleGroups = useMemo(
+    () => GROUP_ORDER
+      .map(group => ({ group, items: WIDGET_CATALOG_ITEMS.filter(item => item.group === group && matches(item)) }))
+      .filter(entry => entry.items.length > 0 || (entry.group === 'controls' && appDeckVisible)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [normalizedQuery, appDeckVisible],
+  )
+  const totalVisible = visibleGroups.reduce((sum, entry) => sum + entry.items.length, 0)
+    + (visibleGroups.some(entry => entry.group === 'controls') && appDeckVisible ? 1 : 0)
+
   const handleAdd = async (item: WidgetCatalogItem) => {
     if (busyKey || isGenerating) return
     setBusyKey(item.key)
     const result = await handleQuickAction(item.quickAction, item.name, selectedSizes[item.key])
     setBusyKey(null)
-    resultToFeedback(item.key, result, 'Adicionado ao device ✓')
+    resultToFeedback(item.key, result, 'Adicionado ✓')
     if (result.status === 'success' && result.widgetId) onWidgetAdded?.(result.widgetId)
   }
 
@@ -119,14 +122,10 @@ export function WidgetGallery({
     setBusyKey(key)
     const result = await removeWidget(widget.id, widget.label || fallbackName)
     setBusyKey(null)
-    resultToFeedback(key, result, 'Removido do device ✓')
+    resultToFeedback(key, result, 'Removido ✓')
   }
 
-  const handleDeckAdd = async (
-    qa: QuickAction,
-    label: string,
-    size: WidgetSize,
-  ): Promise<QuickActionResult> => {
+  const handleDeckAdd = async (qa: QuickAction, label: string, size: WidgetSize): Promise<QuickActionResult> => {
     const result = await handleQuickAction(qa, label, size)
     if (result.status === 'success') {
       flash(APP_DECK_KEY, { kind: 'success', text: `Deck "${label}" adicionado ✓` })
@@ -135,197 +134,191 @@ export function WidgetGallery({
     return result
   }
 
-  return (
-    <section className="studio-catalog nexus-scroll" aria-labelledby="studio-catalog-title">
-      <header className="studio-section-heading">
-        <div>
-          <h2 id="studio-catalog-title">Widgets</h2>
-          <p>Escolha o tamanho antes de adicionar ao device.</p>
+  const renderItem = (item: WidgetCatalogItem) => {
+    const defaultSize = DEFAULT_WIDGET_SIZE[item.preview.type]
+    const selected = selectedSizes[item.key] ?? defaultSize
+    const instances = deviceWidgets.filter(item.match)
+    const installed = instances.length > 0
+    const isBusy = busyKey === item.key
+    const disabled = isGenerating || (busyKey !== null && !isBusy)
+    const fb = feedback[item.key]
+    const sizesOpenForItem = sizesOpen[item.key] ?? false
+
+    return (
+      <li key={item.key} className="studio-lib__item" data-installed={installed || undefined}>
+        <div className="studio-lib__preview" aria-hidden="true">
+          <WidgetMiniature widget={item.preview} size={selected} />
         </div>
+
+        <div className="studio-lib__main">
+          <div className="studio-lib__head">
+            <h4>{item.name}</h4>
+            {installed ? (() => {
+              const instance = instances[0]
+              const customLabel = instance.label && instance.label !== item.name ? instance.label : null
+  return (
+                <span className="studio-lib__installed" title="Ir para o widget no painel">
+                  <button
+                    type="button"
+                    onClick={() => onSelectWidget?.(instance.id)}
+                    disabled={!onSelectWidget}
+                  >
+                    {`${customLabel ? `${customLabel} · ` : 'no device · '}${WIDGET_SIZE_LABELS[instance.size ?? defaultSize] ?? ''}`}
+                  </button>
+                </span>
+              )
+            })() : null}
+          </div>
+          <p className="studio-lib__desc">{item.description}</p>
+
+          <div className="studio-lib__actions">
+            <button
+              type="button"
+              className="studio-button"
+              onClick={() => void handleAdd(item)}
+              disabled={disabled || isBusy}
+            >
+              {isBusy ? 'Adicionando…' : installed && !item.singleton ? 'Adicionar' : 'Adicionar'}
+            </button>
+            <button
+              type="button"
+              className="studio-button studio-button--ghost studio-lib__sizes-toggle"
+              aria-expanded={sizesOpenForItem}
+              aria-label={`Tamanhos de ${item.name} (${item.sizes.length})`}
+              onClick={() => setSizesOpen(prev => ({ ...prev, [item.key]: !sizesOpenForItem }))}
+              disabled={disabled}
+            >
+              <span className="studio-lib__sizes-label">{`Tamanhos · ${WIDGET_SIZE_LABELS[selected]}`}</span>
+              <svg
+                className="studio-lib__chevron"
+                data-open={sizesOpenForItem}
+                width="10"
+                height="10"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {item.singleton && installed && (
+              <button
+                type="button"
+                className="studio-button studio-button--danger"
+                onClick={() => void handleRemove(item.key, instances[0], item.name)}
+                disabled={disabled || isBusy}
+              >
+                {isBusy ? 'Removendo…' : 'Remover'}
+              </button>
+            )}
+          </div>
+
+          <div className="studio-lib__sizes-panel" data-open={sizesOpenForItem}>
+            <div>
+              <SizeFootprintPicker
+                sizes={item.sizes}
+                selected={selected}
+                defaultSize={defaultSize}
+                onSelect={size => setSelectedSizes(prev => ({ ...prev, [item.key]: size }))}
+                disabled={disabled}
+                label={`Tamanho de ${item.name}`}
+                compact
+              />
+            </div>
+          </div>
+
+          {!sizesOpenForItem && !installed && (
+            <p className="studio-lib__hint">Abrir tamanhos · {item.sizes.length} presets</p>
+          )}
+          <span className="studio-lib__feedback" data-kind={fb?.kind ?? 'empty'} aria-live="polite">
+            {fb ? (fb.kind === 'error' ? `✗ ${fb.text}` : fb.text) : ''}
+          </span>
+        </div>
+      </li>
+    )
+  }
+
+  const renderAppDeckRow = () => (
+    <li key={APP_DECK_KEY} className="studio-lib__item">
+      <div className="studio-lib__preview" aria-hidden="true">
+        <WidgetMiniature widget={APP_DECK_PREVIEW} size="large" />
+      </div>
+      <div className="studio-lib__main">
+        <div className="studio-lib__head">
+          <h4>Deck de Programas</h4>
+          <span className="studio-lib__badge">Apps do PC</span>
+        </div>
+        <p className="studio-lib__desc">
+          Atalhos para os programas instalados: cada botão abre o app de verdade.
+        </p>
+        <div className="studio-lib__actions">
+          <button
+            type="button"
+            className="studio-button"
+            onClick={() => setAppDeckOpen(true)}
+            disabled={isGenerating || busyKey !== null}
+          >
+            Escolher programas
+          </button>
+        </div>
+        <span
+          className="studio-lib__feedback"
+          data-kind={feedback[APP_DECK_KEY]?.kind ?? 'empty'}
+          aria-live="polite"
+        >
+          {feedback[APP_DECK_KEY]?.text ?? ''}
+        </span>
+      </div>
+    </li>
+  )
+
+  return (
+    <section className="studio-lib" aria-labelledby="studio-library-title">
+      <header className="studio-lib__head">
+        <h2 id="studio-library-title">Biblioteca</h2>
+        <input
+          type="search"
+          value={query}
+          placeholder="Buscar widget…"
+          aria-label="Buscar widget na biblioteca"
+          onChange={event => setQuery(event.target.value)}
+        />
       </header>
 
-      {GROUP_ORDER.map(group => {
-        const items = WIDGET_CATALOG_ITEMS.filter(item => item.group === group)
-        if (items.length === 0) return null
+      {totalVisible === 0 && (
+        <p className="studio-lib__empty">Nada encontrado para “{query}”. Tente outro termo.</p>
+      )}
+
+      {visibleGroups.map(({ group, items }) => {
         const meta = CATALOG_GROUP_META[group]
+        const isCollapsed = collapsed[group] ?? false
         return (
-          <section key={group} className="studio-catalog-group" aria-labelledby={`catalog-group-${group}`}>
-            <div className="studio-catalog-group__header">
-              <h3 id={`catalog-group-${group}`}>{meta.label}</h3>
-              <span>{meta.hint}</span>
-            </div>
-
-            <div className="studio-card-grid studio-card-grid--catalog">
-              {items.map(item => {
-                const defaultSize = DEFAULT_WIDGET_SIZE[item.preview.type]
-                const selected = selectedSizes[item.key] ?? defaultSize
-                const instances = deviceWidgets.filter(item.match)
-                const installed = instances.length > 0
-                const isBusy = busyKey === item.key
-                const disabled = isGenerating || (busyKey !== null && !isBusy)
-                const fb = feedback[item.key]
-                return (
-                  <article
-                    key={item.key}
-                    className="studio-card studio-card--catalog"
-                  >
-                    <div
-                      className="studio-card__preview"
-                      role="group"
-                      aria-label={`Preview de ${item.preview.label || item.name}`}
-                    >
-                      <WidgetMiniature widget={item.preview} size={selected} />
-                    </div>
-
-                    <div className="studio-card__body">
-                      <div className="studio-card__summary">
-                        <div className="studio-card__title-row">
-                          <h3>{item.name}</h3>
-                          {installed && (
-                            <span className="studio-card__installed">
-                              {instances.length > 1 ? `${instances.length} no device` : 'no device'}
-                            </span>
-                          )}
-                        </div>
-                        <p className="studio-card__description">{item.description}</p>
-                      </div>
-
-                      <div className="studio-card__controls">
-                        <div className="studio-card__sizes" aria-label={`Tamanho de ${item.name}`}>
-                          {item.sizes.map(size => {
-                            const isSelected = size === selected
-                            const isDefault = size === defaultSize
-                            return (
-                              <button
-                                key={size}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedSizes(prev => ({ ...prev, [item.key]: size }))
-                                }
-                                aria-pressed={isSelected}
-                                title={
-                                  isDefault ? 'Tamanho padrão' : 'Adicionar neste tamanho'
-                                }
-                                className="studio-size-chip"
-                              >
-                                {formatWidgetSize(size)}
-                                {isDefault && <span className="studio-size-chip__default"> · padrão</span>}
-                              </button>
-                            )
-                          })}
-                        </div>
-                        <OccupancyRail size={selected} />
-                      </div>
-
-                      <div className="studio-card__footer">
-                        {!item.singleton && installed && (
-                          <div className="studio-card__instances">
-                            {instances.map(w => (
-                              <span key={w.id} className="studio-instance-chip">
-                                <span className="studio-instance-chip__label">
-                                  {w.label || item.name}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemove(item.key, w, item.name)}
-                                  disabled={disabled || isBusy}
-                                  title={`Remover ${w.label || item.name}`}
-                                  className="studio-icon-button studio-icon-button--danger"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <div className="studio-card__actions">
-                          {item.singleton && installed ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemove(item.key, instances[0], item.name)}
-                              disabled={disabled || isBusy}
-                              className="studio-button studio-button--danger"
-                            >
-                              {isBusy ? 'Removendo…' : 'Remover'}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleAdd(item)}
-                              disabled={disabled || isBusy}
-                              className="studio-button"
-                            >
-                              {isBusy ? 'Adicionando…' : 'Adicionar ao device'}
-                            </button>
-                          )}
-
-                          <span
-                            className="studio-card__feedback"
-                            data-kind={fb?.kind ?? 'empty'}
-                            aria-live="polite"
-                          >
-                            {fb ? (fb.kind === 'error' ? `✗ ${fb.text}` : fb.text) : '•'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
+          <section key={group} className="studio-lib__group">
+            <h3>
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                onClick={() => setCollapsed(prev => ({ ...prev, [group]: !isCollapsed }))}
+              >
+                <span>{meta.label}</span>
+                <em>{items.length + (group === 'controls' && appDeckVisible ? 1 : 0)}</em>
+                <i aria-hidden="true">{isCollapsed ? '+' : '−'}</i>
+              </button>
+            </h3>
+            <div className="studio-lib__group-body" data-open={!isCollapsed} aria-hidden={isCollapsed || undefined}>
+              <div>
+                <p className="studio-lib__group-hint">{meta.hint}</p>
+                <ul className="studio-lib__list">
+                  {items.map(renderItem)}
+                  {group === 'controls' && appDeckVisible ? renderAppDeckRow() : null}
+                </ul>
+              </div>
             </div>
           </section>
         )
       })}
-
-      {/* Deck de Programas — pertence a Controles, mas é um fluxo à parte (Tier 2) */}
-        <article
-          className="studio-card studio-card--catalog studio-card--app-deck"
-        >
-        <div
-          className="studio-card__preview"
-          role="group"
-          aria-label="Preview de Deck de Programas"
-        >
-          <WidgetMiniature widget={APP_DECK_PREVIEW} size="large" />
-        </div>
-        <div className="studio-card__body">
-          <div className="studio-card__summary">
-            <div className="studio-card__title-row">
-              <h3>Deck de Programas</h3>
-              <span className="studio-card__installed studio-card__installed--muted">
-                Tier 2
-              </span>
-            </div>
-            <p className="studio-card__description">
-              Monte um deck com os programas instalados no PC — cada botão abre o app de verdade
-              (catálogo curado do Windows, sem comando inventado). O deck criado aparece em “Deck
-              de Botões”.
-            </p>
-          </div>
-          <div className="studio-card__controls">
-            <OccupancyRail size="large" />
-          </div>
-          <div className="studio-card__footer">
-            <div className="studio-card__actions">
-              <button
-                type="button"
-                onClick={() => setAppDeckOpen(true)}
-                disabled={isGenerating || busyKey !== null}
-                className="studio-button"
-              >
-                Escolher programas
-              </button>
-              <span
-                className="studio-card__feedback"
-                data-kind={feedback[APP_DECK_KEY]?.kind ?? 'empty'}
-                aria-live="polite"
-              >
-                {feedback[APP_DECK_KEY]?.text ?? '•'}
-              </span>
-            </div>
-          </div>
-        </div>
-      </article>
 
       {appDeckOpen && (
         <AppDeckModal

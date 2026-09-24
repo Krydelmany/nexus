@@ -14,7 +14,7 @@ const EXPECTED_CATALOG = [
     key: 'media',
     name: 'Controle de Mídia',
     action: 'media.create',
-    sizes: ['small', 'medium', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'banner', 'portrait', 'hero'],
     singleton: true,
     representative: { id: 'match-media', type: 'media_player' } as Widget,
   },
@@ -22,7 +22,7 @@ const EXPECTED_CATALOG = [
     key: 'timer',
     name: 'Timer',
     action: 'timer.create',
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
     representative: { id: 'match-timer', type: 'timer' } as Widget,
   },
@@ -30,7 +30,7 @@ const EXPECTED_CATALOG = [
     key: 'pomodoro',
     name: 'Pomodoro',
     action: 'pomodoro.create',
-    sizes: ['small', 'medium', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'big', 'banner', 'hero'],
     singleton: true,
     representative: { id: 'match-pomodoro', type: 'pomodoro' } as Widget,
   },
@@ -38,7 +38,7 @@ const EXPECTED_CATALOG = [
     key: 'system',
     name: 'Monitor do Sistema',
     action: 'system_stats.get',
-    sizes: ['small', 'medium', 'wide', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
     representative: { id: 'match-system', type: 'system_monitor' } as Widget,
   },
@@ -46,7 +46,7 @@ const EXPECTED_CATALOG = [
     key: 'weather',
     name: 'Clima',
     action: 'weather.get',
-    sizes: ['small', 'medium', 'wide', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'banner', 'hero'],
     singleton: false,
     representative: { id: 'match-weather', type: 'weather' } as Widget,
   },
@@ -54,7 +54,7 @@ const EXPECTED_CATALOG = [
     key: 'clock',
     name: 'Relógio',
     action: 'clock.create',
-    sizes: ['small', 'medium', 'wide', 'full', 'tall', 'large', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'screen'],
     singleton: true,
     representative: { id: 'match-clock', type: 'clock' } as Widget,
   },
@@ -62,7 +62,7 @@ const EXPECTED_CATALOG = [
     key: 'stopwatch',
     name: 'Cronômetro',
     action: 'stopwatch.create',
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'hero'],
     singleton: true,
     representative: { id: 'match-stopwatch', type: 'stopwatch' } as Widget,
   },
@@ -70,7 +70,7 @@ const EXPECTED_CATALOG = [
     key: 'battery',
     name: 'Bateria',
     action: 'battery.get',
-    sizes: ['small', 'medium', 'wide', 'full', 'tall', 'large', 'banner', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide'],
     singleton: true,
     representative: { id: 'match-battery', type: 'battery' } as Widget,
   },
@@ -78,7 +78,7 @@ const EXPECTED_CATALOG = [
     key: 'bitcoin',
     name: 'Preço do Bitcoin',
     action: 'http_monitor.create',
-    sizes: ['small', 'medium', 'wide', 'full', 'large', 'big', 'banner', 'portrait', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
     representative: { id: 'match-bitcoin', type: 'stat', label: 'Bitcoin' } as Widget,
   },
@@ -86,7 +86,7 @@ const EXPECTED_CATALOG = [
     key: 'dolar',
     name: 'Cotação do Dólar',
     action: 'http_monitor.create',
-    sizes: ['small', 'medium', 'wide', 'full', 'large', 'big', 'banner', 'portrait', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
     representative: { id: 'match-dolar', type: 'stat', label: 'Dólar' } as Widget,
   },
@@ -94,7 +94,7 @@ const EXPECTED_CATALOG = [
     key: 'reminder',
     name: 'Lembrete Diário',
     action: 'reminder.create',
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'tall', 'column', 'portrait'],
     singleton: false,
     representative: { id: 'match-reminder', type: 'reminder' } as Widget,
   },
@@ -133,11 +133,11 @@ describe('widget catalog metadata', () => {
   it('shares supported sizes with the inspector', () => {
     const media = { id: 'media-1', type: 'media_player' } as Widget
     const deck = { id: 'deck-1', type: 'button_grid', buttons: [], columns: 3 } as Widget
-    expect(supportedSizesForWidget(media)).toEqual(['small', 'medium', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'])
+    expect(supportedSizesForWidget(media)).toEqual(['small', 'medium', 'large', 'banner', 'portrait', 'hero'])
     expect(supportedSizesForWidget(deck)).toEqual(WIDGET_SIZE_OPTIONS)
     expect(catalogItemForWidget(media)?.key).toBe('media')
-    expect(formatWidgetSize('large')).toBe('large 2×2')
-    expect(formatWidgetSize('hero')).toBe('hero 4×3')
+    expect(formatWidgetSize('large')).toBe('Grande 2×2')
+    expect(formatWidgetSize('hero')).toBe('Destaque 4×3')
   })
 
   it('offers the widget default size in every catalog entry', () => {

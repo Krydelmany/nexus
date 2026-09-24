@@ -1,5 +1,5 @@
 import { WIDGET_SIZE_DIMENSIONS } from 'shared-types'
-import type { Widget, WidgetSize } from 'shared-types'
+import type { Widget, WidgetSize, WidgetType } from 'shared-types'
 import type { QuickAction } from '../../types/desktop'
 
 export type WidgetCatalogGroup = 'essentials' | 'data' | 'controls'
@@ -30,13 +30,50 @@ export const WIDGET_SIZE_OPTIONS: WidgetSize[] = [
   'column', 'portrait', 'hero', 'screen',
 ]
 
+// Nomes exibidos na UI. As chaves continuam em inglês (invariante do repo) —
+// só o rótulo visível ao usuário é pt-BR.
+export const WIDGET_SIZE_LABELS: Record<WidgetSize, string> = {
+  small: 'Pequeno',
+  medium: 'Médio',
+  wide: 'Largo',
+  full: 'Faixa',
+  tall: 'Alto',
+  large: 'Grande',
+  big: 'Enorme',
+  banner: 'Banner',
+  column: 'Coluna',
+  portrait: 'Retrato',
+  hero: 'Destaque',
+  screen: 'Tela cheia',
+}
+
+// Rótulos curtos por tipo — inspetor, skins e aria-labels. Fonte única para
+// evitar mapas duplicados (antes existiam em SkinsGallery e SkinDetailDialog).
+export const WIDGET_TYPE_LABELS: Record<WidgetType, string> = {
+  button: 'Botão',
+  button_grid: 'Deck',
+  stat: 'Indicador',
+  timer: 'Timer',
+  text: 'Texto',
+  slider: 'Controle',
+  media_player: 'Mídia',
+  html: 'Personalizado',
+  system_monitor: 'Monitor',
+  pomodoro: 'Pomodoro',
+  reminder: 'Lembrete',
+  weather: 'Clima',
+  clock: 'Relógio',
+  stopwatch: 'Cronômetro',
+  battery: 'Bateria',
+}
+
 export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'media',
     name: 'Controle de Mídia',
     description: 'Player com capa, controles e volume — sincroniza com o que toca no PC (SMTC).',
     quickAction: { namespace: 'media', action: 'create', args: {} },
-    sizes: ['small', 'medium', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'banner', 'portrait', 'hero'],
     singleton: true,
     group: 'controls',
     match: widget => widget.type === 'media_player',
@@ -58,7 +95,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Timer',
     description: 'Contagem regressiva com anel de progresso — toque no card inicia/pausa.',
     quickAction: { namespace: 'timer', action: 'create', args: { duration: 1500, label: 'Timer 25 min' } },
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
     group: 'essentials',
     match: widget => widget.type === 'timer',
@@ -72,7 +109,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Pomodoro',
     description: 'Ciclos de foco e pausa com fases e sessões — a técnica completa, não um timer.',
     quickAction: { namespace: 'pomodoro', action: 'create', args: {} },
-    sizes: ['small', 'medium', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'big', 'banner', 'hero'],
     singleton: true,
     group: 'essentials',
     match: widget => widget.type === 'pomodoro',
@@ -89,7 +126,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Monitor do Sistema',
     description: 'CPU, RAM, rede e disco em tempo real, com histórico em gráfico.',
     quickAction: { namespace: 'system_stats', action: 'get', args: {} },
-    sizes: ['small', 'medium', 'wide', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
     group: 'essentials',
     match: widget => widget.type === 'system_monitor',
@@ -104,7 +141,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Clima',
     description: 'Hero card com condição real, dia/noite e previsão de 3 dias (São Paulo por padrão).',
     quickAction: { namespace: 'weather', action: 'get', args: { city: 'São Paulo' } },
-    sizes: ['small', 'medium', 'wide', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'banner', 'hero'],
     singleton: false,
     group: 'data',
     match: widget => widget.type === 'weather',
@@ -120,7 +157,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Relógio',
     description: 'Hora e data nativas, com segundos e fuso opcional — atualiza sozinho no device.',
     quickAction: { namespace: 'clock', action: 'create', args: { use_24h: true, show_date: true } },
-    sizes: ['small', 'medium', 'wide', 'full', 'tall', 'large', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'wide', 'screen'],
     singleton: true,
     group: 'essentials',
     match: widget => widget.type === 'clock',
@@ -134,7 +171,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Cronômetro',
     description: 'Conta o tempo para cima com voltas, pausa e zerar — toque no card inicia.',
     quickAction: { namespace: 'stopwatch', action: 'create', args: { label: 'Cronômetro' } },
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'hero'],
     singleton: true,
     group: 'essentials',
     match: widget => widget.type === 'stopwatch',
@@ -149,7 +186,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Bateria',
     description: 'Nível da bateria do host, carregamento e tempo restante (host sem bateria mostra estado vazio).',
     quickAction: { namespace: 'battery', action: 'get', args: {} },
-    sizes: ['small', 'medium', 'wide', 'full', 'tall', 'large', 'banner', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide'],
     singleton: true,
     group: 'data',
     match: widget => widget.type === 'battery',
@@ -163,7 +200,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Preço do Bitcoin',
     description: 'Indicador HTTP com atualização periódica e sparkline (CoinGecko).',
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', json_path: 'bitcoin.usd', label: 'Bitcoin', unit: 'USD', interval: 60 } },
-    sizes: ['small', 'medium', 'wide', 'full', 'large', 'big', 'banner', 'portrait', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
     group: 'data',
     match: widget => widget.type === 'stat' && widget.label === 'Bitcoin',
@@ -177,7 +214,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Cotação do Dólar',
     description: 'Indicador HTTP do câmbio USD→BRL (AwesomeAPI).',
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL', json_path: 'USDBRL.bid', label: 'Dólar', unit: 'BRL', interval: 60 } },
-    sizes: ['small', 'medium', 'wide', 'full', 'large', 'big', 'banner', 'portrait', 'hero'],
+    sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
     group: 'data',
     match: widget => widget.type === 'stat' && widget.label === 'Dólar',
@@ -191,7 +228,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     name: 'Lembrete Diário',
     description: 'Lembrete recorrente nativo — destaca na hora, persiste e reseta à meia-noite.',
     quickAction: { namespace: 'reminder', action: 'create', args: { title: 'Beber água', time: '15:00' } },
-    sizes: ['small', 'medium', 'wide', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen'],
+    sizes: ['small', 'medium', 'large', 'tall', 'column', 'portrait'],
     singleton: false,
     group: 'controls',
     match: widget => widget.type === 'reminder',
@@ -236,5 +273,5 @@ export function supportedSizesForWidget(widget: Widget): WidgetSize[] {
 
 export function formatWidgetSize(size: WidgetSize): string {
   const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
-  return `${size} ${cols}×${rows}`
+  return `${WIDGET_SIZE_LABELS[size]} ${cols}×${rows}`
 }

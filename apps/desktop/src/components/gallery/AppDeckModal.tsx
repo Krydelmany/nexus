@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { WidgetSize } from 'shared-types'
+import { WIDGET_SIZE_DIMENSIONS, type WidgetSize } from 'shared-types'
 import type { QuickAction, QuickActionResult } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { SERVER_URL } from '../../config'
@@ -8,6 +8,7 @@ import {
   loadAppIcon,
   type AppIcon,
 } from '../../utils/appIcon'
+import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
 
 /**
  * AppDeckModal — monta um deck de programas (Tier 2) a partir do catálogo real
@@ -168,6 +169,47 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
     padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, outline: 'none', width: '100%',
   } as const
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const busyRef = useRef(busy)
+
+  useEffect(() => {
+    busyRef.current = busy
+  }, [busy])
+
+  // Mesmo contrato dos outros diálogos: foco inicial, Tab preso, Escape fecha
+  // e o foco volta para quem abriu.
+  useEffect(() => {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (!busyRef.current) onClose()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
+      if (!focusable?.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('keydown', handleKeyDown)
+      requestAnimationFrame(() => returnFocusRef.current?.focus())
+    }
+  }, [onClose])
+
   return (
     <div
       style={{
@@ -178,20 +220,30 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="app-deck-title"
         onClick={e => e.stopPropagation()}
         style={{
           width: 440, maxHeight: '82vh', display: 'flex', flexDirection: 'column', gap: 12,
           background: T.bg, border: `1px solid ${T.borderV}`, borderRadius: 14, padding: 18,
-          animation: 'msgIn 320ms cubic-bezier(0.16,1,0.3,1) both',
+          animation: 'msgInSpring 320ms cubic-bezier(0.16,1,0.3,1) both',
         }}
       >
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
+          <h3 id="app-deck-title" style={{ margin: 0, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
             Deck de Programas
           </h3>
-          <button onClick={onClose} className="nav-btn" style={{ background: 'none', border: 'none', color: T.t3, cursor: 'pointer', padding: 4 }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar deck de programas"
+            className="nav-btn"
+            style={{ background: 'none', border: 'none', color: T.t3, cursor: 'pointer', padding: 4 }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
@@ -221,7 +273,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
                     cursor: 'pointer',
                   }}
                 >
-                  {s === 'large' ? 'large 2×2' : 'screen 2×4'}
+                  {`${WIDGET_SIZE_LABELS[s]} ${WIDGET_SIZE_DIMENSIONS[s].cols}×${WIDGET_SIZE_DIMENSIONS[s].rows}`}
                 </button>
               ))}
             </div>
@@ -258,7 +310,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           {catalog.phase === 'ready' && filtered.length === 0 && (
             <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, padding: 10 }}>
               {catalog.apps.length === 0
-                ? 'Nenhum app no catálogo — a descoberta de apps é Windows-only.'
+                ? 'Nenhum app no catálogo do sistema.'
                 : 'Nenhum programa bate com a busca.'}
             </span>
           )}

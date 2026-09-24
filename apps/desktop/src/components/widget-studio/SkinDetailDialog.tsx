@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { buildSkinSrcDoc, sampleMessage } from '../../utils/skinPreview'
+import { WIDGET_TYPE_LABELS } from './widgetCatalog'
 import type { SkinMeta } from './widgetStudioState'
 
 interface SkinDetailDialogProps {
@@ -11,12 +12,6 @@ interface SkinDetailDialogProps {
   onRetry: () => void
   onClose: () => void
   returnFocusRef: RefObject<HTMLButtonElement | null>
-}
-
-const TYPE_LABEL: Record<SkinMeta['widget_type'], string> = {
-  media_player: 'Mídia',
-  system_monitor: 'Monitor',
-  button_grid: 'Deck',
 }
 
 function SkinDetailPreview({ html, widgetType }: { html: string; widgetType: SkinMeta['widget_type'] }) {
@@ -123,7 +118,7 @@ export function SkinDetailDialog({
       >
         <header className="skin-detail__header">
           <div>
-            <span>{TYPE_LABEL[skin.widget_type]}</span>
+            <span>{WIDGET_TYPE_LABELS[skin.widget_type]}</span>
             <h2 id="skin-detail-title">{skin.name}</h2>
           </div>
           <button
