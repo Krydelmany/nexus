@@ -423,7 +423,7 @@ A definição exata vive em `services/nexus-core/api_routes.py`. Os grupos princ
 
 - chat síncrono e streaming (`/api/chat`, `/api/chat/stream`);
 - aplicação/consulta/histórico/rollback de layout;
-- quick actions e remoção direta de widget;
+- quick actions e ações diretas de widget (`/api/widget/remove`, `/api/widget/resize`, `/api/widget/move`, `/api/widget/config`);
 - seleção de modelo;
 - perfis e preview de tema;
 - skins;

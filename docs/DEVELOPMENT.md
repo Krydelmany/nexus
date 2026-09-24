@@ -306,7 +306,9 @@ NEXUS_ALLOWED_ORIGINS
 VITE_BACKEND_URL
 VITE_NEXUS_TOKEN
 VITE_DESKTOP_URL
+VITE_DESKTOP_URLS
 VITE_DEVICE_URL
+VITE_DEVICE_URLS
 NEXUS_HTML_MODEL
 TYPESAFE_API_KEY
 NEXUS_TYPESAFE_ENABLED
@@ -326,7 +328,7 @@ Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIE
 
 Para executar o frontend em uma máquina e backend em outra, configure `VITE_BACKEND_URL` e inclua a origem correta no CORS do backend.
 
-`VITE_DESKTOP_URL` é opcional e só afeta o device: quando definida, o painel de espera (tela sem widgets) mostra um QR apontando para essa URL. Sem a variável, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e a URL deve usar o IP da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
+`VITE_DESKTOP_URLS`/`VITE_DESKTOP_URL` são opcionais e só afetam o device: quando definidas, o painel de espera (tela sem widgets) mostra um QR por URL apontando para o desktop. Sem elas, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e as URLs devem usar IPs da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
 
 #### Rodar o device no celular
 
@@ -336,14 +338,20 @@ O jeito mais simples é o modo pair, que sobe tudo já configurado:
 npm run start:pair
 ```
 
-Ele detecta o IP da LAN, liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
-`NEXUS_ALLOWED_ORIGINS` (localhost + IP da LAN, sem editar `.env`) e pré-configura `VITE_BACKEND_URL`,
-`VITE_DESKTOP_URL` e `VITE_DEVICE_URL`. No fim, imprime as URLs de pareamento. No celular: escaneie o
-QR em **Estúdio → Layout → "Abrir no celular"**.
+Ele detecta os IPs da LAN (ignorando loopback, Tailscale/CGNAT e adaptadores virtuais — a rota default
+pode sair por uma VPN), liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
+`NEXUS_ALLOWED_ORIGINS` (localhost + IPs da LAN, sem editar `.env`) e pré-configura
+`VITE_DESKTOP_URLS`/`VITE_DEVICE_URLS` com todos os candidatos. Quando o Tailscale está ativo, o IPv4
+do tailnet (`tailscale ip -4`) entra como candidato extra: `tailscale0` não é gerenciado pelo
+firewalld, então o celular com o app Tailscale ligado acessa o device sem hotspot e sem alterar
+firewall/rotas (o QR 100.x aparece marcado como Tailscale no painel). O device deriva o backend do
+host que o serve (`VITE_BACKEND_URL` vazio no modo pair). No fim, imprime as URLs de pareamento. No
+celular: escaneie em **Estúdio → Layout → "Abrir no celular"** o QR do endereço da rede em que o
+celular está (o painel mostra um QR por IP).
 
 Se preferir subir na mão, os requisitos são:
 
-- `VITE_DEVICE_URL` (desktop, opcional) define a URL do device usada no QR. Sem ela, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
+- `VITE_DEVICE_URLS` (desktop, opcional; lista separada por vírgula) define as URLs do device usadas no QR — uma por candidato. `VITE_DEVICE_URL` (uma só) continua aceita. Sem elas, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
 - O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
 - Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
 
@@ -355,6 +363,18 @@ NEXUS_ALLOWED_ORIGINS=http://192.168.0.10:5173   # inclua a origem do device no 
 ```
 
 O default de `NEXUS_ALLOWED_ORIGINS` é só `localhost`/`127.0.0.1` (5173/5174) — sem incluir a origem do celular, o CORS/Socket recusa a conexão. Se a auth estiver ligada, o `VITE_NEXUS_TOKEN` do device precisa bater com o `NEXUS_API_TOKEN`.
+
+Se o celular está no **hotspot do próprio PC** e não abre a página, o firewall pode estar bloqueando a interface do hotspot: o firewalld coloca conexões compartilhadas na zona `nm-shared`, que só libera DHCP/DNS/ICMP/SSH. Coloque o perfil na zona `trusted` (persiste no perfil):
+
+```text
+nmcli connection modify <nome-do-hotspot> connection.zone trusted
+```
+
+Se a máquina usa Tailscale com **exit node**, o tráfego da própria LAN é roteado para dentro do túnel e nem o PC alcança a rede local (o celular também não chega no dev server). Corrija com:
+
+```text
+tailscale set --exit-node-allow-lan-access=true
+```
 
 ---
 

@@ -71,42 +71,80 @@ function Stop-StaleDevServers {
 
 Stop-StaleDevServers
 
-# IP da interface com rota default (evita adaptadores virtuais do Hyper-V/WSL)
-function Get-LanIp {
+# Faixa CGNAT (100.64.0.0/10), usada pelo Tailscale — inalcancavel pelo celular.
+function Test-CgnatIp([string]$ip) {
     try {
-        $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
-            Sort-Object -Property RouteMetric | Select-Object -First 1
-        $addr = Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex -ErrorAction Stop |
-            Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
-        return $addr.IPAddress
+        $b = [System.Net.IPAddress]::Parse($ip).GetAddressBytes()
+        return ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127)
     } catch {
-        return $null
+        return $false
     }
 }
 
+# IPs da LAN. Ignora loopback, Tailscale/CGNAT e adaptadores virtuais: a rota
+# default pode sair por uma VPN, que o celular nao alcanca.
+function Get-LanIps {
+    try {
+        Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+            Where-Object {
+                $_.IPAddress -notlike '127.*' -and
+                $_.IPAddress -notlike '169.254.*' -and
+                $_.InterfaceAlias -notmatch 'Tailscale|WireGuard|OpenVPN|ZeroTier|Loopback|vEthernet|Hyper-V|WSL|Docker|VirtualBox|VMware|Bluetooth' -and
+                -not (Test-CgnatIp $_.IPAddress)
+            } |
+            Sort-Object InterfaceMetric |
+            ForEach-Object { $_.IPAddress }
+    } catch {
+        return @()
+    }
+}
+
+# IPv4 do Tailscale, se instalado: o celular no mesmo tailnet acessa o dev sem
+# hotspot nem mexer no firewall.
+function Get-TailscaleIp {
+    try {
+        $cmd = Get-Command tailscale -ErrorAction Stop
+        $ip = & $cmd.Source ip -4 2>$null | Select-Object -First 1
+        if ($ip) { return ([string]$ip).Trim() }
+    } catch { }
+    return $null
+}
+
 # Modo pair: expoe os servidores na LAN e pre-configura as URLs dos QRs
-$lanIp = $null
+$lanIps = @()
+$deviceUrls = ''
+$desktopUrls = ''
 $hostArgs = ''
 $viteArgs = @()
 $devicePrefix = ''
 $backendPrefix = ''
 if ($Pair) {
-    $lanIp = Get-LanIp
-    Write-Host "[Pair] Modo de pareamento com o celular (mesma rede Wi-Fi)" -ForegroundColor Magenta
-    if ($lanIp) {
-        $origins = @(
+    $lanIps = @(Get-LanIps)
+    $tsIp = Get-TailscaleIp
+    if ($tsIp -and ($lanIps -notcontains $tsIp)) { $lanIps += $tsIp }
+    Write-Host "[Pair] Modo de pareamento com o celular (rede local + Tailscale)" -ForegroundColor Magenta
+    if ($tsIp) { Write-Host "[Pair] Tailscale detectado: $tsIp" -ForegroundColor Magenta }
+    if ($lanIps.Count -gt 0) {
+        $deviceUrls = ($lanIps | ForEach-Object { "http://${_}:5173" }) -join ','
+        $desktopUrls = ($lanIps | ForEach-Object { "http://${_}:5174" }) -join ','
+        $originList = @(
             'http://localhost:5173', 'http://localhost:5174',
-            'http://127.0.0.1:5173', 'http://127.0.0.1:5174',
-            "http://${lanIp}:5173", "http://${lanIp}:5174"
-        ) -join ','
-        Write-Host "[Pair] IP da LAN detectado: $lanIp" -ForegroundColor Magenta
+            'http://127.0.0.1:5173', 'http://127.0.0.1:5174'
+        )
+        foreach ($ip in $lanIps) {
+            $originList += "http://${ip}:5173", "http://${ip}:5174"
+        }
+        $origins = $originList -join ','
+        Write-Host "[Pair] IPs de pareamento: $($lanIps -join ', ')" -ForegroundColor Magenta
         $hostArgs = '--host 0.0.0.0'
         $viteArgs = @('--', '--host')
-        # Prefixos aplicados so na janela do processo correspondente
+        # Prefixos aplicados so na janela do processo correspondente.
+        # VITE_BACKEND_URL vazio: o device deriva o backend do host que o serve,
+        # funcionando para qualquer IP do QR (o .env fixo em localhost e ignorado).
         $backendPrefix = "`$env:NEXUS_ALLOWED_ORIGINS='$origins'; "
-        $devicePrefix = "`$env:VITE_BACKEND_URL='http://${lanIp}:8000'; `$env:VITE_DESKTOP_URL='http://${lanIp}:5174'; "
+        $devicePrefix = "`$env:VITE_BACKEND_URL=''; `$env:VITE_DESKTOP_URL='http://$($lanIps[0]):5174'; `$env:VITE_DESKTOP_URLS='$desktopUrls'; "
     } else {
-        Write-Host "[Pair] AVISO: nao foi possivel detectar o IP da LAN; seguindo em localhost." -ForegroundColor Yellow
+        Write-Host "[Pair] AVISO: nao foi possivel detectar IPs de pareamento; seguindo em localhost." -ForegroundColor Yellow
     }
 }
 
@@ -147,8 +185,9 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", $deviceCmd
 
 # Desktop roda nesta janela
 Write-Host "[Frontend] Iniciando Desktop (5174)..." -ForegroundColor Yellow
-if ($Pair -and $lanIp) {
-    $env:VITE_DEVICE_URL = "http://${lanIp}:5173"
+if ($lanIps.Count -gt 0) {
+    $env:VITE_DEVICE_URLS = $deviceUrls
+    Remove-Item Env:VITE_DEVICE_URL -ErrorAction SilentlyContinue
 }
 
 Write-Host ""
@@ -156,12 +195,15 @@ Write-Host "========================================"  -ForegroundColor Green
 Write-Host "  Servicos rodando!"  -ForegroundColor Green
 Write-Host "========================================"  -ForegroundColor Green
 Write-Host ""
-if ($Pair -and $lanIp) {
-    Write-Host "  Pareamento com o celular (mesma rede Wi-Fi):"  -ForegroundColor Magenta
-    Write-Host "    Device:   http://${lanIp}:5173"  -ForegroundColor White
-    Write-Host "    Desktop:  http://${lanIp}:5174"  -ForegroundColor White
+if ($lanIps.Count -gt 0) {
+    Write-Host "  Pareamento com o celular (rede local ou Tailscale):"  -ForegroundColor Magenta
+    foreach ($ip in $lanIps) {
+        Write-Host "    Device:   http://${ip}:5173"  -ForegroundColor White
+        Write-Host "    Desktop:  http://${ip}:5174"  -ForegroundColor White
+    }
     Write-Host ""
     Write-Host "  No celular: escaneie o QR em Estudio -> Layout -> \"Abrir no celular\""  -ForegroundColor Gray
+    Write-Host "  (o QR 100.x e do Tailscale: exige o app ligado no celular)"  -ForegroundColor Gray
     Write-Host "  (se o Windows Firewall perguntar, permita na rede privada)"  -ForegroundColor Gray
     Write-Host ""
 }
