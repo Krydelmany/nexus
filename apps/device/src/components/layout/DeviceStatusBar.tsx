@@ -19,7 +19,7 @@ import type { ActiveProfile, ConnectionState } from '../../hooks/useDeviceContro
  * O relógio vive no próprio componente (useClock) para não re-renderizar o grid.
  */
 
-// "Maria, 75 anos" → "Maria": na régua cabe o nome, não o descritor do perfil.
+// Fallback para payloads legados sem first_name: "Maria, 75 anos" → "Maria".
 function profileFirstName(name: string): string {
   return name.split(',')[0].trim() || name
 }
@@ -117,7 +117,7 @@ export function DeviceStatusBar({
                 animation: 'profileSwap var(--motion-base, 240ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both',
               }}
             >
-              {profileFirstName(profile.name)}
+              {profile.first_name || profileFirstName(profile.name)}
             </span>
           </span>
         </>

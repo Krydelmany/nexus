@@ -11,8 +11,19 @@ import type { ConnectionState } from '../../hooks/useDeviceController'
  * Antes era logo + "Nenhum widget ativo" + botão que abria localhost:5174
  * (hardcoded e inútil no Pi). Agora o relógio é o hero (a tela ociosa tem
  * propósito: é o relógio do ambiente) e o acesso ao Desktop vira QR apontando
- * para VITE_DESKTOP_URL — sem a variável, o QR simplesmente não aparece.
+ * para VITE_DESKTOP_URLS/VITE_DESKTOP_URL — sem elas, o QR não aparece.
  */
+
+const parseUrlList = (...sources: (string | undefined)[]): string[] => {
+  for (const source of sources) {
+    const urls = (source ?? '')
+      .split(',')
+      .map(url => url.trim())
+      .filter(Boolean)
+    if (urls.length > 0) return urls
+  }
+  return []
+}
 
 export function DeviceIdlePanel({
   connection,
@@ -26,7 +37,10 @@ export function DeviceIdlePanel({
   const clock = now ?? live
 
   // Lido no render (não no import) para poder ser stubado em teste.
-  const desktopUrl = (import.meta.env.VITE_DESKTOP_URL ?? '').trim()
+  const desktopUrls = parseUrlList(
+    import.meta.env.VITE_DESKTOP_URLS,
+    import.meta.env.VITE_DESKTOP_URL,
+  )
 
   return (
     <div className="flex items-center justify-center h-full text-center">
@@ -60,29 +74,45 @@ export function DeviceIdlePanel({
         </div>
 
         {/* Acesso ao Desktop */}
-        {desktopUrl ? (
-          <div
-            className="flex items-center"
-            style={{
-              gap: 14,
-              padding: '12px 16px',
-              borderRadius: 18,
-              background: 'var(--surface-1)',
-              border: '1px solid var(--border)',
-              textAlign: 'left',
-            }}
-          >
-            <div style={{ background: '#ffffff', borderRadius: 12, padding: 8, lineHeight: 0 }}>
-              <QRCodeSVG value={desktopUrl} size={96} bgColor="#ffffff" fgColor="#0c0c0e" level="M" />
+        {desktopUrls.length > 0 ? (
+          <div className="flex flex-col items-center" style={{ gap: 10 }}>
+            <span style={{ fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+              Abra o Desktop
+            </span>
+            <div className="flex items-center" style={{ gap: 12 }}>
+              {desktopUrls.map(url => (
+                <div
+                  key={url}
+                  className="flex items-center"
+                  style={{
+                    gap: 10,
+                    padding: '10px 14px',
+                    borderRadius: 18,
+                    background: 'var(--surface-1)',
+                    border: '1px solid var(--border)',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ background: '#ffffff', borderRadius: 12, padding: 8, lineHeight: 0 }}>
+                    <QRCodeSVG value={url} size={96} bgColor="#ffffff" fgColor="#0c0c0e" level="M" />
+                  </div>
+                  <code
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 11,
+                      color: 'var(--text-tertiary)',
+                      maxWidth: 150,
+                      wordBreak: 'break-all',
+                    }}
+                  >
+                    {url}
+                  </code>
+                </div>
+              ))}
             </div>
-            <div className="flex flex-col" style={{ gap: 3, maxWidth: 170 }}>
-              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                Abra o Desktop
-              </span>
-              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 11, lineHeight: 1.4, color: 'var(--text-tertiary)' }}>
-                Escaneie o QR para montar este painel
-              </span>
-            </div>
+            <span style={{ fontFamily: 'var(--font-sans)', fontSize: 11, lineHeight: 1.4, color: 'var(--text-tertiary)' }}>
+              Escaneie o QR para montar este painel
+            </span>
           </div>
         ) : (
           <p style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--text-tertiary)', margin: 0 }}>

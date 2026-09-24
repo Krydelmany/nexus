@@ -29,7 +29,7 @@ export type ActionFeedback = {
 // conectado ao menos uma vez.
 export type ConnectionState = 'connected' | 'reconnecting' | 'offline'
 
-export type ActiveProfile = { id: string; name: string } | null
+export type ActiveProfile = { id: string; name: string; first_name?: string } | null
 
 type HtmlWidgetStateSaveResult = {
   status: 'ok' | 'error'
@@ -145,10 +145,11 @@ export function useDeviceController() {
 
     // O backend emite o perfil ativo ao registrar e a cada troca — o device
     // mostra de quem é o painel na régua (não depende do LLM).
-    s.on('user_profile_changed', (payload: { active_profile?: { id?: unknown; name?: unknown } | null }) => {
+    s.on('user_profile_changed', (payload: { active_profile?: { id?: unknown; name?: unknown; first_name?: unknown } | null }) => {
       const profile = payload?.active_profile
       const name = typeof profile?.name === 'string' ? profile.name : ''
-      setActiveProfile(name ? { id: String(profile?.id ?? ''), name } : null)
+      const firstName = typeof profile?.first_name === 'string' ? profile.first_name : ''
+      setActiveProfile(name ? { id: String(profile?.id ?? ''), name, first_name: firstName } : null)
     })
 
     // Eventos do Manager (reconexão) vivem em s.io, não no socket.
