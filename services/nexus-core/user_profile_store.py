@@ -13,6 +13,7 @@ import copy
 import json
 import os
 import shutil
+from datetime import date
 from typing import Any, Optional
 
 from logger import setup_logger
@@ -33,7 +34,8 @@ DEFAULT_PROFILE_ID = "default"
 _SEED_PROFILES: list[dict[str, Any]] = [
     {
         "id": "default",
-        "name": "Padrão",
+        "first_name": "Padrão",
+        "last_name": "",
         "age_range": "adult",
         "visual_needs": "standard",
         "tech_familiarity": "medium",
@@ -43,7 +45,8 @@ _SEED_PROFILES: list[dict[str, Any]] = [
     },
     {
         "id": "maria-75",
-        "name": "Maria, 75 anos",
+        "first_name": "Maria",
+        "last_name": "Souza",
         "age_range": "elderly",
         "visual_needs": "low_vision",
         "tech_familiarity": "low",
@@ -57,7 +60,8 @@ _SEED_PROFILES: list[dict[str, Any]] = [
     },
     {
         "id": "joao-8",
-        "name": "João, 8 anos",
+        "first_name": "João",
+        "last_name": "Pereira",
         "age_range": "child",
         "visual_needs": "standard",
         "tech_familiarity": "low",
@@ -70,7 +74,8 @@ _SEED_PROFILES: list[dict[str, Any]] = [
     },
     {
         "id": "ana-pro",
-        "name": "Ana, profissional",
+        "first_name": "Ana",
+        "last_name": "Lima",
         "age_range": "adult",
         "visual_needs": "standard",
         "tech_familiarity": "high",
@@ -85,7 +90,8 @@ _SEED_PROFILES: list[dict[str, Any]] = [
     # denso (ana-pro) e gigante (maria-75) — casual não-técnico, meio do caminho.
     {
         "id": "carlos-casual",
-        "name": "Carlos, home office",
+        "first_name": "Carlos",
+        "last_name": "Mendes",
         "age_range": "adult",
         "visual_needs": "standard",
         "tech_familiarity": "low",
@@ -123,12 +129,73 @@ _NEUTRAL_VALUES = {
 }
 
 
+def _split_legacy_name(name: str) -> tuple[str, str]:
+    """
+    Divide um 'name' legado em (primeiro nome, sobrenome). Seeds antigos usavam
+    descritores após a vírgula ("Maria, 75 anos") — isso não é sobrenome. Sem
+    vírgula, os tokens seguintes viram sobrenome ("Giovani Claro" → "Claro").
+    """
+    base = name.split(",")[0].strip()
+    parts = base.split()
+    if not parts:
+        return "", ""
+    return parts[0], " ".join(parts[1:])
+
+
+def age_from_birthdate(birthdate: str) -> Optional[int]:
+    """Idade em anos completos hoje; None se a data não for ISO válida/passada."""
+    try:
+        born = date.fromisoformat(birthdate)
+    except (TypeError, ValueError):
+        return None
+    today = date.today()
+    if born > today:
+        return None
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def age_range_from_birthdate(birthdate: str) -> Optional[str]:
+    """
+    Faixa etária derivada da data de nascimento — fonte de verdade quando existe,
+    para a faixa não envelhecer junto com o perfil.
+    """
+    age = age_from_birthdate(birthdate)
+    if age is None:
+        return None
+    if age < 13:
+        return "child"
+    if age < 18:
+        return "teen"
+    if age < 60:
+        return "adult"
+    return "elderly"
+
+
 def _normalize_profile(profile: dict) -> dict:
-    """Garante chaves obrigatórias e descarta valores inválidos. Não muta a entrada."""
+    """
+    Garante chaves obrigatórias e descarta valores inválidos. Não muta a entrada.
+
+    first_name/last_name são a fonte de verdade do nome; 'name' é sempre
+    recomposto a partir deles (compatibilidade com device, chat e prompt).
+    """
     p = dict(profile)
     p.setdefault("id", "")
-    p.setdefault("name", "Sem nome")
-    p["age_range"] = p.get("age_range") if p.get("age_range") in _VALID_AGE else "adult"
+
+    first = (p.get("first_name") or "").strip()
+    last = (p.get("last_name") or "").strip()
+    if not first:
+        first, legacy_last = _split_legacy_name((p.get("name") or "").strip())
+        last = last or legacy_last
+    p["first_name"] = first
+    p["last_name"] = last
+    p["name"] = f"{first} {last}".strip() or "Sem nome"
+
+    birthdate = (p.get("birthdate") or "").strip()
+    p["birthdate"] = birthdate if age_from_birthdate(birthdate) is not None else ""
+    p["age_range"] = age_range_from_birthdate(p["birthdate"]) or (
+        p.get("age_range") if p.get("age_range") in _VALID_AGE else "adult"
+    )
+
     p["visual_needs"] = p.get("visual_needs") if p.get("visual_needs") in _VALID_VISUAL else "standard"
     p["tech_familiarity"] = p.get("tech_familiarity") if p.get("tech_familiarity") in _VALID_TECH else "medium"
     p["interaction_style"] = p.get("interaction_style") if p.get("interaction_style") in _VALID_STYLE else "balanced"
@@ -299,8 +366,8 @@ def upsert_profile(state: dict, profile: dict) -> dict:
     normalized = _normalize_profile(profile)
     if not normalized.get("id"):
         raise ValueError("Perfil sem 'id'")
-    if not normalized.get("name"):
-        raise ValueError("Perfil sem 'name'")
+    if not normalized.get("first_name"):
+        raise ValueError("Perfil sem 'first_name'")
 
     profiles = new_state.get("profiles", [])
     for i, existing in enumerate(profiles):

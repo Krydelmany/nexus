@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import { SERVER_URL } from '../../config'
 import type {
@@ -8,6 +8,13 @@ import type {
   UserProfile,
   VisualNeeds,
 } from '../../types/desktop'
+import {
+  ageFromBirthdate,
+  ageRangeFromBirthdate,
+  formatBirthdateInput,
+  maskBirthdateInput,
+  parseBirthdateInput,
+} from '../../utils/profileAge'
 import './user-profile-modal.css'
 
 interface UserProfileModalProps {
@@ -21,13 +28,6 @@ interface UserProfileModalProps {
 }
 
 type RadioOption<T extends string> = { value: T; label: string; hint?: string }
-
-const AGE_OPTIONS: RadioOption<AgeRange>[] = [
-  { value: 'child', label: 'Criança' },
-  { value: 'teen', label: 'Adolescente' },
-  { value: 'adult', label: 'Adulto' },
-  { value: 'elderly', label: 'Idoso' },
-]
 
 const VISUAL_OPTIONS: RadioOption<VisualNeeds>[] = [
   { value: 'standard', label: 'Padrão' },
@@ -82,6 +82,9 @@ function ProfileIcon({ size = 20 }: { size?: number }) {
 function emptyProfile(): UserProfile {
   return {
     id: '',
+    first_name: '',
+    last_name: '',
+    birthdate: '',
     name: '',
     age_range: 'adult',
     visual_needs: 'standard',
@@ -114,6 +117,8 @@ export function UserProfileModal({
   const { T, themeKey } = useTheme()
   const [selectedId, setSelectedId] = useState<string | null>(activeProfileId)
   const [draft, setDraft] = useState<UserProfile>(emptyProfile)
+  // Texto exibido no campo de data (dd/mm/aaaa) — draft.birthdate guarda ISO.
+  const [birthdateText, setBirthdateText] = useState('')
   const [isNew, setIsNew] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -122,6 +127,7 @@ export function UserProfileModal({
   const [previewTokens, setPreviewTokens] = useState<Record<string, string>>({})
   // Cada resposta da prévia reanima o anel de pulso (o modal "sente" a mudança).
   const [previewTick, setPreviewTick] = useState(0)
+  const listRef = useRef<HTMLDivElement | null>(null)
 
   // ESC fecha — atalho esperado em qualquer modal, e não existia aqui.
   useEffect(() => {
@@ -184,9 +190,20 @@ export function UserProfileModal({
 
   useEffect(() => {
     if (isNew) return
-    if (selectedProfile) setDraft(selectedProfile)
-    else setDraft(emptyProfile())
+    if (selectedProfile) {
+      setDraft(selectedProfile)
+      setBirthdateText(formatBirthdateInput(selectedProfile.birthdate))
+    } else {
+      setDraft(emptyProfile())
+      setBirthdateText('')
+    }
   }, [selectedProfile, isNew])
+
+  useEffect(() => {
+    if (!isNew) return
+    const list = listRef.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [isNew])
 
   if (!open) return null
 
@@ -201,23 +218,58 @@ export function UserProfileModal({
     setSelectedId(null)
     setError(null)
     setDraft(emptyProfile())
+    setBirthdateText('')
   }
 
   const handleField = <K extends keyof UserProfile>(key: K, value: UserProfile[K]) => {
     setDraft(prev => ({ ...prev, [key]: value }))
   }
 
+  // Nome completo é derivado de first/last (mesma regra do backend).
+  const handleIdentity = (key: 'first_name' | 'last_name', value: string) => {
+    setDraft(prev => {
+      const next = { ...prev, [key]: value }
+      next.name = [next.first_name, next.last_name]
+        .map(part => part.trim())
+        .filter(Boolean)
+        .join(' ')
+      return next
+    })
+  }
+
+  // Data de nascimento: a máscara garante dd/mm/aaaa na tela; o rascunho guarda
+  // ISO, e a faixa etária é derivada da data (mesma regra do backend).
+  const handleBirthdate = (text: string) => {
+    const masked = maskBirthdateInput(text)
+    setBirthdateText(masked)
+    const iso = parseBirthdateInput(masked)
+    setDraft(prev => {
+      const next = { ...prev, birthdate: iso ?? '' }
+      const derived = iso ? ageRangeFromBirthdate(iso) : null
+      if (derived) next.age_range = derived
+      return next
+    })
+  }
+
   const handleSave = async () => {
     setError(null)
-    if (!draft.name.trim()) {
+    if (!draft.first_name.trim()) {
       setError('Dê um nome ao perfil para salvar.')
       return
     }
     setBusy(true)
     try {
-      const id = draft.id || slugify(draft.name)
-      const profile: UserProfile = { ...draft, id, name: draft.name.trim() }
-      await onUpsert(profile)
+      const profile: UserProfile = {
+        ...draft,
+        first_name: draft.first_name.trim(),
+        last_name: draft.last_name.trim(),
+        name: [draft.first_name, draft.last_name]
+          .map(part => part.trim())
+          .filter(Boolean)
+          .join(' '),
+      }
+      const id = draft.id || slugify(profile.name)
+      await onUpsert({ ...profile, id })
       setSelectedId(id)
       setIsNew(false)
     } catch (e) {
@@ -263,6 +315,7 @@ export function UserProfileModal({
   const isActive = !!selectedProfile && selectedProfile.id === activeProfileId
   const showForm = isNew || !!selectedProfile
   const isDark = themeKey.startsWith('dark')
+  const draftAge = ageFromBirthdate(draft.birthdate)
 
   // Cores do tema ativo entram como custom properties escopadas ao modal — o
   // CSS cuida de hover/foco/movimento, o TS só entrega os valores.
@@ -306,9 +359,6 @@ export function UserProfileModal({
       >
         {/* Header — quem é o painel agora + fechar */}
         <header className="profile-modal__header">
-          <div className="profile-modal__mark">
-            <ProfileIcon size={17} />
-          </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="profile-modal__eyebrow">Configuração do device</div>
             <div id="profile-modal-title" className="profile-modal__title">Perfis de usuário</div>
@@ -318,7 +368,6 @@ export function UserProfileModal({
           </div>
           {activeProfile && (
             <span className="profile-modal__active-pill" title={`Ativo agora: ${activeProfile.name}`}>
-              <span className="profile-modal__active-dot" aria-hidden="true" />
               <span>Ativo:</span>
               <strong>{activeProfile.name}</strong>
             </span>
@@ -337,46 +386,48 @@ export function UserProfileModal({
               <span>Pessoas</span>
               <span>{profiles.length}</span>
             </div>
-            <div className="profile-modal__list nexus-scroll" role="listbox" aria-label="Perfis de usuário">
-              {profiles.length === 0 ? (
+            <div
+              ref={listRef}
+              className="profile-modal__list nexus-scroll"
+              role="listbox"
+              aria-label="Perfis de usuário"
+            >
+              {profiles.map(p => {
+                const active = p.id === activeProfileId
+                const selected = p.id === selectedId && !isNew
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    className="profile-row"
+                    data-selected={selected}
+                    onClick={() => handleSelect(p.id)}
+                  >
+                    <span className="profile-row__bar" aria-hidden="true" />
+                    <span className="profile-row__avatar" aria-hidden="true">
+                      {profileInitial(p.name)}
+                    </span>
+                    <span className="profile-row__body">
+                      <span className="profile-row__name">{p.name}</span>
+                      <span className="profile-row__meta">
+                        {active && (
+                          <span className="profile-row__badge">ATIVO</span>
+                        )}
+                        <span className="profile-row__tag">{profileTag(p)}</span>
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+              {isNew && <DraftProfileRow name={draft.name} />}
+              {profiles.length === 0 && !isNew && (
                 <div className="profile-modal__rail-empty">
                   Nenhum perfil ainda.
                   <br />
                   Crie o primeiro para o painel se adaptar a alguém.
                 </div>
-              ) : (
-                profiles.map(p => {
-                  const active = p.id === activeProfileId
-                  const selected = p.id === selectedId && !isNew
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      className="profile-row"
-                      data-selected={selected}
-                      onClick={() => handleSelect(p.id)}
-                    >
-                      <span className="profile-row__bar" aria-hidden="true" />
-                      <span className="profile-row__avatar" aria-hidden="true">
-                        {profileInitial(p.name)}
-                      </span>
-                      <span className="profile-row__body">
-                        <span className="profile-row__name">{p.name}</span>
-                        <span className="profile-row__meta">
-                          {active && (
-                            <span className="profile-row__badge">
-                              <span className="profile-row__badge-dot" aria-hidden="true" />
-                              ATIVO
-                            </span>
-                          )}
-                          <span className="profile-row__tag">{profileTag(p)}</span>
-                        </span>
-                      </span>
-                    </button>
-                  )
-                })
               )}
             </div>
             <div className="profile-modal__rail-foot">
@@ -404,24 +455,51 @@ export function UserProfileModal({
               <div className="profile-form">
                 <ProfilePreview tokens={previewTokens} name={draft.name} pulseKey={previewTick} />
 
-                <div className="profile-field">
-                  <label className="profile-field__label" htmlFor="profile-name">Nome</label>
-                  <input
-                    id="profile-name"
-                    className="profile-input"
-                    value={draft.name}
-                    onChange={e => handleField('name', e.target.value)}
-                    placeholder="Ex: Maria, 75 anos"
-                  />
+                <div className="profile-grid">
+                  <div className="profile-field">
+                    <label className="profile-field__label" htmlFor="profile-first-name">Primeiro nome</label>
+                    <input
+                      id="profile-first-name"
+                      className="profile-input"
+                      value={draft.first_name}
+                      onChange={e => handleIdentity('first_name', e.target.value)}
+                      placeholder="Ex: Maria"
+                    />
+                  </div>
+                  <div className="profile-field">
+                    <label className="profile-field__label" htmlFor="profile-last-name">Sobrenome</label>
+                    <input
+                      id="profile-last-name"
+                      className="profile-input"
+                      value={draft.last_name}
+                      onChange={e => handleIdentity('last_name', e.target.value)}
+                      placeholder="Ex: Souza"
+                    />
+                  </div>
                 </div>
 
                 <div className="profile-grid">
-                  <ChoiceGroup
-                    label="Faixa etária"
-                    options={AGE_OPTIONS}
-                    value={draft.age_range}
-                    onChange={v => handleField('age_range', v)}
-                  />
+                  <div className="profile-field">
+                    <label className="profile-field__label" htmlFor="profile-birthdate">Data de aniversário</label>
+                    <span className="profile-field__hint">A faixa etária é calculada a partir da data.</span>
+                    <div className="profile-birthdate">
+                      <input
+                        id="profile-birthdate"
+                        className="profile-input"
+                        inputMode="numeric"
+                        autoComplete="bday"
+                        maxLength={10}
+                        value={birthdateText}
+                        onChange={e => handleBirthdate(e.target.value)}
+                        placeholder="dd/mm/aaaa"
+                      />
+                      {draftAge !== null && (
+                        <span className="profile-age-result">
+                          {draftAge} anos · {AGE_TAG[draft.age_range]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                   <ChoiceGroup
                     label="Preferências visuais"
                     hint="Muda tamanho de texto e contraste no painel."
@@ -520,7 +598,7 @@ export function UserProfileModal({
               type="button"
               className="profile-btn profile-btn--primary"
               onClick={handleSave}
-              disabled={busy || !draft.name.trim()}
+              disabled={busy || !draft.first_name.trim()}
             >
               {busy ? 'Salvando…' : isNew ? 'Criar perfil' : 'Salvar'}
             </button>
@@ -534,6 +612,29 @@ export function UserProfileModal({
 // ---------------------------------------------------------------------------
 // Subcomponents
 // ---------------------------------------------------------------------------
+
+// Linha provisória do trilho: mesmo tratamento do botão "Novo perfil" (borda
+// tracejada, sem fundo), com o nome do rascunho ao vivo. Metadados só ao salvar.
+function DraftProfileRow({ name }: { name: string }) {
+  const label = name.trim()
+  return (
+    <div
+      role="option"
+      aria-selected="true"
+      aria-label={label ? `Novo perfil: ${label}` : 'Novo perfil'}
+      className="profile-row profile-row--draft"
+    >
+      <span className="profile-row__avatar" aria-hidden="true">
+        {label ? profileInitial(label) : '+'}
+      </span>
+      <span className="profile-row__body">
+        <span className={label ? 'profile-row__name' : 'profile-row__name profile-row__name--placeholder'}>
+          {label || 'Novo perfil'}
+        </span>
+      </span>
+    </div>
+  )
+}
 
 function ChoiceGroup<T extends string>({
   label,

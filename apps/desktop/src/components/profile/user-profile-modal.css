@@ -60,18 +60,6 @@
   flex-shrink: 0;
 }
 
-.profile-modal__mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  color: var(--pm-accent-text);
-  background: var(--pm-accent-soft);
-  border: 1px solid var(--pm-accent-line);
-}
-
 .profile-modal__eyebrow {
   font-family: var(--pm-mono);
   font-size: calc(9px * var(--ui-scale, 1));
@@ -118,15 +106,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.profile-modal__active-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pm-green);
-  flex-shrink: 0;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pm-green) 18%, transparent);
 }
 
 .profile-modal__close {
@@ -293,14 +272,6 @@
   background: color-mix(in srgb, var(--pm-green) 12%, transparent);
 }
 
-.profile-row__badge-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--pm-green);
-  animation: profile-live-dot 2.6s ease-in-out infinite;
-}
-
 .profile-row__tag {
   font-family: var(--pm-mono);
   font-size: calc(8.5px * var(--ui-scale, 1));
@@ -309,6 +280,23 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Rascunho: prévia do perfil que ainda será criado — mesmo tratamento tracejado
+   do botão "Novo perfil", sem fundo. Metadados só aparecem depois de salvar. */
+.profile-row--draft,
+.profile-row--draft:hover {
+  border-style: dashed;
+  border-color: var(--pm-line-strong);
+  background: transparent;
+  color: var(--pm-t2);
+  cursor: default;
+  animation: profile-draft-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.profile-row__name--placeholder {
+  color: var(--pm-t3);
+  font-style: italic;
 }
 
 .profile-modal__rail-empty {
@@ -453,6 +441,29 @@
   background: var(--pm-card-strong);
   border-color: var(--pm-accent-line);
   box-shadow: 0 0 0 3px var(--pm-accent-soft);
+}
+
+.profile-birthdate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.profile-age-result {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pm-accent-line);
+  background: var(--pm-accent-soft);
+  color: var(--pm-accent-text);
+  font-family: var(--pm-mono);
+  font-size: calc(9.5px * var(--ui-scale, 1));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation: profile-status-in 220ms ease-out both;
 }
 
 .profile-chips {
@@ -829,6 +840,11 @@
   to   { opacity: 1; transform: translateX(0); }
 }
 
+@keyframes profile-draft-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 @keyframes profile-preview-pulse {
   0%   { opacity: 0.85; }
   100% { opacity: 0; }
@@ -862,7 +878,6 @@
   .profile-row,
   .profile-preview__live-dot,
   .profile-preview__pulse,
-  .profile-row__badge-dot,
   .profile-footer__status {
     animation: none !important;
   }
