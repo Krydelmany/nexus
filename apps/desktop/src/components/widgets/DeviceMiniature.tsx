@@ -403,7 +403,7 @@ export function DeviceMiniature({
         className="device-miniature"
         style={{
           width: '100%',
-          height: Math.round(STAGE_H * scale),
+          height: Math.round(stageHeight * scale),
         }}
       >
         {scale > 0 && (

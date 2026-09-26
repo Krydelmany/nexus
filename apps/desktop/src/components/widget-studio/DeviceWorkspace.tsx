@@ -92,7 +92,6 @@ export function DeviceWorkspace({
     try {
       const result = await onMoveWidget(widget.id, gridColumn, gridRow)
       if (result.status === 'success') {
-        onNotify?.('success', `${widget.label ?? 'Widget'} movido para o novo espaço.`)
         setHintVisible(false)
         window.localStorage.setItem(DRAG_HINT_KEY, 'true')
         return

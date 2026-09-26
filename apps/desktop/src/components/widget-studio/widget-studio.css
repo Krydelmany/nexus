@@ -625,7 +625,7 @@
 }
 
 .device-workspace__screen {
-  aspect-ratio: 800 / 450;
+  aspect-ratio: 800 / 480;
   display: flex;
   overflow: hidden;
   background: var(--studio-device-canvas);
@@ -1203,10 +1203,10 @@
 
 .widget-studio .device-miniature__cell[data-selected='true']::before {
   position: absolute;
-  inset: 3px;
+  inset: 0;
   z-index: 1;
   border: 2px solid var(--studio-action);
-  border-radius: 8px;
+  border-radius: 26px;
   content: '';
   pointer-events: none;
 }
@@ -1219,7 +1219,7 @@
   z-index: 20;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 26px;
   background: transparent;
   cursor: pointer;
 }
@@ -1282,7 +1282,7 @@
 .widget-studio .device-miniature__drop-preview {
   z-index: 1;
   border: 2px solid var(--studio-action);
-  border-radius: 8px;
+  border-radius: 26px;
   background: color-mix(in srgb, var(--studio-action) 16%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-action) 12%, transparent);
   pointer-events: none;
@@ -1298,7 +1298,7 @@
 
 /* Fantasma que segue o cursor — renderizado em portal, fora do .widget-studio. */
 .device-miniature__drag-ghost {
-  border-radius: 8px;
+  border-radius: 26px;
   overflow: hidden;
   opacity: 0.96;
   box-shadow: 0 18px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.22);
