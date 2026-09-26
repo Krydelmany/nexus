@@ -289,6 +289,54 @@ def is_skin_suggestion_question(value: object) -> bool:
     )
 
 
+# Verbo de remoção regendo DIRETAMENTE uma capacidade ("remove o [widget de]
+# cronômetro"): a menção é para excluir, não para criar. Só a regência direta
+# conta — "troque X por Y" e "remove X e adiciona Y" continuam autorizando a
+# criação de Y, porque o verbo de remoção não termina junto da palavra de Y.
+_REMOVAL_GOVERNED_PREFIX_RE = re.compile(
+    r'\b(?:apag\w*|exclu\w*|remov\w*|retir\w*|tir\w*)\s+'
+    r'(?:(?:o|a|os|as|um|uma|esse|essa|este|esta|aquele|aquela|meu|minha)\s+)?'
+    r'(?:widgets?\s+(?:(?:de|do|da)\s+)?)?\s*$'
+)
+
+# Capacidades sem entrada em _CREATION_CAPABILITY_PATTERNS, só para o teste de
+# regência de remoção (deck via palavras, HTML genérico, cálculo).
+_REMOVAL_GOVERNED_EXTRA_PATTERNS = {
+    'controls_deck_create': re.compile(r'\b(?:atalhos?|bot[ao]es?|deck)\b'),
+    'ai_dynamic_html_create': re.compile(
+        r'\b(?:calendario|checklist|dashboard|diagrama|explicacao|grafico|'
+        r'habitos|jogo|lousa|paineis|painel|progresso|simulador|trilha|tutorial|widget)\b'
+    ),
+    'ai_dynamic_create': re.compile(r'\b(?:calcul\w*|codig\w*|convers\w*|python|contador)\b'),
+}
+
+
+def _is_removal_governed(normalized: str, start: int) -> bool:
+    """True quando a palavra em `start` é objeto direto de verbo de remoção."""
+    window = normalized[max(0, start - 48):start]
+    return bool(_REMOVAL_GOVERNED_PREFIX_RE.search(window))
+
+
+def removal_governed_creation_tools(text: str) -> set[str]:
+    """Tools cuja menção é objeto direto de verbo de remoção.
+
+    "remove o cronômetro" menciona o cronômetro para EXCLUIR: oferecer
+    stopwatch_create nesse caso armava o modelo para o erro remove+recria no
+    mesmo turno (removeu o pedido e recriou igual). Só suprime quando TODAS as
+    menções da capacidade são regidas por remoção — "remove X e adiciona Y"
+    mantém Y, porque Y tem verbo de criação próprio.
+    """
+    normalized = _normalize(text)
+    governed: set[str] = set()
+    patterns = dict(_CREATION_CAPABILITY_PATTERNS)
+    patterns.update(_REMOVAL_GOVERNED_EXTRA_PATTERNS)
+    for tool_name, pattern in patterns.items():
+        matches = list(pattern.finditer(normalized))
+        if matches and all(_is_removal_governed(normalized, match.start()) for match in matches):
+            governed.add(tool_name)
+    return governed
+
+
 _DANGLING_ENDINGS = frozenset({
     'o', 'a', 'os', 'as', 'um', 'uma', 'uns', 'umas',
     'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
@@ -619,6 +667,10 @@ def requested_creation_tools(
         matches.add('pomodoro_create')
 
     matches.difference_update(negated_creation_tools(text))
+    # Menção regida por verbo de remoção ("remove o cronômetro") não autoriza
+    # criação — sem isso o seletor oferecia stopwatch_create e o modelo caía no
+    # remove+recria no mesmo turno. Compostos ("remove X e adiciona Y") mantêm Y.
+    matches.difference_update(removal_governed_creation_tools(text))
 
     return matches
 

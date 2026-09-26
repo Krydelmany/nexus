@@ -740,3 +740,70 @@ def test_full_grid_gate_ignores_follow_up_confirmation():
     partial = {**FULL_LAYOUT, 'widgets': FULL_LAYOUT['widgets'][:1]}
 
     assert _selected_names(schemas, history, FULL_LAYOUT) == _selected_names(schemas, history, partial)
+
+
+def test_removal_governed_mention_does_not_offer_creation():
+    """Bug real: 'remove o widget de cronometro' oferecia stopwatch_create e o
+    modelo caía no remove+recria no mesmo turno. A menção regida por remoção
+    autoriza excluir, nunca criar."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o widget de cronometro'}],
+    )
+
+    assert selected == {'layout_remove_widget'}
+
+
+def test_removal_compound_keeps_creation_of_other_widget():
+    """'remove X e adiciona Y' mantém Y: só a menção regida por remoção perde a
+    tool de criação; o composto continua funcionando."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create', 'media_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o cronometro e adiciona o controle de midia'}],
+    )
+
+    assert selected == {'layout_remove_widget', 'media_create'}
+
+
+def test_substitution_still_offers_creation_of_replacement():
+    """'troque X por Y' não é remoção pura: a criação de Y continua oferecida."""
+    schemas = _schemas('layout_remove_widget', 'timer_create', 'stopwatch_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'troque o timer por um cronometro'}],
+    )
+
+    assert 'stopwatch_create' in selected
+
+
+def test_incident_remove_after_pending_media_keeps_only_media_creation():
+    """Reprodução do log 2026-09-25: com 'adiciona midia' pendente e 'remove o
+    cronometro' no turno, o seletor oferecia as 3 tools. Agora só remove+mídia."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create', 'media_create')
+    history = [
+        {'role': 'user', 'content': 'adiciona o widget'},
+        {'role': 'user', 'content': 'adiciona o widget de midia'},
+        {'role': 'model', 'content': (
+            'O controle de mídia é 2×2 e não há um bloco livre desse tamanho na '
+            'grade agora; posso subir o "Cronômetro" e o "Relógio" para o topo '
+            'para abrir espaço para ele embaixo? Confirma?'
+        )},
+        {'role': 'user', 'content': 'remove o widget de cronometro'},
+    ]
+    layout = {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {'id': 'sw', 'type': 'stopwatch', 'label': 'Cronômetro', 'size': 'large',
+             'gridColumn': 0, 'gridRow': 1},
+            {'id': 'cl', 'type': 'clock', 'label': 'Relógio', 'size': 'large',
+             'gridColumn': 2, 'gridRow': 1},
+        ],
+    }
+
+    assert _selected_names(schemas, history, layout) == {'layout_remove_widget', 'media_create'}

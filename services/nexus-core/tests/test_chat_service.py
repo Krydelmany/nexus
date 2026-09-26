@@ -337,3 +337,93 @@ def test_geometry_repair_failure_keeps_the_deterministic_fallback(monkeypatch):
 
     assert result.geometry_blocked is True
     assert any('não cabe no espaço livre do painel' in text for text in result.text_additions)
+
+
+def _incident_layout():
+    # Reprodução do log 2026-09-25: cronômetro + relógio 2×2 nas linhas 1–2.
+    return {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {'id': 'sw1', 'type': 'stopwatch', 'label': 'Cronômetro', 'size': 'large',
+             'gridColumn': 0, 'gridRow': 1},
+            {'id': 'cl1', 'type': 'clock', 'label': 'Relógio', 'size': 'large',
+             'gridColumn': 2, 'gridRow': 1},
+        ],
+    }
+
+
+def _incident_ctx():
+    plugins = {
+        'stopwatch': _FakeCreatePlugin('stopwatch', 'stopwatch', 'Cronômetro'),
+        'media': _FakeCreatePlugin('media', 'media_player', 'Media Player'),
+    }
+    return NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+
+
+def _incident_calls():
+    return [
+        {'plugin': 'layout', 'action': 'remove_widget', 'args': {'widget_id': 'sw1'}},
+        {'plugin': 'media', 'action': 'create', 'args': {}},
+        {'plugin': 'stopwatch', 'action': 'create', 'args': {}},
+    ]
+
+
+def test_remove_recreate_same_turn_keeps_removal_and_skips_recreation():
+    # Bug real: "remove o widget de cronometro" removeu, criou a mídia pedida
+    # antes E recriou o cronômetro. A remoção é executada; só a recriação é
+    # barrada, com explicação em warnings.
+    result = asyncio.run(_execute_function_calls(
+        _incident_calls(), _incident_ctx(), _incident_layout(),
+        user_prompt='remove o widget de cronometro',
+    ))
+
+    types = {w['type'] for w in result.working_layout['widgets']}
+    assert types == {'clock', 'media_player'}
+    skipped = [e for e in result.ops_log if e['status'] == 'skipped']
+    assert [e['action'] for e in skipped] == ['stopwatch_create']
+    assert any('mesmo turno' in text for text in result.text_additions)
+
+
+def test_remove_recreate_guard_passes_confirmed_server_plan():
+    # Plano pendente CONFIRMADO no servidor tem consentimento explícito para o
+    # lote remove+cria (ex.: fullscreen) — a guarda não pode quebrar esse fluxo.
+    result = asyncio.run(_execute_function_calls(
+        _incident_calls(), _incident_ctx(), _incident_layout(),
+        user_prompt='sim',
+        orchestration_context=(
+            'O usuário acabou de CONFIRMAR o plano pendente. Tipo do plano: '
+            'create_fullscreen. Ferramentas obrigatórias: stopwatch_create.'
+        ),
+    ))
+
+    types = {w['type'] for w in result.working_layout['widgets']}
+    assert types == {'clock', 'media_player', 'stopwatch'}
+    assert not any(e['status'] == 'skipped' for e in result.ops_log)
+
+
+def test_remove_recreate_guard_ignores_different_types():
+    # Troca legítima (remove timer, cria cronômetro) não é recriação: passa.
+    plugins = {
+        'stopwatch': _FakeCreatePlugin('stopwatch', 'stopwatch', 'Cronômetro'),
+    }
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+    layout = {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {'id': 't1', 'type': 'timer', 'label': 'Timer', 'size': 'large',
+             'gridColumn': 0, 'gridRow': 0},
+        ],
+    }
+    result = asyncio.run(_execute_function_calls(
+        [
+            {'plugin': 'layout', 'action': 'remove_widget', 'args': {'widget_id': 't1'}},
+            {'plugin': 'stopwatch', 'action': 'create', 'args': {}},
+        ],
+        ctx, layout,
+        user_prompt='troque o timer por um cronometro',
+    ))
+
+    assert {w['type'] for w in result.working_layout['widgets']} == {'stopwatch'}
+    assert not any(e['status'] == 'skipped' for e in result.ops_log)
