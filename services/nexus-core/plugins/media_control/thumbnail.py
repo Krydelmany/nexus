@@ -55,9 +55,9 @@ class ThumbnailMixin:
                 self._cached_thumbnail_b64 = thumb
 
         except asyncio.TimeoutError:
-            self.logger.warning(f"Thumbnail timeout (6s): {for_title}")
+            self.logger.warning('Thumbnail timeout (6s): %s', for_title)
         except Exception as e:
-            self.logger.error(f"Thumbnail error: {e}")
+            self.logger.exception('Thumbnail error')
         finally:
             self._fetching_thumb = False
 
@@ -104,7 +104,7 @@ class ThumbnailMixin:
                 return self._compress_thumbnail(bytes(buf))
 
             except Exception as e:
-                self.logger.error(f"Thumbnail stream error ({for_title}): {e}")
+                self.logger.exception('Thumbnail stream error (%s)', for_title)
                 return None
             finally:
                 for resource in (reader, input_stream, stream):

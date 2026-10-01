@@ -30,7 +30,7 @@ class SystemStatsPlugin(BasePlugin):
         }
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"SystemStatsPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('SystemStatsPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'get':
             widget = {
@@ -40,13 +40,12 @@ class SystemStatsPlugin(BasePlugin):
                 **self._read_stats(cpu_interval=0.5),
             }
             self.logger.info(
-                f"[SYSTEM MONITOR]: CPU {widget['cpu_percent']}% | "
-                f"RAM {widget['ram_used_mb']}/{widget['ram_total_mb']}MB"
+                'Widget criado id=%s cpu_pct=%s%% ram_mb=%s/%s', widget['id'], widget['cpu_percent'], widget['ram_used_mb'], widget['ram_total_mb']
             )
             return {"status": "success", "widget": widget}
 
         else:
-            self.logger.warning(f"SystemStatsPlugin: Unknown action '{action}'")
+            self.logger.warning("SystemStatsPlugin: Unknown action '%s'", action)
             return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
 
     async def on_tick(self, widget: dict) -> dict:

@@ -114,7 +114,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
     # ── Execute ───────────────────────────────────────────────
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"MediaControl -> {action} | {args}")
+        self.logger.info('MediaControl -> %s | %s', action, args)
 
         if action == 'create':
             state = await self._read_state()
@@ -158,7 +158,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
                         asyncio.create_task(self._prefetch_after_skip())
                     return {"status": "success", "message": f"{action} ok"}
                 except Exception as e:
-                    self.logger.warning(f"Media session {action} failed: {e}")
+                    self.logger.warning('Media session %s failed: %s', action, e)
 
             if sys.platform == 'win32':
                 # Fallback: media keys (pyautogui vem de requirements-windows)
@@ -236,7 +236,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         try:
             state = await self._read_state()
         except Exception as e:
-            self.logger.error(f"on_tick error: {e}")
+            self.logger.exception('on_tick error')
             return widget
 
         volume = self._get_current_volume()

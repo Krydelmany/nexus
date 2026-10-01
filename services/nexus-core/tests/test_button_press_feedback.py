@@ -45,6 +45,7 @@ class _Logger:
     def info(self, *a): pass
     def warning(self, *a): pass
     def error(self, *a): pass
+    def exception(self, *a): pass
     def debug(self, *a): pass
 
 

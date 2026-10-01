@@ -3,7 +3,7 @@ import re
 import sys
 import time
 import asyncio
-from logger import setup_logger
+from logger import get_logger, setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
@@ -16,6 +16,9 @@ from llm_settings_store import load_settings, save_settings
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 logger = setup_logger()
+# O caminho de streaming tem logger proprio: o caminho nao-streaming loga a
+# mesma "Tool selection", e sem isso as duas linhas ficam indistinguiveis.
+_stream_logger = get_logger("llm.stream")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
@@ -105,7 +108,7 @@ def get_fallback_provider() -> LLMProvider | None:
             base_url=os.getenv('NEXUS_LLM_FALLBACK_PROVIDER_BASE_URL') or None,
         )
     except Exception as exc:
-        logger.warning(f"Fallback provider '{name}' indisponível: {exc}")
+        logger.warning("Fallback provider '%s' indisponível: %s", name, exc)
         return None
 
 
@@ -233,7 +236,7 @@ def set_active_provider(provider_id: str) -> bool:
     if name == _PROVIDER_NAME and _provider is not None:
         return True
     if not _provider_available(name):
-        logger.warning(f"Provider '{name}' selecionado sem API key configurada no Core.")
+        logger.warning("Provider '%s' selecionado sem API key configurada no Core.", name)
         return False
     try:
         new_provider = get_provider(
@@ -241,12 +244,12 @@ def set_active_provider(provider_id: str) -> bool:
             api_key=GEMINI_API_KEY if name == 'gemini' else None,
         )
     except Exception as exc:
-        logger.warning(f"Falha ao ativar provider '{name}': {exc}")
+        logger.warning("Falha ao ativar provider '%s': %s", name, exc)
         return False
     _PROVIDER_NAME = name
     _provider = new_provider
     _current_model = _PROVIDER_DEFAULT_MODEL.get(name) or _DEFAULT_MODEL
-    logger.info(f"Provider ativo alterado para '{name}' (modelo {_current_model}).")
+    logger.info("Provider ativo alterado para '%s' (modelo %s).", name, _current_model)
     _persist_settings()
     return True
 
@@ -271,23 +274,22 @@ def apply_persisted_settings() -> None:
                 api_key=GEMINI_API_KEY if provider == 'gemini' else None,
             )
         except Exception as exc:
-            logger.warning(f"Não foi possível restaurar provider '{provider}': {exc}")
+            logger.warning("Não foi possível restaurar provider '%s': %s", provider, exc)
         else:
             _PROVIDER_NAME = provider
             _current_model = _PROVIDER_DEFAULT_MODEL.get(provider) or _DEFAULT_MODEL
-            logger.info(f"Provider restaurado do disco: '{provider}'.")
+            logger.info("Provider restaurado do disco: '%s'.", provider)
     elif stored.get('provider'):
         logger.warning(
-            f"Provider persistido '{stored['provider']}' indisponível (sem API key?). "
-            f"Mantendo '{_PROVIDER_NAME}'."
+            "Provider persistido '%s' indisponível (sem API key?). Mantendo '%s'.", stored['provider'], _PROVIDER_NAME
         )
     model = stored.get('model')
     registry = _active_models()
     if model and (not registry or model in registry):
         _current_model = model
-        logger.info(f"Modelo restaurado do disco: '{model}'.")
+        logger.info("Modelo restaurado do disco: '%s'.", model)
     elif model:
-        logger.warning(f"Modelo persistido '{model}' não pertence a '{_PROVIDER_NAME}'. Usando o default.")
+        logger.warning("Modelo persistido '%s' não pertence a '%s'. Usando o default.", model, _PROVIDER_NAME)
 
 
 def _provider_default_model(provider_name: str) -> str:
@@ -475,7 +477,7 @@ async def refine_html_widget(
         )
     except Exception as exc:
         telemetry["duration_ms"] = int((time.perf_counter() - t0) * 1000)
-        logger.warning(f"[refine_html_widget] falhou: {exc}")
+        logger.warning('refine_html_widget falhou: %s', exc)
         return None, telemetry
     telemetry["duration_ms"] = int((time.perf_counter() - t0) * 1000)
     telemetry["tokens"] = _usage_from_response(resp)
@@ -506,7 +508,7 @@ def _html_generation_model() -> str:
     if override and (not registry or override in registry):
         return override
     if override:
-        logger.warning(f"NEXUS_HTML_MODEL={override!r} não pertence ao provider '{_PROVIDER_NAME}' — usando o modelo ativo.")
+        logger.warning("NEXUS_HTML_MODEL=%r não pertence ao provider '%s' — usando o modelo ativo.", override, _PROVIDER_NAME)
     return _current_model
 
 
@@ -556,7 +558,7 @@ async def generate_widget_html(
         )
     except Exception as exc:
         telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
-        logger.warning(f"[generate_widget_html] falhou ({telemetry['model']}): {type(exc).__name__} — {str(exc)[:150]}")
+        logger.warning('generate_widget_html falhou (%s): %s — %s', telemetry['model'], type(exc).__name__, str(exc)[:150])
         return None, telemetry
 
     telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
@@ -608,13 +610,12 @@ def _load_tool_schemas():
             # Fallback: tool_name doesn't follow convention
             action = "execute"
             logger.warning(
-                f"Tool '{tool_name}' does not start with namespace prefix '{prefix}'. "
-                f"Falling back to action='execute'."
+                "Tool '%s' does not start with namespace prefix '%s'. Falling back to action='execute'.", tool_name, prefix
             )
 
         _tool_name_map[tool_name] = (namespace, action)
         _tool_schemas.append(schema)
-        logger.info(f"Registered tool: {tool_name} → ({namespace}, {action})")
+        logger.info('Registered tool: %s -> (%s, %s)', tool_name, namespace, action)
 
         # Plugins podem expor schemas extras (ex: AiDynamicPlugin tem create + html_create)
         for extra_schema in getattr(plugin, 'get_extra_schemas', lambda: [])():
@@ -626,7 +627,7 @@ def _load_tool_schemas():
                 extra_action = "execute"
             _tool_name_map[extra_tool_name] = (namespace, extra_action)
             _tool_schemas.append(extra_schema)
-            logger.info(f"Registered extra tool: {extra_tool_name} → ({namespace}, {extra_action})")
+            logger.info('Registered extra tool: %s -> (%s, %s)', extra_tool_name, namespace, extra_action)
 
     # --- Meta-tools de operações de layout (não são plugins, operam sobre o layout existente) ---
     META_TOOLS = [
@@ -931,7 +932,7 @@ def _load_tool_schemas():
     for schema, namespace, action in META_TOOLS:
         _tool_schemas.append(schema)
         _tool_name_map[schema["name"]] = (namespace, action)
-        logger.info(f"Registered meta-tool: {schema['name']} → ({namespace}, {action})")
+        logger.info('Registered meta-tool: %s -> (%s, %s)', schema['name'], namespace, action)
 
     return _tool_schemas, _tool_name_map
 
@@ -1039,7 +1040,7 @@ async def _run_action_attempt(
     # perguntas de esclarecimento.
     tool_choice = 'required' if forced_names else 'auto'
     logger.info(
-        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
+        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas -> "
         f"{selected_tool_names or ['(nenhuma)']}"
     )
 
@@ -1088,13 +1089,13 @@ async def _run_action_attempt(
             is_timeout = isinstance(exc, asyncio.TimeoutError) or 'timeout' in str(exc).lower()
             reason = 'TIMEOUT' if is_timeout else type(exc).__name__
             logger.warning(
-                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Falha no modelo '{model}': "
+                f"Tentativa {attempt + 1}/{_MAX_RETRIES + 1} falhou no modelo '{model}': "
                 f"{reason} — {str(exc)[:150]}"
             )
             if attempt < _MAX_RETRIES:
                 # Fallback automático: se o modelo ativo falhou/travou, cai para o GA rápido.
                 if fallback_model and model != fallback_model:
-                    logger.info(f"Fallback de modelo: '{model}' → '{fallback_model}'")
+                    logger.info("Fallback de modelo: '%s' -> '%s'", model, fallback_model)
                     model = fallback_model
                 retry_count += 1
                 log_event(
@@ -1128,7 +1129,7 @@ async def _run_action_attempt(
         # (ver _looks_like_leaked_tool_call) — trata como falha, NUNCA como resposta válida.
         if not response.tool_calls and text_response and _looks_like_leaked_tool_call(text_response):
             logger.warning(
-                f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Tool call vazada como texto pelo "
+                f"Tentativa {attempt + 1}/{_MAX_RETRIES + 1}: tool call vazada como texto pelo "
                 f"modelo '{model}' (padrão tool_code/default_api) — descartando e tentando de novo."
             )
             if attempt < _MAX_RETRIES:
@@ -1160,7 +1161,7 @@ async def _run_action_attempt(
         # sem output — diagnosticar e decidir se tenta de novo
         finish_reason = response.finish_reason or "NO_CANDIDATES"
         logger.warning(
-            f"[tentativa {attempt + 1}/{_MAX_RETRIES + 1}] Provider retornou output vazio. "
+            f"Tentativa {attempt + 1}/{_MAX_RETRIES + 1}: provider retornou output vazio. "
             f"finish_reason={finish_reason} | tokens_in={tokens_in} | tokens_out={tokens_out}"
         )
 
@@ -1200,7 +1201,7 @@ async def _run_action_attempt(
         for call in response.tool_calls:
             mapping = tool_name_map.get(call.name)
             if not mapping or call.name not in selected_tool_names:
-                logger.warning(f"Provider returned a tool not offered in this turn: '{call.name}'. Rejecting batch.")
+                logger.warning("Provider returned a tool not offered in this turn: '%s'. Rejecting batch.", call.name)
                 terminal_error = 'UNSELECTED_TOOL'
                 text_response = 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?'
                 fc_list = []
@@ -1211,9 +1212,9 @@ async def _run_action_attempt(
                 "action": action,
                 "args": call.args or {},
             })
-            logger.info(f"Provider chose tool: {call.name} with args: {call.args}")
+            logger.info('Provider chose tool: %s with args: %s', call.name, call.args)
     elif text_response:
-        logger.info(f"Provider responded with text only: {text_response}")
+        logger.info('Provider responded with text only: %s', text_response)
 
     t_llm_ms = int((time.perf_counter() - t_llm_start) * 1000)
     result = {
@@ -1380,8 +1381,8 @@ async def _stream_with_provider(
     # No reparo, "required" limita o retorno às funções faltantes;
     # no fluxo normal "auto" mantém respostas conversacionais.
     tool_choice = 'required' if forced_names else 'auto'
-    logger.info(
-        f"[stream] Tool selection: {len(selected_schemas)}/{len(schemas)} schemas → "
+    _stream_logger.info(
+        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas -> "
         f"{selected_tool_names or ['(nenhuma)']}"
     )
     last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
@@ -1454,7 +1455,7 @@ async def _stream_with_provider(
                         received_output = True
                         mapping = tool_name_map.get(call.name)
                         if not mapping or call.name not in selected_tool_names:
-                            logger.warning(f"[stream] tool not offered in this turn: '{call.name}'.")
+                            _stream_logger.warning("tool not offered in this turn: '%s'.", call.name)
                             if not use_full_selection:
                                 log_event(
                                     'llm_selection_recovery',
@@ -1482,7 +1483,7 @@ async def _stream_with_provider(
                             entry = {"plugin": ns, "action": action, "args": call.args or {}}
                             if entry not in accumulated_fc:
                                 accumulated_fc.append(entry)
-                                logger.info(f"[stream] tool call: {call.name} → {ns}.{action}")
+                                _stream_logger.info('tool call: %s -> %s.%s', call.name, ns, action)
                     continue
 
                 if event['type'] != 'text':
@@ -1521,7 +1522,7 @@ async def _stream_with_provider(
 
         except Exception as e:
             stream_exception = e
-            logger.error(f"[stream] erro durante o streaming: {e}")
+            _stream_logger.exception('erro durante o streaming')
 
         if stream_exception is not None:
             if not received_output and attempt < _MAX_STREAM_ATTEMPTS - 1:
@@ -1529,9 +1530,9 @@ async def _stream_with_provider(
                 # tenta de novo, caindo para o fallback de modelo.
                 is_timeout = isinstance(stream_exception, asyncio.TimeoutError) or 'timeout' in str(stream_exception).lower()
                 reason = 'TIMEOUT' if is_timeout else type(stream_exception).__name__
-                logger.warning(f"[stream] falha ao iniciar no modelo '{model}': {reason} — {str(stream_exception)[:150]}")
+                _stream_logger.warning("falha ao iniciar no modelo '%s': %s — %s", model, reason, str(stream_exception)[:150])
                 if fallback_model and model != fallback_model:
-                    logger.info(f"[stream] fallback de modelo: '{model}' → '{fallback_model}'")
+                    _stream_logger.info("fallback de modelo: '%s' -> '%s'", model, fallback_model)
                     model = fallback_model
                 retry_count += 1
                 log_event(
@@ -1578,13 +1579,12 @@ async def _stream_with_provider(
             return
 
         if leak_detected:
-            logger.warning(
-                f"[stream] tool call vazada como texto pelo modelo '{model}' "
-                f"(padrão tool_code/default_api) — descartando tentativa."
+            _stream_logger.warning(
+                "tool call vazada como texto pelo modelo '%s' (padrão tool_code/default_api) — descartando tentativa.", model
             )
             if attempt < _MAX_STREAM_ATTEMPTS - 1:
                 if fallback_model and model != fallback_model:
-                    logger.info(f"[stream] fallback de modelo (tool_code leak): '{model}' → '{fallback_model}'")
+                    _stream_logger.info("fallback de modelo (tool_code leak): '%s' -> '%s'", model, fallback_model)
                     model = fallback_model
                 retry_count += 1
                 log_event(
@@ -1676,8 +1676,8 @@ async def stream_llm_response(
 
     fb_name = get_fallback_provider_name() or fallback_provider.name
     fb_model = _fallback_provider_model() or _provider_default_model(fb_name)
-    logger.warning(
-        f"[stream] provider '{_PROVIDER_NAME}' falhou ({primary_error.get('error_reason')}); "
+    _stream_logger.warning(
+        f"provider '{_PROVIDER_NAME}' falhou ({primary_error.get('error_reason')}); "
         f"tentando fallback '{fb_name}'."
     )
     fb_error: dict | None = None
@@ -1701,5 +1701,5 @@ async def stream_llm_response(
         if event['type'] == 'complete':
             return
 
-    logger.error(f"[stream] fallback provider '{fb_name}' também falhou: {(fb_error or {}).get('error_reason')}")
+    _stream_logger.error(f"fallback provider '{fb_name}' também falhou: {(fb_error or {}).get('error_reason')}")
     yield fb_error or primary_error

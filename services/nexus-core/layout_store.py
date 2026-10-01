@@ -63,7 +63,7 @@ def push_history(layout: Dict[str, Any], summary: str = '', operation: str = '')
         _write_history(entries)
         logger.debug(f"Histórico: {len(entries)} entradas (seq {_history_seq}) — '{summary or operation}'")
     except Exception as e:
-        logger.error(f"Erro ao salvar histórico: {e}")
+        logger.exception('Erro ao salvar histórico')
 
 
 def load_history() -> list[Dict[str, Any]]:
@@ -129,7 +129,7 @@ def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
         return restored_layout
 
     except Exception as e:
-        logger.error(f"Erro no rollback: {e}")
+        logger.exception('Erro no rollback')
         return None
 
 
@@ -148,7 +148,7 @@ def redo_layout() -> Optional[Dict[str, Any]]:
         push_history(current_layout, summary='Operação refeita', operation='redo')
         return target
     except Exception as e:
-        logger.error(f"Erro no redo: {e}")
+        logger.exception('Erro no redo')
         return None
 
 
@@ -161,7 +161,7 @@ def _load_history_raw() -> list[Dict[str, Any]]:
             data = json.load(f)
         return data.get('entries', [])
     except Exception as e:
-        logger.error(f"Erro ao ler histórico: {e}")
+        logger.exception('Erro ao ler histórico')
         return []
 
 
@@ -181,7 +181,7 @@ def _load_redo_raw() -> list[Dict[str, Any]]:
         with open(LAYOUT_REDO_FILE, 'r', encoding='utf-8') as f:
             return json.load(f).get('entries', [])
     except Exception as e:
-        logger.error(f"Erro ao ler redo: {e}")
+        logger.exception('Erro ao ler redo')
         return []
 
 
@@ -232,7 +232,7 @@ def save_layout(layout: Dict[str, Any], summary: str = '', operation: str = '', 
         # Cria backup do layout anterior (se existir)
         if os.path.exists(LAYOUT_FILE):
             shutil.copy2(LAYOUT_FILE, LAYOUT_BACKUP)
-            logger.debug(f"Backup criado: {LAYOUT_BACKUP}")
+            logger.debug('Backup criado: %s', LAYOUT_BACKUP)
         
         # Prepara dados para salvar (adiciona metadata)
         data = {
@@ -250,7 +250,7 @@ def save_layout(layout: Dict[str, Any], summary: str = '', operation: str = '', 
         os.replace(tmp_file, LAYOUT_FILE)
         
         widgets_count = len(layout.get('widgets', []))
-        logger.info(f"✅ Layout salvo com sucesso ({widgets_count} widgets)")
+        logger.info('Layout salvo com sucesso (%s widgets)', widgets_count)
         return True
         
     except Exception as e:
@@ -276,10 +276,10 @@ def load_layout() -> Optional[Dict[str, Any]]:
         return layout
     
     # Fallback: tenta backup
-    logger.warning(f"Layout principal não encontrado/inválido. Tentando backup...")
+    logger.warning('Layout principal não encontrado/inválido. Tentando backup...')
     layout = _load_from_file(LAYOUT_BACKUP)
     if layout is not None:
-        logger.info("✅ Layout recuperado do backup")
+        logger.info("Layout recuperado do backup")
         # Restaura backup como arquivo principal
         save_layout(layout)
         return layout
@@ -300,7 +300,7 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
         Layout se válido, None caso contrário
     """
     if not os.path.exists(filepath):
-        logger.debug(f"Arquivo não existe: {filepath}")
+        logger.debug('Arquivo não existe: %s', filepath)
         return None
     
     try:
@@ -309,16 +309,16 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
         
         # Validação básica da estrutura
         if not isinstance(data, dict):
-            logger.error(f"JSON inválido em {filepath}: não é um objeto")
+            logger.error('JSON inválido em %s: não é um objeto', filepath)
             return None
         
         layout = data.get('layout')
         if not layout:
-            logger.error(f"JSON inválido em {filepath}: falta campo 'layout'")
+            logger.error("JSON inválido em %s: falta campo 'layout'", filepath)
             return None
         
         if 'widgets' not in layout:
-            logger.error(f"Layout inválido em {filepath}: falta campo 'widgets'")
+            logger.error("Layout inválido em %s: falta campo 'widgets'", filepath)
             return None
         
         # Migração: garante que todos os widgets tenham posição explícita
@@ -326,7 +326,7 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
         
         widgets_count = len(layout.get('widgets', []))
         last_updated = data.get('last_updated', 'unknown')
-        logger.info(f"✅ Layout carregado de {filepath} ({widgets_count} widgets, última atualização: {last_updated})")
+        logger.info('Layout carregado de %s (%s widgets, última atualização: %s)', filepath, widgets_count, last_updated)
         
         return layout
         
@@ -368,11 +368,11 @@ def clear_layout() -> bool:
     try:
         if os.path.exists(LAYOUT_FILE):
             os.remove(LAYOUT_FILE)
-            logger.info(f"Layout removido: {LAYOUT_FILE}")
+            logger.info('Layout removido: %s', LAYOUT_FILE)
         
         if os.path.exists(LAYOUT_BACKUP):
             os.remove(LAYOUT_BACKUP)
-            logger.info(f"Backup removido: {LAYOUT_BACKUP}")
+            logger.info('Backup removido: %s', LAYOUT_BACKUP)
         
         return True
     except Exception as e:

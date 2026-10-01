@@ -1986,7 +1986,7 @@ async def _execute_function_calls(
 
         # --- Branch C: plugin (ADD novo widget) ---
         if namespace not in ctx.plugins:
-            ctx.logger.warning(f'Plugin {namespace} not found — skipping.')
+            ctx.logger.warning('Plugin %s not found — skipping.', namespace)
             result.ops_log.append(_ops_log_entry(
                 f'{namespace}.{action}', args, 'skipped',
                 summary=f'plugin {namespace!r} não encontrado',
@@ -2036,7 +2036,7 @@ async def _execute_function_calls(
 
         if plugin_result.get('status') == 'error':
             error_msg = plugin_result.get('message', 'Plugin execution failed.')
-            ctx.logger.warning(f'Plugin {namespace} returned error: {error_msg}')
+            ctx.logger.warning('Plugin %s returned error: %s', namespace, error_msg)
             result.text_additions.append(f'{error_msg}')
             result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error=error_msg))
             log_event(
@@ -2068,7 +2068,7 @@ async def _execute_function_calls(
                 try:
                     validate_widget(w, origin=f'{namespace}.{action}')
                 except ValueError as exc:
-                    ctx.logger.error(f'validate_widget falhou: {exc}')
+                    ctx.logger.exception('validate_widget falhou')
                     result.text_additions.append(f'Plugin {namespace} retornou widget inválido.')
                     continue
                 # Validação de fronteira: botões não podem apontar para comandos inexistentes
@@ -2076,7 +2076,7 @@ async def _execute_function_calls(
                 # caminho que produza widgets com ação passa por aqui).
                 bad_cmds = find_invalid_commands(w)
                 if bad_cmds:
-                    ctx.logger.warning(f'Widget com comandos inexistentes {bad_cmds} — descartado ({namespace}.{action})')
+                    ctx.logger.warning('Widget com comandos inexistentes %s — descartado (%s.%s)', bad_cmds, namespace, action)
                     result.text_additions.append(
                         f"Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
                     )
@@ -2092,7 +2092,7 @@ async def _execute_function_calls(
                 try:
                     auto_position_widget(w, result.working_layout)
                 except GridFullError as exc:
-                    ctx.logger.warning(f'Grade cheia — widget descartado ({namespace}.{action}): {exc}')
+                    ctx.logger.warning('Grade cheia — widget descartado (%s.%s): %s', namespace, action, exc)
                     result.ops_log.append(_ops_log_entry(
                         f'{namespace}.{action}', args, 'error', error=str(exc),
                     ))

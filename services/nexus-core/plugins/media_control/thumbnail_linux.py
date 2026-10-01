@@ -66,5 +66,5 @@ class LinuxThumbnailMixin(ThumbnailMixin):
                 return None
             return self._compress_thumbnail(raw)
         except Exception as e:
-            self.logger.error(f"Thumbnail error ({for_title}): {e}")
+            self.logger.exception('Thumbnail error (%s)', for_title)
             return None

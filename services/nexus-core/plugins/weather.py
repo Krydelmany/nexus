@@ -167,7 +167,7 @@ class WeatherPlugin(BasePlugin):
         }
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"WeatherPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('WeatherPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'get':
             city = args.get('city')
@@ -178,7 +178,7 @@ class WeatherPlugin(BasePlugin):
 
             try:
                 # 1. Geocoding: cidade → coordenadas
-                self.logger.info(f"Buscando coordenadas de '{city}'...")
+                self.logger.info("Buscando coordenadas de '%s'...", city)
                 geo_data, weather_data, weather_url = await asyncio.to_thread(
                     _fetch_weather_payload, city,
                 )
@@ -200,11 +200,11 @@ class WeatherPlugin(BasePlugin):
                 population = result.get('population', 0)
                 feature = result.get('feature_code', 'N/A')
 
-                self.logger.info(f"✅ Selecionado: {city_name}, {country} ({lat}, {lon}) - Pop: {population:,} [{feature}]")
+                self.logger.info(f"Selecionado: {city_name}, {country} ({lat}, {lon}) - Pop: {population:,} [{feature}]")
 
                 # Log alternativas descartadas para debug
                 if len(results_sorted) > 1:
-                    self.logger.debug(f"Alternativas consideradas:")
+                    self.logger.debug('Alternativas consideradas:')
                     for alt in results_sorted[1:4]:
                         alt_pop = alt.get('population', 0)
                         alt_feat = alt.get('feature_code', 'N/A')
@@ -241,7 +241,7 @@ class WeatherPlugin(BasePlugin):
                     "_url": weather_url,
                 }
 
-                self.logger.info(f"[WEATHER WIDGET CREATED]: {city_name} -> {temp}°C ({condition}, {'dia' if is_day else 'noite'}, trend={trend})")
+                self.logger.info(f"Widget criado id={widget['id']} city={city_name} temp_c={temp} condition={condition} period={'dia' if is_day else 'noite'} trend={trend}")
                 return {"status": "success", "widget": widget}
 
             except requests.exceptions.RequestException as e:
@@ -311,7 +311,7 @@ class WeatherPlugin(BasePlugin):
                 new_widget['temp_trend'] = new_trend
                 new_widget['forecast'] = new_forecast
                 new_widget['last_updated'] = datetime.now().strftime('%H:%M:%S')
-                self.logger.info(f"Weather widget {new_widget['id']} updated: {new_value}°C ({new_condition})")
+                self.logger.info('Weather widget %s updated: %s°C (%s)', new_widget['id'], new_value, new_condition)
         except Exception as e:
             self.logger.warning(f"Falha ao atualizar weather widget: {str(e)}")
             log_event('api_health', url=url or 'unknown', t_response_ms=0, success=False, error=str(e)[:80])

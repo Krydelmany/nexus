@@ -272,7 +272,7 @@ class AiDynamicPlugin(BasePlugin):
             return await self._execute_html(args)
 
         if action != 'create':
-            self.logger.warning(f"AiDynamicPlugin: ação desconhecida '{action}'")
+            self.logger.warning("AiDynamicPlugin: ação desconhecida '%s'", action)
             return {'status': 'error', 'message': f"Ação desconhecida: '{action}'"}
 
         code: str = args.get('code', '').strip()
@@ -283,7 +283,7 @@ class AiDynamicPlugin(BasePlugin):
         if not code:
             return {'status': 'error', 'message': "Campo 'code' é obrigatório"}
 
-        self.logger.info(f"[AI_DYNAMIC] Validando código — label: {label!r}")
+        self.logger.info('Validando código — label: %r', label)
 
         # --- Camadas 1+2: vereditos distintos e somente após execução real ---
         candidate_id = uuid.uuid4()
@@ -322,14 +322,14 @@ class AiDynamicPlugin(BasePlugin):
 
         if not sandbox_result['safe']:
             violations_str = '; '.join(sandbox_result['violations'])
-            self.logger.warning(f"[AI_DYNAMIC] Código rejeitado: {violations_str}")
+            self.logger.warning('Código rejeitado: %s', violations_str)
             return {
                 'status': 'error',
                 'message': f"Código rejeitado pelo sandbox: {violations_str}",
             }
 
         # --- Primeira execução: subprocesso isolado (Camada 3) ---
-        self.logger.info("[AI_DYNAMIC] Sandbox OK — executando generate() em subprocesso isolado")
+        self.logger.info("Sandbox OK — executando generate() em subprocesso isolado")
 
         runtime_started = time.perf_counter()
         try:
@@ -406,8 +406,7 @@ class AiDynamicPlugin(BasePlugin):
             widget['content'] = str(initial_data.get('content', ''))
 
         self.logger.info(
-            f"[AI_DYNAMIC] Widget criado: {widget_id} | type={widget_type} | "
-            f"refresh={refresh_interval}s"
+            'Widget criado: %s | type=%s | refresh=%ss', widget_id, widget_type, refresh_interval
         )
 
         return {
@@ -434,7 +433,7 @@ class AiDynamicPlugin(BasePlugin):
         # Normaliza intent: ausente/inválido vira 'standard' (default seguro).
         if intent_raw not in VALID_INTENTS:
             self.logger.warning(
-                f"[AI_DYNAMIC] intent ausente ou inválido ({intent_raw!r}) — usando 'standard'"
+                "Intent ausente ou inválido (%r) — usando 'standard'", intent_raw
             )
             intent = 'standard'
         else:
@@ -456,8 +455,7 @@ class AiDynamicPlugin(BasePlugin):
 
         if was_coerced:
             self.logger.info(
-                f"[AI_DYNAMIC] Size coerced para intent={intent}: "
-                f"{requested_size!r} → {size!r}"
+                'Size coerced para intent=%s: %r -> %r', intent, requested_size, size
             )
 
         widget_id = f"html_{uuid.uuid4().hex[:8]}"
@@ -494,7 +492,7 @@ class AiDynamicPlugin(BasePlugin):
             widget['_config_schema'] = config_schema
             widget['_config'] = config
 
-        self.logger.info(f"[AI_DYNAMIC] HTML widget criado: {widget_id} | size={size}")
+        self.logger.info('HTML widget criado: %s | size=%s', widget_id, size)
 
         result: dict = {'status': 'success', 'widget': widget}
 
@@ -505,7 +503,7 @@ class AiDynamicPlugin(BasePlugin):
         autocritique_findings: list[str] = []
         refinement_telemetry: dict | None = None
         if lint_warnings:
-            self.logger.warning(f"[AI_DYNAMIC] Linter apontou: {lint_warnings}")
+            self.logger.warning('Linter apontou: %s', lint_warnings)
             # Auto-crítica CONDICIONAL: só quando o linter acusa (poupa cota do Gemini).
             (
                 html,
@@ -523,7 +521,7 @@ class AiDynamicPlugin(BasePlugin):
         # Avisos não-fatais (linter + comandos mortos) → texto do chat (não bloqueiam).
         issues: list[str] = list(lint_warnings)
         if dead:
-            self.logger.warning(f"[AI_DYNAMIC] HTML com comandos inexistentes: {dead}")
+            self.logger.warning('HTML com comandos inexistentes: %s', dead)
             issues.append(
                 "este widget tem botões ligados a comandos que NÃO existem e não vão funcionar "
                 f"({', '.join(dead)}). Para atalhos que funcionam de verdade, peça um deck."
@@ -567,7 +565,7 @@ class AiDynamicPlugin(BasePlugin):
             from llm import refine_html_widget  # lazy: evita ciclo de import com plugins
             refined, telemetry = await refine_html_widget(html, lint_warnings)
         except Exception as exc:
-            self.logger.warning(f"[AI_DYNAMIC] auto-crítica indisponível: {exc}")
+            self.logger.warning('Auto-crítica indisponível: %s', exc)
             return html, lint_warnings, 'error', [type(exc).__name__], None
 
         if not refined or refined == html:
@@ -575,11 +573,11 @@ class AiDynamicPlugin(BasePlugin):
 
         re_warnings, _, _ = html_validations(refined)
         if len(re_warnings) >= len(lint_warnings):
-            self.logger.info("[AI_DYNAMIC] auto-crítica não reduziu avisos — mantendo original")
+            self.logger.info("Auto-crítica não reduziu avisos — mantendo original")
             return html, lint_warnings, 'warning', ['did_not_reduce_lint_findings'], telemetry
 
         self.logger.info(
-            f"[AI_DYNAMIC] auto-crítica: {len(lint_warnings)}→{len(re_warnings)} avisos"
+            f"Auto-crítica: {len(lint_warnings)}->{len(re_warnings)} avisos"
         )
         widget['html'] = refined
         widget['_dynamic_html'] = refined
@@ -612,7 +610,7 @@ class AiDynamicPlugin(BasePlugin):
 
         # Hora de atualizar: reseta contador e re-executa
         widget['_tick_counter'] = 0
-        self.logger.debug(f"[AI_DYNAMIC] on_tick update: {widget['id']}")
+        self.logger.debug('on_tick update: %s', widget['id'])
 
         # Execução isolada (Camada 3). O subprocesso revalida o código antes de
         # rodar — não é preciso validar de novo aqui. Timeout 2.5s para caber no
@@ -633,12 +631,12 @@ class AiDynamicPlugin(BasePlugin):
 
         except SandboxTimeout:
             widget['_dynamic_error'] = "Timeout no on_tick (>2.5s)"
-            self.logger.warning(f"[AI_DYNAMIC] Timeout on_tick: {widget['id']}")
+            self.logger.warning('Timeout on_tick: %s', widget['id'])
 
         except SandboxError as exc:
             widget['_dynamic_error'] = str(exc)[:120]
             self.logger.warning(
-                f"[AI_DYNAMIC] Erro on_tick {widget['id']}: {exc}"
+                'Erro on_tick %s: %s', widget['id'], exc
             )
 
         return widget

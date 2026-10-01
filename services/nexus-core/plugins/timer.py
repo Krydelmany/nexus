@@ -51,7 +51,7 @@ class TimerPlugin(BasePlugin):
         ]
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"TimerPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('TimerPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'create':
             duration = args.get('duration', 60)
@@ -70,7 +70,7 @@ class TimerPlugin(BasePlugin):
                 "running": False,
             }
 
-            self.logger.info(f"[TIMER CREATED]: {label} — {duration}s")
+            self.logger.info('Widget criado id=%s label=%r duration_s=%s', widget['id'], label, duration)
             return {"status": "success", "widget": widget}
 
         elif action == 'toggle':
@@ -103,7 +103,7 @@ class TimerPlugin(BasePlugin):
             return {"status": "widget_update", "widget": w}
 
         else:
-            self.logger.warning(f"TimerPlugin: ação desconhecida '{action}'")
+            self.logger.warning("TimerPlugin: ação desconhecida '%s'", action)
             return {"status": "error", "message": f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
 
     async def on_tick(self, widget_state: dict) -> dict:

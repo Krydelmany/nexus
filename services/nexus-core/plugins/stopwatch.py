@@ -67,7 +67,7 @@ class StopwatchPlugin(BasePlugin):
         ]
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"StopwatchPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('StopwatchPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'create':
             auto_start = bool(args.get('auto_start', False))
@@ -79,7 +79,7 @@ class StopwatchPlugin(BasePlugin):
                 "elapsed_cs": 0,
                 "laps": [],
             }
-            self.logger.info(f"[STOPWATCH CREATED]: {widget['label']}")
+            self.logger.info('Widget criado id=%s label=%r', widget['id'], widget['label'])
             return {"status": "success", "widget": widget}
 
         widget_state = args.get('widget_state')
@@ -108,7 +108,7 @@ class StopwatchPlugin(BasePlugin):
             w['laps'] = laps[-_MAX_LAPS:]
             return {"status": "widget_update", "widget": w}
 
-        self.logger.warning(f"StopwatchPlugin: ação desconhecida '{action}'")
+        self.logger.warning("StopwatchPlugin: ação desconhecida '%s'", action)
         return {"status": "error", "message": f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
 
     async def on_tick(self, widget_state: dict) -> dict:

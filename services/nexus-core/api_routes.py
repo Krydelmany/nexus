@@ -627,7 +627,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
     try:
       result = await ctx.plugins[req.namespace].execute(req.action, req.args)
     except Exception as e:
-      ctx.logger.error(f'quick_action plugin error: {e}')
+      ctx.logger.exception('quick_action plugin error')
       await sio.emit('widget_pending_clear', {})
       return {'status': 'error', 'message': str(e)}
 

@@ -18,10 +18,11 @@ from nexus_context import NexusContext
 
 
 class _Logger:
-    def info(self, _message): pass
-    def warning(self, _message): pass
-    def error(self, _message): pass
-    def debug(self, _message): pass
+    def info(self, _message, *args): pass
+    def warning(self, _message, *args): pass
+    def error(self, _message, *args): pass
+    def exception(self, _message, *args): pass
+    def debug(self, _message, *args): pass
 
 
 class _Session:

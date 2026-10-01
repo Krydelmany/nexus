@@ -82,7 +82,7 @@ class ReminderPlugin(BasePlugin):
         ]
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"ReminderPlugin -> {action} | {args}")
+        self.logger.info('ReminderPlugin -> %s | %s', action, args)
 
         if action == 'create':
             title = (args.get('title') or 'Lembrete').strip()
@@ -100,7 +100,7 @@ class ReminderPlugin(BasePlugin):
                 'due': False,
                 '_last_reset': self._today(),
             }
-            self.logger.info(f"[REMINDER CREATED] {title} @ {time_str}")
+            self.logger.info('Widget criado id=%s title=%r time=%s', widget['id'], title, time_str)
             return {'status': 'success', 'widget': widget}
 
         if action == 'mark_done':

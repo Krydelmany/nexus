@@ -58,10 +58,10 @@ class BatteryPlugin(BasePlugin):
         }
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"BatteryPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('BatteryPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action != 'get':
-            self.logger.warning(f"BatteryPlugin: ação desconhecida '{action}'")
+            self.logger.warning("BatteryPlugin: ação desconhecida '%s'", action)
             return {'status': 'error', 'message': f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
 
         widget = {
@@ -81,7 +81,7 @@ class BatteryPlugin(BasePlugin):
         try:
             battery = psutil.sensors_battery()
         except Exception as exc:
-            self.logger.warning(f"Battery read failed: {exc}")
+            self.logger.warning('Battery read failed: %s', exc)
             battery = None
 
         if battery is None:

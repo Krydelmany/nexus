@@ -33,10 +33,11 @@ class MockSocketIO:
         self.emitted.append((event, data, to))
 
 class MockLogger:
-    def info(self, msg): pass
-    def warning(self, msg): pass
-    def error(self, msg): pass
-    def debug(self, msg): pass
+    def info(self, msg, *args): pass
+    def warning(self, msg, *args): pass
+    def error(self, msg, *args): pass
+    def exception(self, msg, *args): pass
+    def debug(self, msg, *args): pass
 
 @pytest.fixture
 def layout_file_fixture(tmp_path, monkeypatch):

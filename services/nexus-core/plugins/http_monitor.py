@@ -104,7 +104,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
         }
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"HttpMonitorPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('HttpMonitorPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'create':
             url = args.get('url')
@@ -120,7 +120,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             blocked_patterns = ['YOUR_API_KEY', '{API_KEY}', 'api_key=YOUR', 'appid=YOUR', '{token}', '{key}']
             for pattern in blocked_patterns:
                 if pattern in url or pattern.lower() in url.lower():
-                    self.logger.warning(f"Blocked URL with auth placeholder: {url}")
+                    self.logger.warning('Blocked URL with auth placeholder: %s', url)
                     return {
                         "status": "error",
                         "message": f"Esta API requer autenticação ({pattern} detectado na URL). Use apenas APIs públicas sem chave."
@@ -135,7 +135,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             
             for dead_domain, suggestion in dead_apis.items():
                 if dead_domain in url:
-                    self.logger.warning(f"Blocked dead API: {url}")
+                    self.logger.warning('Blocked dead API: %s', url)
                     return {
                         "status": "error",
                         "message": f"A API '{dead_domain}' não funciona mais. {suggestion}"
@@ -148,12 +148,12 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 test_data = test_response.json()
                 test_value = _resolve_path(test_data, json_path)
                 if test_value is None:
-                    self.logger.warning(f"Pre-flight: json_path '{json_path}' returned None for {url}")
+                    self.logger.warning("Pre-flight: json_path '%s' returned None for %s", json_path, url)
                     
                     # Mostra a estrutura real para debugging
                     import json as json_lib
                     actual_structure = json_lib.dumps(test_data, indent=2, ensure_ascii=False)[:500]
-                    self.logger.info(f"Estrutura real da API (primeiros 500 chars):\n{actual_structure}")
+                    self.logger.info('Estrutura real da API (primeiros 500 chars):\n%s', actual_structure)
                     
                     return {
                         "status": "error",
@@ -182,11 +182,11 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 "_json_path": json_path
             }
 
-            self.logger.info(f"[HTTP MONITOR CREATED]: {label} -> {url} @ {json_path} every {interval}s (pre-flight value: {initial_value})")
+            self.logger.info('Widget criado id=%s label=%r url=%s json_path=%s interval_s=%s value=%s', widget['id'], label, url, json_path, interval, initial_value)
             return {"status": "success", "widget": widget}
 
         else:
-            self.logger.warning(f"HttpMonitorPlugin: Unknown action '{action}'")
+            self.logger.warning("HttpMonitorPlugin: Unknown action '%s'", action)
             return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
 
     async def on_tick(self, widget_state: dict) -> dict:
@@ -241,7 +241,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
 
         except requests.exceptions.Timeout:
-            self.logger.warning(f"HTTP Monitor timeout for {url}")
+            self.logger.warning('HTTP Monitor timeout for %s', url)
             log_event('api_health', url=url, t_response_ms=10000, success=False, error='timeout')
             new_state['value'] = 'Timeout'
             new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')

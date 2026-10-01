@@ -112,7 +112,7 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(raw)
     except ValueError:
-        logger.warning(f'{name}={raw!r} inválido — usando {default}.')
+        logger.warning('%s=%r inválido — usando %s.', name, raw, default)
         return default
 
 
@@ -304,7 +304,7 @@ async def judge_turn(history: list | None, current_layout: dict | None = None) -
         questions = _build_questions()
     except Exception as exc:
         logger.warning(
-            f'[typesafe] SDK indisponível ({type(exc).__name__}) — mantendo o roteador de regex.'
+            'SDK indisponível (%s) — mantendo o roteador de regex.', type(exc).__name__
         )
         return None
 
@@ -318,18 +318,17 @@ async def judge_turn(history: list | None, current_layout: dict | None = None) -
         )
     except asyncio.TimeoutError:
         logger.warning(
-            f'[typesafe] timeout após {timeout:.1f}s — mantendo o roteador de regex.'
+            f'Timeout após {timeout:.1f}s — mantendo o roteador de regex.'
         )
         return None
     except Exception as exc:
         logger.warning(
-            f'[typesafe] falha ({type(exc).__name__}) — mantendo o roteador de regex.'
+            'Falha (%s) — mantendo o roteador de regex.', type(exc).__name__
         )
         return None
 
     signals = _parse_answers(response, int((time.perf_counter() - started) * 1000))
     logger.info(
-        f'[typesafe] {signals.latency_ms}ms — conversa={signals.conversational} '
-        f'ação={signals.primary_action} domínio={signals.creation_domain}'
+        '%sms — conversa=%s ação=%s domínio=%s', signals.latency_ms, signals.conversational, signals.primary_action, signals.creation_domain
     )
     return signals

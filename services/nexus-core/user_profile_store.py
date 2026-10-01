@@ -261,10 +261,10 @@ def _load_from_file(filepath: str) -> Optional[dict]:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
-            logger.error(f"user_profile.json inválido em {filepath}: não é objeto")
+            logger.error('user_profile.json inválido em %s: não é objeto', filepath)
             return None
         if "profiles" not in data or not isinstance(data["profiles"], list):
-            logger.error(f"user_profile.json inválido em {filepath}: falta 'profiles'")
+            logger.error("user_profile.json inválido em %s: falta 'profiles'", filepath)
             return None
         # Normaliza cada perfil para garantir chaves esperadas
         data["profiles"] = [_normalize_profile(p) for p in data["profiles"]]
@@ -278,10 +278,10 @@ def _load_from_file(filepath: str) -> Optional[dict]:
             )
         return data
     except json.JSONDecodeError as e:
-        logger.error(f"user_profile.json corrompido em {filepath}: {e}")
+        logger.exception('user_profile.json corrompido em %s', filepath)
         return None
     except Exception as e:
-        logger.error(f"Erro lendo {filepath}: {e}")
+        logger.exception('Erro lendo %s', filepath)
         return None
 
 
@@ -327,12 +327,12 @@ def save_profile_state(state: dict) -> bool:
         os.replace(tmp, PROFILE_FILE)
 
         logger.info(
-            f"✅ user_profile salvo ({len(state['profiles'])} perfis, "
+            f"user_profile salvo ({len(state['profiles'])} perfis, "
             f"ativo={state.get('active_profile_id')})"
         )
         return True
     except Exception as e:
-        logger.error(f"Erro salvando user_profile: {e}")
+        logger.exception('Erro salvando user_profile')
         return False
 
 

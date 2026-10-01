@@ -69,10 +69,10 @@ class ClockPlugin(BasePlugin):
         }
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"ClockPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('ClockPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action != 'create':
-            self.logger.warning(f"ClockPlugin: ação desconhecida '{action}'")
+            self.logger.warning("ClockPlugin: ação desconhecida '%s'", action)
             return {'status': 'error', 'message': f"Ação desconhecida '{action}' no namespace '{self.namespace}'"}
 
         timezone = args.get('timezone')
@@ -94,5 +94,5 @@ class ClockPlugin(BasePlugin):
             "show_date": bool(args.get('show_date', True)),
         }
 
-        self.logger.info(f"[CLOCK CREATED]: {widget['label']} — tz={timezone or 'local'}")
+        self.logger.info(f"Widget criado id={widget['id']} label={widget['label']!r} tz={timezone or 'local'}")
         return {"status": "success", "widget": widget}

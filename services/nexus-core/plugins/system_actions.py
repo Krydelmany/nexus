@@ -73,18 +73,18 @@ class AppControlPlugin(BasePlugin):
 
         if not app:
             log_event('app_open', app=query, success=False, reason='not_found')
-            self.logger.warning(f"[APP] não encontrado no catálogo: {query!r}")
+            self.logger.warning('App não encontrado no catálogo: %r', query)
             return {'status': 'error', 'message': f"App '{query}' não encontrado no catálogo."}
 
         try:
             app_discovery.launch(app)
         except Exception as exc:
             log_event('app_open', app=app['name'], success=False, reason=str(exc)[:80])
-            self.logger.warning(f"[APP] falha ao abrir {app['name']}: {exc}")
+            self.logger.warning('Falha ao abrir %s: %s', app['name'], exc)
             return {'status': 'error', 'message': f"Falha ao abrir {app['name']}: {exc}"}
 
         log_event('app_open', app=app['name'], success=True)
-        self.logger.info(f"[APP] abriu {app['name']} -> {app['target']}")
+        self.logger.info('Abriu %s -> %s', app['name'], app['target'])
         return {'status': 'success', 'message': f"Abrindo {app['name']}"}
 
 
@@ -166,11 +166,11 @@ class SystemActionsPlugin(BasePlugin):
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
             log_event('webhook_call', name=name, success=False, reason=str(exc)[:80])
-            self.logger.warning(f"[SYSTEM] webhook {name} falhou: {exc}")
+            self.logger.warning('Webhook %s falhou: %s', name, exc)
             return {'status': 'error', 'message': f"Webhook '{hook['label']}' falhou: {exc}"}
 
         log_event('webhook_call', name=name, success=True, status_code=response.status_code)
-        self.logger.info(f"[SYSTEM] webhook {name} → HTTP {response.status_code}")
+        self.logger.info('Webhook %s -> HTTP %s', name, response.status_code)
         return {'status': 'success', 'message': f"{hook['label']} ✓"}
 
     # ── set_profile ────────────────────────────────────────────
@@ -210,7 +210,7 @@ class SystemActionsPlugin(BasePlugin):
 
         await broadcast_profile_state(self._sio, self._ctx)
         log_event('user_profile_switched', user_profile_id=profile['id'], name=profile['name'], source='deck')
-        self.logger.info(f"[SYSTEM] perfil ativo → {profile['id']} (via botão)")
+        self.logger.info('Perfil ativo -> %s (via botão)', profile['id'])
         return {'status': 'success', 'message': f"Perfil: {profile['name']} ✓"}
 
     # ── macro ──────────────────────────────────────────────────
@@ -249,7 +249,7 @@ class SystemActionsPlugin(BasePlugin):
         log_event('macro_run', name=name, success=ok,
                   steps=len(macro['steps']), failures=len(failures))
         if ok:
-            self.logger.info(f"[SYSTEM] macro {name} ✓ ({len(macro['steps'])} passos)")
+            self.logger.info(f"Macro {name} ok ({len(macro['steps'])} passos)")
             return {'status': 'success', 'message': f"{macro['label']} ✓"}
-        self.logger.warning(f"[SYSTEM] macro {name} com falhas: {failures}")
+        self.logger.warning('Macro %s com falhas: %s', name, failures)
         return {'status': 'error', 'message': f"{macro['label']}: falhou em {', '.join(failures)}"}

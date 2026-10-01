@@ -205,10 +205,10 @@ def _windows_extract(targets: dict[str, str]) -> None:
                 creationflags=creationflags,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            logger.warning(f'app_icons: PowerShell indisponível ({exc})')
+            logger.warning('app_icons: PowerShell indisponível (%s)', exc)
             return
         if proc.returncode != 0:
-            logger.warning(f'app_icons: extração Windows falhou rc={proc.returncode} {proc.stderr[:200]}')
+            logger.warning('app_icons: extração Windows falhou rc=%s %s', proc.returncode, proc.stderr[:200])
 
 
 # ── Linux (.desktop) ─────────────────────────────────────────────────────
@@ -336,7 +336,7 @@ def _save_index() -> None:
         tmp.write_text(json.dumps(_load_index(), ensure_ascii=False, indent=0), encoding='utf-8')
         tmp.replace(_INDEX_PATH)
     except OSError as exc:
-        logger.warning(f'app_icons: falha ao salvar índice ({exc})')
+        logger.warning('app_icons: falha ao salvar índice (%s)', exc)
 
 
 def _ensure_locked(catalog: dict) -> None:

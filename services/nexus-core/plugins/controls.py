@@ -163,5 +163,5 @@ class ControlsPlugin(BasePlugin):
         if args.get('columns') in (2, 3, 4):
             widget['columns'] = args['columns']
 
-        self.logger.info(f"[DECK CREATED] {widget['label']} — {len(buttons)} botões | size={size}")
+        self.logger.info(f"Widget criado id={widget['id']} label={widget['label']!r} buttons={len(buttons)} size={size}")
         return {'status': 'success', 'widget': widget}
