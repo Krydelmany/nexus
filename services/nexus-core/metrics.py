@@ -9,7 +9,6 @@ import asyncio
 import inspect
 import itertools
 import json
-import logging
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from uuid import UUID, uuid4
 
+from logger import get_logger
 from telemetry_schema import (
     SCHEMA_VERSION,
     TelemetryEnvelope,
@@ -27,7 +27,7 @@ from telemetry_schema import (
 )
 
 _LOG_FILE = Path(__file__).parent / "logs" / "metrics.v1.jsonl"
-_LOGGER = logging.getLogger(__name__)
+_LOGGER = get_logger("metrics")
 
 # Queue assíncrona — criada no nível de módulo, compatível com Python 3.10+
 # sem necessidade de loop ativo na criação.
@@ -139,7 +139,7 @@ def log_event(
     except (TelemetryValidationError, ValueError) as exc:
         _health.rejected_validation += 1
         _health.last_error = str(exc)
-        _LOGGER.error("Telemetry event rejected: %s", exc)
+        _LOGGER.exception("Telemetry event rejected")
     except Exception as exc:
         _health.rejected_validation += 1
         _health.last_error = f"unexpected_emit_error:{type(exc).__name__}"

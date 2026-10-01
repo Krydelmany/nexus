@@ -1,5 +1,7 @@
 import sys
 
+from logger import setup_logger
+
 from .timer import TimerPlugin
 from .pomodoro import PomodoroPlugin
 from .system_stats import SystemStatsPlugin
@@ -29,6 +31,9 @@ AVAILABLE_PLUGINS = [
 ]
 
 
+logger = setup_logger("plugins")
+
+
 def _register_platform_plugins(registry: list | None = None) -> list:
     """
     Registra plugins dependentes de SO por capacidade real (import seguro):
@@ -38,20 +43,22 @@ def _register_platform_plugins(registry: list | None = None) -> list:
     """
     out = AVAILABLE_PLUGINS if registry is None else registry
     if not (sys.platform == 'win32' or sys.platform.startswith('linux')):
-        print(f"[AVISO] Plugins media_control/app indisponíveis em {sys.platform}")
+        logger.warning(
+            "Plugins media_control/app indisponíveis em %s", sys.platform
+        )
         return out
 
     try:
         from .media_control import MediaControlPlugin
         out.append(MediaControlPlugin)
     except ImportError as e:
-        print(f"[AVISO] Plugin media_control não carregado: {e}")
+        logger.warning("Plugin media_control não carregado: %s", e)
 
     try:
         from .system_actions import AppControlPlugin
         out.append(AppControlPlugin)
     except ImportError as e:
-        print(f"[AVISO] Plugin system_actions (open_app) não carregado: {e}")
+        logger.warning("Plugin system_actions (open_app) não carregado: %s", e)
 
     return out
 

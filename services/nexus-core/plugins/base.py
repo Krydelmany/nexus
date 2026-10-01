@@ -7,7 +7,10 @@ class BasePlugin(abc.ABC):
     Abstract Base Class for all Nexus Core Plugins.
     """
     def __init__(self):
-        self.logger = setup_logger()
+        # Cada plugin loga sob "nexus.plugins.<módulo>", preservando a origem
+        # mesmo com dezenas de plugins carregados no mesmo processo.
+        plugin_name = (type(self).__module__ or "unknown").rsplit(".", 1)[-1]
+        self.logger = setup_logger(f"plugins.{plugin_name}")
 
     @property
     @abc.abstractmethod

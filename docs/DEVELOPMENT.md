@@ -376,6 +376,45 @@ Se a máquina usa Tailscale com **exit node**, o tráfego da própria LAN é rot
 tailscale set --exit-node-allow-lan-access=true
 ```
 
+### Logs
+
+O backend loga num único namespace, `nexus.<módulo>`, com dois destinos:
+
+```text
+2026-10-01 14:03:22.114 | INFO     | nexus.plugins.timer | Timer iniciado widget=abc
+```
+
+- **terminal (stderr)**: cor **apenas** quando o destino é um TTY — pytest, CI e saída redirecionada ficam sem cor;
+- **arquivo**: `services/nexus-core/logs/nexus_runtime.log`, rotação à meia-noite com 14 dias de retenção, sempre sem cor.
+
+O stdout nunca é usado para log: os scripts de `scripts/` publicam JSON em stdout como contrato de máquina.
+
+| Variável | Default | Efeito |
+| --- | --- | --- |
+| `NEXUS_LOG_LEVEL` | `INFO` | nível mínimo do namespace `nexus` |
+| `NEXUS_LOG_FORMAT` | `text` | `json` grava uma linha JSON por evento **no arquivo** |
+| `NEXUS_LOG_FILE` | — | `0` desliga o arquivo (útil em CLI/testes) |
+| `NEXUS_LOG_BACKUP_COUNT` | `14` | dias de rotações mantidas |
+
+Padrão das mensagens:
+
+- prosa em PT-BR e campos em `snake_case` inglês (`id=`, `label=`, `interval_s=`, `temp_c=`);
+- sem tag manual no início (`[AI_DYNAMIC]`, `[APP]`) — a origem já vem no `%(name)s`; sub-contexto real vira logger próprio (ex.: `nexus.llm.stream`);
+- sem emoji nem caractere fora do cp1252: o arquivo é UTF-8, mas o `stderr` redirecionado no Windows codifica em cp1252 e um `→`/`✅` faz o handler falhar;
+- formatação `%`-style com args (`"id=%s", widget_id`), não f-string — não monta a string quando o nível está desligado;
+- dentro de `except`, use `logger.exception(...)` em vez de `logger.error(f"...: {e}")` para preservar o traceback.
+
+Para logar num módulo novo:
+
+```python
+from logger import setup_logger
+
+logger = setup_logger()  # nome derivado do módulo → nexus.<modulo>
+logger.info("Rollback %s passos", steps)
+```
+
+`setup_logger()` configura o logging (idempotente) e aceita um nome explícito; módulos carregados por CLIs/testes podem usar `get_logger(nome)`, que devolve o logger **sem** configurar handlers. Prefira formatação `%`-style (não monta a string quando o nível está desligado) e `logger.exception(...)` dentro de `except` para preservar o traceback.
+
 ---
 
 ## 13. Estado local que não deve ser commitado
