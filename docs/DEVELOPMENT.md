@@ -385,7 +385,8 @@ O backend loga num único namespace, `nexus.<módulo>`, com dois destinos:
 ```
 
 - **terminal (stderr)**: cor **apenas** quando o destino é um TTY — pytest, CI e saída redirecionada ficam sem cor;
-- **arquivo**: `services/nexus-core/logs/nexus_runtime.log`, rotação à meia-noite com 14 dias de retenção, sempre sem cor.
+- **arquivo**: `services/nexus-core/logs/nexus_runtime.log`, rotação à meia-noite com 14 dias de retenção, sempre sem cor;
+- **uvicorn/Socket.IO**: `uvicorn`, `uvicorn.error`, `uvicorn.access`, `engineio` e `socketio` usam o mesmo formatter e destino (o access log sai do stdout). No modo `--reload`, as 3 linhas do processo supervisor mantêm o formato do uvicorn — ele não importa o app, então não passa pelo `setup_logging()`.
 
 O stdout nunca é usado para log: os scripts de `scripts/` publicam JSON em stdout como contrato de máquina.
 

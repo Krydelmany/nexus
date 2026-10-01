@@ -65,4 +65,6 @@ register_api_routes(app, sio, ctx)
 
 if __name__ == '__main__':
     logger.info("Starting Nexus Core ASGI Server on port 8000...")
-    uvicorn.run(socket_app, host="0.0.0.0", port=8000)
+    # log_config=None: uvicorn não reconfigura os loggers dele por cima do
+    # setup_logging() (que já aponta uvicorn/socket.io para o formatter do Nexus).
+    uvicorn.run(socket_app, host="0.0.0.0", port=8000, log_config=None)

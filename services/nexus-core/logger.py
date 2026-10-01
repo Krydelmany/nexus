@@ -161,6 +161,21 @@ def _build_file_handler() -> logging.Handler | None:
 
 _configured = False
 
+# Loggers de bibliotecas que emitem no mesmo terminal do app. Elas configuram os
+# próprios loggers (o uvicorn chama dictConfig antes de importar o app, então o
+# que fazemos aqui depois vence), com handler próprio e `uvicorn.access` indo
+# para stdout — que o Nexus reserva para o JSON dos scripts.
+_LIBRARY_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "engineio", "socketio")
+
+
+def _attach_library_loggers(handlers: list[logging.Handler], level: int) -> None:
+    """Faz uvicorn/Socket.IO usarem o destino e o formato do namespace `nexus`."""
+    for name in _LIBRARY_LOGGERS:
+        lib_logger = logging.getLogger(name)
+        lib_logger.handlers = list(handlers)
+        lib_logger.propagate = False
+        lib_logger.setLevel(level)
+
 
 def setup_logging() -> logging.Logger:
     """Configura o namespace ``nexus`` uma única vez e devolve o logger raiz dele."""
@@ -169,7 +184,8 @@ def setup_logging() -> logging.Logger:
     if _configured:
         return root
 
-    root.setLevel(_level_from_env())
+    level = _level_from_env()
+    root.setLevel(level)
 
     stream = logging.StreamHandler(sys.stderr)
     stream.setFormatter(_TextFormatter(color=_enable_windows_ansi()))
@@ -178,6 +194,8 @@ def setup_logging() -> logging.Logger:
     file_handler = _build_file_handler()
     if file_handler is not None:
         root.addHandler(file_handler)
+
+    _attach_library_loggers(root.handlers, level)
 
     _configured = True
     return root
