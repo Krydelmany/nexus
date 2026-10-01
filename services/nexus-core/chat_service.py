@@ -2076,7 +2076,10 @@ async def _execute_function_calls(
                 # caminho que produza widgets com ação passa por aqui).
                 bad_cmds = find_invalid_commands(w)
                 if bad_cmds:
-                    ctx.logger.warning('Widget com comandos inexistentes %s — descartado (%s.%s)', bad_cmds, namespace, action)
+                    ctx.logger.warning(
+                        'Widget com comandos inexistentes %s — descartado (%s.%s)',
+                        bad_cmds, namespace, action,
+                    )
                     result.text_additions.append(
                         f"Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
                     )

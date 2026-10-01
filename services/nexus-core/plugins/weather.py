@@ -200,7 +200,10 @@ class WeatherPlugin(BasePlugin):
                 population = result.get('population', 0)
                 feature = result.get('feature_code', 'N/A')
 
-                self.logger.info(f"Selecionado: {city_name}, {country} ({lat}, {lon}) - Pop: {population:,} [{feature}]")
+                self.logger.info(
+                    f"Selecionado: {city_name}, {country} ({lat}, {lon}) - "
+                    f"Pop: {population:,} [{feature}]"
+                )
 
                 # Log alternativas descartadas para debug
                 if len(results_sorted) > 1:
@@ -241,7 +244,10 @@ class WeatherPlugin(BasePlugin):
                     "_url": weather_url,
                 }
 
-                self.logger.info(f"Widget criado id={widget['id']} city={city_name} temp_c={temp} condition={condition} period={'dia' if is_day else 'noite'} trend={trend}")
+                self.logger.info(
+                    f"Widget criado id={widget['id']} city={city_name} temp_c={temp} "
+                    f"condition={condition} period={'dia' if is_day else 'noite'} trend={trend}"
+                )
                 return {"status": "success", "widget": widget}
 
             except requests.exceptions.RequestException as e:

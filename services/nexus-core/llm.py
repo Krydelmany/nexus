@@ -508,7 +508,10 @@ def _html_generation_model() -> str:
     if override and (not registry or override in registry):
         return override
     if override:
-        logger.warning("NEXUS_HTML_MODEL=%r não pertence ao provider '%s' — usando o modelo ativo.", override, _PROVIDER_NAME)
+        logger.warning(
+            "NEXUS_HTML_MODEL=%r não pertence ao provider '%s' — usando o modelo ativo.",
+            override, _PROVIDER_NAME,
+        )
     return _current_model
 
 
@@ -558,7 +561,10 @@ async def generate_widget_html(
         )
     except Exception as exc:
         telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
-        logger.warning('generate_widget_html falhou (%s): %s — %s', telemetry['model'], type(exc).__name__, str(exc)[:150])
+        logger.warning(
+            'generate_widget_html falhou (%s): %s — %s',
+            telemetry['model'], type(exc).__name__, str(exc)[:150],
+        )
         return None, telemetry
 
     telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
@@ -1530,7 +1536,10 @@ async def _stream_with_provider(
                 # tenta de novo, caindo para o fallback de modelo.
                 is_timeout = isinstance(stream_exception, asyncio.TimeoutError) or 'timeout' in str(stream_exception).lower()
                 reason = 'TIMEOUT' if is_timeout else type(stream_exception).__name__
-                _stream_logger.warning("falha ao iniciar no modelo '%s': %s — %s", model, reason, str(stream_exception)[:150])
+                _stream_logger.warning(
+                    "falha ao iniciar no modelo '%s': %s — %s",
+                    model, reason, str(stream_exception)[:150],
+                )
                 if fallback_model and model != fallback_model:
                     _stream_logger.info("fallback de modelo: '%s' -> '%s'", model, fallback_model)
                     model = fallback_model

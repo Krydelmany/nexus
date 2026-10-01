@@ -30,7 +30,7 @@ class VolumeMixin:
             self._volume_iface = cast(interface, POINTER(IAudioEndpointVolume))
             return self._volume_iface
         except Exception as e:
-            self.logger.exception('Volume interface error')
+            self.logger.error('Volume interface error: %s', e)
             return None
 
     def _create_linux_interface(self):
@@ -39,7 +39,7 @@ class VolumeMixin:
 
             self._volume_iface = create_volume_interface()
         except Exception as e:
-            self.logger.exception('Volume interface error')
+            self.logger.error('Volume interface error: %s', e)
             self._volume_iface = None
         return self._volume_iface
 

@@ -139,7 +139,7 @@ def log_event(
     except (TelemetryValidationError, ValueError) as exc:
         _health.rejected_validation += 1
         _health.last_error = str(exc)
-        _LOGGER.exception("Telemetry event rejected")
+        _LOGGER.error("Telemetry event rejected: %s", exc)
     except Exception as exc:
         _health.rejected_validation += 1
         _health.last_error = f"unexpected_emit_error:{type(exc).__name__}"

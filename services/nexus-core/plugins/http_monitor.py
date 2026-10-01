@@ -182,7 +182,10 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 "_json_path": json_path
             }
 
-            self.logger.info('Widget criado id=%s label=%r url=%s json_path=%s interval_s=%s value=%s', widget['id'], label, url, json_path, interval, initial_value)
+            self.logger.info(
+                'Widget criado id=%s label=%r url=%s json_path=%s interval_s=%s value=%s',
+                widget['id'], label, url, json_path, interval, initial_value,
+            )
             return {"status": "success", "widget": widget}
 
         else:

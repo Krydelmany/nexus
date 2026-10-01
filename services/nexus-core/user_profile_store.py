@@ -278,7 +278,7 @@ def _load_from_file(filepath: str) -> Optional[dict]:
             )
         return data
     except json.JSONDecodeError as e:
-        logger.exception('user_profile.json corrompido em %s', filepath)
+        logger.error('user_profile.json corrompido em %s: %s', filepath, e)
         return None
     except Exception as e:
         logger.exception('Erro lendo %s', filepath)

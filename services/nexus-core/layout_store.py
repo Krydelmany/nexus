@@ -125,7 +125,10 @@ def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
         trimmed = entries[:-steps]
         _write_history(trimmed)
 
-        logger.info(f"Rollback {steps} passo(s): restaurando seq {target_entry['seq']} — '{target_entry.get('summary', '')}'")
+        logger.info(
+            f"Rollback {steps} passo(s): restaurando seq {target_entry['seq']} — "
+            f"'{target_entry.get('summary', '')}'"
+        )
         return restored_layout
 
     except Exception as e:
@@ -326,7 +329,10 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
         
         widgets_count = len(layout.get('widgets', []))
         last_updated = data.get('last_updated', 'unknown')
-        logger.info('Layout carregado de %s (%s widgets, última atualização: %s)', filepath, widgets_count, last_updated)
+        logger.info(
+            'Layout carregado de %s (%s widgets, última atualização: %s)',
+            filepath, widgets_count, last_updated,
+        )
         
         return layout
         

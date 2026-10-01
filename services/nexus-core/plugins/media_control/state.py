@@ -151,7 +151,7 @@ class StateMixin:
 
             return position, duration
         except Exception as e:
-            self.logger.exception('SMTC _read_timeline error')
+            self.logger.error('SMTC _read_timeline error: %s', e)
             return 0, 0
 
     def _read_playback_status(self, session) -> bool:

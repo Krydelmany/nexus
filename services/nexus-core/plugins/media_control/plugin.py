@@ -236,7 +236,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         try:
             state = await self._read_state()
         except Exception as e:
-            self.logger.exception('on_tick error')
+            self.logger.error('on_tick error: %s', e)
             return widget
 
         volume = self._get_current_volume()

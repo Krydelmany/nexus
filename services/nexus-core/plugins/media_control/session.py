@@ -9,7 +9,7 @@ class SMTCMixin:
             self.logger.debug("SMTC manager criado")
             return self._manager.get_current_session()
         except Exception as e:
-            self.logger.exception('SMTC manager error')
+            self.logger.error('SMTC manager error: %s', e)
             self._manager = None
             return None
 

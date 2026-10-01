@@ -160,7 +160,10 @@ class PomodoroPlugin(BasePlugin):
                 "long_break_duration": long_,
                 "auto_advance": auto,
             }
-            self.logger.info(f"Widget criado id={widget['id']} label={label!r} focus_min={work//60} break_min={short//60} sessions={total}")
+            self.logger.info(
+                f"Widget criado id={widget['id']} label={label!r} "
+                f"focus_min={work//60} break_min={short//60} sessions={total}"
+            )
             return {"status": "success", "widget": widget}
 
         elif action == 'toggle':
