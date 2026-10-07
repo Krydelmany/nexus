@@ -4,14 +4,15 @@ from pathlib import Path
 import uuid
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from package_lifecycle.catalog import read_catalog
 from package_lifecycle.repository import PackageRepository, DEFAULT_ROOT
 
-from app_discovery import list_apps
+import app_icons
+from app_discovery import list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
@@ -38,6 +39,34 @@ from html_widget_state import preserve_server_widget_states
 from widget_decisions import begin_widget_decision, complete_widget_decision
 
 
+async def _apply_layout_locked(
+  ctx,
+  sio,
+  layout: dict,
+  summary: str = '',
+  operation: str = '',
+  _skip_history: bool = False,
+  expected_layout_signature: str | None = None,
+) -> bool:
+  """Versão de _apply_layout para chamadas que já detêm layout_lock."""
+  if (
+    expected_layout_signature is not None
+    and layout_structure_signature(ctx.current_layout) != expected_layout_signature
+  ):
+    return False
+  layout = preserve_server_widget_states(ctx.current_layout, layout)
+  ctx.current_layout = layout
+  # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
+  # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
+  save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
+  # O broadcast compartilha a ordem do estado: nenhum tick antigo pode ser
+  # emitido depois deste layout e fazer os clientes regredirem visualmente.
+  # Tema do perfil ativo é injetado só no payload (nunca persistido).
+  themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
+  await sio.emit('config_update', {'layout': themed})
+  return True
+
+
 async def _apply_layout(
   ctx,
   sio,
@@ -49,22 +78,15 @@ async def _apply_layout(
 ) -> bool:
   """Persiste o layout no disco e transmite para todos os clientes."""
   async with ctx.layout_lock:
-    if (
-      expected_layout_signature is not None
-      and layout_structure_signature(ctx.current_layout) != expected_layout_signature
-    ):
-      return False
-    layout = preserve_server_widget_states(ctx.current_layout, layout)
-    ctx.current_layout = layout
-    # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
-    # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
-    save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
-    # O broadcast compartilha a ordem do estado: nenhum tick antigo pode ser
-    # emitido depois deste layout e fazer os clientes regredirem visualmente.
-    # Tema do perfil ativo é injetado só no payload (nunca persistido).
-    themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
-    await sio.emit('config_update', {'layout': themed})
-    return True
+    return await _apply_layout_locked(
+      ctx,
+      sio,
+      layout,
+      summary=summary,
+      operation=operation,
+      _skip_history=_skip_history,
+      expected_layout_signature=expected_layout_signature,
+    )
 
 
 class QuickActionRequest(BaseModel):
@@ -82,6 +104,17 @@ class RemoveWidgetRequest(BaseModel):
 class ResizeWidgetRequest(BaseModel):
   widget_id: str
   size: str
+
+
+class MoveWidgetRequest(BaseModel):
+  widget_id: str
+  grid_column: int
+  grid_row: int
+
+
+class UpdateWidgetConfigRequest(BaseModel):
+  widget_id: str
+  config: dict
 
 
 class UpdateConfigRequest(BaseModel):
@@ -130,7 +163,10 @@ class WidgetDecisionRequest(BaseModel):
 
 class UserProfilePayload(BaseModel):
   id: str
-  name: str
+  first_name: str = ''
+  last_name: str = ''
+  birthdate: str = ''
+  name: str = ''
   age_range: Literal['child', 'teen', 'adult', 'elderly'] = 'adult'
   visual_needs: Literal['standard', 'low_vision', 'high_contrast'] = 'standard'
   tech_familiarity: Literal['low', 'medium', 'high'] = 'medium'
@@ -435,12 +471,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def post_layout_rollback(req: RollbackRequest):
     """Desfaz as últimas N operações de layout."""
     steps = max(1, min(req.steps, 20))
-    restored = rollback_layout(steps)
-    if restored is None:
-      return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
+    async with ctx.layout_lock:
+      restored = rollback_layout(steps)
+      if restored is None:
+        return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
 
-    summary_text = 'Última operação desfeita' if steps == 1 else f'Últimas {steps} operações desfeitas'
-    await _apply_layout(ctx, sio, restored, summary=summary_text, operation='rollback', _skip_history=True)
+      summary_text = 'Última operação desfeita' if steps == 1 else f'Últimas {steps} operações desfeitas'
+      await _apply_layout_locked(ctx, sio, restored, summary=summary_text, operation='rollback', _skip_history=True)
     log_event('layout_applied',
               widget_count=len(restored.get('widgets', [])),
               rollback_steps=steps)
@@ -449,11 +486,12 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/layout/redo')
   async def post_layout_redo():
     """Refaz a última operação desfeita."""
-    restored = redo_layout()
-    if restored is None:
-      return {'status': 'error', 'message': 'Não há operação para refazer.'}
+    async with ctx.layout_lock:
+      restored = redo_layout()
+      if restored is None:
+        return {'status': 'error', 'message': 'Não há operação para refazer.'}
 
-    await _apply_layout(ctx, sio, restored, summary='Última operação refeita', operation='redo', _skip_history=True)
+      await _apply_layout_locked(ctx, sio, restored, summary='Última operação refeita', operation='redo', _skip_history=True)
     log_event('layout_applied', widget_count=len(restored.get('widgets', [])), redo=True)
     return {'status': 'ok', 'layout': restored}
 
@@ -527,40 +565,42 @@ def register_api_routes(app: FastAPI, sio, ctx):
     skin = get_skin(skin_id)
     if not skin:
       return {'status': 'error', 'message': 'Skin não encontrada.'}
-    layout = ctx.current_layout or {'widgets': [], 'columns': 2}
-    widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
-    if not widget:
-      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
-    if skin['widget_type'] != widget['type']:
-      return {
-        'status': 'error',
-        'message': f"Skin de '{skin['widget_type']}' não pode ser aplicada a widget '{widget['type']}'.",
-      }
-    result = apply_layout_operation(
-      'apply_skin', {'widget_id': req.widget_id, 'skin_html': skin['html']}, layout
-    )
-    if result['status'] == 'error':
-      return result
-    updated_layout = result['resulting_layout']['layout']
-    await _apply_layout(ctx, sio, updated_layout,
-                        summary=f"Skin '{skin['name']}' aplicada",
-                        operation='apply_skin')
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'widgets': [], 'columns': 2}
+      widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
+      if not widget:
+        return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+      if skin['widget_type'] != widget['type']:
+        return {
+          'status': 'error',
+          'message': f"Skin de '{skin['widget_type']}' não pode ser aplicada a widget '{widget['type']}'.",
+        }
+      result = apply_layout_operation(
+        'apply_skin', {'widget_id': req.widget_id, 'skin_html': skin['html']}, layout
+      )
+      if result['status'] == 'error':
+        return result
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(ctx, sio, updated_layout,
+                                 summary=f"Skin '{skin['name']}' aplicada",
+                                 operation='apply_skin')
     return {'status': 'ok', 'layout': updated_layout}
 
   @app.post('/api/skins/clear')
   async def clear_widget_skin(req: ApplySkinRequest):
     """Remove a skin de um widget, voltando ao tema nativo do componente."""
-    layout = ctx.current_layout or {'widgets': [], 'columns': 2}
-    widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
-    if not widget:
-      return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
-    result = apply_layout_operation('apply_skin', {'widget_id': req.widget_id, 'skin_html': ''}, layout)
-    if result['status'] == 'error':
-      return result
-    updated_layout = result['resulting_layout']['layout']
-    await _apply_layout(ctx, sio, updated_layout,
-                        summary='Tema nativo restaurado',
-                        operation='apply_skin')
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'widgets': [], 'columns': 2}
+      widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
+      if not widget:
+        return {'status': 'error', 'message': 'Widget não encontrado no layout.'}
+      result = apply_layout_operation('apply_skin', {'widget_id': req.widget_id, 'skin_html': ''}, layout)
+      if result['status'] == 'error':
+        return result
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(ctx, sio, updated_layout,
+                                 summary='Tema nativo restaurado',
+                                 operation='apply_skin')
     return {'status': 'ok', 'layout': updated_layout}
 
   # ── Quick action ────────────────────────────────────────────────────────────
@@ -587,7 +627,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
     try:
       result = await ctx.plugins[req.namespace].execute(req.action, req.args)
     except Exception as e:
-      ctx.logger.error(f'quick_action plugin error: {e}')
+      ctx.logger.exception('quick_action plugin error')
       await sio.emit('widget_pending_clear', {})
       return {'status': 'error', 'message': str(e)}
 
@@ -631,14 +671,15 @@ def register_api_routes(app: FastAPI, sio, ctx):
     Remove um widget por ação direta do usuário (galeria/UI), sem passar pelo LLM.
     Reusa apply_layout_operation p/ ganhar gravidade do grid + histórico de graça.
     """
-    layout = ctx.current_layout or {'columns': 2, 'widgets': []}
-    result = apply_layout_operation('remove_widget', {'widget_id': req.widget_id}, layout)
-    if result['status'] == 'error':
-      return result
-    updated_layout = result['resulting_layout']['layout']
-    await _apply_layout(ctx, sio, updated_layout,
-                        summary=result.get('summary', ''),
-                        operation='remove_widget')
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'columns': 2, 'widgets': []}
+      result = apply_layout_operation('remove_widget', {'widget_id': req.widget_id}, layout)
+      if result['status'] == 'error':
+        return result
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(ctx, sio, updated_layout,
+                                 summary=result.get('summary', ''),
+                                 operation='remove_widget')
     return {'status': 'ok', 'layout': updated_layout}
 
   @app.post('/api/widget/resize')
@@ -647,28 +688,93 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if req.size not in SIZE_DIMENSIONS:
       return {'status': 'error', 'message': f"Tamanho inválido: '{req.size}'."}
 
-    layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
-    result = apply_layout_operation(
-      'reorder_widget',
-      {'widget_id': req.widget_id, 'size': req.size},
-      layout,
-    )
-    if result['status'] == 'error':
-      return result
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
+      result = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': req.widget_id, 'size': req.size},
+        layout,
+      )
+      if result['status'] == 'error':
+        return result
 
-    updated_layout = result['resulting_layout']['layout']
-    await _apply_layout(ctx, sio, updated_layout,
-                        summary=result.get('summary', ''),
-                        operation='resize_widget')
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(ctx, sio, updated_layout,
+                                 summary=result.get('summary', ''),
+                                 operation='resize_widget')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  @app.post('/api/widget/move')
+  async def move_widget(req: MoveWidgetRequest):
+    """Move um widget sem compactar os demais widgets da grade."""
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
+      result = apply_layout_operation(
+        'reorder_widget',
+        {
+          'widget_id': req.widget_id,
+          'gridColumn': req.grid_column,
+          'gridRow': req.grid_row,
+        },
+        layout,
+      )
+      if result['status'] == 'error':
+        return result
+
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(ctx, sio, updated_layout,
+                                 summary=result.get('summary', ''),
+                                 operation='move_widget')
+    return {'status': 'ok', 'layout': updated_layout}
+
+  @app.post('/api/widget/config')
+  async def update_widget_config(req: UpdateWidgetConfigRequest):
+    """Atualiza a configuração de uma instância sem reenviar um layout possivelmente antigo."""
+    async with ctx.layout_lock:
+      layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
+      result = apply_layout_operation(
+        'update_widget',
+        {
+          'widget_id': req.widget_id,
+          'patch': [{'op': 'replace', 'path': '/_config', 'value': req.config}],
+        },
+        layout,
+      )
+      if result['status'] == 'error':
+        return result
+
+      updated_layout = result['resulting_layout']['layout']
+      await _apply_layout_locked(
+        ctx,
+        sio,
+        updated_layout,
+        summary=result.get('summary', ''),
+        operation='update_widget_config',
+      )
     return {'status': 'ok', 'layout': updated_layout}
 
   @app.get('/api/apps')
   async def get_apps():
     """
-    Catálogo de programas instalados (Tier 2, app_discovery) — só os NOMES, que é o
-    que um botão app.open referencia. Fora do Windows a lista vem vazia.
+    Catálogo de programas instalados (Tier 2, app_discovery): nome + slug. O slug é
+    o que o deck usa para pedir o ícone real em /api/app-icons/{slug}. Vazio em
+    plataformas sem catálogo (fora de Windows/Linux).
     """
-    return {'apps': [{'name': a['name']} for a in list_apps()]}
+    return {'apps': [{'name': app['name'], 'slug': slug} for slug, app in list_catalog()]}
+
+  @app.get('/api/app-icons/{slug}')
+  async def get_app_icon(slug: str):
+    """
+    Ícone real do app (PNG/SVG) extraído do sistema e cacheado em disco. O desktop
+    embute o resultado como data URL no botão do deck, então o device renderiza sem
+    rede/auth extra. Slug fora do catálogo → 404 (nenhum caminho é lido por slug).
+    """
+    resolved = await run_in_threadpool(app_icons.get_icon, slug)
+    if resolved is None:
+      raise HTTPException(status_code=404, detail='Ícone indisponível para este app.')
+    path, media_type = resolved
+    return FileResponse(path, media_type=media_type,
+                        headers={'Cache-Control': 'public, max-age=86400'})
 
   @app.post('/api/chat/stream')
   async def stream_chat(req: ChatRequest):

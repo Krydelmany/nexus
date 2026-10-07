@@ -1,5 +1,7 @@
 # Widget Studio Implementation Plan
 
+> **Status:** documento histórico. O estúdio atual divergiu deste plano (duas abas Layout/Widgets, skins no inspetor e drag-and-drop no canvas com dnd-kit). Use o código como fonte de verdade.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Substituir as páginas separadas de Widgets e Skins por um Estúdio de Widgets visualmente coeso, centrado no layout real do device e com ações explícitas sobre a instância selecionada.

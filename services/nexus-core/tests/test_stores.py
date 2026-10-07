@@ -8,6 +8,7 @@ JSONs reais do dev.
 """
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -17,6 +18,15 @@ import pytest
 import layout_store
 import skins_store
 import user_profile_store as ups
+
+
+def _years_ago(years: int) -> str:
+    """Data ISO de exatamente `years` anos atrás (robusta a 29/02)."""
+    today = date.today()
+    try:
+        return today.replace(year=today.year - years).isoformat()
+    except ValueError:
+        return today.replace(year=today.year - years, day=28).isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +115,42 @@ class TestUserProfileStore:
         assert ups.save_profile_state(state) is True
         reloaded = ups.load_profile_state()
         assert "rt" in {p["id"] for p in reloaded["profiles"]}
+
+    def test_birthdate_define_a_faixa_etaria(self):
+        assert ups.age_range_from_birthdate(_years_ago(12)) == "child"
+        assert ups.age_range_from_birthdate(_years_ago(13)) == "teen"
+        assert ups.age_range_from_birthdate(_years_ago(17)) == "teen"
+        assert ups.age_range_from_birthdate(_years_ago(18)) == "adult"
+        assert ups.age_range_from_birthdate(_years_ago(59)) == "adult"
+        assert ups.age_range_from_birthdate(_years_ago(60)) == "elderly"
+        assert ups.age_range_from_birthdate("") is None
+        assert ups.age_range_from_birthdate("31/12/1990") is None
+
+    def test_normalize_compõe_name_e_migra_legado(self):
+        legacy = ups._normalize_profile({"id": "m", "name": "Maria, 75 anos", "age_range": "elderly"})
+        assert legacy["first_name"] == "Maria"
+        assert legacy["last_name"] == ""
+        assert legacy["name"] == "Maria"
+        assert legacy["age_range"] == "elderly"  # sem birthdate, preserva a faixa
+
+        full = ups._normalize_profile({"id": "g", "first_name": "Giovani", "last_name": "Claro"})
+        assert full["name"] == "Giovani Claro"
+
+        dated = ups._normalize_profile({"id": "d", "first_name": "Ana", "birthdate": _years_ago(70)})
+        assert dated["birthdate"] == _years_ago(70)
+        assert dated["age_range"] == "elderly"
+
+    def test_upsert_com_campos_estruturados(self, profile_files):
+        state = ups.load_profile_state()
+        state = ups.upsert_profile(state, {
+            "id": "novo",
+            "first_name": "Joana",
+            "last_name": "Alves",
+            "birthdate": _years_ago(30),
+        })
+        found = next(p for p in state["profiles"] if p["id"] == "novo")
+        assert found["name"] == "Joana Alves"
+        assert found["age_range"] == "adult"
 
 
 # ---------------------------------------------------------------------------

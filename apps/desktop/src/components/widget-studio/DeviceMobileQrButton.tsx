@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { resolveDeviceMobileUrl } from './deviceMobileUrl'
+import { resolveDeviceMobileUrls, isTailscaleUrl } from './deviceMobileUrl'
 
 /**
  * "Abrir no celular" — QR que abre a tela do device (800×480) no celular, na
  * mesma rede. Fica na toolbar do estúdio (aba Layout), onde se configura o device.
  *
- * Em `localhost` não dá para gerar uma URL que o celular alcance; nesse caso o
- * painel explica como liberar (abrir o desktop pelo IP ou definir VITE_DEVICE_URL).
+ * `VITE_DEVICE_URLS`/`VITE_DEVICE_URL` aceitam uma lista separada por vírgula: o
+ * modo pair injeta todos os IPs da LAN (hotspot, cabo, Wi-Fi) e o celular escaneia
+ * o que alcança. Sem eles, deriva do host que serve o desktop; em `localhost` o
+ * painel explica como liberar.
  */
 export function DeviceMobileQrButton() {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
-  // URL lida no render para poder ser stubada em teste.
-  const deviceUrl = resolveDeviceMobileUrl(
-    import.meta.env.VITE_DEVICE_URL,
+  // URLs lidas no render para poderem ser stubadas em teste.
+  const deviceUrls = resolveDeviceMobileUrls(
+    import.meta.env.VITE_DEVICE_URLS || import.meta.env.VITE_DEVICE_URL,
     typeof window !== 'undefined' ? window.location.hostname : undefined,
   )
 
@@ -25,19 +29,42 @@ export function DeviceMobileQrButton() {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = panelRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')
+      if (!focusable?.length) {
+        event.preventDefault()
+        panelRef.current?.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
+    const frame = requestAnimationFrame(() => panelRef.current?.focus())
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
+      cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
+      triggerRef.current?.focus()
     }
   }, [open])
 
   return (
     <div className="device-qr" ref={containerRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="studio-button studio-button--quiet"
         aria-expanded={open}
@@ -63,20 +90,34 @@ export function DeviceMobileQrButton() {
 
       {open && (
         <div
+          ref={panelRef}
           className="device-qr__panel"
           id="device-qr-panel"
           role="dialog"
           aria-label="Abrir o device no celular"
+          tabIndex={-1}
         >
-          {deviceUrl ? (
+          {deviceUrls.length > 0 ? (
             <>
-              <div className="device-qr__code">
-                <QRCodeSVG value={deviceUrl} size={144} bgColor="#ffffff" fgColor="#000000" level="M" />
+              <div className="device-qr__list">
+                {deviceUrls.map(url => (
+                  <div className="device-qr__entry" key={url}>
+                    <div className="device-qr__code">
+                      <QRCodeSVG value={url} size={120} bgColor="#ffffff" fgColor="#000000" level="M" />
+                    </div>
+                    <div className="device-qr__info">
+                      <strong>Escaneie com o celular</strong>
+                      {isTailscaleUrl(url) && <span>Tailscale — app ligado no celular</span>}
+                      <code>{url}</code>
+                    </div>
+                  </div>
+                ))}
               </div>
               <div className="device-qr__info">
-                <strong>Escaneie com o celular</strong>
-                <span>O celular precisa estar na mesma rede do PC que roda o device.</span>
-                <code>{deviceUrl}</code>
+                <span>
+                  O celular precisa estar na mesma rede do PC que roda o device. Com mais de um
+                  endereço, escaneie o da rede em que o celular está.
+                </span>
               </div>
             </>
           ) : (
@@ -84,7 +125,7 @@ export function DeviceMobileQrButton() {
               <strong>QR indisponível</strong>
               <span>
                 Abra o desktop pelo IP da máquina (ex.: <code>http://192.168.0.10:5174</code>) ou
-                defina <code>VITE_DEVICE_URL</code> no desktop para gerar o QR.
+                defina <code>VITE_DEVICE_URLS</code> no desktop para gerar o QR.
               </span>
             </div>
           )}

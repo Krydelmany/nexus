@@ -45,3 +45,6 @@ Nexus Control Center.html
 
 # Host-owned lifecycle database, artifacts and recovery orphans
 services/nexus-core/generated_plugins/
+
+# Cache local de ícones de apps (app_icons) — regenerável, nunca versionado
+services/nexus-core/.cache/

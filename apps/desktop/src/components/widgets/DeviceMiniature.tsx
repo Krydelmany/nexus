@@ -1,4 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragMoveEvent,
+  type DragStartEvent,
+  type Modifier,
+} from '@dnd-kit/core'
 import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
 import {
   GRID_GEOMETRY,
@@ -9,7 +23,34 @@ import {
 } from 'shared-types'
 import { DeviceWidget } from './DeviceWidget'
 import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
-import { moveTargetsForWidget } from '../widget-studio/widgetPlacement'
+import { WIDGET_SIZE_LABELS, WIDGET_TYPE_LABELS } from '../widget-studio/widgetCatalog'
+import {
+  anchorFromPoint,
+  dropPreviewRect,
+  pointerFromDrag,
+  resolveDropAnchor,
+  resolvePointerAnchor,
+  widgetFootprint,
+  type CellAnchor,
+} from './widgetDrag'
+
+/**
+ * Coloca o CENTRO do widget sob o ponteiro, ignorando onde o usuário agarrou.
+ * Sem isso, pegar pela ponta desloca o eixo do movimento e a área de destino
+ * deixa de bater com o ghost. Só o eixo muda; o resto do arrasto é do dnd-kit.
+ */
+const centerOnPointer: Modifier = ({ transform, activeNodeRect, activatorEvent }) => {
+  if (!activeNodeRect || !('clientX' in activatorEvent)) return transform
+  const pointerX = (activatorEvent as PointerEvent).clientX
+  const pointerY = (activatorEvent as PointerEvent).clientY
+  const centerX = activeNodeRect.left + activeNodeRect.width / 2
+  const centerY = activeNodeRect.top + activeNodeRect.height / 2
+  return {
+    ...transform,
+    x: transform.x + (pointerX - centerX),
+    y: transform.y + (pointerY - centerY),
+  }
+}
 
 /**
  * Miniaturas fiéis do device — os espelhos (DeviceWidget) são renderizados nos
@@ -77,13 +118,90 @@ export interface DeviceMiniatureGridProps {
   uiScale: number
   selectedWidgetId?: string | null
   confirmedWidgetId?: string | null
-  onSelectWidget?: (widget: Widget) => void
+  /** Recebe o ID do widget (não o objeto) — o estado do estúdio guarda ids. */
+  onSelectWidget?: (widgetId: string) => void
+  onEditConfig?: (widget: HtmlWidget) => void
+  dragEnabled?: boolean
+}
+
+type WidgetCellProps = {
+  widget: Widget
+  columns: number
+  uiScale: number
+  selected: boolean
+  confirmed: boolean
+  /** Recebe o ID do widget (não o objeto) — o estado do estúdio guarda ids. */
+  onSelectWidget?: (widgetId: string) => void
   onEditConfig?: (widget: HtmlWidget) => void
 }
 
 function selectionLabel(widget: Widget): string {
-  const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
-  return `Selecionar ${widget.label ?? widget.type}, ${widget.type}, tamanho ${size}`
+  const size = (widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small') as WidgetSize
+  const typeLabel = WIDGET_TYPE_LABELS[widget.type] ?? widget.type
+  return `Selecionar ${widget.label ?? typeLabel}, tamanho ${WIDGET_SIZE_LABELS[size] ?? size}`
+}
+
+function WidgetCellContent({ widget, columns, uiScale, selected, onSelectWidget, onEditConfig }: WidgetCellProps) {
+  return (
+    <>
+      <DeviceWidget
+        widget={widget}
+        currentColumns={columns}
+        uiScale={uiScale}
+        onEditConfig={onEditConfig}
+      />
+      {onSelectWidget && (
+        <button
+          type="button"
+          className="device-miniature__select-target"
+          aria-label={selectionLabel(widget)}
+          aria-pressed={selected}
+          onClick={() => onSelectWidget(widget.id)}
+        />
+      )}
+    </>
+  )
+}
+
+function PlainWidgetCell(props: WidgetCellProps) {
+  const { widget, columns, selected, confirmed } = props
+  return (
+    <div
+      className="device-miniature__cell"
+      data-widget-id={widget.id}
+      data-selected={selected}
+      data-confirmed={confirmed}
+      style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0 }}
+    >
+      <WidgetCellContent {...props} />
+    </div>
+  )
+}
+
+// Célula arrastável: o listener fica no wrapper (o clique curto continua
+// selecionando pelo botão interno; o arrasto só começa após 6px). O
+// onDragStart previne o drag nativo do navegador (imagem/texto) que cancelaria
+// o gesto do dnd-kit.
+function DraggableWidgetCell(props: WidgetCellProps) {
+  const { widget, columns, selected, confirmed } = props
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: widget.id })
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      onDragStart={event => event.preventDefault()}
+      className="device-miniature__cell"
+      data-widget-id={widget.id}
+      data-selected={selected}
+      data-confirmed={confirmed}
+      data-draggable="true"
+      data-dragging={isDragging}
+      style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0, touchAction: 'none' }}
+    >
+      <WidgetCellContent {...props} />
+    </div>
+  )
 }
 
 export function DeviceMiniatureGrid({
@@ -94,38 +212,38 @@ export function DeviceMiniatureGrid({
   confirmedWidgetId,
   onSelectWidget,
   onEditConfig,
+  dragEnabled = false,
 }: DeviceMiniatureGridProps) {
   return widgets.map(widget => {
-    const selectable = Boolean(onSelectWidget)
-    const selected = widget.id === selectedWidgetId
-
-    return (
-      <div
-        key={widget.id}
-        className="device-miniature__cell"
-        data-widget-id={widget.id}
-        data-selected={selected}
-        data-confirmed={widget.id === confirmedWidgetId}
-        style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0 }}
-      >
-        <DeviceWidget
-          widget={widget}
-          currentColumns={columns}
-          uiScale={uiScale}
-          onEditConfig={onEditConfig}
-        />
-        {selectable && (
-          <button
-            type="button"
-            className="device-miniature__select-target"
-            aria-label={selectionLabel(widget)}
-            aria-pressed={selected}
-            onClick={() => onSelectWidget?.(widget)}
-          />
-        )}
-      </div>
-    )
+    const cellProps: WidgetCellProps = {
+      widget,
+      columns,
+      uiScale,
+      selected: widget.id === selectedWidgetId,
+      confirmed: widget.id === confirmedWidgetId,
+      onSelectWidget,
+      onEditConfig,
+    }
+    return dragEnabled
+      ? <DraggableWidgetCell key={widget.id} {...cellProps} />
+      : <PlainWidgetCell key={widget.id} {...cellProps} />
   })
+}
+
+// Um único retângulo cobrindo o footprint inteiro — lê melhor do que células
+// soltas piscando, e mostra exatamente onde o widget vai encaixar.
+function DropPreview({ widget, anchor, columns }: { widget: Widget; anchor: CellAnchor; columns: number }) {
+  const rect = dropPreviewRect(widget, anchor, columns)
+  return (
+    <div
+      className="device-miniature__drop-preview"
+      style={{
+        gridColumn: `${rect.column + 1} / span ${rect.columns}`,
+        gridRow: `${rect.row + 1} / span ${rect.rows}`,
+      }}
+      aria-hidden="true"
+    />
+  )
 }
 
 export function DeviceMiniature({
@@ -136,120 +254,223 @@ export function DeviceMiniature({
   confirmedWidgetId,
   onSelectWidget,
   onEditConfig,
-  movingWidgetId,
-  movePending = false,
   onMoveWidget,
+  header,
 }: {
   widgets: Widget[]
   columns: number
   uiScale?: number
   selectedWidgetId?: string | null
   confirmedWidgetId?: string | null
-  onSelectWidget?: (widget: Widget) => void
+  onSelectWidget?: (widgetId: string) => void
   onEditConfig?: (widget: HtmlWidget) => void
-  movingWidgetId?: string | null
-  movePending?: boolean
-  onMoveWidget?: (column: number, row: number) => void
+  onMoveWidget?: (widgetId: string, column: number, row: number) => void
+  /** Régua de status do device (espelho fiel dos 30px reais). */
+  header?: ReactNode
 }) {
-  const { ref, scale } = useFitScale(STAGE_W, STAGE_H, 'width')
+  // Com cabeçalho o palco tem a altura real (800×480); sem ele, só a grade.
+  const stageHeight = header ? GRID_GEOMETRY.STAGE_HEIGHT : STAGE_H
+  const { ref, scale } = useFitScale(STAGE_W, stageHeight, 'width')
   const cols = Math.max(2, columns)
-  const movingWidget = movingWidgetId
-    ? widgets.find(widget => widget.id === movingWidgetId) ?? null
+
+  // Drag direto no canvas (dnd-kit). O destino NÃO usa o `over` do dnd-kit: com
+  // o palco escalado por transform a colisão fica instável (delta preso no zero),
+  // então a célula vem da geometria real da grade sob o ponteiro.
+  const dragEnabled = Boolean(onMoveWidget)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [previewAnchor, setPreviewAnchor] = useState<CellAnchor | null>(null)
+  const previewAnchorRef = useRef<CellAnchor | null>(null)
+  const gridRef = useRef<HTMLDivElement | null>(null)
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+
+  const draggingWidget = draggingId
+    ? widgets.find(widget => widget.id === draggingId) ?? null
     : null
-  const moveTargets = movingWidget ? moveTargetsForWidget(widgets, movingWidget, cols) : []
 
-  useEffect(() => {
-    if (!movingWidget) return
-    const frame = requestAnimationFrame(() => ref.current?.focus())
-    return () => cancelAnimationFrame(frame)
-  }, [movingWidget, ref])
+  const cellFromDragEvent = (
+    event: DragStartEvent | DragMoveEvent | DragEndEvent,
+  ): CellAnchor | null => {
+    const node = gridRef.current
+    const point = pointerFromDrag(event.activatorEvent, event.delta)
+    if (!node || !point) return null
+    return anchorFromPoint(point, node.getBoundingClientRect(), cols)
+  }
 
-  const handleMoveKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!movingWidget || !onMoveWidget || movePending) return
-    const directions: Record<string, [number, number]> = {
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-    }
-    const direction = directions[event.key]
-    if (!direction) return
-    event.preventDefault()
-    const column = (movingWidget.gridColumn ?? 0) + direction[0]
-    const row = (movingWidget.gridRow ?? 0) + direction[1]
-    if (moveTargets.some(target => target.available && target.column === column && target.row === row)) {
-      onMoveWidget(column, row)
+  // Resolve a âncora final (centralizada no ponteiro, com fallback na célula).
+  const anchorForWidget = (widget: Widget, cell: CellAnchor | null) =>
+    cell ? resolvePointerAnchor(widgets, widget, cell, cols) : null
+
+  const setPreview = (anchor: CellAnchor | null) => {
+    previewAnchorRef.current = anchor
+    setPreviewAnchor(anchor)
+  }
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setDraggingId(String(event.active.id))
+    setPreview(null)
+  }
+
+  const handleDragMove = (event: DragMoveEvent) => {
+    const widget = widgets.find(candidate => candidate.id === String(event.active.id)) ?? null
+    if (!widget) return
+    const next = anchorForWidget(widget, cellFromDragEvent(event))
+    // Fora da grade mantém o último alvo válido — soltar ali ainda encaixa.
+    if (next) setPreview(next)
+  }
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const widget = widgets.find(candidate => candidate.id === String(event.active.id)) ?? null
+    const anchor = widget
+      ? anchorForWidget(widget, cellFromDragEvent(event)) ?? previewAnchorRef.current
+      : null
+    setDraggingId(null)
+    setPreview(null)
+    if (!anchor || !widget || !onMoveWidget) return
+    if (resolveDropAnchor(widgets, widget, anchor, cols)) {
+      onMoveWidget(widget.id, anchor.column, anchor.row)
     }
   }
 
+  const handleDragCancel = () => {
+    setDraggingId(null)
+    setPreview(null)
+  }
+
+  // Anúncios em pt-BR para leitores de tela. O dnd-kit entrega só {active, over}
+  // aqui (sem delta), então a célula vem da última âncora válida do arrasto.
+  const announcements = useMemo(() => {
+    const labelOf = (activeId: string | number) =>
+      widgets.find(candidate => candidate.id === String(activeId))?.label ?? 'o widget'
+    const describe = () => {
+      const cell = previewAnchorRef.current
+      return cell ? `Sobre a coluna ${cell.column + 1}, linha ${cell.row + 1}.` : 'Fora da grade.'
+    }
+    return {
+      onDragStart: ({ active }: DragStartEvent) =>
+        `Pegou ${labelOf(active.id)}. Arraste para um espaço livre e solte.`,
+      onDragMove: describe,
+      onDragOver: describe,
+      // No fim o movimento já foi aplicado: descreve o destino alcançado.
+      onDragEnd: ({ active }: DragEndEvent) => {
+        const cell = previewAnchorRef.current
+        return cell
+          ? `Soltou ${labelOf(active.id)} na coluna ${cell.column + 1}, linha ${cell.row + 1}.`
+          : 'Movimento cancelado.'
+      },
+      onDragCancel: () => 'Movimento cancelado.',
+    }
+  }, [widgets, cols])
+
+  // A grade do palco (as células reais dos widgets). `position: relative` para
+  // ancorar a camada de drop, que é absoluta e NÃO pode virar item do grid —
+  // senão ela cai numa linha implícita e espreme as 4 linhas explícitas a 0.
+  const gridLayerStyle: React.CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
+    gap: GRID_GEOMETRY.GAP,
+    padding: GRID_GEOMETRY.PADDING,
+    width: STAGE_W,
+    height: STAGE_H,
+    position: 'relative',
+  }
+
+  // Fantasma que segue o cursor no drag: mesmo widget, no tamanho real do palco,
+  // reduzido pela escala do miniaturizador. O wrapper tem o tamanho JÁ escalado
+  // para o dnd-kit posicionar sem distorção.
+  const dragGhost = useMemo(() => {
+    if (!draggingWidget || scale <= 0) return null
+    const footprint = widgetFootprint(draggingWidget, cols)
+    const size = (draggingWidget.size ?? DEFAULT_WIDGET_SIZE[draggingWidget.type] ?? 'small') as WidgetSize
+    return {
+      widget: draggingWidget,
+      width: calcWidgetWidth(footprint.columns, cols),
+      height: SIZE_HEIGHT[size] ?? GRID_GEOMETRY.ROW_HEIGHT,
+    }
+  }, [draggingWidget, cols, scale])
+
   return (
-    <div
-      ref={ref}
-      className="device-miniature"
-      tabIndex={movingWidget ? 0 : undefined}
-      onKeyDown={handleMoveKeyDown}
-      aria-label={movingWidget ? `Escolha um novo espaço para ${movingWidget.label ?? movingWidget.type}. Use as setas ou selecione uma célula livre.` : undefined}
-      style={{
-        width: '100%',
-        height: Math.round(STAGE_H * scale),
-      }}
+    <DndContext
+      sensors={sensors}
+      accessibility={{ announcements }}
+      onDragStart={handleDragStart}
+      onDragMove={handleDragMove}
+      onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
-      {scale > 0 && (
-        <div
-          className="device-miniature__scale-layer"
-          style={{
-            ...DEVICE_CSS_VARS_STYLE,
-            width: STAGE_W,
-            height: STAGE_H,
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-            display: 'grid',
-            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
-            gap: GRID_GEOMETRY.GAP,
-            padding: GRID_GEOMETRY.PADDING,
-            position: 'relative',
-          }}
-        >
-          <DeviceMiniatureGrid
-            widgets={widgets}
-            columns={cols}
-            uiScale={uiScale}
-            selectedWidgetId={selectedWidgetId}
-            confirmedWidgetId={confirmedWidgetId}
-            onSelectWidget={onSelectWidget}
-            onEditConfig={onEditConfig}
-          />
-          {movingWidget && onMoveWidget && (
+      <div
+        ref={ref}
+        className="device-miniature"
+        style={{
+          width: '100%',
+          height: Math.round(stageHeight * scale),
+        }}
+      >
+        {scale > 0 && (
+          <div
+            className="device-miniature__scale-layer"
+            data-dragging={draggingId ? 'true' : undefined}
+            data-header={header ? 'true' : undefined}
+            style={{
+              ...DEVICE_CSS_VARS_STYLE,
+              width: STAGE_W,
+              height: stageHeight,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+              position: 'relative',
+            }}
+          >
+            {header}
             <div
-              className="device-miniature__move-targets"
-              aria-label="Espaços disponíveis para mover o widget"
+              ref={gridRef}
+              className="device-miniature__grid-layer"
+              style={gridLayerStyle}
+            >
+              <DeviceMiniatureGrid
+                widgets={widgets}
+                columns={cols}
+                uiScale={uiScale}
+                selectedWidgetId={selectedWidgetId}
+                confirmedWidgetId={confirmedWidgetId}
+                onSelectWidget={onSelectWidget}
+                onEditConfig={onEditConfig}
+                dragEnabled={dragEnabled}
+              />
+              {dragEnabled && draggingWidget && previewAnchor && (
+                <DropPreview widget={draggingWidget} anchor={previewAnchor} columns={cols} />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      {dragGhost && createPortal(
+        <DragOverlay modifiers={[centerOnPointer]} dropAnimation={null}>
+          <div
+            className="device-miniature__drag-ghost"
+            style={{
+              width: Math.round(dragGhost.width * scale),
+              height: Math.round(dragGhost.height * scale),
+              // Sem captura de ponteiro: o dnd-kit precisa resolver a célula sob
+              // o cursor, e o ghost (portal) ficaria por cima dela.
+              pointerEvents: 'none',
+            }}
+          >
+            <div
               style={{
-                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
-                gap: GRID_GEOMETRY.GAP,
-                padding: GRID_GEOMETRY.PADDING,
+                ...DEVICE_CSS_VARS_STYLE,
+                width: dragGhost.width,
+                height: dragGhost.height,
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
               }}
             >
-              {moveTargets.map(target => (
-                <button
-                  key={`${target.column}-${target.row}`}
-                  type="button"
-                  className="device-miniature__move-target"
-                  data-available={target.available}
-                  disabled={!target.available || movePending}
-                  style={{ gridColumn: target.column + 1, gridRow: target.row + 1 }}
-                  aria-label={target.available
-                    ? `Mover para coluna ${target.column + 1}, linha ${target.row + 1}`
-                    : `Coluna ${target.column + 1}, linha ${target.row + 1} indisponível`}
-                  onClick={() => onMoveWidget(target.column, target.row)}
-                />
-              ))}
+              <DeviceWidget widget={dragGhost.widget} currentColumns={cols} uiScale={uiScale} />
             </div>
-          )}
-        </div>
+          </div>
+        </DragOverlay>,
+        document.body,
       )}
-    </div>
+    </DndContext>
   )
 }
 

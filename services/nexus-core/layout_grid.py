@@ -33,16 +33,37 @@ DEFAULT_WIDGET_SIZES: dict[str, str] = {
     'pomodoro':       'large',
     'reminder':       'large',
     'weather':        'large',
+    'clock':          'medium',
+    'stopwatch':      'large',
+    'battery':        'small',
 }
 
-# Dimensões de cada tamanho (cols, rows)
+# Dimensões de cada tamanho (cols, rows).
+# DEVE espelhar WIDGET_SIZE_DIMENSIONS em packages/shared-types/src/index.ts.
 SIZE_DIMENSIONS: dict[str, tuple[int, int]] = {
-    'small':  (1, 1),
-    'medium': (2, 1),
-    'tall':   (1, 2),
-    'large':  (2, 2),
-    'full':   (4, 1),
-    'screen': (4, 4),
+    'small':    (1, 1),
+    'medium':   (2, 1),
+    'wide':     (3, 1),
+    'full':     (4, 1),
+    'tall':     (1, 2),
+    'large':    (2, 2),
+    'big':      (3, 2),
+    'banner':   (4, 2),
+    'column':   (1, 3),
+    'portrait': (2, 3),
+    'hero':     (4, 3),
+    'screen':   (4, 4),
+}
+
+# Geometria canônica do device (espelha GRID_GEOMETRY em shared-types).
+GRID_ROW_HEIGHT = 100
+GRID_GAP = 10
+
+# Altura real em px de cada preset: N linhas + os gaps intermediários.
+# Espelha SIZE_HEIGHT em packages/shared-types/src/index.ts.
+SIZE_HEIGHT_PX: dict[str, int] = {
+    size: rows * GRID_ROW_HEIGHT + (rows - 1) * GRID_GAP
+    for size, (_cols, rows) in SIZE_DIMENSIONS.items()
 }
 
 # Limites padrão do Raspberry Pi (800x480 com grid 2 colunas)

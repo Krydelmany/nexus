@@ -11,6 +11,10 @@ type ProgressBarProps = {
   fillColor?: string
   height?: string
   compact?: boolean
+  /** Marcações a cada 10% sobre o trilho — leitura de instrumento. */
+  ticks?: boolean
+  /** Mostra os tempos decorrido/duração abaixo do trilho (default: true). */
+  times?: boolean
 }
 
 function fmtTime(s: number): string {
@@ -26,7 +30,7 @@ function fmtTime(s: number): string {
 // atualizado via rAF sem passar por setState/re-render do React.
 // O pai chama progressBarRef.current.setProgress(...) a cada frame.
 export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
-  ({ onSeek, onSeekEnd, trackColor, fillColor, height, compact = false }, ref) => {
+  ({ onSeek, onSeekEnd, trackColor, fillColor, height, compact = false, ticks = false, times = true }, ref) => {
     const barRef = useRef<HTMLDivElement>(null)
     const fillRef = useRef<HTMLDivElement>(null)
     const knobRef = useRef<HTMLDivElement>(null)
@@ -100,6 +104,15 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
               style={{ width: '0%', background: fill }}
             />
           </div>
+          {ticks && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                backgroundImage: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0 1px, transparent 1px 10%)',
+              }}
+            />
+          )}
           <div
             ref={knobRef}
             className="absolute rounded-full -ml-[7px] pointer-events-none"
@@ -115,25 +128,27 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
             }}
           />
         </div>
-        <div
-          className="flex justify-between"
-          style={{ marginTop: 2, marginBottom: compact ? 2 : 4 }}
-        >
-          <span
-            ref={timeCurrentRef}
-            className="font-medium"
-            style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
+        {times && (
+          <div
+            className="flex justify-between"
+            style={{ marginTop: 2, marginBottom: compact ? 2 : 4 }}
           >
-            0:00
-          </span>
-          <span
-            ref={timeDurationRef}
-            className="font-medium"
-            style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"' }}
-          >
-            0:00
-          </span>
-        </div>
+            <span
+              ref={timeCurrentRef}
+              className="font-medium"
+              style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)', fontFeatureSettings: '"tnum"' }}
+            >
+              0:00
+            </span>
+            <span
+              ref={timeDurationRef}
+              className="font-medium"
+              style={{ fontSize: S(compact ? 9.5 : 10.5), fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)', fontFeatureSettings: '"tnum"' }}
+            >
+              0:00
+            </span>
+          </div>
+        )}
       </div>
     )
   }

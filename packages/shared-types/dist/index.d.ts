@@ -8,8 +8,8 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather';
-export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen';
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery';
+export type WidgetSize = 'small' | 'medium' | 'wide' | 'full' | 'tall' | 'large' | 'big' | 'banner' | 'column' | 'portrait' | 'hero' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
     id: string;
@@ -31,6 +31,7 @@ export interface ButtonItem {
     sublabel?: string;
     action: ActionPayload;
     accent?: string;
+    icon_b64?: string;
 }
 export interface ButtonGridWidget extends BaseWidget {
     type: 'button_grid';
@@ -63,6 +64,7 @@ export interface StatWidget extends BaseWidget {
     last_updated?: string | null;
     interval: number;
 }
+export declare const MEDIA_IDLE_TITLE = "Nenhuma m\u00EDdia ativa";
 export interface MediaPlayerWidget extends BaseWidget {
     type: 'media_player';
     title: string;
@@ -165,7 +167,31 @@ export interface WeatherWidget extends BaseWidget {
     last_updated?: string | null;
     interval: number;
 }
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget;
+export interface ClockWidget extends BaseWidget {
+    type: 'clock';
+    timezone?: string | null;
+    use_24h: boolean;
+    show_seconds: boolean;
+    show_date: boolean;
+}
+export interface StopwatchLap {
+    index: number;
+    total_cs: number;
+}
+export interface StopwatchWidget extends BaseWidget {
+    type: 'stopwatch';
+    running: boolean;
+    elapsed_cs: number;
+    laps?: StopwatchLap[];
+}
+export interface BatteryWidget extends BaseWidget {
+    type: 'battery';
+    present: boolean;
+    percent: number;
+    plugged: boolean;
+    time_left_min?: number | null;
+}
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;
@@ -185,6 +211,12 @@ export declare const SIZE_HEIGHT: Record<WidgetSize, number>;
 export declare const SIZE_COL_SPAN: Record<WidgetSize, number>;
 export declare function calcWidgetWidth(colSpan: number, layoutColumns: number): number;
 export declare const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize>;
+export declare const GENERIC_WIDGET_LABELS: Record<WidgetType, string[]>;
+/**
+ * Título visível do widget: devolve '' quando o rótulo é o genérico do tipo
+ * (o card fica sem nameplate e cede o espaço ao conteúdo).
+ */
+export declare function widgetTitle(type: WidgetType, label?: string | null): string;
 export interface WidgetLayoutMetrics {
     size: WidgetSize;
     rows: number;

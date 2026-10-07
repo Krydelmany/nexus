@@ -20,7 +20,7 @@ plugins = {}
 for PluginClass in AVAILABLE_PLUGINS:
     plugin_instance = PluginClass()
     plugins[plugin_instance.namespace] = plugin_instance
-    logger.info(f"Loaded Plugin: {plugin_instance.namespace}")
+    logger.info('Loaded Plugin: %s', plugin_instance.namespace)
 
 sio = socketio.AsyncServer(cors_allowed_origins=allowed_origins(), async_mode='asgi')
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
@@ -65,4 +65,6 @@ register_api_routes(app, sio, ctx)
 
 if __name__ == '__main__':
     logger.info("Starting Nexus Core ASGI Server on port 8000...")
-    uvicorn.run(socket_app, host="0.0.0.0", port=8000)
+    # log_config=None: uvicorn não reconfigura os loggers dele por cima do
+    # setup_logging() (que já aponta uvicorn/socket.io para o formatter do Nexus).
+    uvicorn.run(socket_app, host="0.0.0.0", port=8000, log_config=None)

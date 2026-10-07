@@ -120,6 +120,8 @@ _RUNTIME_FIELDS_BY_TYPE: dict[str, frozenset[str]] = {
         'last_updated', '_tick_counter',
     }),
     'reminder': frozenset({'done', 'due', '_last_reset'}),
+    'stopwatch': frozenset({'running', 'elapsed_cs', 'laps'}),
+    'battery': frozenset({'present', 'percent', 'plugged', 'time_left_min'}),
 }
 
 _RUNTIME_CONFIG_FIELDS_BY_TYPE: dict[str, frozenset[str]] = {

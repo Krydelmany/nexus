@@ -91,6 +91,16 @@ export function DeviceScreen({
       style={{ background: 'var(--bg)', ...((layout?.theme ?? {}) as React.CSSProperties) }}
     >
 
+      {/* Régua de telemetria no TOPO: conexão (pela marca), perfil, relógio.
+          Enquadra o conteúdo e libera a borda inferior para o toque. */}
+      <DeviceStatusBar
+        connection={connection}
+        profile={activeProfile}
+        widgetCount={layout?.widgets.length ?? 0}
+        columns={columns}
+        rows={rows}
+      />
+
       {/* Widget grid — área fixa de 780×430 (GRID_GEOMETRY): a grade preenche a tela
           e NUNCA rola; p-2.5/gap-2.5 = PADDING/GAP 10px da geometria canônica */}
       <div className="flex-1 overflow-hidden p-2.5" style={{ minHeight: 0 }}>
@@ -145,62 +155,19 @@ export function DeviceScreen({
       </div>
 
       {/* Toast de resultado de ação global (abrir app, webhook, macro, perfil) —
-          key por timestamp reanima mesmo quando duas mensagens iguais se seguem */}
+          discreto por princípio: o widget já mostrou o que mudou; aqui só entra o
+          que não tem onde aparecer. key por timestamp reanima mensagens iguais. */}
       {feedback && (
         <div
           key={feedback.ts}
-          style={{
-            position: 'fixed',
-            bottom: 48,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 150,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '9px 16px',
-            borderRadius: 999,
-            background: 'rgba(17,17,19,0.92)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
-            border: `1px solid ${feedback.status === 'error' ? 'rgba(239,68,68,0.35)' : 'rgba(34,197,94,0.35)'}`,
-            boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
-            animation: 'toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both',
-            maxWidth: '80vw',
-            pointerEvents: 'none',
-          }}
+          className="device-toast"
+          data-status={feedback.status}
+          role="status"
         >
-          <span
-            style={{
-              width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
-              background: feedback.status === 'error' ? 'var(--error)' : 'var(--success)',
-              boxShadow: `0 0 8px ${feedback.status === 'error' ? 'var(--error)' : 'var(--success)'}`,
-            }}
-          />
-          <span
-            style={{
-              fontFamily: 'var(--font-sans)',
-              fontSize: 13,
-              fontWeight: 500,
-              color: 'var(--text-primary)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {feedback.message}
-          </span>
+          <span className="device-toast__bar" aria-hidden="true" />
+          <span className="device-toast__text">{feedback.message}</span>
         </div>
       )}
-
-      {/* Régua de telemetria: conexão · perfil · layout · relógio */}
-      <DeviceStatusBar
-        connection={connection}
-        profile={activeProfile}
-        widgetCount={layout?.widgets.length ?? 0}
-        columns={columns}
-        rows={rows}
-      />
     </div>
   )
 }

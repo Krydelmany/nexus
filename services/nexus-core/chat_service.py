@@ -300,7 +300,16 @@ def _coverage_expectation(
     )
     if signals.regenerate or not is_actionable_creation_request(text):
         return _CoverageExpectation(set(), set())
-    allowed_creation = frozenset(requested & available_tool_names)
+    # `requested` colapsa implementações alternativas do mesmo widget (contador em
+    # Python × contador HTML) para não EXIGIR as duas; `allowed_creation` mantém as
+    # duas válidas, senão o modelo é punido por escolher a variante "errada" e o
+    # turno termina sem nada (bug real: contador de dias sumia na orquestração).
+    allowed_creation = frozenset(
+        requested_creation_tools(
+            text,
+            allow_recommendation_default=recommendation_is_authorized(history),
+        ) & available_tool_names
+    )
     unavailable = requested - available_tool_names
     skin_requested = is_skin_request(text)
     required: set[str] = set()
@@ -560,7 +569,7 @@ async def _consume_pending_intent(
 def _pending_orchestration_context(plan: dict, current_layout: dict | None) -> str:
     changed = plan.get('layout_signature') != layout_structure_signature(current_layout)
     return (
-        "O usuário acabou de CONFIRMAR o plano pendente. Não pergunte novamente. "
+        f"O usuário acabou de {_CONFIRMED_PLAN_MARKER}. Não pergunte novamente. "
         f"Tipo do plano: {plan.get('kind')}. "
         f"Ferramentas obrigatórias: {', '.join(plan.get('required_tools', []))}. "
         f"Widgets cuja remoção foi autorizada: {', '.join(plan.get('remove_widget_ids', []))}. "
@@ -1282,11 +1291,74 @@ _PREFLIGHT_WIDGET_TYPES = {
     'reminder': 'reminder',
     'media': 'media_player',
     'ai_dynamic': 'html',
+    'clock': 'clock',
+    'stopwatch': 'stopwatch',
+    'battery': 'battery',
 }
 
 # Estas tools alteram estado fora do layout e não oferecem compensação confiável.
 # Misturá-las a um lote "transacional" criaria uma falsa promessa de rollback.
 _NON_REVERSIBLE_NAMESPACES = frozenset({'app', 'system'})
+
+# Tipos nativos com identidade 1:1 — remover e recriar o mesmo tipo no turno é
+# sempre o anti-padrão "remove + cria de novo" (mover usa reorder_widget).
+# 'html' e 'stat' ficam de fora de propósito: são composições genéricas, e
+# remover-uma-criar-outra no mesmo turno pode ser troca legítima de conteúdo.
+_REMOVE_RECREATE_GUARDED_TYPES = frozenset({
+    'timer', 'pomodoro', 'system_monitor', 'weather', 'button_grid',
+    'reminder', 'media_player', 'clock', 'stopwatch', 'battery',
+})
+
+# Tool de criação → tipo de widget que ela produz (só tipos nativos guardados).
+_CREATION_TOOL_TO_GUARDED_TYPE = {
+    'timer_create': 'timer',
+    'pomodoro_create': 'pomodoro',
+    'stopwatch_create': 'stopwatch',
+    'clock_create': 'clock',
+    'reminder_create': 'reminder',
+    'weather_get': 'weather',
+    'system_stats_get': 'system_monitor',
+    'battery_get': 'battery',
+    'media_create': 'media_player',
+    'controls_deck_create': 'button_grid',
+}
+
+# Marca o contexto de plano pendente CONFIRMADO (consentimento explícito para o
+# lote remove+cria do servidor, ex.: fullscreen). Turnos com essa marca passam
+# pela guarda remove+recria — sem ela, a recriação é barrada.
+_CONFIRMED_PLAN_MARKER = 'CONFIRMAR o plano pendente'
+
+
+def _split_remove_recreate_calls(
+    fc_list: list[dict],
+    working_layout: dict | None,
+) -> tuple[list[dict], list[tuple[dict, str, dict]]]:
+    """Separa criações que recriam um tipo removido no mesmo turno.
+
+    A remoção pedida é mantida; só a recriação é barrada — remover e recriar
+    perde posição e estado, e o prompt já proíbe ("mover usa reorder", "nunca
+    recrie"). Retorna (mantidas, barradas) com (call, tipo, widget removido).
+    """
+    removed: dict[str, dict] = {}
+    for fc in fc_list:
+        if _tool_name_for_call(fc) != 'layout_remove_widget':
+            continue
+        widget_id = str((fc.get('args') or {}).get('widget_id') or '')
+        for widget in (working_layout or {}).get('widgets', []) or []:
+            if isinstance(widget, dict) and str(widget.get('id')) == widget_id:
+                if widget.get('type') in _REMOVE_RECREATE_GUARDED_TYPES:
+                    removed.setdefault(str(widget.get('type')), widget)
+    if not removed:
+        return list(fc_list), []
+    kept: list[dict] = []
+    skipped: list[tuple[dict, str, dict]] = []
+    for fc in fc_list:
+        created_type = _CREATION_TOOL_TO_GUARDED_TYPE.get(_tool_name_for_call(fc))
+        if created_type and created_type in removed:
+            skipped.append((fc, created_type, removed[created_type]))
+        else:
+            kept.append(fc)
+    return kept, skipped
 
 
 def _preflight_geometry(
@@ -1590,6 +1662,43 @@ async def _execute_function_calls(
         )
         return result
 
+    # Guarda remove+recria: o modelo às vezes remove um widget e cria outro do
+    # MESMO tipo no turno (perde posição/estado). A remoção pedida é executada;
+    # só a recriação é barrada, com explicação. Planos pendentes CONFIRMADOS no
+    # servidor têm consentimento explícito e passam pela guarda.
+    if _CONFIRMED_PLAN_MARKER not in (orchestration_context or ''):
+        fc_list, recreate_skipped = _split_remove_recreate_calls(fc_list, result.working_layout)
+        if recreate_skipped:
+            labels = sorted({
+                str(removed_widget.get('label') or widget_type)
+                for _, widget_type, removed_widget in recreate_skipped
+            })
+            listed = ', '.join(f"'{label}'" for label in labels)
+            result.text_additions.append(
+                f"Não criei outro {listed} igual no mesmo turno: remover e recriar "
+                'perde a posição e o estado do cartão. Se a ideia era mover, peça '
+                'para mover; se quiser o cartão de volta, é só pedir.'
+            )
+            for skipped_fc, widget_type, removed_widget in recreate_skipped:
+                skipped_tool = _tool_name_for_call(skipped_fc)
+                skip_entry = _ops_log_entry(
+                    skipped_tool, skipped_fc.get('args') or {}, 'skipped',
+                    summary=(
+                        f"recriação de '{removed_widget.get('label') or widget_type}' "
+                        'barrada após remoção do mesmo tipo no turno'
+                    ),
+                )
+                # Skip deliberado da guarda: a remoção pedida é a operação válida
+                # do turno, então não pode reverter o lote transacional.
+                skip_entry['benign_skip'] = True
+                result.ops_log.append(skip_entry)
+                log_event(
+                    'tool_execution_skipped',
+                    reason='remove_recreate_same_turn',
+                    tool=skipped_tool,
+                    widget_type=widget_type,
+                )
+
     preflight_error = _preflight_geometry(fc_list, ctx, result.working_layout)
     if preflight_error:
         result.geometry_blocked = True
@@ -1877,7 +1986,7 @@ async def _execute_function_calls(
 
         # --- Branch C: plugin (ADD novo widget) ---
         if namespace not in ctx.plugins:
-            ctx.logger.warning(f'Plugin {namespace} not found — skipping.')
+            ctx.logger.warning('Plugin %s not found — skipping.', namespace)
             result.ops_log.append(_ops_log_entry(
                 f'{namespace}.{action}', args, 'skipped',
                 summary=f'plugin {namespace!r} não encontrado',
@@ -1927,7 +2036,7 @@ async def _execute_function_calls(
 
         if plugin_result.get('status') == 'error':
             error_msg = plugin_result.get('message', 'Plugin execution failed.')
-            ctx.logger.warning(f'Plugin {namespace} returned error: {error_msg}')
+            ctx.logger.warning('Plugin %s returned error: %s', namespace, error_msg)
             result.text_additions.append(f'{error_msg}')
             result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error=error_msg))
             log_event(
@@ -1959,7 +2068,7 @@ async def _execute_function_calls(
                 try:
                     validate_widget(w, origin=f'{namespace}.{action}')
                 except ValueError as exc:
-                    ctx.logger.error(f'validate_widget falhou: {exc}')
+                    ctx.logger.exception('validate_widget falhou')
                     result.text_additions.append(f'Plugin {namespace} retornou widget inválido.')
                     continue
                 # Validação de fronteira: botões não podem apontar para comandos inexistentes
@@ -1967,7 +2076,10 @@ async def _execute_function_calls(
                 # caminho que produza widgets com ação passa por aqui).
                 bad_cmds = find_invalid_commands(w)
                 if bad_cmds:
-                    ctx.logger.warning(f'Widget com comandos inexistentes {bad_cmds} — descartado ({namespace}.{action})')
+                    ctx.logger.warning(
+                        'Widget com comandos inexistentes %s — descartado (%s.%s)',
+                        bad_cmds, namespace, action,
+                    )
                     result.text_additions.append(
                         f"Botões ignorados: comandos inexistentes {', '.join(bad_cmds)}."
                     )
@@ -1983,7 +2095,7 @@ async def _execute_function_calls(
                 try:
                     auto_position_widget(w, result.working_layout)
                 except GridFullError as exc:
-                    ctx.logger.warning(f'Grade cheia — widget descartado ({namespace}.{action}): {exc}')
+                    ctx.logger.warning('Grade cheia — widget descartado (%s.%s): %s', namespace, action, exc)
                     result.ops_log.append(_ops_log_entry(
                         f'{namespace}.{action}', args, 'error', error=str(exc),
                     ))
@@ -2032,6 +2144,7 @@ async def _execute_function_calls(
         entry.get('status') == 'error'
         or (
             entry.get('status') == 'skipped'
+            and not entry.get('benign_skip')
             and entry.get('summary') not in benign_skips
             and not str(entry.get('summary') or '').startswith('duplicate:')
         )
@@ -2439,8 +2552,11 @@ _THINKING_HINTS: list[tuple[set[str], str]] = [
     ({'bitcoin', 'cotacao', 'cotação', 'dolar', 'dólar', 'euro', 'preco', 'preço', 'moeda'}, 'Buscando a cotação...'),
     ({'move', 'mover', 'troca', 'trocar', 'remove', 'remover', 'organiza', 'reorganiza',
       'colunas', 'desfaz', 'desfazer', 'tamanho'}, 'Reorganizando o painel...'),
-    ({'widget', 'html', 'relogio', 'relógio', 'calendario', 'calendário', 'jogo',
+    ({'widget', 'html', 'calendario', 'calendário', 'jogo',
       'desenha', 'bonito', 'bonita', 'tema', 'skin'}, 'Desenhando o widget...'),
+    ({'relogio', 'relógio', 'hora', 'horas'}, 'Ajustando o relógio...'),
+    ({'cronometro', 'cronômetro'}, 'Preparando o cronômetro...'),
+    ({'bateria', 'carga'}, 'Lendo a bateria...'),
 ]
 
 _PLUGIN_LABELS = {
@@ -2453,6 +2569,9 @@ _PLUGIN_LABELS = {
     'system_stats': 'Lendo o sistema',
     'controls': 'Montando o deck',
     'ai_dynamic': 'Desenhando o widget',
+    'clock': 'Ajustando o relógio',
+    'stopwatch': 'Preparando o cronômetro',
+    'battery': 'Lendo a bateria',
     'layout': 'Reorganizando o painel',
     'app': 'Preparando o atalho',
     'system': 'Preparando a ação',
@@ -2735,6 +2854,13 @@ async def stream_chat_request(
             adaptive_resize_targets=adaptive_resize_targets,
         )
     ]
+    # Os rótulos de progresso (SSE) devem refletir o que será executado: a
+    # guarda remove+recria barra a recriação dentro do executor, então ela já
+    # sai daqui (mesma isenção para plano confirmado).
+    if _CONFIRMED_PLAN_MARKER not in (orchestration_context or ''):
+        effective_fc_list, _ = _split_remove_recreate_calls(
+            effective_fc_list, ctx.current_layout,
+        )
 
     # 2. Sinaliza apenas os plugins que realmente serão executados
     # (label = frase humana p/ a UI).

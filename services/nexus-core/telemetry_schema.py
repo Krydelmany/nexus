@@ -391,6 +391,7 @@ _OPERATIONAL_EVENT_TYPES = frozenset({
     "tool_coverage_repair_failed",
     "tool_coverage_repair_started",
     "tool_execution_failed",
+    "tool_execution_skipped",
     "user_action",
     "user_profile_switched",
     "webhook_call",

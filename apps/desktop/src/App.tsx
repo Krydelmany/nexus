@@ -241,6 +241,7 @@ function ThemedApp() {
                 clearSkin={clearSkin}
                 undoLayout={undoLayout}
                 redoLayout={redoLayout}
+                clearAllWidgets={clearAllWidgets}
                 updateWidgetConfig={updateWidgetConfig}
                 activeProfile={userProfile.activeProfile}
               />

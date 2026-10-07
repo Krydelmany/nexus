@@ -24,6 +24,8 @@ from layout_grid import (
     GridFullError,
     layout_structure_signature,
     validate_fixed_layout,
+    SIZE_DIMENSIONS,
+    SIZE_HEIGHT_PX,
 )
 
 
@@ -121,6 +123,39 @@ def test_get_size_dimensions_tall():
 
 def test_get_size_dimensions_full():
     assert get_size_dimensions('full') == (4, 1)
+
+def test_get_size_dimensions_wide():
+    assert get_size_dimensions('wide') == (3, 1)
+
+def test_get_size_dimensions_big():
+    assert get_size_dimensions('big') == (3, 2)
+
+def test_get_size_dimensions_banner():
+    assert get_size_dimensions('banner') == (4, 2)
+
+def test_get_size_dimensions_column():
+    assert get_size_dimensions('column') == (1, 3)
+
+def test_get_size_dimensions_portrait():
+    assert get_size_dimensions('portrait') == (2, 3)
+
+def test_get_size_dimensions_hero():
+    assert get_size_dimensions('hero') == (4, 3)
+
+def test_size_dimensions_covers_twelve_presets():
+    assert len(SIZE_DIMENSIONS) == 12
+    assert set(SIZE_DIMENSIONS) == {
+        'small', 'medium', 'wide', 'full', 'tall', 'large',
+        'big', 'banner', 'column', 'portrait', 'hero', 'screen',
+    }
+
+def test_size_heights_match_row_math():
+    # Altura = N linhas de 100px + gaps intermediários de 10px.
+    for size, (_cols, rows) in SIZE_DIMENSIONS.items():
+        assert SIZE_HEIGHT_PX[size] == rows * 100 + (rows - 1) * 10
+    assert SIZE_HEIGHT_PX['hero'] == 320
+    assert SIZE_HEIGHT_PX['banner'] == 210
+    assert SIZE_HEIGHT_PX['screen'] == 430
 
 def test_get_size_dimensions_unknown_defaults_1x1():
     assert get_size_dimensions('nonexistent') == (1, 1)

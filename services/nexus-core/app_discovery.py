@@ -1,27 +1,33 @@
 """
-Nexus Core — Descoberta de apps instalados (Windows) para o open_app (Tier 2).
+Nexus Core — Descoberta de apps instalados para o open_app (Tier 2).
 
-Fontes confiáveis do Windows, lidas com a stdlib (sem dependência nova):
+Windows (stdlib, sem dependência nova):
   - App Paths (registro): {exe -> caminho resolvido} — limpo e direto.
   - Atalhos .lnk do Menu Iniciar: pega apps por-usuário (Discord, Spotify, EA…) que
     não estão no App Paths.
+  Não RESOLVEMOS o alvo do .lnk: guardamos o próprio caminho e lançamos com
+  os.startfile(), que o shell do Windows resolve — sem injeção (caminho único).
 
-Não RESOLVEMOS o alvo do .lnk (evita pywin32/parsing): guardamos o próprio caminho
-do atalho e lançamos com os.startfile(), que o shell do Windows resolve — vale tanto
-para .exe quanto para .lnk, sem injeção (é um caminho único, não uma linha de comando).
+Linux/Raspberry Pi (stdlib):
+  - Arquivos .desktop de ~/.local/share/applications, /usr/local/share/applications
+    e /usr/share/applications (+ XDG_DATA_DIRS). Parse manual de Name/Exec/Type/
+    NoDisplay/Hidden/Terminal; field codes (%U, %f…) são removidos do Exec.
+  - O lançamento usa subprocess.Popen com argv em lista (sem shell), nunca uma
+    string vinda do LLM.
 
-Catálogo: {slug -> {name, target}}. O LLM só referencia apps deste catálogo (sem botão
-morto); o launch usa SÓ caminhos do catálogo (nunca string vinda do LLM).
+Catálogo: {slug -> {name, target[, argv]}}. O LLM só referencia apps deste catálogo;
+o launch usa SÓ entradas do catálogo (nunca string vinda do LLM).
 
 Curadoria do usuário em system_actions.json (gitignored), seção "apps":
   { "apps": { "add": { "Spotify": "C:\\\\caminho\\\\Spotify.exe" }, "hide": ["GetHelp"] } }
-
-Windows-only: fora do win32, o catálogo é vazio (feature desligada).
 """
 import glob
 import json
 import os
 import re
+import shlex
+import shutil
+import subprocess
 import sys
 
 _USER_CONFIG = os.path.join(os.path.dirname(__file__), 'system_actions.json')
@@ -62,6 +68,10 @@ _SKIP_PATH_PARTS = (
     'startup', 'maintenance', 'windows powershell',
 )
 
+# Field codes do Exec= (.desktop spec): %f/%F/%u/%U arquivos/URLs, %i ícone,
+# %c nome, %k local; %d/%D/%n/%N/%v/%m estão obsoletos. %% é o escape de %.
+_EXEC_FIELD_CODES = re.compile(r'%[fFuUdDnNickvm]')
+
 _cache: dict | None = None
 
 
@@ -72,6 +82,12 @@ def _slug(name: str) -> str:
 def _is_noise(name: str) -> bool:
     return bool(_NOISE_RE.search(name or ''))
 
+
+def _truthy(value: str | None) -> bool:
+    return (value or '').strip().lower() == 'true'
+
+
+# ── Windows ──────────────────────────────────────────────────────────────
 
 def _discover_app_paths() -> dict:
     out: dict = {}
@@ -134,6 +150,123 @@ def _discover_start_menu() -> dict:
     return out
 
 
+# ── Linux (.desktop) ─────────────────────────────────────────────────────
+
+def parse_exec(exec_line: str) -> list[str]:
+    """Converte Exec= em argv (sem shell), removendo os field codes do spec."""
+    line = (exec_line or '').strip()
+    if not line:
+        return []
+    line = line.replace('%%', '\x00')          # protege o escape antes do strip
+    line = _EXEC_FIELD_CODES.sub('', line)
+    line = line.replace('\x00', '%')
+    try:
+        argv = shlex.split(line)
+    except ValueError:
+        return []
+    return [arg for arg in argv if arg]
+
+
+def parse_desktop_file(path: str) -> dict | None:
+    """
+    Lê um .desktop ([Desktop Entry]) com a stdlib e devolve o essencial:
+    {name, exec_argv, try_exec, terminal, app_id}. None se não for um app
+    exibível (Type != Application, NoDisplay/Hidden, Terminal, sem Name/Exec).
+    A checagem de existência do executável fica em _discover_desktop_entries.
+    """
+    entry: dict[str, str] = {}
+    section = None
+    try:
+        with open(path, encoding='utf-8-sig', errors='replace') as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                if line.startswith('[') and line.endswith(']'):
+                    section = line[1:-1]
+                    continue
+                if section != 'Desktop Entry' or '=' not in line:
+                    continue
+                key, _, value = line.partition('=')
+                entry[key.strip()] = value.strip()
+    except OSError:
+        return None
+
+    if entry.get('Type', 'Application') != 'Application':
+        return None
+    if _truthy(entry.get('NoDisplay')) or _truthy(entry.get('Hidden')):
+        return None
+    if _truthy(entry.get('Terminal')):
+        return None
+
+    name = (entry.get('Name') or '').strip()
+    if not name or _is_noise(name):
+        return None
+
+    exec_argv = parse_exec(entry.get('Exec', ''))
+    if not exec_argv:
+        return None
+
+    return {
+        'name': name,
+        # Icon= alimenta o app_icons (deck de programas com ícone real no device)
+        'icon': (entry.get('Icon') or '').strip(),
+        'exec_argv': exec_argv,
+        'try_exec': (entry.get('TryExec') or '').strip(),
+        'terminal': False,
+        'app_id': os.path.splitext(os.path.basename(path))[0],
+    }
+
+
+def _linux_app_dirs() -> list[str]:
+    """Diretórios de .desktop, do mais específico (usuário) ao mais genérico."""
+    candidates = [
+        os.path.join(os.path.expanduser('~'), '.local', 'share', 'applications'),
+        '/usr/local/share/applications',
+        '/usr/share/applications',
+    ]
+    for base in (os.environ.get('XDG_DATA_DIRS') or '').split(':'):
+        if base:
+            candidates.append(os.path.join(base, 'applications'))
+    seen: set[str] = set()
+    out: list[str] = []
+    for directory in candidates:
+        if directory not in seen:
+            seen.add(directory)
+            out.append(directory)
+    return out
+
+
+def _exec_available(command: str) -> bool:
+    if not command:
+        return False
+    return bool(shutil.which(command)) or os.path.exists(command)
+
+
+def _discover_desktop_entries() -> dict:
+    out: dict = {}
+    if not sys.platform.startswith('linux'):
+        return out
+    for base in _linux_app_dirs():
+        if not os.path.isdir(base):
+            continue
+        for path in sorted(glob.glob(os.path.join(base, '*.desktop'))):
+            entry = parse_desktop_file(path)
+            if not entry:
+                continue
+            if entry['try_exec'] and not _exec_available(entry['try_exec']):
+                continue
+            if not _exec_available(entry['exec_argv'][0]):
+                continue
+            slug = _slug(entry['name'])
+            if not slug or slug in out:  # usuário vence o sistema em colisão
+                continue
+            out[slug] = {'name': entry['name'], 'target': path, 'argv': entry['exec_argv']}
+    return out
+
+
+# ── Catálogo ─────────────────────────────────────────────────────────────
+
 def _load_user_config() -> dict:
     if not os.path.exists(_USER_CONFIG):
         return {}
@@ -146,17 +279,21 @@ def _load_user_config() -> dict:
 
 def build_catalog(force: bool = False) -> dict:
     """
-    Monta (e cacheia) o catálogo {slug: {name, target}}. App Paths vence o Menu
-    Iniciar em colisão de slug (caminho de .exe é mais direto). Depois aplica a
-    curadoria do usuário (add sobrescreve, hide remove).
+    Monta (e cacheia) o catálogo {slug: {name, target[, argv]}}. No Windows, App
+    Paths vence o Menu Iniciar em colisão de slug (caminho de .exe é mais direto);
+    no Linux, o diretório do usuário vence o sistema. Depois aplica a curadoria
+    do usuário (add sobrescreve, hide remove).
     """
     global _cache
     if _cache is not None and not force:
         return _cache
 
     catalog: dict = {}
-    catalog.update(_discover_start_menu())
-    catalog.update(_discover_app_paths())
+    if sys.platform == 'win32':
+        catalog.update(_discover_start_menu())
+        catalog.update(_discover_app_paths())
+    else:
+        catalog.update(_discover_desktop_entries())
 
     cfg = _load_user_config()
     for alias, target in (cfg.get('add') or {}).items():
@@ -172,6 +309,11 @@ def build_catalog(force: bool = False) -> dict:
 def list_apps() -> list[dict]:
     """Apps do catálogo (ordenados por nome) — usado para injetar AVAILABLE APPS no prompt."""
     return sorted(build_catalog().values(), key=lambda a: a['name'].lower())
+
+
+def list_catalog() -> list[tuple[str, dict]]:
+    """(slug, app) ordenado por nome — o slug é a chave que o deck/ícones referenciam."""
+    return sorted(build_catalog().items(), key=lambda kv: kv[1]['name'].lower())
 
 
 def resolve(query: str) -> dict | None:
@@ -200,3 +342,36 @@ def resolve(query: str) -> dict | None:
             if s in k or (len(k) >= 4 and k in s):
                 return app
     return None
+
+
+def launch(app: dict) -> None:
+    """
+    Inicia um app do catálogo — nunca uma string vinda do LLM.
+    Windows: os.startfile (o shell resolve .exe/.lnk).
+    Linux: subprocess.Popen com argv em lista (sem shell), lendo o Exec= do
+    .desktop quando o alvo é um arquivo .desktop.
+    """
+    target = (app or {}).get('target') or ''
+    if sys.platform == 'win32':
+        if not target:
+            raise ValueError('app sem alvo')
+        os.startfile(target)  # noqa: S606 — caminho do catálogo, sem shell
+        return
+
+    argv = list((app or {}).get('argv') or [])
+    if not argv and target.endswith('.desktop'):
+        parsed = parse_desktop_file(target)
+        argv = list(parsed['exec_argv']) if parsed else []
+    if not argv and target:
+        argv = [target]
+    if not argv:
+        raise ValueError('app sem comando de lançamento')
+
+    subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )

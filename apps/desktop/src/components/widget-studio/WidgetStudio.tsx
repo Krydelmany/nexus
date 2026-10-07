@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
 import type { QuickAction, QuickActionResult, UserProfile } from '../../types/desktop'
+import { SERVER_URL } from '../../config'
 import { useTheme } from '../../contexts/ThemeContext'
 import { WidgetGallery } from '../gallery/WidgetGallery'
 import { SkinsGallery } from '../skins/SkinsGallery'
 import { DeviceWorkspace } from './DeviceWorkspace'
+import { DeviceMobileQrButton } from './DeviceMobileQrButton'
 import { WidgetInspector } from './WidgetInspector'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
-import { reconcileSelectedWidgetId } from './widgetStudioState'
-import type { StudioTab } from './widgetStudioState'
-import { nextStudioTabIndex } from './widgetStudioTabs'
+import { StudioToast, type ToastKind, type ToastMessage } from './StudioToast'
+import { reconcileSelectedWidgetId, resolveSkinsTarget } from './widgetStudioState'
 import { studioThemeVariables } from './widgetStudioTheme'
 import { createConfirmationPulseController } from './widgetStudioPulse'
 import type { ConfirmationPulseController } from './widgetStudioPulse'
@@ -30,104 +31,54 @@ export interface WidgetStudioProps {
   clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   undoLayout?: () => Promise<QuickActionResult>
   redoLayout?: () => Promise<QuickActionResult>
+  clearAllWidgets?: () => Promise<unknown> | void
   updateWidgetConfig?: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
   activeProfile?: UserProfile | null
 }
 
-const STUDIO_TABS: Array<{ id: StudioTab; label: string }> = [
-  { id: 'device', label: 'Layout' },
-  { id: 'catalog', label: 'Widgets' },
-]
+const TOAST_MS = 2600
+const LIBRARY_STORAGE_KEY = 'nexus.studio.library'
 
-function getStudioCopy(profile?: UserProfile | null) {
+function studioTitle(profile?: UserProfile | null) {
   const firstName = profile?.name?.split(' ')[0]
-  // Calma e curiosa (Pi) por padrão; acolhedora para idosos/baixa visão, direta para pro
-  if (profile?.age_range === 'elderly' || profile?.visual_needs === 'low_vision' || profile?.visual_needs === 'high_contrast') {
-    return {
-      title: firstName ? `Seu device, ${firstName} — do seu jeito` : 'Seu device, do seu jeito',
-      description: (
-        <>
-          Vamos deixar tudo grande e calmo. Adicione widgets, organize seu espaço e escolha uma
-          aparência quando quiser.
-        </>
-      ),
-    }
-  }
-  if (profile?.age_range === 'child' || profile?.interaction_style === 'playful') {
-    return {
-      title: 'Vamos montar seu device?',
-      description: (
-        <>
-          Escolha um widget, encontre um espaço livre e deixe tudo com a sua cara.
-        </>
-      ),
-    }
-  }
-  if (profile?.tech_familiarity === 'high' || profile?.id === 'ana-pro') {
-    return {
-      title: 'Seu device, por inteiro',
-      description: (
-        <>
-          Organize o canvas, adicione widgets e altere a aparência da instância selecionada.
-        </>
-      ),
-    }
-  }
-  return {
-    title: 'Seu device, por inteiro',
-    description: (
-      <>
-        Adicione widgets, organize o que aparece no device e personalize sua aparência.
-      </>
-    ),
-  }
+  return firstName ? `Estúdio de Widgets · ${firstName}` : 'Estúdio de Widgets'
 }
 
-function StudioTabs({ activeTab, onChange }: { activeTab: StudioTab; onChange: (tab: StudioTab) => void }) {
-  const focusTab = (index: number) => {
-    const normalized = (index + STUDIO_TABS.length) % STUDIO_TABS.length
-    const next = STUDIO_TABS[normalized].id
-    onChange(next)
-    requestAnimationFrame(() => document.getElementById(`studio-tab-${next}`)?.focus())
+function studioSubtitle(profile?: UserProfile | null) {
+  if (profile?.age_range === 'elderly' || profile?.visual_needs === 'low_vision' || profile?.visual_needs === 'high_contrast') {
+    return 'Escolha um widget, arraste para o lugar e ajuste o tamanho — tudo pode ser grande.'
   }
-
-  return (
-    <div className="widget-studio__tabs" role="tablist" aria-label="Modos do estúdio">
-      {STUDIO_TABS.map((tab, index) => (
-        <button
-          key={tab.id}
-          id={`studio-tab-${tab.id}`}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === tab.id}
-          aria-controls={activeTab === tab.id ? `studio-panel-${tab.id}` : undefined}
-          tabIndex={activeTab === tab.id ? 0 : -1}
-          onClick={() => onChange(tab.id)}
-          onKeyDown={event => {
-            const nextIndex = nextStudioTabIndex(index, STUDIO_TABS.length, event.key)
-            if (nextIndex === null) return
-            focusTab(nextIndex)
-            event.preventDefault()
-          }}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  )
+  if (profile?.age_range === 'child' || profile?.interaction_style === 'playful') {
+    return 'Escolha um widget e arraste para o painel: do seu jeito.'
+  }
+  return 'Arraste para organizar, escolha o tamanho e ajuste a aparência.'
 }
 
 export function WidgetStudio(props: WidgetStudioProps) {
   const { T } = useTheme()
-  const [activeTab, setActiveTab] = useState<StudioTab>('device')
-  const [selectedWidgetIdState, setSelectedWidgetId] = useState<string | null>(() => props.deviceWidgets[0]?.id ?? null)
+  // 1º hook é o useTheme: os ids de widget vêm do initializer preguiçoso (senão
+  // o primeiro render receberia undefined e a seleção cairia no 1º widget).
+  const [selectedWidgetIdState, setSelectedWidgetId] = useState<string | null>(
+    () => props.deviceWidgets[0]?.id ?? null,
+  )
   const [skinLibraryRevision, setSkinLibraryRevision] = useState(0)
   const [confirmedWidgetId, setConfirmedWidgetId] = useState<string | null>(null)
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
   const [skinsExpandedFor, setSkinsExpandedFor] = useState<string | null>(null)
+  // undefined = alvo das skins segue a seleção do inspetor; null = sem alvo.
+  const [skinsTargetOverride, setSkinsTargetOverride] = useState<string | null | undefined>(undefined)
+  const [libraryOpen, setLibraryOpen] = useState(() => (
+    typeof window === 'undefined' ? true : window.localStorage.getItem(LIBRARY_STORAGE_KEY) !== 'collapsed'
+  ))
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [history, setHistory] = useState({ undo: 0, redo: 0 })
+  const [toast, setToast] = useState<ToastMessage | null>(null)
   const confirmationPulseRef = useRef<ConfirmationPulseController | null>(null)
   const mountedRef = useRef(true)
   const inspectorSkinsRef = useRef<HTMLElement | null>(null)
+  const toastKeyRef = useRef(0)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -146,18 +97,70 @@ export function WidgetStudio(props: WidgetStudioProps) {
     }
   }, [])
 
+  const notify = useCallback((kind: ToastKind, text: string) => {
+    if (!mountedRef.current) return
+    toastKeyRef.current += 1
+    setToast({ key: toastKeyRef.current, kind, text })
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => {
+      setToast(current => (current?.key === toast.key ? null : current))
+    }, TOAST_MS)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  // O contador acompanha o histórico do backend: botões desabilitados quando não
+  // há o que desfazer/refazer (o RightPanel já fazia isso; aqui vira o mesmo sinal).
+  const widgetCount = props.deviceWidgets.length
+  const refreshHistory = useCallback(() => {
+    if (!props.connected) return
+    fetch(`${SERVER_URL}/api/layout/history`)
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then(data => setHistory({ undo: data.count ?? 0, redo: data.redo_count ?? 0 }))
+      .catch(() => setHistory(current => current))
+  }, [props.connected, widgetCount])
+
+  useEffect(() => {
+    refreshHistory()
+  }, [refreshHistory])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
   const selectedWidgetId = reconcileSelectedWidgetId(selectedWidgetIdState, props.deviceWidgets)
   const selectedWidget = props.deviceWidgets.find(widget => widget.id === selectedWidgetId) ?? null
+  const skinsTargetWidget = resolveSkinsTarget(skinsTargetOverride, selectedWidget, props.deviceWidgets)
+  // Skins do inspetor abrem apenas para o widget selecionado; trocar a seleção recolhe.
+  const skinsExpanded = selectedWidgetId !== null && skinsExpandedFor === selectedWidgetId
+
+  const selectWidget = (widgetId: string) => {
+    setSkinsTargetOverride(undefined)
+    setSelectedWidgetId(widgetId)
+  }
+
+  const selectSkinsTarget = (widgetId: string | null) => {
+    setSkinsTargetOverride(widgetId)
+    if (widgetId) setSelectedWidgetId(widgetId)
+  }
 
   const confirmWidgetMutation = (widgetId: string) => {
     if (mountedRef.current) confirmationPulseRef.current?.confirm(widgetId)
   }
-
-  const studioCopy = getStudioCopy(props.activeProfile)
-
-  // Skins do inspetor abrem apenas para o widget selecionado; trocar a seleção
-  // recolhe sozinho (estado derivado — sem efeito de reset).
-  const skinsExpanded = selectedWidgetId !== null && skinsExpandedFor === selectedWidgetId
 
   const openInspectorSkins = () => {
     setSkinsExpandedFor(selectedWidgetId)
@@ -168,115 +171,213 @@ export function WidgetStudio(props: WidgetStudioProps) {
     document.getElementById('studio-device-stage')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
+  const toggleLibrary = () => {
+    setLibraryOpen(open => {
+      const next = !open
+      window.localStorage.setItem(LIBRARY_STORAGE_KEY, next ? 'open' : 'collapsed')
+      return next
+    })
+  }
+
+  const runHistoryOperation = async (operation: (() => Promise<QuickActionResult>) | undefined) => {
+    if (!operation) return
+    try {
+      const result = await operation()
+      notify(
+        result.status === 'success' ? 'success' : 'error',
+        result.status === 'success' ? 'Alteração aplicada no painel.' : result.message ?? 'Não foi possível alterar o layout.',
+      )
+    } catch {
+      notify('error', 'Não foi possível alterar o layout.')
+    } finally {
+      refreshHistory()
+    }
+  }
+
+  const handleClearLayout = async () => {
+    if (!props.clearAllWidgets || widgetCount === 0) return
+    if (!confirmClear) {
+      setConfirmClear(true)
+      window.setTimeout(() => setConfirmClear(false), 3000)
+      return
+    }
+    setConfirmClear(false)
+    try {
+      await props.clearAllWidgets()
+      setSelectedWidgetId(null)
+      notify('info', 'Painel limpo.')
+    } catch {
+      notify('error', 'Não foi possível limpar o painel.')
+    }
+  }
+
+  const subtitle = useMemo(() => studioSubtitle(props.activeProfile), [props.activeProfile])
+
   return (
     <main className="widget-studio" style={studioThemeVariables(T)}>
       <div className="widget-studio__inner">
-        <header className="widget-studio__commandbar">
+        <header className="widget-studio__topbar">
           <div className="widget-studio__identity">
-            <h1>{studioCopy.title}</h1>
-            <p className="widget-studio__subtitle">{studioCopy.description}</p>
+            <h1>{studioTitle(props.activeProfile)}</h1>
+            <p className="widget-studio__subtitle">{subtitle}</p>
           </div>
-          <StudioTabs activeTab={activeTab} onChange={setActiveTab} />
-          <div className="widget-studio__presence" aria-label="Estado das conexões">
-            <span data-connected={props.connected}>
-              Core {props.connected ? 'online' : 'offline'}
+
+          <div className="widget-studio__topbar-actions">
+            <button
+              type="button"
+              className="studio-button studio-button--quiet"
+              aria-expanded={libraryOpen}
+              aria-controls="studio-library"
+              onClick={toggleLibrary}
+            >
+              {libraryOpen ? 'Ocultar biblioteca' : 'Biblioteca'}
+            </button>
+            <button
+              type="button"
+              className="studio-button studio-button--quiet"
+              disabled={!props.undoLayout || history.undo === 0}
+              onClick={() => void runHistoryOperation(props.undoLayout)}
+            >
+              Desfazer{history.undo > 0 ? ` (${history.undo})` : ''}
+            </button>
+            <button
+              type="button"
+              className="studio-button studio-button--quiet"
+              disabled={!props.redoLayout || history.redo === 0}
+              onClick={() => void runHistoryOperation(props.redoLayout)}
+            >
+              Refazer{history.redo > 0 ? ` (${history.redo})` : ''}
+            </button>
+            <span className="widget-studio__presence" aria-label="Estado do device">
+              <span data-connected={Boolean(props.deviceConnected)}>
+                {props.deviceConnected ? 'Device conectado' : 'Device offline'}
+              </span>
             </span>
-            <span data-connected={Boolean(props.deviceConnected)}>
-              Pi {props.deviceConnected ? 'online' : 'offline'}
-            </span>
+            <DeviceMobileQrButton />
+            <div className="widget-studio__menu" ref={menuRef}>
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-label="Mais ações"
+                onClick={() => setMenuOpen(open => !open)}
+              >
+                ⋯
+              </button>
+              {menuOpen && (
+                <div className="widget-studio__menu-panel" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="studio-button studio-button--quiet"
+                    disabled={!props.clearAllWidgets || widgetCount === 0}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void handleClearLayout()
+                    }}
+                  >
+                    {confirmClear ? 'Confirmar limpeza' : 'Limpar painel'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
-        <section
-          className="widget-studio__panel"
-          id={`studio-panel-${activeTab}`}
-          role="tabpanel"
-          aria-labelledby={`studio-tab-${activeTab}`}
-        >
-          <div className="widget-studio__panel-content" key={activeTab}>
-          {activeTab === 'device' ? (
-            <DeviceWorkspace
-              widgets={props.deviceWidgets}
-              columns={props.currentColumns}
-              uiScale={props.uiScale}
-              selectedWidgetId={selectedWidgetId}
-              confirmedWidgetId={confirmedWidgetId}
-              onSelectWidget={setSelectedWidgetId}
-              onOpenCatalog={() => setActiveTab('catalog')}
-              onMoveWidget={props.moveWidget}
-              onUndo={props.undoLayout}
-              onRedo={props.redoLayout}
-              inspector={selectedWidget ? (
-                <div className="widget-studio__inspector-stack">
-                  <WidgetInspector
-                    key={selectedWidget.id}
-                    widget={selectedWidget}
-                    onResize={props.resizeWidget}
-                    onRemove={props.removeWidget}
-                    onEditConfig={setConfigWidget}
-                    clearSkin={props.clearSkin}
-                    onOpenSkins={openInspectorSkins}
-                    onSkinLibraryChanged={() => {
-                      if (mountedRef.current) setSkinLibraryRevision(revision => revision + 1)
-                    }}
-                    onMutationConfirmed={confirmWidgetMutation}
-                  />
-                  <section
-                    ref={inspectorSkinsRef}
-                    className="widget-studio__inspector-skins"
-                    aria-label="Skins do widget selecionado"
-                  >
-                    <button
-                      type="button"
-                      className="widget-studio__inspector-skins-toggle"
-                      aria-expanded={skinsExpanded}
-                      aria-controls="studio-inspector-skins-body"
-                      onClick={() => setSkinsExpandedFor(expanded => (expanded === selectedWidgetId ? null : selectedWidgetId))}
-                    >
-                      <span>Skins compatíveis</span>
-                      <span aria-hidden="true">{skinsExpanded ? '−' : '+'}</span>
-                    </button>
-                    {skinsExpanded && (
-                      <div id="studio-inspector-skins-body">
-                        <SkinsGallery
-                          deviceWidgets={props.deviceWidgets}
-                          targetWidget={selectedWidget}
-                          reloadToken={skinLibraryRevision}
-                          onOpenDevice={scrollToDeviceStage}
-                          onSelectTarget={setSelectedWidgetId}
-                          applySkin={props.applySkin}
-                          clearSkin={props.clearSkin}
-                          onMutationConfirmed={confirmWidgetMutation}
-                        />
-                      </div>
-                    )}
-                  </section>
-                </div>
-              ) : (
-                <div className="widget-studio__inspector-placeholder">
-                  <span>Inspetor</span>
-                  <strong>Nenhum widget selecionado</strong>
-                  <p>
-                    Selecione um widget no device para ajustar tamanho, posição ou aparência.
-                  </p>
-                </div>
-              )}
-            />
-          ) : (
+        <div className="widget-studio__desk" data-library={libraryOpen ? 'open' : 'collapsed'}>
+          <section
+            className="widget-studio__library nexus-scroll"
+            id="studio-library"
+            aria-label="Biblioteca de widgets"
+            hidden={!libraryOpen}
+          >
             <WidgetGallery
               handleQuickAction={props.handleQuickAction}
               removeWidget={props.removeWidget}
               deviceWidgets={props.deviceWidgets}
               isGenerating={props.isGenerating}
               onWidgetAdded={widgetId => {
+                setSkinsTargetOverride(undefined)
                 setSelectedWidgetId(widgetId)
-                setActiveTab('device')
               }}
+              onSelectWidget={selectWidget}
             />
-          )}
-          </div>
-        </section>
+          </section>
+
+          <DeviceWorkspace
+            widgets={props.deviceWidgets}
+            columns={props.currentColumns}
+            uiScale={props.uiScale}
+            selectedWidgetId={selectedWidgetId}
+            confirmedWidgetId={confirmedWidgetId}
+            connected={Boolean(props.deviceConnected)}
+            activeProfile={props.activeProfile}
+            onSelectWidget={selectWidget}
+            onMoveWidget={props.moveWidget}
+            onNotify={notify}
+          />
+
+          <aside className="widget-studio__inspector-rail nexus-scroll" aria-label="Inspetor do widget">
+            {selectedWidget ? (
+              <div className="widget-studio__inspector-stack">
+                <WidgetInspector
+                  key={selectedWidget.id}
+                  widget={selectedWidget}
+                  onResize={props.resizeWidget}
+                  onRemove={props.removeWidget}
+                  onEditConfig={setConfigWidget}
+                  clearSkin={props.clearSkin}
+                  onOpenSkins={openInspectorSkins}
+                  onSkinLibraryChanged={() => {
+                    if (mountedRef.current) setSkinLibraryRevision(revision => revision + 1)
+                  }}
+                  onMutationConfirmed={confirmWidgetMutation}
+                />
+                <section
+                  ref={inspectorSkinsRef}
+                  className="widget-studio__inspector-skins"
+                  aria-label="Skins do widget selecionado"
+                >
+                  <button
+                    type="button"
+                    className="widget-studio__inspector-skins-toggle"
+                    aria-expanded={skinsExpanded}
+                    aria-controls="studio-inspector-skins-body"
+                    onClick={() => setSkinsExpandedFor(expanded => (expanded === selectedWidgetId ? null : selectedWidgetId))}
+                  >
+                    <span>Skins compatíveis</span>
+                    <span aria-hidden="true">{skinsExpanded ? '−' : '+'}</span>
+                  </button>
+                  {skinsExpanded && (
+                    <div id="studio-inspector-skins-body">
+                      <SkinsGallery
+                        deviceWidgets={props.deviceWidgets}
+                        targetWidget={skinsTargetWidget}
+                        reloadToken={skinLibraryRevision}
+                        onOpenDevice={scrollToDeviceStage}
+                        onSelectTarget={selectSkinsTarget}
+                        applySkin={props.applySkin}
+                        clearSkin={props.clearSkin}
+                        onMutationConfirmed={confirmWidgetMutation}
+                      />
+                    </div>
+                  )}
+                </section>
+              </div>
+            ) : (
+              <div className="widget-studio__inspector-placeholder">
+                <span>Inspetor</span>
+                <strong>Nenhum widget selecionado</strong>
+                <p>Selecione um widget no painel para ajustar tamanho, posição ou aparência.</p>
+              </div>
+            )}
+          </aside>
+        </div>
       </div>
+
+      <StudioToast message={toast} onDismiss={() => setToast(null)} />
+
       {configWidget && props.updateWidgetConfig && (
         <HtmlConfigModal
           widget={configWidget}

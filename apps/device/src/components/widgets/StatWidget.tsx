@@ -1,21 +1,29 @@
 import { useState } from 'react'
 import type { StatWidget as StatWidgetData } from 'shared-types'
+import { widgetTitle } from 'shared-types'
+import { LiveDot, Nameplate, Readout } from './InstrumentParts'
+import { S, getWidgetForm } from './widgetForm'
 
 const HISTORY_LENGTH = 20
 
+function fmt(v: number): string {
+  if (!Number.isFinite(v)) return '––'
+  if (Math.abs(v) >= 100) return v.toFixed(0)
+  return v.toFixed(1)
+}
+
 /**
- * StatWidget — Live instrument personality.
- * Large mono value with a mini sparkline of recent history at the bottom.
- * The sparkline builds up over time from tick updates.
+ * StatWidget — instrumento de leitura contínua.
+ *
+ * O valor mudou; a leitura sobe (readout-swap), o histórico vira sparkline e os
+ * limites MÍN/MÁX aparecem quando o card tem altura. O timestamp vive no
+ * nameplate — nunca empilhado com o gráfico.
  */
 export function StatWidget({ widget }: { widget: StatWidgetData }) {
+  const form = getWidgetForm(widget)
   const isLoading = widget.value === '--'
-  // Padrão: --stat-cyan (#22D3EE). Override por widget: _style: {"--stat-accent": "#..."}
-  const accent = 'var(--stat-accent, var(--stat-cyan))'
-
-  // Helper de escala para fontes/alvos guiados pelo perfil ativo (acessibilidade nativa)
-  const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
-  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
+  // Padrão: acento do sistema (azul iOS). Override: _style {"--stat-accent": "#..."}
+  const accent = 'var(--stat-accent, var(--accent))'
 
   // ── History tracking (in-memory) ──
   const numericValue = parseFloat(widget.value)
@@ -25,13 +33,14 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
     setHistory([...history, numericValue].slice(-HISTORY_LENGTH))
   }
 
-  // ── Sparkline SVG ──
+  const min = history.length > 1 ? Math.min(...history) : NaN
+  const max = history.length > 1 ? Math.max(...history) : NaN
+
+  // ── Sparkline SVG (histórico in-memory) ──
   const sparkW = 100
-  const sparkH = 14
+  const sparkH = form.roomy ? 34 : form.single ? 14 : 24
   let sparkPath = ''
   if (history.length > 1) {
-    const min = Math.min(...history)
-    const max = Math.max(...history)
     const range = max - min || 1
     const step = sparkW / (HISTORY_LENGTH - 1)
     sparkPath = history
@@ -43,116 +52,105 @@ export function StatWidget({ widget }: { widget: StatWidgetData }) {
       .join(' ')
   }
 
+  const sparkline = (
+    <svg
+      width="100%"
+      height={sparkH}
+      viewBox={`0 0 ${sparkW} ${sparkH}`}
+      preserveAspectRatio="none"
+      style={{ display: 'block', opacity: 0.75 }}
+    >
+      <path
+        d={`${sparkPath} L${(((history.length - 1) * sparkW) / (HISTORY_LENGTH - 1)).toFixed(1)},${sparkH} L0,${sparkH} Z`}
+        fill={accent}
+        opacity="0.1"
+      />
+      <path
+        d={sparkPath}
+        fill="none"
+        stroke={accent}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+
+  // Em cards de 1 linha e largos, o histórico vive AO LADO da leitura; nos
+  // demais ele ancora o rodapé do card.
+  const inlineSpark = form.single && form.wide && history.length > 1
+
   return (
     <div
       className="widget-card h-full border flex flex-col relative"
       style={{
         background: 'var(--surface-1)',
         borderColor: 'rgba(255,255,255,0.07)',
-        // Orçamento vertical da célula de 100px (ROW_HEIGHT): 11+40+spark ≤ 80
-        padding: '10px 14px',
+        padding: form.roomy ? '14px 18px 12px' : '10px 14px',
         overflow: 'hidden',
       }}
     >
-      {/* Header row */}
-      <div className="flex items-center justify-between mb-auto">
-        <span
-          style={{
-            color: 'var(--text-tertiary)',
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(11),
-            fontWeight: 500,
-            letterSpacing: '0.02em',
-          }}
-        >
-          {widget.label}
-        </span>
+      <Nameplate
+        label={widgetTitle('stat', widget.label)}
+        meta={
+          isLoading ? (
+            'aguardando'
+          ) : (
+            <>
+              <LiveDot color={accent} />
+              {widget.last_updated && <span>{widget.last_updated}</span>}
+            </>
+          )
+        }
+        metaColor={isLoading ? 'var(--text-disabled)' : undefined}
+      />
 
-        {/* Live dot — informa "dado vivo" (motion = informação) */}
-        <span
-          className="indicator-breathe"
-          style={{
-            width: 5, height: 5,
-            borderRadius: '50%',
-            background: accent,
-            boxShadow: `0 0 6px ${accent}`,
-          }}
-        />
-      </div>
-
-      {/* Main value — trunca com ellipsis se o valor vier longo demais (defesa
-          passiva: a IA às vezes gera value gigante; melhor cortar com … do que
-          estourar a largura do card e quebrar o layout) */}
-      <div className="flex items-baseline gap-2 mt-auto" style={{ minWidth: 0 }}>
-        <span
-          className={isLoading ? 'animate-pulse' : ''}
+      {/* Leitura principal — trunca com ellipsis se o valor vier longo demais */}
+      <div
+        className="flex-1 flex"
+        style={{
+          minWidth: 0,
+          marginTop: form.single ? 2 : 8,
+          alignItems: form.roomy || form.single ? 'center' : 'flex-end',
+          gap: 16,
+        }}
+      >
+        <Readout
+          value={widget.value}
+          unit={widget.unit}
+          valueSize={form.single ? (form.narrow ? 34 : 38) : form.roomy ? 58 : 46}
+          unitSize={form.single ? 12 : 15}
+          accent={accent}
+          loading={isLoading}
           title={widget.value}
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: P(40),
-            fontWeight: 600,
-            color: isLoading ? 'var(--text-disabled)' : 'var(--text-primary)',
-            fontFeatureSettings: '"tnum"',
-            letterSpacing: '-0.04em',
-            lineHeight: 1,
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {widget.value}
-        </span>
-        {widget.unit && !isLoading && (
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: S(13),
-              fontWeight: 500,
-              color: accent,
-              opacity: 0.7,
-              letterSpacing: '0.02em',
-              flexShrink: 0,
-            }}
-          >
-            {widget.unit}
-          </span>
+        />
+        {inlineSpark && (
+          <div style={{ flex: 1, minWidth: 0 }}>{sparkline}</div>
         )}
       </div>
 
-      {/* Uma linha de contexto só: sparkline quando há histórico;
-          timestamp apenas enquanto não há (não empilhar os dois) */}
-      {history.length > 1 ? (
-        <div style={{ marginTop: 4, opacity: 0.6 }}>
-          <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
-            <path
-              d={`${sparkPath} L${((history.length - 1) * sparkW / (HISTORY_LENGTH - 1)).toFixed(1)},${sparkH} L0,${sparkH} Z`}
-              fill={accent}
-              opacity="0.1"
-            />
-            <path
-              d={sparkPath}
-              fill="none"
-              stroke={accent}
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+      {/* Linha de contexto: sparkline; em cards com altura, limites MÍN/MÁX */}
+      {history.length > 1 && !inlineSpark && (
+        <div style={{ marginTop: form.roomy ? 8 : 4, flexShrink: 0 }}>
+          {sparkline}
+          {!form.single && (
+            <div
+              className="flex items-center justify-between"
+              style={{
+                marginTop: 5,
+                fontFamily: 'var(--font-mono)',
+                fontSize: S(9),
+                color: 'var(--text-disabled)',
+                letterSpacing: '0.06em',
+              }}
+            >
+              <span>MÍN {fmt(min)}</span>
+              <span style={{ color: 'var(--text-tertiary)' }}>{history.length}/{HISTORY_LENGTH} amostras</span>
+              <span>MÁX {fmt(max)}</span>
+            </div>
+          )}
         </div>
-      ) : widget.last_updated ? (
-        <span
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: S(9),
-            color: 'var(--text-disabled)',
-            marginTop: 2,
-            letterSpacing: '0.03em',
-          }}
-        >
-          {widget.last_updated}
-        </span>
-      ) : null}
+      )}
     </div>
   )
 }

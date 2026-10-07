@@ -42,10 +42,10 @@ body {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Toast de action_feedback — sobe do rodapé; o translateX preserva o centering */
+/* Toast de action_feedback — discreto: sobe pouco e o translateX preserva o centering */
 @keyframes toastIn {
-  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.95); }
-  to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
 @keyframes breathe {
@@ -58,9 +58,16 @@ body {
   50%      { opacity: 0.3; }
 }
 
-@keyframes ringPulse {
-  0%, 100% { filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.15)); }
-  50%      { filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.35)); }
+/* Pulso do anel usa a cor REAL da fase (currentColor) — foco laranja, pausa
+   verde, pausa longa ciano. Sem cor fixa no CSS. */
+@keyframes ringPulseAccent {
+  0%, 100% { filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 18%, transparent)); }
+  50%      { filter: drop-shadow(0 0 12px color-mix(in srgb, currentColor 45%, transparent)); }
+}
+
+@keyframes readoutSwap {
+  from { opacity: 0; transform: translateY(0.18em); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes glowPulse {
@@ -132,10 +139,11 @@ body {
 }
 
 /* Física de toque unificada — aplicar SOMENTE em elementos interativos.
-   O que não é tocável não reage (widget read-only encolhendo engana o usuário). */
+   O que não é tocável não reage (widget read-only encolhendo engana o usuário).
+   As durações vêm da escala de movimento (DEVICE_THEME_TOKENS). */
 .touchable {
   will-change: transform;
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--motion-instant, 90ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
@@ -146,9 +154,54 @@ body {
   transform: scale(0.97);
 }
 
+/* Foco visível (teclado/acessibilidade) — sem outline, o usuário de controle
+   remoto/teclado não enxerga onde está. O anel acompanha o acento do perfil. */
+.touchable:focus-visible,
+button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
+}
+
 /* Widget entrance */
 .widget-enter {
-  animation: fadeSlideUp 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fadeSlideUp var(--motion-slow, 400ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+/* Deck — cada botão entra em cascata quando o widget monta (ButtonCard) */
+@keyframes deckBtnIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Ícone real do app — a imagem aparece com um pop curto depois do chip */
+@keyframes iconIn {
+  from { opacity: 0; transform: scale(0.82); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Troca de perfil na régua — reanimada pelo key={profile.name} */
+@keyframes profileSwap {
+  from { opacity: 0; transform: translateX(6px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* Empty state — o painel ocioso entra depois dos widgets saírem */
+@keyframes idleIn {
+  from { opacity: 0; transform: scale(0.98); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Atualização de valor dos instrumentos (Stat) — pulso curto no número */
+@keyframes valueTick {
+  0%   { opacity: 0.55; transform: translateY(1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Nova volta do cronômetro — confirmação inline (sem toast) */
+@keyframes lapFlash {
+  0%   { opacity: 0.25; transform: translateY(2px); }
+  60%  { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
 /* Widget exit — usado no "limpar tudo": os cards encolhem/afundam em stagger
@@ -158,7 +211,7 @@ body {
   to { opacity: 0; transform: scale(0.9) translateY(12px); }
 }
 .widget-exit {
-  animation: widgetExit 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: widgetExit var(--motion-slow, 400ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
   pointer-events: none;
 }
 
@@ -172,9 +225,9 @@ body {
   animation: colonBlink 1.8s ease-in-out infinite;
 }
 
-/* Ring pulse for active timer */
+/* Ring pulse for active timer — cor vem do `color` do SVG (fase real) */
 .ring-pulse-active {
-  animation: ringPulse 2s ease-in-out infinite;
+  animation: ringPulseAccent 2s ease-in-out infinite;
 }
 
 /* Ambient glow for widget personality */
@@ -185,30 +238,55 @@ body {
 /* ============================================================
    TIMER ARC
    ============================================================ */
-.timer-ring {
-  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.15));
-}
+/* O brilho do arco é definido inline por widget (cor real da fase/estado);
+   aqui só a transição do progresso. */
 .timer-arc {
   transition: stroke-dashoffset 1s linear;
-  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.3));
 }
 
 /* ============================================================
-   MEDIA PLAYER — glassmorphism
+   MEDIA PLAYER — superfície de instrumento, não glassmorphism
+   A cor do card vem do CONTEÚDO (capa), num wash desfocado bem
+   contido sobre --surface-1. Sem backdrop-filter gratuito.
    ============================================================ */
 .media-player {
-  background: linear-gradient(
-    145deg,
-    rgba(28, 28, 34, 0.88) 0%,
-    rgba(16, 16, 20, 0.94) 100%
-  );
+  background: var(--surface-1);
   border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 4px 32px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px) saturate(160%);
-  -webkit-backdrop-filter: blur(4px) saturate(160%);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
   border-radius: 26px;
+}
+
+/* Wash da capa: cor ambiente do álbum, atrás do scrim legível */
+.media-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  filter: blur(46px) saturate(1.5) brightness(0.62);
+  transform: scale(1.35);
+  opacity: 0.6;
+}
+
+.media-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(26, 26, 29, 0.58) 0%, rgba(12, 12, 14, 0.88) 100%);
+}
+
+/* Crossfade play ⇄ pause: os dois glifos convivem no mesmo botão */
+.media-icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.media-icon[data-visible='false'] {
+  opacity: 0;
+  transform: scale(0.7);
 }
 
 .media-play {
@@ -263,6 +341,60 @@ body {
 }
 
 /* ============================================================
+   TOAST DE AÇÃO — confirmação discreta
+   O widget já mostrou o que mudou; este toast só cobre o que não
+   tem onde aparecer (abrir app, macro, perfil) e erros. Sem glow,
+   sem dot verde: uma tarja fina de estado e tipografia pequena.
+   ============================================================ */
+.device-toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 150;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 72vw;
+  padding: 6px 12px 6px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  pointer-events: none;
+  animation: toastIn 240ms var(--ease-emphasis, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.device-toast__bar {
+  width: 2px;
+  height: 12px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: var(--text-disabled);
+}
+
+.device-toast__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-toast[data-status='error'] {
+  border-color: color-mix(in srgb, var(--error) 40%, transparent);
+  color: color-mix(in srgb, var(--error) 80%, var(--text-primary));
+}
+
+.device-toast[data-status='error'] .device-toast__bar {
+  background: var(--error);
+}
+
+/* ============================================================
    SCROLLBAR
    ============================================================ */
 .nexus-scroll::-webkit-scrollbar { width: 3px; }
@@ -270,6 +402,181 @@ body {
 .nexus-scroll::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border-radius: 3px;
+}
+
+/* ============================================================
+   INSTRUMENT GRAMMAR
+   Anatomia comum dos widgets nativos: nameplate (rótulo micro-caps
+   + tag mono) · fio hairline · leitura mono tabular · trilho
+   calibrado. Acento só no conteúdo (cursor/fill/tag).
+   ============================================================ */
+.instrument-nameplate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--ui-scale, 1));
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.instrument-label {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.instrument-meta {
+  font-family: var(--font-mono);
+  font-size: calc(9.5px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-feature-settings: "tnum";
+}
+
+.instrument-rule {
+  height: 1px;
+  width: 100%;
+  margin-top: calc(8px * var(--ui-scale, 1));
+  flex-shrink: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015));
+}
+
+.instrument-readout {
+  display: flex;
+  align-items: baseline;
+  gap: calc(6px * var(--ui-scale, 1));
+  min-width: 0;
+}
+
+.readout-swap {
+  display: inline-block;
+  animation: readoutSwap 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.readout-loading {
+  display: inline-block;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+/* ── Trilho calibrado (elemento-assinatura) ── */
+.rail {
+  position: relative;
+  width: 100%;
+  border-radius: 999px;
+}
+
+.rail-track {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.rail-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rail-ticks {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.rail-cursor {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  box-shadow: 0 0 6px currentColor;
+  transition: left 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bar-meter {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  min-width: 0;
+}
+
+.bar-meter > .rail {
+  flex: 1;
+  min-width: 0;
+}
+
+.bar-meter-label {
+  flex-shrink: 0;
+}
+
+.bar-meter-value {
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--ui-scale, 1));
+  color: var(--text-secondary);
+  font-feature-settings: "tnum";
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ── Estado vazio: painel tracejado, nunca um buraco em branco ── */
+.widget-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6px * var(--ui-scale, 1));
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: calc(14px * var(--ui-scale, 1));
+  text-align: center;
+}
+
+.widget-empty[data-compact='true'] {
+  padding: calc(7px * var(--ui-scale, 1));
+  gap: 3px;
+  border-radius: 12px;
+}
+
+.widget-empty-title {
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.widget-empty-hint {
+  font-family: var(--font-sans);
+  font-size: calc(11px * var(--ui-scale, 1));
+  line-height: 1.3;
+  color: var(--text-disabled);
+}
+
+/* Foco visível para navegação por teclado (chão de qualidade) */
+.touchable:focus-visible,
+.media-play:focus-visible,
+.media-skip:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ============================================================

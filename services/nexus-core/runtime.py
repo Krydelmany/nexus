@@ -163,7 +163,7 @@ async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
       if callable(should_tick) and not should_tick(widget):
         continue
     except Exception as exc:
-      ctx.logger.error(f'Error in should_tick for {plugin_namespace}: {exc}')
+      ctx.logger.exception('Error in should_tick for %s', plugin_namespace)
       selection_errors.append(plugin_namespace)
       continue
 
@@ -223,7 +223,7 @@ async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
       slowest_plugin = plugin_namespace
       slowest_ms = duration_ms
     if not isinstance(result, dict) or result.get('id') != widget_id:
-      ctx.logger.error(f'on_tick de {plugin_namespace} retornou widget inválido para {widget_id}')
+      ctx.logger.error('on_tick de %s retornou widget inválido para %s', plugin_namespace, widget_id)
       errors.append(plugin_namespace)
       continue
     if result != before:
@@ -254,7 +254,7 @@ async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
             if not callable(should_persist_tick) or should_persist_tick(result):
               persist_required = True
           except Exception as exc:
-            ctx.logger.error(f'Error in should_persist_tick for {plugin_namespace}: {exc}')
+            ctx.logger.exception('Error in should_persist_tick for %s', plugin_namespace)
             persist_required = True
 
         if persist_required:
@@ -272,7 +272,7 @@ async def _run_tick_cycle(ctx, sio, state: _TickLoopState) -> dict:
             )
             await sio.emit('config_update', {'layout': themed})
           except Exception as exc:
-            ctx.logger.error(f'Error broadcasting tick update: {exc}')
+            ctx.logger.exception('Error broadcasting tick update')
             errors.append('runtime.broadcast')
 
   _accumulate_tick_metrics(
@@ -326,7 +326,7 @@ def create_lifespan(sio, ctx):
     ctx.user_profile_state = load_profile_state()
     active_id = ctx.user_profile_state.get('active_profile_id')
     n_profiles = len(ctx.user_profile_state.get('profiles', []))
-    ctx.logger.info(f"Perfis carregados: {n_profiles} (ativo={active_id})")
+    ctx.logger.info('Perfis carregados: %s (ativo=%s)', n_profiles, active_id)
 
     # Restaura provider/modelo escolhidos na tela de Configurações (se houver)
     apply_persisted_settings()

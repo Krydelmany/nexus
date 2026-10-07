@@ -23,7 +23,16 @@ describe('DeviceIdlePanel', () => {
     const html = renderToStaticMarkup(<DeviceIdlePanel connection="connected" now={NOW} />)
 
     expect(html).toContain('Abra o Desktop')
+    expect(html).toContain('http://192.168.0.10:5174/')
     expect(html).toContain('<svg')
+  })
+
+  it('renders one QR per URL when VITE_DESKTOP_URLS is set', () => {
+    vi.stubEnv('VITE_DESKTOP_URLS', 'http://10.42.0.1:5174,http://10.20.24.134:5174')
+    const html = renderToStaticMarkup(<DeviceIdlePanel connection="connected" now={NOW} />)
+
+    expect(html).toContain('http://10.42.0.1:5174')
+    expect(html).toContain('http://10.20.24.134:5174')
   })
 
   it('falls back to the chat hint when no desktop URL is configured', () => {

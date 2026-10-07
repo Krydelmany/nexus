@@ -16,6 +16,8 @@ from layout_ops import (
     change_weather_city,
     check_duplicate_in,
     register_plugins,
+    SIZE_DIMENSIONS,
+    get_size_dimensions,
 )
 from nexus_context import NexusContext
 
@@ -335,6 +337,37 @@ def test_reorder_widget_resize_only():
     )
     assert result['status'] == 'success'
     assert get_widget(result, 'w1')['size'] == 'medium'
+
+@pytest.mark.parametrize('size,expected_dims', [
+    ('wide', (3, 1)),
+    ('big', (3, 2)),
+    ('banner', (4, 2)),
+    ('column', (1, 3)),
+    ('portrait', (2, 3)),
+    ('hero', (4, 3)),
+])
+def test_reorder_widget_accepts_new_size_presets(size, expected_dims):
+    layout = make_layout(make_widget('w1', col=0, row=0, size='small'), columns=4)
+    result = apply_layout_operation(
+        'reorder_widget',
+        {'widget_id': 'w1', 'size': size},
+        layout=layout,
+    )
+    assert result['status'] == 'success'
+    assert get_widget(result, 'w1')['size'] == size
+    assert get_size_dimensions(size) == expected_dims
+
+def test_resize_accepts_all_twelve_presets():
+    assert len(SIZE_DIMENSIONS) == 12
+    for size in SIZE_DIMENSIONS:
+        layout = make_layout(make_widget('w1', col=0, row=0, size='small'), columns=4)
+        result = apply_layout_operation(
+            'reorder_widget',
+            {'widget_id': 'w1', 'size': size},
+            layout=layout,
+        )
+        assert result['status'] == 'success', f"preset '{size}' foi rejeitado"
+        assert get_widget(result, 'w1')['size'] == size
 
 def test_reorder_widget_not_found_returns_error():
     layout = make_layout(make_widget('w1'))

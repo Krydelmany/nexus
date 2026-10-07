@@ -18,8 +18,8 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro', 'reminder', 'weather']
-WidgetSize = Literal['small', 'medium', 'tall', 'large', 'full', 'screen']
+WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro', 'reminder', 'weather', 'clock', 'stopwatch', 'battery']
+WidgetSize = Literal['small', 'medium', 'wide', 'full', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen']
 Columns = Literal[2, 3, 4]
 
 # ---------------------------------------------------------------------------
@@ -180,8 +180,33 @@ class WeatherWidget(BaseWidget, total=False):
     interval: int                      # obrigatório — segundos entre atualizações
 
 
+class ClockWidget(BaseWidget, total=False):
+    timezone: str | None      # IANA; None = timezone local do device
+    use_24h: bool             # obrigatório
+    show_seconds: bool        # obrigatório
+    show_date: bool           # obrigatório
+
+
+class StopwatchLap(TypedDict, total=False):
+    index: int       # obrigatório — 1-based
+    total_cs: int    # obrigatório — tempo acumulado no momento da volta
+
+
+class StopwatchWidget(BaseWidget, total=False):
+    running: bool               # obrigatório
+    elapsed_cs: int             # obrigatório — centésimos de segundo
+    laps: list[StopwatchLap]    # voltas (mais recentes por último)
+
+
+class BatteryWidget(BaseWidget, total=False):
+    present: bool           # obrigatório — False = host sem bateria
+    percent: float          # obrigatório
+    plugged: bool           # obrigatório — carregando/na tomada
+    time_left_min: int | None
+
+
 # Union — qualquer widget válido
-Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget
+Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget
 
 
 # ---------------------------------------------------------------------------

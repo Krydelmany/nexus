@@ -21,9 +21,9 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather'
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery'
 
-export type WidgetSize = 'small' | 'medium' | 'tall' | 'large' | 'full' | 'screen'
+export type WidgetSize = 'small' | 'medium' | 'wide' | 'full' | 'tall' | 'large' | 'big' | 'banner' | 'column' | 'portrait' | 'hero' | 'screen'
 
 export interface BaseWidget {
     type: WidgetType
@@ -56,6 +56,10 @@ export interface ButtonItem {
     sublabel?: string
     action: ActionPayload
     accent?: string   // cor de acento opcional (chip do ícone) para diferenciar categorias
+    // Ícone REAL do app (data URL PNG/SVG), extraído do sistema pelo AppDeckModal.
+    // Quando presente, o device renderiza a imagem no lugar do emoji — e o accent
+    // acima costuma vir da cor dominante do próprio ícone (deck "veste" o programa).
+    icon_b64?: string
 }
 
 // Deck estilo Stream Deck: grade de botões NATIVOS funcionais (substitui os
@@ -99,6 +103,11 @@ export interface StatWidget extends BaseWidget {
     last_updated?: string | null
     interval: number
 }
+
+// Título-sentinela do estado ocioso do media_player (espelha _IDLE_TITLE em
+// services/nexus-core/plugins/media_control/plugin.py). Sem faixa ativa não
+// existe capa: o layout pode guardar a última, e o card não deve exibi-la.
+export const MEDIA_IDLE_TITLE = 'Nenhuma mídia ativa'
 
 export interface MediaPlayerWidget extends BaseWidget {
     type: 'media_player'
@@ -225,8 +234,42 @@ export interface WeatherWidget extends BaseWidget {
     interval: number
 }
 
+// Relógio com data — o device calcula o horário localmente; o backend só guarda
+// a configuração (timezone/24h/segundos/data). Sem tick de servidor.
+export interface ClockWidget extends BaseWidget {
+    type: 'clock'
+    timezone?: string | null   // IANA; null/ausente = timezone local do device
+    use_24h: boolean
+    show_seconds: boolean
+    show_date: boolean
+}
+
+// Volta do cronômetro — index é 1-based; total_cs é o acumulado no momento da volta.
+export interface StopwatchLap {
+    index: number
+    total_cs: number
+}
+
+// Cronômetro crescente. O device interpola centésimos localmente enquanto
+// running=true; o backend corrige a deriva a cada tick (elapsed_cs += 100).
+export interface StopwatchWidget extends BaseWidget {
+    type: 'stopwatch'
+    running: boolean
+    elapsed_cs: number
+    laps?: StopwatchLap[]
+}
+
+// Bateria do host. present=false = máquina sem bateria física (desktop/Pi na tomada).
+export interface BatteryWidget extends BaseWidget {
+    type: 'battery'
+    present: boolean
+    percent: number
+    plugged: boolean
+    time_left_min?: number | null
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -234,12 +277,18 @@ export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget
 
 // Dimensões de cada tamanho de widget (colunas × rows)
 export const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { cols: number; rows: number }> = {
-    small:  { cols: 1, rows: 1 },
-    medium: { cols: 2, rows: 1 },
-    tall:   { cols: 1, rows: 2 },
-    large:  { cols: 2, rows: 2 },
-    full:   { cols: 4, rows: 1 },
-    screen: { cols: 4, rows: 4 },  // ocupa todas as colunas e linhas — modo foco de tela cheia
+    small:    { cols: 1, rows: 1 },
+    medium:   { cols: 2, rows: 1 },
+    wide:     { cols: 3, rows: 1 },
+    full:     { cols: 4, rows: 1 },
+    tall:     { cols: 1, rows: 2 },
+    large:    { cols: 2, rows: 2 },
+    big:      { cols: 3, rows: 2 },
+    banner:   { cols: 4, rows: 2 },
+    column:   { cols: 1, rows: 3 },
+    portrait: { cols: 2, rows: 3 },
+    hero:     { cols: 4, rows: 3 },
+    screen:   { cols: 4, rows: 4 },  // ocupa todas as colunas e linhas — modo foco de tela cheia
 }
 
 // ==========================================
@@ -262,22 +311,34 @@ export const GRID_GEOMETRY = {
 
 // Altura real em px de cada size (N linhas somam os gaps intermediários)
 export const SIZE_HEIGHT: Record<WidgetSize, number> = {
-    small:  GRID_GEOMETRY.ROW_HEIGHT,                            // 100
-    medium: GRID_GEOMETRY.ROW_HEIGHT,                            // 100
-    tall:   GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,    // 210
-    large:  GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,    // 210
-    full:   GRID_GEOMETRY.ROW_HEIGHT,                            // 100
-    screen: GRID_GEOMETRY.GRID_HEIGHT,                           // 430 — tela cheia
+    small:    GRID_GEOMETRY.ROW_HEIGHT,                                     // 100
+    medium:   GRID_GEOMETRY.ROW_HEIGHT,                                     // 100
+    wide:     GRID_GEOMETRY.ROW_HEIGHT,                                     // 100
+    full:     GRID_GEOMETRY.ROW_HEIGHT,                                     // 100
+    tall:     GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,             // 210
+    large:    GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,             // 210
+    big:      GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,             // 210
+    banner:   GRID_GEOMETRY.ROW_HEIGHT * 2 + GRID_GEOMETRY.GAP,             // 210
+    column:   GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2,         // 320
+    portrait: GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2,         // 320
+    hero:     GRID_GEOMETRY.ROW_HEIGHT * 3 + GRID_GEOMETRY.GAP * 2,         // 320
+    screen:   GRID_GEOMETRY.GRID_HEIGHT,                                    // 430 — tela cheia
 }
 
 // Span de colunas de cada size (atalho para WIDGET_SIZE_DIMENSIONS[size].cols)
 export const SIZE_COL_SPAN: Record<WidgetSize, number> = {
-    small:  WIDGET_SIZE_DIMENSIONS.small.cols,
-    medium: WIDGET_SIZE_DIMENSIONS.medium.cols,
-    tall:   WIDGET_SIZE_DIMENSIONS.tall.cols,
-    large:  WIDGET_SIZE_DIMENSIONS.large.cols,
-    full:   WIDGET_SIZE_DIMENSIONS.full.cols,
-    screen: WIDGET_SIZE_DIMENSIONS.screen.cols,
+    small:    WIDGET_SIZE_DIMENSIONS.small.cols,
+    medium:   WIDGET_SIZE_DIMENSIONS.medium.cols,
+    wide:     WIDGET_SIZE_DIMENSIONS.wide.cols,
+    full:     WIDGET_SIZE_DIMENSIONS.full.cols,
+    tall:     WIDGET_SIZE_DIMENSIONS.tall.cols,
+    large:    WIDGET_SIZE_DIMENSIONS.large.cols,
+    big:      WIDGET_SIZE_DIMENSIONS.big.cols,
+    banner:   WIDGET_SIZE_DIMENSIONS.banner.cols,
+    column:   WIDGET_SIZE_DIMENSIONS.column.cols,
+    portrait: WIDGET_SIZE_DIMENSIONS.portrait.cols,
+    hero:     WIDGET_SIZE_DIMENSIONS.hero.cols,
+    screen:   WIDGET_SIZE_DIMENSIONS.screen.cols,
 }
 
 // Largura real em px de um widget dado o span e o nº de colunas do grid
@@ -301,6 +362,44 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     pomodoro: 'large',
     reminder: 'large',
     weather: 'large',
+    clock: 'medium',
+    stopwatch: 'large',
+    battery: 'small',
+}
+
+// ==========================================
+// Rótulos genéricos — quando o card não precisa se apresentar
+// ==========================================
+// O nome do TIPO ("Relógio", "Bateria", "Media Player") repetido no topo do card
+// não informa nada — o visual já diz o que ele é. Rótulo CUSTOM (ex: "Remédio da
+// Maria", "Beber água") continua sendo mostrado: é intenção do usuário.
+export const GENERIC_WIDGET_LABELS: Record<WidgetType, string[]> = {
+    button: ['botão', 'botao', 'button'],
+    button_grid: ['deck', 'deck de botões', 'deck de botoes', 'atalhos', 'programas'],
+    slider: ['ajuste', 'slider', 'controle'],
+    text: ['texto', 'text', 'notas'],
+    timer: ['timer', 'temporizador'],
+    stat: ['leitura', 'indicador', 'stat'],
+    media_player: ['media player', 'mídia', 'midia', 'controle de mídia', 'controle de midia'],
+    html: ['widget dinâmico', 'widget dinamico', 'widget html', 'html'],
+    system_monitor: ['sistema', 'monitor do sistema', 'system monitor'],
+    pomodoro: ['pomodoro'],
+    reminder: ['lembrete', 'lembrete diário', 'lembrete diario'],
+    weather: ['clima', 'tempo'],
+    clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
+    stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
+    battery: ['bateria', 'battery'],
+}
+
+/**
+ * Título visível do widget: devolve '' quando o rótulo é o genérico do tipo
+ * (o card fica sem nameplate e cede o espaço ao conteúdo).
+ */
+export function widgetTitle(type: WidgetType, label?: string | null): string {
+    const value = (label ?? '').trim()
+    if (!value) return ''
+    const generics = GENERIC_WIDGET_LABELS[type] ?? []
+    return generics.includes(value.toLowerCase()) ? '' : value
 }
 
 // Escala adaptativa compartilhada pelo device e por seus previews no desktop.
@@ -435,6 +534,17 @@ export const DEVICE_THEME_TOKENS: Record<string, string> = {
 
     '--font-sans': "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
     '--font-mono': "'JetBrains Mono', 'Fira Code', monospace",
+
+    // Escala de movimento — uma fonte só para o device e os previews. Antes cada
+    // componente repetia 120/350/380ms e curvas soltas, o que fazia a mesma
+    // interação ter "peso" diferente em telas diferentes.
+    '--motion-instant': '90ms',    // feedback de toque (press)
+    '--motion-fast': '160ms',      // hover/chip/troca de estado local
+    '--motion-base': '240ms',      // entrada de conteúdo, troca de dados
+    '--motion-slow': '400ms',      // transição de tela/painel, saída em stagger
+    '--ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
+    '--ease-emphasis': 'cubic-bezier(0.16, 1, 0.3, 1)',
+    '--ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
 }
 
 // Mesmo record como texto CSS, para injetar num :root de iframe isolado (var()

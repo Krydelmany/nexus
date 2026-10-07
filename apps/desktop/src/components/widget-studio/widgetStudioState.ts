@@ -27,6 +27,21 @@ export function reconcileSelectedWidgetId(currentId: string | null, widgets: Wid
   return widgets[0]?.id ?? null
 }
 
+/**
+ * Alvo das skins: por padrão segue a seleção do inspetor; o usuário pode fixar
+ * outro widget ou limpar o alvo (biblioteca completa) explicitamente.
+ * `undefined` = seguir a seleção; `null` = sem alvo; string = alvo fixo.
+ */
+export function resolveSkinsTarget(
+  override: string | null | undefined,
+  selectedWidget: Widget | null,
+  widgets: Widget[],
+): Widget | null {
+  if (override === undefined) return selectedWidget
+  if (override === null) return null
+  return widgets.find(widget => widget.id === override) ?? null
+}
+
 export function filterSkins(skins: SkinMeta[], target: Widget | null, filter: SkinFilterKey): SkinMeta[] {
   if (filter === 'all' || (filter === 'compatible' && !isSkinnableWidget(target))) return skins
   const widgetType = filter === 'compatible' ? target?.type : filter

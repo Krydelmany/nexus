@@ -140,6 +140,12 @@ validação / sandbox / operação existente
 
 `NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
 
+### Seleção de tools e roteamento semântico opcional
+
+`tool_selection.select_tool_schemas()` é um roteador conservador de regex: ele não decide a ação, apenas remove schemas claramente irrelevantes e preserva todas as tools quando não reconhece a intenção.
+
+Quando `TYPESAFE_API_KEY` está configurada (e `NEXUS_TYPESAFE_ENABLED` não é `0`), `typesafe_router.judge_turn()` faz uma única chamada em lote ao System One/Jev perguntando se o turno é conversa e qual ação/domínio de criação foi pedido. O resultado é aditivo: em intenções que a regex reconheceu, acrescenta candidatos confiantes (nunca remove tools já selecionadas); em turnos não reconhecidos, força resposta em texto para conversa ou estreita o fallback global para a família de tools correspondente. Sem chave, com timeout ou em falha da API, o comportamento é exatamente o anterior — a orquestração nunca depende da TypeSafe para funcionar.
+
 ### Redimensionamento adaptativo de HTML
 
 Widgets HTML distinguem geometria de composição:
@@ -390,8 +396,9 @@ O device é responsável por:
 `useDeviceController.ts` concentra conexão/estado/dispatch do device. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
 
 O device também consome `user_profile_changed` (emitido ao registrar e a cada troca de perfil) para
-mostrar o perfil ativo na régua inferior — `DeviceStatusBar.tsx` — junto de conexão
-(`connected`/`reconnecting`/`offline`), contagem de widgets e relógio. Sem widgets, a tela mostra
+mostrar o perfil ativo na régua superior — `DeviceStatusBar.tsx` — junto de conexão
+(`connected`/`reconnecting`/`offline`; a marca do Nexus faz o papel de LED) e relógio. A contagem
+de widgets só aparece com `?debug` na URL. Sem widgets, a tela mostra
 `DeviceIdlePanel.tsx`: relógio grande, data, estado da conexão e, se `VITE_DESKTOP_URL` estiver
 definida, um QR para abrir o desktop.
 
@@ -416,7 +423,7 @@ A definição exata vive em `services/nexus-core/api_routes.py`. Os grupos princ
 
 - chat síncrono e streaming (`/api/chat`, `/api/chat/stream`);
 - aplicação/consulta/histórico/rollback de layout;
-- quick actions e remoção direta de widget;
+- quick actions e ações diretas de widget (`/api/widget/remove`, `/api/widget/resize`, `/api/widget/move`, `/api/widget/config`);
 - seleção de modelo;
 - perfis e preview de tema;
 - skins;

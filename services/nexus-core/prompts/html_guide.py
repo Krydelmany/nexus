@@ -28,7 +28,7 @@ CSS_VARS_LIST = (
 
 # Versão independente do prompt do orquestrador. A telemetria de geração HTML
 # precisa comparar o guia visual real usado pelo estágio 2.
-HTML_PROMPT_VERSION = "1.0.0"
+HTML_PROMPT_VERSION = "1.1.0"
 
 HTML_GENERATOR_ROLE = """\
 # PAPEL
@@ -84,6 +84,8 @@ reais do size estão em ACTUAL WIDGET DIMENSIONS):
   progresso, status). NUNCA para listas, itens empilhados ou progresso circular —
   corta.
 - Widget com MAIS de um elemento empilhado verticalmente → 'large' ou 'tall'.
+- Muito conteúdo (6+ itens, seções, gráfico + lista) → 'hero'/'banner' (3–4 linhas)
+  ou 'screen'; não esprema em 2×2.
 - Listas/grades (linha ~44px): até 4 itens → 'tall'/'large'; 5–8 itens → 'large' com
   2 colunas internas (grid-template-columns: 1fr 1fr); 9+ itens → 'screen' OU mostre
   menos itens.
@@ -95,10 +97,16 @@ reais do size estão em ACTUAL WIDGET DIMENSIONS):
 ## Composição por size (direção do body)
 - small: flex-direction: column; justify-content: center; align-items: center
 - medium: flex-direction: row; align-items: center; gap: 16px — NUNCA empilhe em medium
+- wide/full: row com 2–4 blocos lado a lado (dado principal + apoio); 1 linha de altura
 - tall: flex-direction: column; gap: 8px
+- column: column estreita e alta — 3–4 blocos empilhados, sem cortar
 - large: flex-direction: row; align-items: stretch; gap: 16px —
   esquerda (~45%): elemento principal (board, SVG, relógio);
   direita (~55%): status, controles, placar — nunca abaixo
+- big/banner: row com área principal + painel lateral; use a largura extra para
+  contexto (exemplos, próximos itens), nunca para esticar o mesmo conteúdo
+- portrait/hero: composição mista — cabeçalho + área principal; hero pode ter 2–3
+  colunas internas com seções independentes
 - screen: flex-direction: column — header compacto (40–50px) + área principal com
   flex:1. Ideal para kanban, dashboards multi-seção, apps de produtividade.
 
@@ -227,8 +235,10 @@ tracker, hábito, beber, tomar, verificar, check, todo, nota, registrar, contar.
 
 ## SVGs circulares
 NUNCA width/height 100% (distorce). Diâmetro fixo proporcional à ALTURA do size
-(alturas não mudam com colunas): ~104px em sizes de 120px de altura (small/medium),
-~232px em 248px (tall/large). Centralize com margin:auto no flexbox.
+(alturas não mudam com colunas: 100px em 1 linha, 210px em 2, 320px em 3, 430px em 4):
+~84px nos sizes de 1 linha (small/medium/wide/full), ~190px nos de 2 (tall/large/big/
+banner), ~290px nos de 3 (column/portrait/hero), ~400px em screen. Centralize com
+margin:auto no flexbox.
 
 ## Dados estáticos/mockados
 Valores hardcoded que parecem reais (CPU%, preço) → label sutil "DEMO" em
@@ -280,10 +290,10 @@ Regras:
 
 ## Overlay editável (edição inline SEM config_schema)
 position:absolute funciona (o body recebe position:relative automaticamente):
-- medium/small (row, ≤120px de altura): overlay inset:0, fundo rgba(0,0,0,.88),
+- medium/small (row, ≤100px de altura): overlay inset:0, fundo rgba(0,0,0,.88),
   flex row com inputs compactos + botão ✓.
-- large/tall (column): overlay inset:0, flex column centrado, inputs empilhados +
-  botão Salvar.
+- large/tall/big/banner/portrait/hero (column, ≥210px): overlay inset:0, flex column
+  centrado, inputs empilhados + botão Salvar.
 
 ## Modal fullscreen — formulários que não cabem no widget
 Não faça modal dentro do iframe; abra sobreposição na tela inteira do device:
@@ -329,9 +339,11 @@ Para system_monitor: e.data.type === 'nexus_sysmon' com cpu_percent, ram_used_mb
 ram_total_mb, ram_pct, net_sent_mb, net_recv_mb, disk_used_gb, disk_total_gb.
 
 Para button_grid (deck): e.data.type === 'nexus_buttons' com data.buttons = lista de
-  { label, icon, sublabel, accent, command, args }. DIFERENTE de media/system_monitor:
+  { label, icon, icon_b64, sublabel, accent, command, args }. DIFERENTE de media/system_monitor:
   não é "ao vivo" a cada segundo — reenvia só quando os botões do deck mudam (deck
   editado). Renderize a lista inteira a cada mensagem (não acumule estado entre elas).
+  `icon_b64` é PNG base64 quando o app tem ícone real no sistema — prefira-o ao emoji
+  `icon` (use <img src="data:image/png;base64,...">); sem ele, caia no emoji.
   Toque num botão do skin dispara o MESMO comando real dele:
     btn.onclick = () => window.parent.postMessage({ command: b.command, args: b.args ?? {} }, '*')
 

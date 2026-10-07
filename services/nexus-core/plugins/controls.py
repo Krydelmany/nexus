@@ -15,6 +15,15 @@ import uuid
 from .base import BasePlugin
 from command_registry import list_commands, get_command, missing_required_args
 
+# Ícone real do app (data URL PNG/SVG) vindo do AppDeckModal. Cap generoso: um
+# ícone 64×64 fica em ~5KB; o limite existe para o layout.json não virar depósito
+# de imagem gigante via quick_action.
+_MAX_ICON_B64 = 300_000
+
+
+def _valid_icon_b64(value) -> bool:
+    return isinstance(value, str) and value.startswith('data:image/') and len(value) <= _MAX_ICON_B64
+
 
 class ControlsPlugin(BasePlugin):
 
@@ -114,6 +123,10 @@ class ControlsPlugin(BasePlugin):
             item: dict = {'label': b.get('label') or command, 'action': payload}
             if b.get('icon'):
                 item['icon'] = b['icon']
+            # Ícone real extraído do sistema (o desktop embute; a IA segue no emoji).
+            # Inválido/grande demais é descartado em silêncio — o botão mantém o emoji.
+            if _valid_icon_b64(b.get('icon_b64')):
+                item['icon_b64'] = b['icon_b64']
             if b.get('sublabel'):
                 item['sublabel'] = b['sublabel']
             if b.get('accent'):
@@ -150,5 +163,8 @@ class ControlsPlugin(BasePlugin):
         if args.get('columns') in (2, 3, 4):
             widget['columns'] = args['columns']
 
-        self.logger.info(f"[DECK CREATED] {widget['label']} — {len(buttons)} botões | size={size}")
+        self.logger.info(
+            f"Widget criado id={widget['id']} label={widget['label']!r} "
+            f"buttons={len(buttons)} size={size}"
+        )
         return {'status': 'success', 'widget': widget}

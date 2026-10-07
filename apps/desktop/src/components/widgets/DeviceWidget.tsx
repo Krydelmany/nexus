@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics } from 'shared-types'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 
 /**
@@ -64,6 +64,15 @@ export function DeviceWidget({
       break
     case 'system_monitor':
       content = <SystemMonitorPreview widget={widget} />
+      break
+    case 'clock':
+      content = <ClockPreview widget={widget} />
+      break
+    case 'stopwatch':
+      content = <StopwatchPreview widget={widget} />
+      break
+    case 'battery':
+      content = <BatteryPreview widget={widget} />
       break
     default:
       content = (
@@ -147,6 +156,8 @@ function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
     }} data-density={density}>
       {buttons.map((b, i) => {
         const accentColor = b.accent || 'var(--accent)'
+        const showImage = Boolean(b.icon_b64)
+        const chip = chipSize + (showImage ? 6 : 0)
         return (
           <div key={i} data-density={density} style={{
             ...CARD,
@@ -155,15 +166,27 @@ function ButtonGridPreview({ widget }: { widget: ButtonGridWidget }) {
             padding: density === 'dense' ? '4px 6px' : density === 'compact' ? '6px 8px' : '8px 10px',
             minWidth: 0, minHeight: 0, textAlign: horizontal ? 'left' : 'center',
           }}>
-            {b.icon && (
+            {(showImage || b.icon) && (
               <span style={{
-                width: `calc(${chipSize}px * var(--ui-scale, 1))`,
-                height: `calc(${chipSize}px * var(--ui-scale, 1))`,
-                borderRadius: density === 'dense' ? 8 : 10, flexShrink: 0,
+                width: `calc(${chip}px * var(--ui-scale, 1))`,
+                height: `calc(${chip}px * var(--ui-scale, 1))`,
+                borderRadius: density === 'dense' ? 9 : 11, flexShrink: 0,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`,
+                // Mesmo par chip/acento do ButtonCard do device: imagem ganha anel
+                // e halo na cor da marca; emoji fica no fundo sutil padrão.
+                background: showImage
+                  ? `color-mix(in srgb, ${accentColor} 12%, var(--surface-2))`
+                  : `color-mix(in srgb, ${accentColor} 14%, var(--surface-1))`,
+                boxShadow: showImage
+                  ? `0 0 0 1px color-mix(in srgb, ${accentColor} 22%, transparent), 0 4px 14px color-mix(in srgb, ${accentColor} 14%, transparent)`
+                  : undefined,
               }}>
-                <span style={{ fontSize: `calc(${iconSize}px * var(--ui-scale, 1))`, lineHeight: 1 }}>{b.icon}</span>
+                {showImage
+                  ? <img src={b.icon_b64} alt="" style={{
+                      width: '74%', height: '74%', display: 'block', objectFit: 'contain',
+                      filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))',
+                    }} />
+                  : <span style={{ fontSize: `calc(${iconSize}px * var(--ui-scale, 1))`, lineHeight: 1 }}>{b.icon}</span>}
               </span>
             )}
             <div style={{
@@ -299,7 +322,7 @@ function TimerWidgetPreview({ widget }: { widget: TimerWidget }) {
             fontSize: `calc(${isLarge ? 13 : 11}px * var(--ui-scale, 1))`, fontWeight: 500,
             letterSpacing: '0.02em', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>
-            {widget.label || 'Timer'}
+            {widgetTitle('timer', widget.label)}
           </span>
           {widget.running && <LiveDot color={orange} />}
         </div>
@@ -366,7 +389,7 @@ function PomodoroWidgetPreview({
         padding: compactForScale ? '8px 12px 0' : '10px 14px 0',
       }}>
         <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 500, color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)' }}>
-          {widget.label || 'Pomodoro'}
+          {widgetTitle('pomodoro', widget.label)}
         </span>
         {compactForScale ? (
           <span style={{
@@ -641,17 +664,19 @@ function WeatherPreview({
           }}>
             {displayTemp}°
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
-            </svg>
-            <span style={{
-              fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>
-              {widget.city || widget.label}
-            </span>
-          </div>
+          {(widget.city ?? '').trim() && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
+              </svg>
+              <span style={{
+                fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {widget.city}
+              </span>
+            </div>
+          )}
         </div>
         {!isLoading && <div style={{ flexShrink: 0 }}><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
       </div>
@@ -710,7 +735,7 @@ function TextWidgetPreview({ widget }: { widget: TextWidget }) {
           color: 'var(--text-tertiary)', fontFamily: 'var(--font-sans)', fontSize: 'calc(10px * var(--ui-scale, 1))', fontWeight: 500,
           letterSpacing: '0.08em', textTransform: 'uppercase',
         }}>
-          {label || 'Horário'}
+          {widgetTitle('text', label)}
         </span>
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'baseline' }}>
@@ -842,7 +867,7 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
 
   const header = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <span style={SYSMON_CAPS}>{widget.label || 'Sistema'}</span>
+      <span style={SYSMON_CAPS}>{widgetTitle('system_monitor', widget.label)}</span>
       {statusText && <span style={{ ...SYSMON_CAPS, color: accent, letterSpacing: '0.08em' }}>{statusText}</span>}
     </div>
   )
@@ -1000,6 +1025,8 @@ function MediaPlayerPreview({
     fontFamily: 'var(--font-sans)', fontSize: scaled(compactForScale ? 9.5 : 10.5),
     fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"',
   }
+  // Mesma regra do device: sem faixa não há capa (o layout pode guardar a última).
+  const hasTrack = Boolean(widget.title) && widget.title !== MEDIA_IDLE_TITLE
 
   return (
     <div data-layout={compactForScale ? 'scaled-compact' : 'standard'} style={{
@@ -1009,7 +1036,7 @@ function MediaPlayerPreview({
       border: '1px solid rgba(255,255,255,0.07)',
     }}>
       {/* Fundo blur da capa */}
-      {widget.thumbnail_b64 && (
+      {hasTrack && widget.thumbnail_b64 && (
         <div style={{
           position: 'absolute', inset: 0, pointerEvents: 'none',
           backgroundImage: `url(data:image/jpeg;base64,${widget.thumbnail_b64})`,
@@ -1036,7 +1063,7 @@ function MediaPlayerPreview({
             boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
             border: '1px solid rgba(255,255,255,0.06)',
           }}>
-            {widget.thumbnail_b64 ? (
+            {hasTrack && widget.thumbnail_b64 ? (
               <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <>
@@ -1126,6 +1153,224 @@ function MediaPlayerPreview({
           </span>
         </div>
       </div>
+    </div>
+  )
+}
+
+// ── Clock — device ClockWidget.tsx: hora mono gigante + data, sem tick do servidor ──
+
+function ClockPreview({ widget }: { widget: ClockWidget }) {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const size = sizeOf(widget)
+  const single = SIZE_HEIGHT[size] === 100
+  const roomy = (SIZE_HEIGHT[size] ?? 100) >= 320
+  const zone = widget.timezone ? { timeZone: widget.timezone } : {}
+  let time = '--:--'
+  let seconds = '--'
+  let date = ''
+  try {
+    time = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: widget.use_24h === false, ...zone }).format(now)
+    seconds = new Intl.DateTimeFormat('pt-BR', { second: '2-digit', ...zone }).format(now)
+    if (widget.show_date) {
+      date = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', ...zone })
+        .format(now).replace(/\.$/, '').replace(/,/g, ' ·').toUpperCase()
+    }
+  } catch { /* timezone inválida — mantém placeholder */ }
+
+  const mono: React.CSSProperties = {
+    fontFamily: 'var(--font-mono)', fontWeight: 600, letterSpacing: '-0.04em',
+    lineHeight: 0.95, fontFeatureSettings: '"tnum"', whiteSpace: 'nowrap',
+  }
+  const [hh, mm] = time.split(/[:h]/)
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, display: 'flex', flexDirection: 'column',
+      gap: single ? 2 : 8, padding: single ? '8px 14px' : roomy ? '16px 20px 14px' : '12px 16px',
+    }}>
+      <span style={{
+        fontFamily: 'var(--font-sans)', fontSize: `calc(11px * var(--ui-scale, 1))`,
+        fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
+      }}>
+        {widgetTitle('clock', widget.label)}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: single ? 'space-between' : 'flex-start', gap: 10, minWidth: 0 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 1 }}>
+          <span style={{ ...mono, fontSize: `calc(${single ? 46 : roomy ? 82 : 62}px * var(--primary-ui-scale, var(--ui-scale, 1)))`, color: 'var(--text-primary)' }}>{hh}</span>
+          <span className="colon-blink" style={{ ...mono, fontSize: `calc(${single ? 46 : roomy ? 82 : 62}px * var(--primary-ui-scale, var(--ui-scale, 1)))`, color: 'var(--text-tertiary)', margin: '0 1px' }}>:</span>
+          <span style={{ ...mono, fontSize: `calc(${single ? 46 : roomy ? 82 : 62}px * var(--primary-ui-scale, var(--ui-scale, 1)))`, color: 'var(--text-primary)' }}>{mm}</span>
+          {widget.show_seconds && (
+            <span style={{ ...mono, fontSize: `calc(${single ? 15 : roomy ? 26 : 20}px * var(--ui-scale, 1))`, fontWeight: 500, color: 'var(--accent)', marginLeft: 5 }}>{seconds}</span>
+          )}
+        </span>
+        {date && (
+          <span style={{
+            fontFamily: 'var(--font-sans)', fontSize: `calc(${single ? 10 : roomy ? 13 : 11}px * var(--ui-scale, 1))`,
+            fontWeight: 600, letterSpacing: '0.1em', color: single ? 'var(--text-tertiary)' : 'var(--text-secondary)',
+            textAlign: single ? 'right' : 'left', lineHeight: 1.35,
+          }}>
+            {date}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ── Stopwatch — device StopwatchWidget.tsx: tempo mono + centésimos + voltas ──
+
+function StopwatchPreview({ widget }: { widget: StopwatchWidget }) {
+  const size = sizeOf(widget)
+  const height = SIZE_HEIGHT[size] ?? 100
+  const single = height === 100
+  const roomy = height >= 320
+
+  const cs = Math.max(0, Math.floor(widget.elapsed_cs ?? 0))
+  const pad = (v: number) => String(v).padStart(2, '0')
+  const totalSeconds = Math.floor(cs / 100)
+  const h = Math.floor(totalSeconds / 3600)
+  const m = Math.floor((totalSeconds % 3600) / 60)
+  const s = totalSeconds % 60
+  const main = h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+  const laps = widget.laps ?? []
+
+  const button = (label: string, primary: boolean, key: string) => (
+    <div key={key} style={{
+      flex: 1, minHeight: `calc(${single ? 30 : 40}px * var(--ui-scale, 1))`, borderRadius: 12,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      border: primary ? 'none' : '1px solid var(--border)',
+      background: primary ? (widget.running ? 'var(--timer-orange)' : 'var(--accent)') : 'var(--surface-2)',
+      color: primary ? '#0c0c0e' : 'var(--text-secondary)',
+      fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: `calc(${single ? 11 : 12.5}px * var(--ui-scale, 1))`,
+    }}>
+      {label}
+    </div>
+  )
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, display: 'flex', flexDirection: 'column', gap: single ? 4 : 8,
+      padding: single ? '8px 12px' : roomy ? '16px 18px 14px' : 14,
+    }}>
+      <span style={{
+        fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 700,
+        letterSpacing: '0.12em', textTransform: 'uppercase',
+        color: widget.running ? 'var(--success)' : 'var(--text-tertiary)',
+      }}>
+        {[widgetTitle('stopwatch', widget.label), widget.running ? 'Rodando' : 'Pausado'].filter(Boolean).join(' · ')}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-end', gap: 8, minWidth: 0 }}>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: `calc(${single ? 36 : roomy ? 64 : 46}px * var(--primary-ui-scale, var(--ui-scale, 1)))`,
+          fontWeight: 600, letterSpacing: '-0.035em', lineHeight: 0.95, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"',
+        }}>
+          {main}
+        </span>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: `calc(${single ? 13 : roomy ? 22 : 17}px * var(--ui-scale, 1))`,
+          fontWeight: 500, color: 'var(--text-tertiary)', fontFeatureSettings: '"tnum"', paddingBottom: 2,
+        }}>
+          .{pad(cs % 100)}
+        </span>
+      </div>
+      {roomy && laps.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+          {laps.slice(-3).reverse().map(lap => (
+            <div key={lap.index} style={{
+              display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)',
+              fontSize: 'calc(10px * var(--ui-scale, 1))', color: 'var(--text-tertiary)',
+            }}>
+              <span>#{pad(lap.index)}</span>
+              <span style={{ color: 'var(--text-primary)' }}>{Math.floor(lap.total_cs / 6000)}:{pad(Math.floor((lap.total_cs / 100) % 60))}.{pad(lap.total_cs % 100)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!single && laps.length > 0 && (
+        <div style={{
+          display: 'flex', justifyContent: 'space-between', flexShrink: 0,
+          fontFamily: 'var(--font-mono)', fontSize: 'calc(8.5px * var(--ui-scale, 1))',
+          color: 'var(--text-disabled)', letterSpacing: '0.06em',
+        }}>
+          <span>
+            ÚLTIMA VOLTA {Math.floor((laps[laps.length - 1].total_cs ?? 0) / 6000)}:{pad(Math.floor(((laps[laps.length - 1].total_cs ?? 0) / 100) % 60))}
+          </span>
+          <span>{laps.length} {laps.length === 1 ? 'VOLTA' : 'VOLTAS'}</span>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+        {button(widget.running ? 'Pausar' : 'Iniciar', true, 'toggle')}
+        {!single && button('Volta', false, 'lap')}
+        {!single && button('Zerar', false, 'reset')}
+      </div>
+    </div>
+  )
+}
+
+// ── Battery — device BatteryWidget.tsx: nível + trilho calibrado + tempo ──
+
+function BatteryPreview({ widget }: { widget: BatteryWidget }) {
+  const size = sizeOf(widget)
+  const height = SIZE_HEIGHT[size] ?? 100
+  const single = height === 100
+  const roomy = height >= 320
+  const percent = Math.max(0, Math.min(100, widget.percent ?? 0))
+
+  if (widget.present === false) {
+    return (
+      <div className="widget-card" style={{ ...CARD, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: single ? '8px 12px' : 14 }}>
+        <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(12px * var(--ui-scale, 1))', color: 'var(--text-tertiary)' }}>
+          Sem bateria
+        </span>
+      </div>
+    )
+  }
+
+  const accent = widget.plugged ? 'var(--success)' : percent <= 15 ? 'var(--error)' : percent <= 30 ? 'var(--timer-orange)' : 'var(--success)'
+  const status = widget.plugged ? 'Carregando' : percent <= 15 ? 'Crítica' : 'Na bateria'
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, display: 'flex', flexDirection: 'column', gap: 8,
+      padding: single ? '8px 12px' : roomy ? '16px 18px 14px' : 14,
+      border: `1px solid color-mix(in srgb, ${accent} ${percent <= 15 && !widget.plugged ? 40 : 14}%, transparent)`,
+    }}>
+      <span style={{
+        fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 700,
+        letterSpacing: '0.12em', textTransform: 'uppercase', color: accent,
+      }}>
+        {[widgetTitle('battery', widget.label), status].filter(Boolean).join(' · ')}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <span style={{
+          fontFamily: 'var(--font-mono)', fontSize: `calc(${single ? 32 : roomy ? 58 : 44}px * var(--primary-ui-scale, var(--ui-scale, 1)))`,
+          fontWeight: 600, letterSpacing: '-0.035em', lineHeight: 0.95, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"',
+        }}>
+          {Math.round(percent)}
+          <span style={{ fontSize: `calc(${single ? 12 : 15}px * var(--ui-scale, 1))`, color: accent, marginLeft: 3 }}>%</span>
+        </span>
+      </div>
+      {!single && (
+        <div style={{ flexShrink: 0 }}>
+          <div style={{ height: `calc(5px * var(--ui-scale, 1))`, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
+            <div style={{ height: '100%', width: `${percent}%`, borderRadius: 3, background: accent, transition: 'width 600ms ease' }} />
+          </div>
+          <span style={{ display: 'block', marginTop: 5, fontFamily: 'var(--font-sans)', fontSize: 'calc(10.5px * var(--ui-scale, 1))', color: 'var(--text-tertiary)' }}>
+            {widget.plugged
+              ? 'Na tomada'
+              : widget.time_left_min == null
+                ? 'Tempo estimado indisponível'
+                : widget.time_left_min < 60
+                  ? `~${Math.round(widget.time_left_min)} min restantes`
+                  : `~${Math.floor(widget.time_left_min / 60)}h${Math.round(widget.time_left_min % 60) > 0 ? ` ${Math.round(widget.time_left_min % 60)}min` : ''} restantes`}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

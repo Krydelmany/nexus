@@ -3,115 +3,113 @@ import { describe, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetStudio } from './WidgetStudio'
 
-describe('WidgetStudio shell', () => {
-  it('opens as one two-mode studio with the device selected', () => {
-    const markup = renderToStaticMarkup(
-      <ThemeProvider>
-        <WidgetStudio
-          connected
-          deviceWidgets={[]}
-          currentColumns={4}
-          uiScale={1}
-          isGenerating={false}
-          handleQuickAction={vi.fn()}
-          removeWidget={vi.fn()}
-          resizeWidget={vi.fn()}
-        />
-      </ThemeProvider>,
-    )
+const baseProps = {
+  connected: true,
+  deviceWidgets: [],
+  currentColumns: 4,
+  uiScale: 1,
+  isGenerating: false,
+  handleQuickAction: vi.fn(),
+  removeWidget: vi.fn(),
+  resizeWidget: vi.fn(),
+} as const
 
-    expect(markup).toContain('Seu device, por inteiro')
-    expect(markup).toContain('role="tablist"')
-    expect(markup).toContain('>Layout</button>')
-    expect(markup).toContain('>Widgets</button>')
-    expect(markup).not.toContain('>Skins</button>')
-    expect(markup).toContain('Core online')
-    expect(markup).toContain('Pi offline')
-    expect(markup).toContain('aria-selected="true"')
+function renderStudio(overrides: Partial<Parameters<typeof WidgetStudio>[0]> = {}) {
+  return renderToStaticMarkup(
+    <ThemeProvider>
+      <WidgetStudio {...baseProps} {...overrides} />
+    </ThemeProvider>,
+  )
+}
+
+describe('WidgetStudio shell', () => {
+  it('opens as a single workbench with library, stage and inspector side by side', () => {
+    const markup = renderStudio()
+
+    expect(markup).toContain('Estúdio de Widgets')
+    // As três colunas da mesa, sem abas: o palco fica sempre visível.
+    expect(markup).toContain('aria-label="Biblioteca de widgets"')
+    expect(markup).toContain('aria-label="Palco do device"')
+    expect(markup).toContain('aria-label="Inspetor do widget"')
+    expect(markup).toContain('class="widget-studio__desk"')
+    expect(markup).not.toContain('role="tablist"')
+    expect(markup).not.toContain('role="tabpanel"')
   })
 
-  it('selects the device tab specifically and pairs every tab with the active panel', () => {
-    const markup = renderToStaticMarkup(
-      <ThemeProvider>
-        <WidgetStudio
-          connected
-          deviceWidgets={[]}
-          currentColumns={4}
-          uiScale={1}
-          isGenerating={false}
-          handleQuickAction={vi.fn()}
-          removeWidget={vi.fn()}
-          resizeWidget={vi.fn()}
-        />
-      </ThemeProvider>,
-    )
+  it('keeps history and device status in the top bar', () => {
+    const markup = renderStudio()
 
-    const openingTagContaining = (tagName: string, marker: string) => {
-      const markerIndex = markup.indexOf(marker)
-      const start = markup.lastIndexOf(`<${tagName}`, markerIndex)
-      const end = markup.indexOf('>', markerIndex)
-      return markup.slice(start, end + 1)
-    }
-
-    const deviceTab = openingTagContaining('button', '>Layout</button>')
-    const catalogTab = openingTagContaining('button', '>Widgets</button>')
-    const activePanel = openingTagContaining('section', 'role="tabpanel"')
-
-    expect(deviceTab).toContain('id="studio-tab-device"')
-    expect(deviceTab).toContain('role="tab"')
-    expect(deviceTab).toContain('aria-selected="true"')
-    expect(deviceTab).toContain('aria-controls="studio-panel-device"')
-    expect(deviceTab).toContain('tabindex="0"')
-
-    expect(catalogTab).toContain('id="studio-tab-catalog"')
-    expect(catalogTab).toContain('aria-selected="false"')
-    expect(catalogTab).not.toContain('aria-controls=')
-    expect(catalogTab).toContain('tabindex="-1"')
-
-    expect(markup).not.toContain('studio-tab-skins')
-
-    expect(activePanel).toContain('id="studio-panel-device"')
-    expect(activePanel).toContain('aria-labelledby="studio-tab-device"')
+    expect(markup).toContain('>Desfazer</button>')
+    expect(markup).toContain('>Refazer</button>')
+    // Sem histórico, os dois ficam desabilitados (o contador do backend).
+    expect(markup).toContain('aria-label="Mais ações"')
+    expect(markup).toContain('Device offline')
   })
 
   it('mounts the selected instance inspector with canonical size controls', () => {
-    const markup = renderToStaticMarkup(
-      <ThemeProvider>
-        <WidgetStudio
-          connected
-          deviceWidgets={[{
-            id: 'media-1',
-            type: 'media_player',
-            label: 'Mídia principal',
-            size: 'large',
-            title: 'Midnight City',
-            artist: 'M83',
-            album: 'Hurry Up, We\'re Dreaming',
-            playing: true,
-            position_s: 94,
-            duration_s: 243,
-            volume: 40,
-            actions: {
-              play_pause: { command: 'media.play_pause' },
-              next: { command: 'media.next' },
-              previous: { command: 'media.previous' },
-              set_volume: { command: 'media.set_volume' },
-              seek: { command: 'media.seek' },
-            },
-          }]}
-          currentColumns={4}
-          uiScale={1}
-          isGenerating={false}
-          handleQuickAction={vi.fn()}
-          removeWidget={vi.fn()}
-          resizeWidget={vi.fn()}
-        />
-      </ThemeProvider>,
-    )
+    const markup = renderStudio({
+      deviceWidgets: [{
+        id: 'media-1',
+        type: 'media_player',
+        label: 'Mídia principal',
+        size: 'large',
+        title: 'Midnight City',
+        artist: 'M83',
+        album: 'Hurry Up, We\'re Dreaming',
+        playing: true,
+        position_s: 94,
+        duration_s: 243,
+        volume: 40,
+        actions: {
+          play_pause: { command: 'media.play_pause' },
+          next: { command: 'media.next' },
+          previous: { command: 'media.previous' },
+          set_volume: { command: 'media.set_volume' },
+          seek: { command: 'media.seek' },
+        },
+      }],
+    })
 
     expect(markup).toContain('Mídia principal')
-    expect(markup).toContain('large 2×2')
-    expect(markup).toContain('Ver skins compatíveis')
+    expect(markup).toContain('Grande 2×2')
+    expect(markup).toContain('Skins compatíveis')
     expect(markup).not.toContain('Os controles desta instância aparecem aqui.')
+  })
+
+  // Regressão real: o palco emitia o widget inteiro para onSelectWidget, e o
+  // estado (que guarda ids) ficava com um objeto — a seleção caía sempre no
+  // primeiro widget. O contrato agora é id (tipado em DeviceMiniatureGrid) e o
+  // palco anuncia o id no rótulo acessível de cada célula.
+  it('starts with the first widget selected and its position on the ruler', () => {
+    const markup = renderStudio({
+      deviceWidgets: [
+        {
+          id: 'clock-1',
+          type: 'clock',
+          label: 'Relógio',
+          size: 'medium',
+          use_24h: true,
+          show_seconds: false,
+          show_date: true,
+          gridColumn: 0,
+          gridRow: 0,
+        },
+        {
+          id: 'battery-1',
+          type: 'battery',
+          label: 'Bateria',
+          size: 'small',
+          present: false,
+          percent: 55,
+          plugged: false,
+          gridColumn: 2,
+          gridRow: 2,
+        },
+      ],
+    })
+
+    // O palco entra já com o primeiro widget selecionado e a régua na posição dele.
+    expect(markup).toContain('Relógio selecionado')
+    expect(markup).toContain('C1–2 · L1–1 · 2×1')
   })
 })

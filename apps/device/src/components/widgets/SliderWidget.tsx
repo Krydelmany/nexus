@@ -1,14 +1,19 @@
 import type { ActionPayload, SliderWidget as SliderWidgetData } from 'shared-types'
+import { widgetTitle } from 'shared-types'
 import { TouchSlider } from './TouchSlider'
+import { Nameplate, Readout } from './InstrumentParts'
+import { getWidgetForm } from './widgetForm'
 
 /**
- * SliderWidget — Audio mixing desk personality.
- * The slider track glows with the green accent. A large value display
- * sits front-and-center. Min/Max bounds are shown as subtle ticks.
+ * SliderWidget — mesa de mixagem / instrumento de curso.
+ *
+ * Gramática de precisão: nameplate (rótulo + % do curso em mono), leitura central
+ * grande e trilho calibrado com cursor (notch) sempre visível na posição atual.
+ * Em cards altos, o trilho engrossa e ganha legenda de ajuste — o espaço extra
+ * vira clareza, não decoração.
  */
 export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, onAction: (a: ActionPayload) => void }) {
-  const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
-  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
+  const form = getWidgetForm(widget)
   const pct = widget.max > widget.min
     ? ((widget.value - widget.min) / (widget.max - widget.min)) * 100
     : 0
@@ -18,71 +23,71 @@ export function SliderWidget({ widget, onAction }: { widget: SliderWidgetData, o
     onAction({ ...widget.action, args: { value: raw } })
   }
 
-  const green = 'var(--slider-accent, var(--spotify-green))'
+  const accent = 'var(--slider-accent, var(--accent))'
+  const course = `${widget.min}–${widget.max}`
 
   return (
     <div
-      className="widget-card border flex flex-col h-full relative"
+      className="widget-card h-full border flex flex-col relative"
       style={{
         background: 'var(--surface-1)',
         borderColor: 'rgba(255,255,255,0.07)',
-        // Orçamento da célula de 100px: header 16 + valor 36 + trilho 14 ≤ 80
-        padding: '10px 14px',
+        padding: form.roomy ? '14px 18px 12px' : '10px 14px',
+        gap: form.roomy ? 10 : 6,
         overflow: 'hidden',
       }}
     >
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-1">
-        <span
-          style={{
-            color: 'var(--text-tertiary)',
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(11),
-            fontWeight: 500,
-            flex: 1,
-          }}
-        >
-          {widget.label}
-        </span>
+      <Nameplate
+        label={widgetTitle('slider', widget.label)}
+        meta={`${Math.round(pct)}%`}
+        metaColor={accent}
+      />
+
+      <div
+        className="flex-1 flex items-center"
+        style={{ minHeight: 0, justifyContent: form.wide ? 'flex-start' : 'center' }}
+      >
+        <Readout
+          value={widget.value}
+          valueSize={form.single ? (form.narrow ? 30 : 34) : form.roomy ? 56 : 44}
+          scale="primary"
+          title={String(widget.value)}
+        />
       </div>
 
-      {/* Large centered value */}
-      <div className="flex-1 flex items-center justify-center">
-        <span
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: P(36),
-            fontWeight: 600,
-            color: 'var(--text-primary)',
-            fontFeatureSettings: '"tnum"',
-            letterSpacing: '-0.04em',
-            lineHeight: 1,
-          }}
-        >
-          {widget.value}
-        </span>
-      </div>
-
-      {/* Slider track — thicker for touch */}
-      <div className="flex items-center gap-3 mt-auto">
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'var(--text-disabled)' }}>
+      <div className="flex items-center" style={{ gap: 10, flexShrink: 0 }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'calc(9px * var(--ui-scale, 1))', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
           {widget.min}
         </span>
-        <div className="flex-1">
-          <TouchSlider
-            value={pct}
-            fillColor={green}
-            trackColor="var(--surface-3)"
-            height="8px"
-            knob={false}
-            onChange={() => {}}
-            onChangeEnd={handleChangeEnd}
-          />
-        </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'var(--text-disabled)' }}>
+        <TouchSlider
+          value={pct}
+          fillColor={accent}
+          trackColor="var(--surface-3)"
+          height={form.roomy ? '10px' : '8px'}
+          knob={true}
+          cursor={true}
+          onChange={() => {}}
+          onChangeEnd={handleChangeEnd}
+        />
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'calc(9px * var(--ui-scale, 1))', color: 'var(--text-disabled)', fontFeatureSettings: '"tnum"' }}>
           {widget.max}
         </span>
       </div>
+
+      {form.roomy && (
+        <span
+          className="text-center"
+          style={{
+            fontFamily: 'var(--font-sans)',
+            fontSize: 'calc(10px * var(--ui-scale, 1))',
+            color: 'var(--text-disabled)',
+            letterSpacing: '0.04em',
+            flexShrink: 0,
+          }}
+        >
+          Arraste para ajustar · curso {course}
+        </span>
+      )}
     </div>
   )
 }

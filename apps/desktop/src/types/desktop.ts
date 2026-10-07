@@ -73,6 +73,11 @@ export type InteractionStyle = 'playful' | 'balanced' | 'minimal'
 
 export interface UserProfile {
   id: string
+  first_name: string
+  last_name: string
+  birthdate: string
+  // Derivado no backend a partir de first_name/last_name — mantido no contrato
+  // porque device, chat e prompt já consomem o nome completo montado.
   name: string
   age_range: AgeRange
   visual_needs: VisualNeeds

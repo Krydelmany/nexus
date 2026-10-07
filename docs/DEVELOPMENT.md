@@ -306,15 +306,29 @@ NEXUS_ALLOWED_ORIGINS
 VITE_BACKEND_URL
 VITE_NEXUS_TOKEN
 VITE_DESKTOP_URL
+VITE_DESKTOP_URLS
 VITE_DEVICE_URL
+VITE_DEVICE_URLS
 NEXUS_HTML_MODEL
+TYPESAFE_API_KEY
+NEXUS_TYPESAFE_ENABLED
+NEXUS_TYPESAFE_MODEL
+NEXUS_TYPESAFE_TIMEOUT
+NEXUS_TYPESAFE_CONVERSATIONAL_MIN
+NEXUS_TYPESAFE_CONFIDENCE_MIN
 ```
+
+`TYPESAFE_API_KEY` é opcional e habilita o roteamento semântico descrito em
+[`ARCHITECTURE.md`](ARCHITECTURE.md#seleção-de-tools-e-roteamento-semântico-opcional);
+sem ela o Nexus usa apenas o roteador de regex. Os parâmetros restantes de TypeSafe
+(`NEXUS_TYPESAFE_*`) ajustam modelo, timeout e pisos de confiança; os valores default
+estão em `typesafe_router.py` e em `.env.example`.
 
 Detalhes de segurança de token/CORS ficam em [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
 
 Para executar o frontend em uma máquina e backend em outra, configure `VITE_BACKEND_URL` e inclua a origem correta no CORS do backend.
 
-`VITE_DESKTOP_URL` é opcional e só afeta o device: quando definida, o painel de espera (tela sem widgets) mostra um QR apontando para essa URL. Sem a variável, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e a URL deve usar o IP da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
+`VITE_DESKTOP_URLS`/`VITE_DESKTOP_URL` são opcionais e só afetam o device: quando definidas, o painel de espera (tela sem widgets) mostra um QR por URL apontando para o desktop. Sem elas, o QR não aparece. Para o celular alcançar o desktop na mesma rede, o Vite precisa expor o host (`npm run dev --workspace=desktop -- --host`) e as URLs devem usar IPs da máquina (ex.: `http://192.168.0.10:5174`), não `localhost`.
 
 #### Rodar o device no celular
 
@@ -324,14 +338,20 @@ O jeito mais simples é o modo pair, que sobe tudo já configurado:
 npm run start:pair
 ```
 
-Ele detecta o IP da LAN, liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
-`NEXUS_ALLOWED_ORIGINS` (localhost + IP da LAN, sem editar `.env`) e pré-configura `VITE_BACKEND_URL`,
-`VITE_DESKTOP_URL` e `VITE_DEVICE_URL`. No fim, imprime as URLs de pareamento. No celular: escaneie o
-QR em **Estúdio → Layout → "Abrir no celular"**.
+Ele detecta os IPs da LAN (ignorando loopback, Tailscale/CGNAT e adaptadores virtuais — a rota default
+pode sair por uma VPN), liga o backend em `0.0.0.0:8000`, sobe device/desktop com `--host`, injeta
+`NEXUS_ALLOWED_ORIGINS` (localhost + IPs da LAN, sem editar `.env`) e pré-configura
+`VITE_DESKTOP_URLS`/`VITE_DEVICE_URLS` com todos os candidatos. Quando o Tailscale está ativo, o IPv4
+do tailnet (`tailscale ip -4`) entra como candidato extra: `tailscale0` não é gerenciado pelo
+firewalld, então o celular com o app Tailscale ligado acessa o device sem hotspot e sem alterar
+firewall/rotas (o QR 100.x aparece marcado como Tailscale no painel). O device deriva o backend do
+host que o serve (`VITE_BACKEND_URL` vazio no modo pair). No fim, imprime as URLs de pareamento. No
+celular: escaneie em **Estúdio → Layout → "Abrir no celular"** o QR do endereço da rede em que o
+celular está (o painel mostra um QR por IP).
 
 Se preferir subir na mão, os requisitos são:
 
-- `VITE_DEVICE_URL` (desktop, opcional) define a URL do device usada no QR. Sem ela, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
+- `VITE_DEVICE_URLS` (desktop, opcional; lista separada por vírgula) define as URLs do device usadas no QR — uma por candidato. `VITE_DEVICE_URL` (uma só) continua aceita. Sem elas, a URL é derivada do host que serve o desktop (`http://<host>:5173`); em `localhost` o QR não pode existir e o painel explica como habilitar.
 - O device dev server precisa expor o host: `npm run dev --workspace=device -- --host`.
 - Sem `VITE_BACKEND_URL`, o app do device usa o **mesmo host que o serve** apontando para a porta 8000. Assim, aberto pelo IP da LAN no celular, ele conecta ao backend sem configuração extra; no Pi/desktop isso continua resolvendo para `localhost:8000`.
 
@@ -343,6 +363,58 @@ NEXUS_ALLOWED_ORIGINS=http://192.168.0.10:5173   # inclua a origem do device no 
 ```
 
 O default de `NEXUS_ALLOWED_ORIGINS` é só `localhost`/`127.0.0.1` (5173/5174) — sem incluir a origem do celular, o CORS/Socket recusa a conexão. Se a auth estiver ligada, o `VITE_NEXUS_TOKEN` do device precisa bater com o `NEXUS_API_TOKEN`.
+
+Se o celular está no **hotspot do próprio PC** e não abre a página, o firewall pode estar bloqueando a interface do hotspot: o firewalld coloca conexões compartilhadas na zona `nm-shared`, que só libera DHCP/DNS/ICMP/SSH. Coloque o perfil na zona `trusted` (persiste no perfil):
+
+```text
+nmcli connection modify <nome-do-hotspot> connection.zone trusted
+```
+
+Se a máquina usa Tailscale com **exit node**, o tráfego da própria LAN é roteado para dentro do túnel e nem o PC alcança a rede local (o celular também não chega no dev server). Corrija com:
+
+```text
+tailscale set --exit-node-allow-lan-access=true
+```
+
+### Logs
+
+O backend loga num único namespace, `nexus.<módulo>`, com dois destinos:
+
+```text
+2026-10-01 14:03:22.114 | INFO     | nexus.plugins.timer | Timer iniciado widget=abc
+```
+
+- **terminal (stderr)**: cor **apenas** quando o destino é um TTY — pytest, CI e saída redirecionada ficam sem cor;
+- **arquivo**: `services/nexus-core/logs/nexus_runtime.log`, rotação à meia-noite com 14 dias de retenção, sempre sem cor;
+- **uvicorn/Socket.IO**: `uvicorn`, `uvicorn.error`, `uvicorn.access`, `engineio` e `socketio` usam o mesmo formatter e destino (o access log sai do stdout). No modo `--reload`, as 3 linhas do processo supervisor mantêm o formato do uvicorn — ele não importa o app, então não passa pelo `setup_logging()`.
+
+O stdout nunca é usado para log: os scripts de `scripts/` publicam JSON em stdout como contrato de máquina.
+
+| Variável | Default | Efeito |
+| --- | --- | --- |
+| `NEXUS_LOG_LEVEL` | `INFO` | nível mínimo do namespace `nexus` |
+| `NEXUS_LOG_FORMAT` | `text` | `json` grava uma linha JSON por evento **no arquivo** |
+| `NEXUS_LOG_FILE` | — | `0` desliga o arquivo (útil em CLI/testes) |
+| `NEXUS_LOG_BACKUP_COUNT` | `14` | dias de rotações mantidas |
+
+Padrão das mensagens:
+
+- prosa em PT-BR e campos em `snake_case` inglês (`id=`, `label=`, `interval_s=`, `temp_c=`);
+- sem tag manual no início (`[AI_DYNAMIC]`, `[APP]`) — a origem já vem no `%(name)s`; sub-contexto real vira logger próprio (ex.: `nexus.llm.stream`);
+- sem emoji nem caractere fora do cp1252: o arquivo é UTF-8, mas o `stderr` redirecionado no Windows codifica em cp1252 e um `→`/`✅` faz o handler falhar;
+- formatação `%`-style com args (`"id=%s", widget_id`), não f-string — não monta a string quando o nível está desligado;
+- dentro de `except`, use `logger.exception(...)` em vez de `logger.error(f"...: {e}")` para preservar o traceback.
+
+Para logar num módulo novo:
+
+```python
+from logger import setup_logger
+
+logger = setup_logger()  # nome derivado do módulo → nexus.<modulo>
+logger.info("Rollback %s passos", steps)
+```
+
+`setup_logger()` configura o logging (idempotente) e aceita um nome explícito; módulos carregados por CLIs/testes podem usar `get_logger(nome)`, que devolve o logger **sem** configurar handlers. Prefira formatação `%`-style (não monta a string quando o nível está desligado) e `logger.exception(...)` dentro de `except` para preservar o traceback.
 
 ---
 
@@ -398,7 +470,11 @@ O perfil ativo deve ser lido no fluxo de chat; confira `user_profile_store`/`cha
 
 ### Media indisponível em Linux
 
-É esperado. O suporte é Windows-only atualmente.
+No Linux o widget `media_player` usa MPRIS: prefere o CLI `playerctl`
+(`sudo apt install playerctl` no Raspberry Pi OS) e cai para `dbus-send` quando ele
+não existe. Sem player MPRIS ativo o comando devolve erro estruturado — não é bug.
+Volume usa `pactl`/`wpctl`/`amixer` em ordem de disponibilidade. No Windows o
+caminho continua sendo SMTC/WinRT.
 
 ---
 

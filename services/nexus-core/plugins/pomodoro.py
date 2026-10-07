@@ -130,7 +130,7 @@ class PomodoroPlugin(BasePlugin):
         ]
 
     async def execute(self, action: str, args: dict) -> dict:
-        self.logger.info(f"PomodoroPlugin executing -> Action: {action} | Args: {args}")
+        self.logger.info('PomodoroPlugin executing -> Action: %s | Args: %s', action, args)
 
         if action == 'create':
             work   = int(args.get('work_duration', _DEFAULT_WORK_DURATION))
@@ -160,7 +160,10 @@ class PomodoroPlugin(BasePlugin):
                 "long_break_duration": long_,
                 "auto_advance": auto,
             }
-            self.logger.info(f"[POMODORO CREATED]: {label} | {work//60}m foco / {short//60}m pausa / {total} sessões")
+            self.logger.info(
+                f"Widget criado id={widget['id']} label={label!r} "
+                f"focus_min={work//60} break_min={short//60} sessions={total}"
+            )
             return {"status": "success", "widget": widget}
 
         elif action == 'toggle':

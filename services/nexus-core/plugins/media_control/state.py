@@ -53,13 +53,13 @@ class StateMixin:
                 if info:
                     new_title = info.title or "Mídia desconhecida"
                     if new_title != title:
-                        self.logger.info(f"SMTC [Title Change]: '{title}' -> '{new_title}'")
+                        self.logger.info("SMTC [Title Change]: '%s' -> '%s'", title, new_title)
                         title_just_changed = True
                     title = new_title
                     artist = info.artist or ""
                     album = info.album_title or ""
             except Exception as e:
-                self.logger.warning(f"SMTC properties error: {e}")
+                self.logger.warning('SMTC properties error: %s', e)
                 if source_changed:
                     return no_media
                 return self._last_state.copy()
@@ -151,7 +151,7 @@ class StateMixin:
 
             return position, duration
         except Exception as e:
-            self.logger.error(f"SMTC _read_timeline error: {e}")
+            self.logger.error('SMTC _read_timeline error: %s', e)
             return 0, 0
 
     def _read_playback_status(self, session) -> bool:

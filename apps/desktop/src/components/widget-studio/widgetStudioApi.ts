@@ -1,3 +1,4 @@
+import { WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import type { DeviceLayout, Widget, WidgetSize } from 'shared-types'
 import { SERVER_URL } from '../../config'
 import type { SkinMeta, StoredSkinMeta } from './widgetStudioState'
@@ -37,12 +38,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isWidgetSize(value: unknown): value is WidgetSize {
-  return value === 'small'
-    || value === 'medium'
-    || value === 'tall'
-    || value === 'large'
-    || value === 'full'
-    || value === 'screen'
+  // Fonte única: a lista de tamanhos vem de shared-types (12 presets).
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(WIDGET_SIZE_DIMENSIONS, value)
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -73,7 +70,8 @@ function isWidgetBase(value: unknown): value is Record<string, unknown> {
     && typeof value.id === 'string'
     && (value.type === 'button' || value.type === 'button_grid' || value.type === 'slider' || value.type === 'text'
       || value.type === 'timer' || value.type === 'stat' || value.type === 'media_player' || value.type === 'html'
-      || value.type === 'system_monitor' || value.type === 'pomodoro' || value.type === 'reminder' || value.type === 'weather')
+      || value.type === 'system_monitor' || value.type === 'pomodoro' || value.type === 'reminder' || value.type === 'weather'
+      || value.type === 'clock' || value.type === 'stopwatch' || value.type === 'battery')
     && (value.label === undefined || typeof value.label === 'string')
     && (value.gridColumn === undefined || isFiniteNumber(value.gridColumn))
     && (value.gridRow === undefined || isFiniteNumber(value.gridRow))
@@ -149,6 +147,21 @@ function isLayoutWidget(value: unknown): value is Widget {
         && typeof value.is_day === 'boolean'
         && (value.temp_trend === 'up' || value.temp_trend === 'down' || value.temp_trend === 'same')
         && isFiniteNumber(value.interval)
+    case 'clock':
+      return typeof value.use_24h === 'boolean'
+        && typeof value.show_seconds === 'boolean'
+        && typeof value.show_date === 'boolean'
+        && (value.timezone === undefined || value.timezone === null || typeof value.timezone === 'string')
+    case 'stopwatch':
+      return typeof value.running === 'boolean'
+        && isFiniteNumber(value.elapsed_cs)
+        && (value.laps === undefined || (Array.isArray(value.laps)
+          && value.laps.every(lap => isRecord(lap) && isFiniteNumber(lap.index) && isFiniteNumber(lap.total_cs))))
+    case 'battery':
+      return typeof value.present === 'boolean'
+        && isFiniteNumber(value.percent)
+        && typeof value.plugged === 'boolean'
+        && (value.time_left_min === undefined || value.time_left_min === null || isFiniteNumber(value.time_left_min))
   }
 
   return false

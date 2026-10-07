@@ -1,21 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TextWidget as TextWidgetData } from 'shared-types'
+import { widgetTitle } from 'shared-types'
+import { CalibrationRail, Nameplate, WidgetEmpty } from './InstrumentParts'
+import { S, P, getWidgetForm } from './widgetForm'
 
 type TextWidgetExtended = TextWidgetData & { action?: { command?: string } }
 
 /**
- * TextWidget — Two personalities:
+ * TextWidget — duas personalidades:
  *
- * 1. Clock mode: Statement piece. Giant typographic time with blinking colon
- *    and subtle date. Feels like a premium bedside clock.
+ * 1. Modo relógio: peça de declaração — hora mono gigante, dois-pontos piscando e
+ *    a régua de 60 marcações (uma por segundo) embaixo. Precisão de instrumento.
  *
- * 2. Info mode: Terminal readout. Mono text on a dark surface with a
- *    subtle scanline hint. Feels like reading a system console.
+ * 2. Modo info: leitura de terminal — texto mono sobre superfície neutra com
+ *    nameplate e fio hairline. Conteúdo vazio vira estado vazio explícito.
  */
 export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
   const command = widget.action?.command || ''
   const widgetId = widget.id || ''
   const widgetLabel = widget.label ?? ''
+  const form = getWidgetForm(widget)
 
   const isTimeWidget =
     command === 'time.display' ||
@@ -23,36 +27,24 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
     widgetLabel.toLowerCase().includes('horário') ||
     widgetLabel.toLowerCase().includes('hora')
 
-  const [dynamicContent, setDynamicContent] = useState<string | null>(() => {
-    if (isTimeWidget) return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    return null
-  })
-
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    if (isTimeWidget) {
-      const update = () =>
-        setDynamicContent(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
-      intervalRef.current = setInterval(update, 1000)
-      return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
-    }
+    if (!isTimeWidget) return
+    const id = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(id)
   }, [isTimeWidget])
 
-  const content = dynamicContent ?? widget.content
+  const content = isTimeWidget
+    ? now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    : widget.content
 
-  // Helper de escala
-  const S = (px: number | string) => typeof px === 'number' ? `calc(${px}px * var(--ui-scale, 1))` : px
-  const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
-
-  // ── Clock: Premium bedside clock ──────────────────────────
+  // ── Relógio: peça de precisão ──────────────────────────────
   if (isTimeWidget) {
-    const [hh, mm] = (content ?? '').split(':')
-    const now = new Date()
-    const dateStr = now.toLocaleDateString('pt-BR', {
-      weekday: 'long', day: '2-digit', month: 'long',
-    })
-    const blue = 'var(--text-accent, var(--cpu-blue))'
+    const [hh, mm] = content.split(':')
+    const blue = 'var(--text-accent, var(--accent))'
+    const dateLong = now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })
+    const seconds = now.getSeconds()
 
     return (
       <div
@@ -60,32 +52,22 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
         style={{
           background: 'var(--surface-1)',
           borderColor: 'rgba(255,255,255,0.07)',
-          // Orçamento da célula de 100px: label 12 + hora 48 + data 14 ≤ 80
-          padding: '10px 14px',
+          padding: form.single ? '8px 14px' : form.roomy ? '14px 18px 12px' : '10px 14px',
           overflow: 'hidden',
         }}
       >
-        {/* Label */}
-        <span
-          style={{
-            color: 'var(--text-tertiary)',
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(10),
-            fontWeight: 500,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-          }}
-        >
-          {widgetLabel || 'Horário'}
-        </span>
+        <Nameplate
+          label={widgetTitle('text', widgetLabel)}
+          meta="24H"
+        />
 
-        {/* Giant time — o widget mais "glance" de todos */}
-        <div className="flex-1 flex items-center justify-center">
+        {/* Hora gigante — o widget mais "glance" de todos */}
+        <div className="flex-1 flex items-center" style={{ justifyContent: form.wide ? 'flex-start' : 'center', minHeight: 0 }}>
           <div className="flex items-baseline">
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: P(48),
+                fontSize: P(form.single ? 44 : form.roomy ? 88 : 56),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -99,7 +81,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
               className="colon-blink"
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: P(42),
+                fontSize: P(form.single ? 38 : form.roomy ? 76 : 48),
                 fontWeight: 300,
                 color: blue,
                 lineHeight: 1,
@@ -111,7 +93,7 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: P(48),
+                fontSize: P(form.single ? 44 : form.roomy ? 88 : 56),
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 fontFeatureSettings: '"tnum"',
@@ -122,61 +104,73 @@ export function TextWidget({ widget }: { widget: TextWidgetExtended }) {
               {mm}
             </span>
           </div>
+          {form.single && widgetLabel && (
+            <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-sans)', fontSize: S(10), color: 'var(--text-disabled)', textTransform: 'capitalize' }}>
+              {now.toLocaleDateString('pt-BR', { weekday: 'short' })}
+            </span>
+          )}
         </div>
 
-        {/* Date — capitalize first letter */}
-        <span
-          className="text-center"
-          style={{
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(11),
-            color: 'var(--text-disabled)',
-            letterSpacing: '0.02em',
-            textTransform: 'capitalize',
-          }}
-        >
-          {dateStr}
-        </span>
+        {!form.single && (
+          <span
+            style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: S(11),
+              color: 'var(--text-disabled)',
+              letterSpacing: '0.02em',
+              textTransform: 'capitalize',
+              marginBottom: form.roomy ? 10 : 6,
+              flexShrink: 0,
+            }}
+          >
+            {dateLong}
+          </span>
+        )}
+
+        {/* Régua de 60 marcações — uma por segundo */}
+        <CalibrationRail
+          value={(seconds / 60) * 100}
+          accent={blue}
+          height={4}
+          divisions={60}
+          majorEvery={5}
+        />
       </div>
     )
   }
 
-  // ── Info: Terminal readout ─────────────────────────────────
+  // ── Info: leitura de terminal ──────────────────────────────
   return (
     <div
       className="widget-card border flex flex-col h-full relative"
       style={{
         background: 'var(--surface-1)',
         borderColor: 'rgba(255,255,255,0.07)',
-        padding: '14px 16px',
+        padding: form.single ? '10px 14px' : form.roomy ? '16px 18px' : '14px 16px',
       }}
     >
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-2.5">
-        <span
+      <Nameplate label={widgetTitle('text', widgetLabel)} rule={!form.single} />
+
+      {content ? (
+        <pre
+          className="flex-1 leading-relaxed whitespace-pre-wrap nexus-scroll"
           style={{
-            color: 'var(--text-tertiary)',
-            fontFamily: 'var(--font-sans)',
-            fontSize: S(11),
-            fontWeight: 500,
+            fontFamily: 'var(--font-mono)',
+            fontSize: S(form.roomy ? 13 : 12),
+            color: 'var(--text-secondary)',
+            margin: 0,
+            marginTop: form.single ? 4 : 10,
+            overflow: 'auto',
+            minHeight: 0,
           }}
         >
-          {widgetLabel}
-        </span>
-      </div>
-
-      <pre
-        className="flex-1 leading-relaxed whitespace-pre-wrap nexus-scroll"
-        style={{
-          fontFamily: 'var(--font-mono)',
-          fontSize: S(12),
-          color: 'var(--text-secondary)',
-          margin: 0,
-          overflow: 'auto',
-        }}
-      >
-        {content}
-      </pre>
+          {content}
+        </pre>
+      ) : (
+        <div style={{ marginTop: 8, flex: 1, display: 'flex' }}>
+          <WidgetEmpty title="Sem conteúdo" hint="Edite este texto no app" compact={form.single} />
+        </div>
+      )}
     </div>
   )
 }

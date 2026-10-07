@@ -12,6 +12,7 @@ import {
 } from '../widget-studio/widgetStudioApi'
 import { filterSkins, isSkinnableWidget } from '../widget-studio/widgetStudioState'
 import type { SkinFilterKey, SkinMeta } from '../widget-studio/widgetStudioState'
+import { WIDGET_TYPE_LABELS } from '../widget-studio/widgetCatalog'
 import { INITIAL_SKIN_LIBRARY_STATE, skinLibraryReducer } from './skinLibraryState'
 import type { SkinLibraryState } from './skinLibraryState'
 import {
@@ -20,11 +21,7 @@ import {
   runDeleteSkinOperation,
 } from './skinLibraryOperations'
 
-const TYPE_LABEL: Record<SkinMeta['widget_type'], string> = {
-  media_player: 'Mídia',
-  system_monitor: 'Monitor',
-  button_grid: 'Deck',
-}
+const TYPE_LABEL = WIDGET_TYPE_LABELS
 
 type OperationFeedback = { kind: 'success' | 'error'; message: string }
 

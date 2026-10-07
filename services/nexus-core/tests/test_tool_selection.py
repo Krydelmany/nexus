@@ -41,7 +41,7 @@ def test_selector_never_hides_expected_golden_set_tools():
         'layout_reorder_widget', 'layout_rollback', 'layout_swap_widgets',
         'layout_update_html_widget', 'layout_update_widget', 'media_create',
         'pomodoro_create', 'reminder_create', 'system_stats_get', 'timer_create',
-        'weather_get',
+        'weather_get', 'clock_create', 'stopwatch_create', 'battery_get',
     }
     schemas = _schemas(*sorted(all_names))
 
@@ -687,3 +687,123 @@ def test_visual_studio_is_not_a_skin_request():
     # Um pedido real de skin continua sendo reconhecido.
     assert is_skin_request('aplica um visual inspirado em GTA 6 no monitor')
     assert is_skin_request('deixa o monitor com tema terminal')
+
+
+FULL_LAYOUT = {
+    'columns': 4,
+    'rows': 4,
+    'widgets': [
+        {'id': 'w1', 'type': 'timer', 'label': 'Timer', 'size': 'large', 'gridColumn': 0, 'gridRow': 0},
+        {'id': 'w2', 'type': 'system_monitor', 'label': 'Sistema', 'size': 'large', 'gridColumn': 2, 'gridRow': 0},
+        {'id': 'w3', 'type': 'button_grid', 'label': 'Mídia', 'size': 'large', 'gridColumn': 0, 'gridRow': 2},
+        {'id': 'w4', 'type': 'button_grid', 'label': 'Atalhos', 'size': 'large', 'gridColumn': 2, 'gridRow': 2},
+    ],
+}
+
+
+def test_full_grid_creation_request_becomes_text_only():
+    """Grade cheia: criação vira conversa (propor remover/trocar), sem tools."""
+    schemas = _schemas('media_create', 'layout_update_widget', 'layout_remove_widget')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'muda o controle de mídia para o widget de mídia pronto'}],
+        FULL_LAYOUT,
+    )
+
+    assert selected == set()
+
+
+def test_full_grid_creation_passes_when_turn_frees_space():
+    """Remover/trocar no MESMO turno libera espaço — a criação não é bloqueada."""
+    schemas = _schemas('media_create', 'layout_remove_widget', 'layout_reorder_widget')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o timer e cria um controle de mídia'}],
+        FULL_LAYOUT,
+    )
+
+    assert 'layout_remove_widget' in selected
+    assert 'media_create' in selected
+
+
+def test_full_grid_gate_ignores_follow_up_confirmation():
+    """O gate olha a fala ATUAL: um 'sim' de follow-up não muda de resultado por a
+    grade estar cheia (o plano pendente é injetado pelo chat_service, não aqui)."""
+    schemas = _schemas('layout_remove_widget', 'layout_reorder_widget', 'ai_dynamic_html_create')
+    history = [
+        {'role': 'user', 'content': 'crie um widget para estudar áudio na tela toda'},
+        {'role': 'model', 'content': 'Posso remover os outros cartões para liberar a tela?'},
+        {'role': 'user', 'content': 'sim'},
+    ]
+    partial = {**FULL_LAYOUT, 'widgets': FULL_LAYOUT['widgets'][:1]}
+
+    assert _selected_names(schemas, history, FULL_LAYOUT) == _selected_names(schemas, history, partial)
+
+
+def test_removal_governed_mention_does_not_offer_creation():
+    """Bug real: 'remove o widget de cronometro' oferecia stopwatch_create e o
+    modelo caía no remove+recria no mesmo turno. A menção regida por remoção
+    autoriza excluir, nunca criar."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o widget de cronometro'}],
+    )
+
+    assert selected == {'layout_remove_widget'}
+
+
+def test_removal_compound_keeps_creation_of_other_widget():
+    """'remove X e adiciona Y' mantém Y: só a menção regida por remoção perde a
+    tool de criação; o composto continua funcionando."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create', 'media_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'remove o cronometro e adiciona o controle de midia'}],
+    )
+
+    assert selected == {'layout_remove_widget', 'media_create'}
+
+
+def test_substitution_still_offers_creation_of_replacement():
+    """'troque X por Y' não é remoção pura: a criação de Y continua oferecida."""
+    schemas = _schemas('layout_remove_widget', 'timer_create', 'stopwatch_create')
+
+    selected = _selected_names(
+        schemas,
+        [{'role': 'user', 'content': 'troque o timer por um cronometro'}],
+    )
+
+    assert 'stopwatch_create' in selected
+
+
+def test_incident_remove_after_pending_media_keeps_only_media_creation():
+    """Reprodução do log 2026-09-25: com 'adiciona midia' pendente e 'remove o
+    cronometro' no turno, o seletor oferecia as 3 tools. Agora só remove+mídia."""
+    schemas = _schemas('layout_remove_widget', 'stopwatch_create', 'media_create')
+    history = [
+        {'role': 'user', 'content': 'adiciona o widget'},
+        {'role': 'user', 'content': 'adiciona o widget de midia'},
+        {'role': 'model', 'content': (
+            'O controle de mídia é 2×2 e não há um bloco livre desse tamanho na '
+            'grade agora; posso subir o "Cronômetro" e o "Relógio" para o topo '
+            'para abrir espaço para ele embaixo? Confirma?'
+        )},
+        {'role': 'user', 'content': 'remove o widget de cronometro'},
+    ]
+    layout = {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {'id': 'sw', 'type': 'stopwatch', 'label': 'Cronômetro', 'size': 'large',
+             'gridColumn': 0, 'gridRow': 1},
+            {'id': 'cl', 'type': 'clock', 'label': 'Relógio', 'size': 'large',
+             'gridColumn': 2, 'gridRow': 1},
+        ],
+    }
+
+    assert _selected_names(schemas, history, layout) == {'layout_remove_widget', 'media_create'}

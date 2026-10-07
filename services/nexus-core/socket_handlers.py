@@ -7,6 +7,10 @@ from nexus_auth import token_ok, ENFORCED
 from layout_store import save_layout
 from html_widget_state import validate_html_widget_state
 
+# Namespaces cujas ações de sucesso não mudam nenhum widget e por isso merecem
+# toast no device (o resto já tem feedback visual no próprio widget).
+_FEEDBACK_SUCCESS_NAMESPACES = {'app', 'system'}
+
 
 def register_socket_handlers(sio, ctx):
   device_sids: set[str] = set()
@@ -19,9 +23,9 @@ def register_socket_handlers(sio, ctx):
     # Quando a auth está ativa, o cliente deve enviar io(url, { auth: { token } }).
     # Sem token válido, recusa o handshake (return False).
     if ENFORCED and not token_ok((auth or {}).get('token')):
-      ctx.logger.warning(f'Socket rejeitado — token inválido/ausente. SID: {sid}')
+      ctx.logger.warning('Socket rejeitado — token inválido/ausente. SID: %s', sid)
       return False
-    ctx.logger.info(f'Client connected. Awaiting registration. SID: {sid}')
+    ctx.logger.info('Client connected. Awaiting registration. SID: %s', sid)
 
   @sio.event
   async def register(sid, data):
@@ -30,7 +34,7 @@ def register_socket_handlers(sio, ctx):
       async with sio.session(sid) as session:
         session['role'] = client_type
 
-      ctx.logger.info(f'Client registered as [{client_type}]. SID: {sid}')
+      ctx.logger.info('Client registered as [%s]. SID: %s', client_type, sid)
       if client_type == 'device':
         device_sids.add(sid)
         await emit_device_presence()
@@ -38,7 +42,7 @@ def register_socket_handlers(sio, ctx):
 
       # Envia o layout atual para o cliente recém-conectado
       if ctx.current_layout:
-        ctx.logger.info(f'Enviando layout atual para {client_type} (SID: {sid})')
+        ctx.logger.info('Enviando layout atual para %s (SID: %s)', client_type, sid)
         themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
         await sio.emit('config_update', {'layout': themed}, to=sid)
 
@@ -51,7 +55,7 @@ def register_socket_handlers(sio, ctx):
       await emit_device_presence(to=sid)
       return {'status': 'ok'}
     else:
-      ctx.logger.warning(f'Invalid registration type from {sid}: {client_type}')
+      ctx.logger.warning('Invalid registration type from %s: %s', sid, client_type)
       return {'status': 'error', 'message': 'Tipo de cliente inválido.'}
 
   @sio.event
@@ -60,7 +64,7 @@ def register_socket_handlers(sio, ctx):
     async with sio.session(sid) as session:
       role = session.get('role')
       if role != 'device':
-        ctx.logger.warning(f'Unauthorized html_widget_state_save from non-device. SID: {sid}')
+        ctx.logger.warning('Unauthorized html_widget_state_save from non-device. SID: %s', sid)
         return {'status': 'error', 'message': 'Somente o device pode salvar estado de widget.'}
 
     if not isinstance(data, dict):
@@ -73,7 +77,7 @@ def register_socket_handlers(sio, ctx):
     try:
       state, size_bytes = validate_html_widget_state(data.get('state'))
     except ValueError as exc:
-      ctx.logger.warning(f'Estado HTML rejeitado para {widget_id}: {exc}')
+      ctx.logger.warning('Estado HTML rejeitado para %s: %s', widget_id, exc)
       return {'status': 'error', 'message': str(exc)}
 
     async with ctx.layout_lock:
@@ -122,17 +126,17 @@ def register_socket_handlers(sio, ctx):
     async with sio.session(sid) as session:
       role = session.get('role')
       if role != 'device':
-        ctx.logger.warning(f'Unauthorized button_press from non-device. SID: {sid}')
+        ctx.logger.warning('Unauthorized button_press from non-device. SID: %s', sid)
         return
 
-    ctx.logger.info(f'ActionButton Pressed -> {data}')
+    ctx.logger.info('ActionButton Pressed -> %s', data)
 
     # Blindagem: um botão malformado no layout (ex: sem o wrapper `action`, bug já
     # corrigido na validação de fronteira — mas widgets antigos podem ter ficado
     # assim) faz o device chamar onAction(undefined) → chega aqui como None. Sem
     # isto o handler crashava (data.get em None), sem log claro nem feedback algum.
     if not isinstance(data, dict):
-      ctx.logger.warning(f'button_press com payload inválido (esperava dict): {data!r}')
+      ctx.logger.warning('button_press com payload inválido (esperava dict): %r', data)
       await sio.emit('action_feedback', {
         'command': '',
         'status': 'error',
@@ -143,12 +147,12 @@ def register_socket_handlers(sio, ctx):
     command = data.get('command')
     args = data.get('args') or {}
     if not isinstance(args, dict):
-      ctx.logger.warning(f'button_press com args inválido (esperava dict): {args!r}')
+      ctx.logger.warning('button_press com args inválido (esperava dict): %r', args)
       args = {}
     source = data.get('source', 'touch')
 
     if not command or '.' not in command:
-      ctx.logger.warning(f'Invalid command format: {command}')
+      ctx.logger.warning('Invalid command format: %s', command)
       await sio.emit('action_feedback', {
         'command': str(command or ''),
         'status': 'error',
@@ -165,7 +169,7 @@ def register_socket_handlers(sio, ctx):
           ctx.plugins[namespace].execute(action, args),
           timeout=10.0,
         )
-        ctx.logger.info(f'Plugin {namespace}.{action} → status={result.get("status", "unknown")}')
+        ctx.logger.info(f'Plugin {namespace}.{action} -> status={result.get("status", "unknown")}')
 
         if result and result.get('status') == 'widget_update':
           updated_widget = result.get('widget')
@@ -180,14 +184,18 @@ def register_socket_handlers(sio, ctx):
                     await sio.emit('config_update', {'layout': themed})
                     break
         elif result and result.get('message'):
-          # Ações GLOBAIS (app.open, system.webhook/macro/set_profile...) não mudam
-          # widget nenhum — sem isto, quem apertou não vê nada acontecer. Toast no
-          # device que originou o toque, com o resultado real da execução.
-          await sio.emit('action_feedback', {
-            'command': command,
-            'status': 'error' if result.get('status') == 'error' else 'success',
-            'message': result['message'],
-          }, to=sid)
+          # Toast só quando o toque NÃO tem feedback visual próprio:
+          #   - erro: sempre (qualquer namespace);
+          #   - sucesso: só em ações globais (abrir app, webhook, macro, perfil) —
+          #     mídia/timer/cronômetro já mostram o resultado no próprio widget, e
+          #     um toast "play_pause ok" ali era ruído puro.
+          is_error = result.get('status') == 'error'
+          if is_error or namespace in _FEEDBACK_SUCCESS_NAMESPACES:
+            await sio.emit('action_feedback', {
+              'command': command,
+              'status': 'error' if is_error else 'success',
+              'message': result['message'],
+            }, to=sid)
 
         log_event('user_action',
                   command=command,
@@ -206,13 +214,13 @@ def register_socket_handlers(sio, ctx):
                   t_response_ms=int((time.perf_counter() - t_start) * 1000),
                   error=str(e))
     else:
-      ctx.logger.warning(f'No plugin found for namespace: {namespace}')
+      ctx.logger.warning('No plugin found for namespace: %s', namespace)
 
   @sio.event
   async def disconnect(sid):
     async with sio.session(sid) as session:
       role = session.get('role', 'unknown')
-      ctx.logger.info(f'Client disconnected [{role}]. SID: {sid}')
+      ctx.logger.info('Client disconnected [%s]. SID: %s', role, sid)
     if sid in device_sids:
       device_sids.discard(sid)
       await emit_device_presence()

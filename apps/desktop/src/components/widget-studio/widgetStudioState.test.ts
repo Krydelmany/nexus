@@ -9,6 +9,7 @@ import {
   isSkinnableWidget,
   layoutConfirmsWidgetSize,
   reconcileSelectedWidgetId,
+  resolveSkinsTarget,
   type SkinMeta,
 } from './widgetStudioState'
 
@@ -110,5 +111,25 @@ describe('widget studio state', () => {
 
     await expect(lifecycle).rejects.toThrow('Studio desmontado.')
     expect(manager.hasPending('media-1')).toBe(false)
+  })
+})
+
+describe('resolveSkinsTarget', () => {
+  const media = { id: 'media-1', type: 'media_player' } as Widget
+  const monitor = { id: 'monitor-1', type: 'system_monitor' } as Widget
+  const widgets = [media, monitor]
+
+  it('follows the inspector selection while there is no override', () => {
+    expect(resolveSkinsTarget(undefined, monitor, widgets)).toBe(monitor)
+    expect(resolveSkinsTarget(undefined, null, widgets)).toBeNull()
+  })
+
+  it('honours an explicit target and an explicit clear', () => {
+    expect(resolveSkinsTarget('media-1', monitor, widgets)).toBe(media)
+    expect(resolveSkinsTarget(null, monitor, widgets)).toBeNull()
+  })
+
+  it('falls back to no target when the override no longer exists', () => {
+    expect(resolveSkinsTarget('gone', monitor, widgets)).toBeNull()
   })
 })

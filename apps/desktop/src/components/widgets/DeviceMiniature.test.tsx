@@ -21,7 +21,7 @@ describe('DeviceMiniatureGrid', () => {
     )
 
     expect(markup).toContain('data-widget-id="timer-1"')
-    expect(markup).toContain('aria-label="Selecionar Timer, timer, tamanho small"')
+    expect(markup).toContain('aria-label="Selecionar Timer, tamanho Pequeno"')
     expect(markup.match(/aria-pressed="true"/g)).toHaveLength(1)
     expect(markup).toContain('data-confirmed="true"')
   })

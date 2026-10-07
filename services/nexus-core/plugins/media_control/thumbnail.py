@@ -3,8 +3,6 @@ import base64
 import io
 import time
 
-from PIL import Image
-
 CACHE_TTL_DAYS = 30
 THUMB_SIZE = (300, 300)
 THUMB_QUALITY = 80
@@ -24,6 +22,10 @@ class ThumbnailMixin:
     def _compress_thumbnail(self, raw_bytes: bytes) -> str:
         """Redimensiona e comprime thumbnail para JPEG 300x300 q80 (~15KB vs ~200KB)."""
         try:
+            # Pillow é opcional no Linux: no Windows vem via pyautogui
+            # (requirements-windows); sem ele o fallback abaixo manda base64 cru.
+            from PIL import Image
+
             img = Image.open(io.BytesIO(raw_bytes))
             img = img.convert('RGB')
             img.thumbnail(THUMB_SIZE, Image.LANCZOS)
@@ -53,9 +55,9 @@ class ThumbnailMixin:
                 self._cached_thumbnail_b64 = thumb
 
         except asyncio.TimeoutError:
-            self.logger.warning(f"Thumbnail timeout (6s): {for_title}")
+            self.logger.warning('Thumbnail timeout (6s): %s', for_title)
         except Exception as e:
-            self.logger.error(f"Thumbnail error: {e}")
+            self.logger.error('Thumbnail error: %s', e)
         finally:
             self._fetching_thumb = False
 
@@ -102,7 +104,7 @@ class ThumbnailMixin:
                 return self._compress_thumbnail(bytes(buf))
 
             except Exception as e:
-                self.logger.error(f"Thumbnail stream error ({for_title}): {e}")
+                self.logger.error('Thumbnail stream error (%s): %s', for_title, e)
                 return None
             finally:
                 for resource in (reader, input_stream, stream):

@@ -13,6 +13,7 @@ from intent_signals import (
     normalize_text,
     text_tokens,
 )
+from typesafe_router import TurnSignals
 
 
 _LAYOUT_TOOLS = frozenset({
@@ -31,6 +32,28 @@ _SKIN_COMPATIBLE_CREATION_TOOLS = frozenset({
     'media_create',
     'system_stats_get',
 })
+
+_TYPESAFE_DOMAIN_TOOLS = {
+    'timer': 'timer_create',
+    'reminder': 'reminder_create',
+    'weather': 'weather_get',
+    'http_monitor': 'http_monitor_create',
+    'system_monitor': 'system_stats_get',
+    'media': 'media_create',
+    'shortcuts_deck': 'controls_deck_create',
+    'custom_html': 'ai_dynamic_html_create',
+    'custom_computation': 'ai_dynamic_create',
+    'clock': 'clock_create',
+    'stopwatch': 'stopwatch_create',
+    'battery': 'battery_get',
+}
+_TYPESAFE_ACTION_TOOLS = {
+    'remove': 'layout_remove_widget',
+    'move_or_resize': 'layout_reorder_widget',
+    'apply_skin': 'layout_apply_skin',
+    'change_columns': 'layout_change_columns',
+    'undo': 'layout_rollback',
+}
 
 _CONVERSATIONAL_PHRASES = (
     'oi',
@@ -55,7 +78,8 @@ _EXPLICIT_CREATE_RE = re.compile(
 )
 _REORDER_RE = re.compile(
     r'\b(?:aument\w*|compact\w*|diminu\w*|expand\w*|maximiz\w*|mov[aeiou]\w*|'
-    r'maior|menor|posicion\w*|reduz\w*|redimension\w*|reposicion\w*)\b'
+    r'maior|menor|posicion\w*|reduz\w*|redimension\w*|reposicion\w*|'
+    r'larg[oa]\w*|estreit\w*)\b'
 )
 _UPDATE_RE = re.compile(
     r'\b(?:ajust\w*|arrum\w*|consert\w*|corrig\w*|quebrad\w*|renome\w*|'
@@ -114,6 +138,81 @@ _EXTRA_RECOMMENDATION_RE = re.compile(
     r'\b(?:e\s+mais\s+(?:um|uma)|e\s+outro|e\s+outra)\b.{0,48}'
     r'\b(?:recomend\w*|suger\w*|indic\w*)\b'
 )
+# Cláusula de AÇÃO explícita dentro de uma frase que começa como pergunta
+# ("como está a bateria? mostra no painel"). Só verbos de exibição/colocação —
+# verbos de criação ("cria uma skin, mas qual você sugere") continuam sob o gate
+# de conselho, que exige a resposta antes de agir.
+_ACTION_CLAUSE_RE = re.compile(
+    r'\b(?:mostra|mostrar|exibe|exibir|bota|botar|poe|p[oõ]e)\b'
+)
+# Pedido de geometria (tamanho/posição) reconhecido pelo seletor: oferece a tool de
+# reorder mesmo quando a frase não usa verbos como "aumenta"/"move" (ex.: "deixa ele
+# 3×2 no topo"). Oferecer o schema a mais é inócuo; quem não pediu geometria continua
+# recebendo o mesmo conjunto de antes.
+_GEOMETRY_WORDS = frozenset({
+    'canto', 'linha', 'posicao', 'tamanho', 'topo', 'base', 'centro', 'meio',
+    # Tamanho coloquial (pessoa leiga): "um relógio grandão", "bem pequenininho"
+    'grandao', 'grande', 'gigante', 'enorme', 'pequeno', 'pequena',
+    'pequenininho', 'minusculo',
+})
+_GEOMETRY_SPAN_RE = re.compile(r'\b[1-4]\s*(?:[x×]|por)\s*[1-4]\b')
+_GEOMETRY_PHRASES = ('tela cheia', 'ocupa tudo', 'modo foco', 'canto ', 'no topo', 'na base')
+
+
+def has_geometry_intent(text: str) -> bool:
+    """True quando a fala pede tamanho/posição explícita de um cartão."""
+    normalized = _normalize(text)
+    words = _tokens(normalized)
+    return bool(
+        _GEOMETRY_SPAN_RE.search(normalized)
+        or _REORDER_RE.search(normalized)
+        or words & _GEOMETRY_WORDS
+        or any(phrase in normalized for phrase in _GEOMETRY_PHRASES)
+    )
+
+
+# Palavras que LIBERAM espaço no mesmo pedido (remoção, troca, encolhimento ou
+# mudança de colunas): com elas, a criação deixa de ser bloqueada pela grade cheia.
+_FREES_SPACE_RE = re.compile(
+    r'\b(?:apaga\w*|exclu\w*|remov\w*|retir\w*|tir[ae]\w*|troc\w*|swap|substitu\w*|'
+    r'diminu\w*|reduz\w*|compact\w*|coluna\w*|colunas|grid)\b'
+)
+
+
+def _layout_is_full(layout: dict | None) -> bool:
+    """True quando todas as células da grade estão ocupadas (nenhum preset cabe)."""
+    from layout_grid import DEFAULT_COLUMNS, DEFAULT_ROWS, build_occupied_grid
+
+    widgets = (layout or {}).get('widgets') or []
+    if not widgets:
+        return False
+    columns = int((layout or {}).get('columns') or DEFAULT_COLUMNS)
+    rows = int((layout or {}).get('rows') or DEFAULT_ROWS)
+    grid = build_occupied_grid(widgets, columns, rows)
+    return bool(grid) and all(all(row) for row in grid)
+
+
+def full_grid_creation_blocked(history: list[dict], layout: dict | None) -> bool:
+    """True quando a fala ATUAL pede criação mas a grade está 100% ocupada.
+
+    Nesse turno o seletor devolve zero tools de propósito: emitir criação só
+    geraria preflight rejeitado. O chamador (llm) usa isto para avisar o modelo
+    a responder com uma proposta de remoção/troca em texto, sem tentar tool
+    alguma. Olha só a fala atual (um "sim" de follow-up não pode ser bloqueado
+    por contexto antigo) e pedidos que liberam espaço no mesmo turno passam.
+    """
+    latest_text = _latest_user_text(history)
+    latest_normalized = _normalize(latest_text)
+    latest_creations = requested_creation_tools(
+        latest_text,
+        allow_recommendation_default=False,
+    )
+    latest_explicit_creation = bool(_EXPLICIT_CREATE_RE.search(latest_normalized))
+    return bool(
+        (latest_creations or latest_explicit_creation)
+        and _layout_is_full(layout)
+        and not _FREES_SPACE_RE.search(latest_normalized)
+    )
 _CHOICE_FOLLOWUP_RE = re.compile(
     r'^(?:(?:faz|faca|aplica|aplique|coloca|coloque|quero|prefiro|escolho)\s+)?'
     r'(?:(?:o|a)\s+)?(?:opcao\s+)?(?:[1-9]|primeir[oa]|segund[oa]|terceir[oa])'
@@ -128,9 +227,13 @@ _CLARIFICATION_DETAIL_RE = re.compile(
 )
 _CREATION_CAPABILITY_PATTERNS = {
     'pomodoro_create': re.compile(r'\bpomodoro\b'),
-    'timer_create': re.compile(r'\b(?:cronometro|timer|contagem\s+regressiva)\b'),
+    'timer_create': re.compile(r'\b(?:timer|contagem\s+regressiva)\b'),
+    'stopwatch_create': re.compile(r'\b(?:cronometro)\b'),
+    'clock_create': re.compile(r'\b(?:relogio)\b'),
+    'battery_get': re.compile(r'\b(?:bateria|carga|carregando)\b'),
     'reminder_create': re.compile(r'\b(?:lembrete|lembrar|lembra|remedio)\b'),
-    'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b'),
+    'weather_get': re.compile(r'\b(?:clima|previsao|temperatura)\b|'
+                              r'\b(?:vai fazer sol|faz sol|vai chover|vai fazer calor|vai fazer frio)\b'),
     'http_monitor_create': re.compile(r'\b(?:api|bitcoin|cotacao|cripto|dolar|ethereum|euro)\b'),
     'system_stats_get': re.compile(
         r'\b(?:cpu|disco|memoria|ram|sistem\w*|system|sistrm|monitor)\b'
@@ -184,6 +287,54 @@ def is_skin_suggestion_question(value: object) -> bool:
         is_skin_request(text)
         and _ADVICE_REQUEST_RE.search(text)
     )
+
+
+# Verbo de remoção regendo DIRETAMENTE uma capacidade ("remove o [widget de]
+# cronômetro"): a menção é para excluir, não para criar. Só a regência direta
+# conta — "troque X por Y" e "remove X e adiciona Y" continuam autorizando a
+# criação de Y, porque o verbo de remoção não termina junto da palavra de Y.
+_REMOVAL_GOVERNED_PREFIX_RE = re.compile(
+    r'\b(?:apag\w*|exclu\w*|remov\w*|retir\w*|tir\w*)\s+'
+    r'(?:(?:o|a|os|as|um|uma|esse|essa|este|esta|aquele|aquela|meu|minha)\s+)?'
+    r'(?:widgets?\s+(?:(?:de|do|da)\s+)?)?\s*$'
+)
+
+# Capacidades sem entrada em _CREATION_CAPABILITY_PATTERNS, só para o teste de
+# regência de remoção (deck via palavras, HTML genérico, cálculo).
+_REMOVAL_GOVERNED_EXTRA_PATTERNS = {
+    'controls_deck_create': re.compile(r'\b(?:atalhos?|bot[ao]es?|deck)\b'),
+    'ai_dynamic_html_create': re.compile(
+        r'\b(?:calendario|checklist|dashboard|diagrama|explicacao|grafico|'
+        r'habitos|jogo|lousa|paineis|painel|progresso|simulador|trilha|tutorial|widget)\b'
+    ),
+    'ai_dynamic_create': re.compile(r'\b(?:calcul\w*|codig\w*|convers\w*|python|contador)\b'),
+}
+
+
+def _is_removal_governed(normalized: str, start: int) -> bool:
+    """True quando a palavra em `start` é objeto direto de verbo de remoção."""
+    window = normalized[max(0, start - 48):start]
+    return bool(_REMOVAL_GOVERNED_PREFIX_RE.search(window))
+
+
+def removal_governed_creation_tools(text: str) -> set[str]:
+    """Tools cuja menção é objeto direto de verbo de remoção.
+
+    "remove o cronômetro" menciona o cronômetro para EXCLUIR: oferecer
+    stopwatch_create nesse caso armava o modelo para o erro remove+recria no
+    mesmo turno (removeu o pedido e recriou igual). Só suprime quando TODAS as
+    menções da capacidade são regidas por remoção — "remove X e adiciona Y"
+    mantém Y, porque Y tem verbo de criação próprio.
+    """
+    normalized = _normalize(text)
+    governed: set[str] = set()
+    patterns = dict(_CREATION_CAPABILITY_PATTERNS)
+    patterns.update(_REMOVAL_GOVERNED_EXTRA_PATTERNS)
+    for tool_name, pattern in patterns.items():
+        matches = list(pattern.finditer(normalized))
+        if matches and all(_is_removal_governed(normalized, match.start()) for match in matches):
+            governed.add(tool_name)
+    return governed
 
 
 _DANGLING_ENDINGS = frozenset({
@@ -284,11 +435,20 @@ def requires_text_response(history: list[dict]) -> bool:
     apenas impede o reparo de cobertura de converter conversa em execução.
     """
     latest = _latest_user_text(history)
+    # Uma pergunta pode carregar uma ação concreta na sequência ("...? mostra no
+    # painel"). Nesse caso a ação vence: bloquear as tools tornaria o pedido
+    # impossível de atender.
+    action_clause = bool(_ACTION_CLAUSE_RE.search(latest))
     return bool(
         is_incomplete_action(latest)
         or _is_conversational_turn(latest)
-        or _INFORMATIONAL_REQUEST_RE.search(latest)
-        or _ADVICE_REQUEST_RE.search(latest)
+        or (
+            not action_clause
+            and (
+                _INFORMATIONAL_REQUEST_RE.search(latest)
+                or _ADVICE_REQUEST_RE.search(latest)
+            )
+        )
     )
 
 
@@ -425,12 +585,22 @@ def requested_creation_tools(
 
     if 'pomodoro' in words:
         matches.add('pomodoro_create')
-    elif words & {'cronometro', 'timer'} or _has_phrase(text, 'contagem regressiva'):
+    elif 'cronometro' in words:
+        matches.add('stopwatch_create')
+    elif 'timer' in words or 'despertador' in words or _has_phrase(text, 'contagem regressiva'):
         matches.add('timer_create')
+
+    if 'relogio' in words and 'analogico' not in words:
+        matches.add('clock_create')
+    if words & {'bateria'} or _has_phrase(text, 'na tomada'):
+        matches.add('battery_get')
 
     if words & {'lembrete', 'lembrar', 'lembra', 'remedio'}:
         matches.add('reminder_create')
-    if words & {'clima', 'previsao', 'temperatura'}:
+    if words & {'clima', 'previsao', 'temperatura'} or _has_phrase(
+        text, 'vai fazer sol', 'faz sol', 'vai chover', 'vai fazer calor',
+        'vai fazer frio', 'previsao do tempo',
+    ):
         matches.add('weather_get')
     if words & {'api', 'bitcoin', 'cotacao', 'cripto', 'dolar', 'ethereum', 'euro'}:
         matches.add('http_monitor_create')
@@ -446,7 +616,6 @@ def requested_creation_tools(
         matches.add('system_stats_get')
 
     deck_intent = bool(words & {'atalho', 'atalhos', 'botao', 'botoes', 'deck'})
-    shortcut_deck_requested = bool(words & {'atalho', 'atalhos', 'app', 'apps'})
     # Termos de transporte são inequivocamente mídia; já nomes de app (Spotify)
     # podem ser itens de um deck em construção e não devem derrubar o deck.
     media_transport_terms = {'midia', 'musica', 'player', 'volume', 'play', 'pausar', 'proxima', 'anterior', 'faixa'}
@@ -457,12 +626,19 @@ def requested_creation_tools(
     )
     if media_requested:
         matches.add('media_create')
-    if deck_intent and (not media_transport_requested or shortcut_deck_requested):
+    # Um deck que só lista TRANSPORTE ("play/pause, próxima, anterior") é o caso
+    # que o prompt proíbe: resolve no media_player nativo. Já "controle de mídia
+    # E um deck de atalhos" (sem verbos de transporte) mantém os dois — por isso a
+    # supressão olha só os verbos, não os substantivos de mídia.
+    media_transport_verbs = {'play', 'pausar', 'pausa', 'tocar', 'proxima', 'anterior'}
+    if deck_intent and not (words & media_transport_verbs):
         matches.add('controls_deck_create')
 
     custom_specific = bool(words & {
         'calendario', 'checklist', 'dashboard', 'diagrama', 'explicacao', 'grafico', 'habitos',
-        'jogo', 'lousa', 'progresso', 'relogio', 'simulador', 'trilha', 'tutorial',
+        'jogo', 'lousa', 'progresso', 'simulador', 'trilha', 'tutorial',
+        # "relógio analógico/estilizado" continua sendo HTML: o clock nativo é digital.
+        'analogico',
     })
     generic_custom = bool(words & {'dashboard', 'painel', 'widget'})
     custom_visual = custom_specific or (generic_custom and not matches)
@@ -491,6 +667,10 @@ def requested_creation_tools(
         matches.add('pomodoro_create')
 
     matches.difference_update(negated_creation_tools(text))
+    # Menção regida por verbo de remoção ("remove o cronômetro") não autoriza
+    # criação — sem isso o seletor oferecia stopwatch_create e o modelo caía no
+    # remove+recria no mesmo turno. Compostos ("remove X e adiciona Y") mantêm Y.
+    matches.difference_update(removal_governed_creation_tools(text))
 
     return matches
 
@@ -513,12 +693,67 @@ def is_actionable_creation_request(text: str) -> bool:
     )
 
 
+def _typesafe_desired_tools(
+    typesafe: TurnSignals | None,
+    widgets: list[dict],
+) -> set[str]:
+    """Tools que o julgamento semântico apoia, sem filtrar disponibilidade.
+
+    Sinal aditivo: o chamador só acrescenta esses candidatos à seleção, nunca
+    remove tools que a regex já reconheceu.
+    """
+    if typesafe is None:
+        return set()
+
+    if typesafe.primary_action == 'create':
+        if not typesafe.creation_domain:
+            return set()
+        return {_TYPESAFE_DOMAIN_TOOLS[typesafe.creation_domain]}
+
+    if typesafe.primary_action == 'update':
+        has_html = any(
+            isinstance(widget, dict) and widget.get('type') == 'html'
+            for widget in widgets
+        )
+        has_native = any(
+            isinstance(widget, dict) and widget.get('type') != 'html'
+            for widget in widgets
+        )
+        desired: set[str] = set()
+        if has_native or not widgets:
+            desired.add('layout_update_widget')
+        if has_html:
+            desired.add('layout_update_html_widget')
+        return desired
+
+    tool_name = _TYPESAFE_ACTION_TOOLS.get(typesafe.primary_action or '')
+    return {tool_name} if tool_name else set()
+
+
+def _typesafe_conversational_only(typesafe: TurnSignals | None) -> bool:
+    """Turno de conversa sem nenhuma ação/domínio apoiado pelo julgamento."""
+    return bool(
+        typesafe is not None
+        and typesafe.conversational
+        and typesafe.primary_action is None
+        and typesafe.creation_domain is None
+    )
+
+
 def select_tool_schemas(
     schemas: list[dict],
     history: list[dict],
     current_layout: dict | None = None,
+    *,
+    typesafe: TurnSignals | None = None,
 ) -> list[dict]:
-    """Retorna schemas relevantes, preservando todos em intenções desconhecidas."""
+    """Retorna schemas relevantes, preservando todos em intenções desconhecidas.
+
+    ``typesafe`` (opcional) é o julgamento semântico do turno. Em intenções já
+    reconhecidas ele é aditivo (acrescenta candidatos, nunca remove); em turnos
+    não reconhecidos, força texto para conversa ou estreita o fallback global
+    para a família de tools correspondente.
+    """
     if not schemas:
         return []
     if requires_text_response(history):
@@ -536,7 +771,12 @@ def select_tool_schemas(
     # A pergunta informacional é ancorada no início. No texto de roteamento
     # concatenado, uma pergunta antiga ("O que você pode fazer?") passaria a
     # dominar e bloquear a criação pedida agora — por isso olhamos a fala atual.
-    informational_request = bool(_INFORMATIONAL_REQUEST_RE.search(_latest_user_text(history)))
+    # Pergunta + ação concreta ("...? mostra no painel") não é turno informativo.
+    latest_user_text = _latest_user_text(history)
+    informational_request = bool(
+        _INFORMATIONAL_REQUEST_RE.search(latest_user_text)
+        and not _ACTION_CLAUSE_RE.search(latest_user_text)
+    )
     # Pergunta de sugestão de skin ("qual skin sugere?"): só texto com opções,
     # nenhuma tool — agir aqui criava widget não pedido e skin com briefing eco.
     if is_skin_suggestion_question(_latest_user_text(history)):
@@ -555,7 +795,7 @@ def select_tool_schemas(
         selected.add('layout_rollback')
         recognized = True
 
-    if words & {'apaga', 'apague', 'exclui', 'excluir', 'remove', 'remova', 'remover', 'retira', 'retirar'}:
+    if words & {'apaga', 'apague', 'exclui', 'excluir', 'remove', 'remova', 'remover', 'retira', 'retirar', 'tira', 'tire', 'tirar'}:
         selected.add('layout_remove_widget')
         recognized = True
 
@@ -573,12 +813,7 @@ def select_tool_schemas(
         recognized = True
 
     full_screen_intent = signals.fullscreen
-    size_intent = bool(
-        full_screen_intent
-        or _REORDER_RE.search(text)
-        or re.search(r'\b[1-4]\s*[x×]\s*[1-4]\b', text)
-        or words & {'canto', 'linha', 'posicao', 'tamanho'}
-    )
+    size_intent = full_screen_intent or has_geometry_intent(text)
     if size_intent:
         selected.add('layout_reorder_widget')
         recognized = True
@@ -675,7 +910,10 @@ def select_tool_schemas(
         # global de schemas fechado nesses dois casos inequívocos.
         if negated_creation or informational_request:
             recognized = True
-        if creation_matches and (negated_creation or informational_request):
+        # Pergunta pura não autoriza criação; já a negação é POR TOOL (tratada em
+        # requested_creation_tools) — "não quero timer, quero um cronômetro" tem
+        # uma negação e um pedido positivo na mesma frase, e o positivo vale.
+        if creation_matches and informational_request:
             creation_matches.clear()
 
         # Pedido explícito de criação sem domínio reconhecido é, por definição,
@@ -683,6 +921,12 @@ def select_tool_schemas(
         # global para frases que o roteador realmente não entendeu.
         if explicit_creation and not creation_matches and not negated_creation:
             creation_matches.add('ai_dynamic_html_create')
+
+        # Grade 100% ocupada: nenhum preset cabe. Emitir criação aqui só geraria
+        # preflight rejeitado; a pré-condição do prompt manda responder SÓ texto,
+        # propondo remover/trocar (o llm ainda avisa isso explicitamente).
+        if full_grid_creation_blocked(history, current_layout):
+            return []
 
         if creation_matches:
             selected.update(creation_matches)
@@ -695,10 +939,21 @@ def select_tool_schemas(
         selected.add('layout_apply_skin')
         recognized = True
 
+    semantic_tools = _typesafe_desired_tools(typesafe, widgets)
+
     if not recognized:
         if any(phrase in text for phrase in _CONVERSATIONAL_PHRASES):
             return []
+        if _typesafe_conversational_only(typesafe):
+            return []
+        semantic_available = semantic_tools & available.keys()
+        if semantic_available:
+            return [schema for schema in schemas if schema.get('name') in semantic_available]
         return schemas
+
+    # Em intenção reconhecida o julgamento é aditivo: acrescenta candidatos que
+    # apoia, nunca remove os que a regex já selecionou.
+    selected |= semantic_tools
 
     # Se uma capacidade reconhecida não existe nesta plataforma (ex.: media no
     # Linux), não oferecemos uma tool diferente como substituto enganoso.

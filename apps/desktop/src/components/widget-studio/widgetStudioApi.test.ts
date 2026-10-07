@@ -45,6 +45,25 @@ describe('widget studio API', () => {
     }))
   })
 
+  it('accepts every preset size in a layout response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      status: 'ok',
+      layout: {
+        columns: 4,
+        widgets: [
+          { id: 'w-wide', type: 'clock', size: 'wide', use_24h: true, show_seconds: false, show_date: true },
+          { id: 'w-big', type: 'clock', size: 'big', use_24h: true, show_seconds: false, show_date: true },
+          { id: 'w-banner', type: 'clock', size: 'banner', use_24h: true, show_seconds: false, show_date: true },
+          { id: 'w-column', type: 'clock', size: 'column', use_24h: true, show_seconds: false, show_date: true },
+          { id: 'w-portrait', type: 'clock', size: 'portrait', use_24h: true, show_seconds: false, show_date: true },
+          { id: 'w-hero', type: 'clock', size: 'hero', use_24h: true, show_seconds: false, show_date: true },
+        ],
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+
+    await expect(requestWidgetResize('media-1', 'hero')).resolves.toMatchObject({ status: 'ok' })
+  })
+
   it('rejects optimistic skin success when the backend reports an error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       status: 'error', message: 'Tipo incompatível.',

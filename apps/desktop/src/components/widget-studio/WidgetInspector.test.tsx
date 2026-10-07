@@ -41,12 +41,12 @@ describe('WidgetInspectorView', () => {
     } as Widget)
 
     expect(markup).toContain('Mídia')
-    expect(markup).toContain('large 2×2')
-    expect(markup).toContain('Ver skins compatíveis')
-    expect(markup).toContain('Restaurar aparência nativa')
+    expect(markup).toContain('Grande 2×2')
+    expect(markup).toContain('Escolher skin')
+    expect(markup).toContain('Voltar à nativa')
     expect(markup).toContain('Salvar na biblioteca')
     expect(markup).toContain('Nome da skin')
-    expect(markup).not.toContain('small 1×1')
+    expect(markup).not.toContain('Pequeno 1×1')
   })
 
   it('keeps non-skinnable widgets on their native appearance', () => {
@@ -58,10 +58,10 @@ describe('WidgetInspectorView', () => {
       },
     )
 
-    expect(markup).toContain('Aparência nativa')
-    expect(markup).toContain('small 1×1')
-    expect(markup).toContain('medium 2×1')
-    expect(markup).not.toContain('Ver skins compatíveis')
+    expect(markup).toContain('Este widget usa a aparência nativa')
+    expect(markup).toContain('Pequeno')
+    expect(markup).toContain('Médio')
+    expect(markup).not.toContain('Escolher skin')
     expect(markup).not.toContain('Salvar na biblioteca')
   })
 

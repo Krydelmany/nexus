@@ -11,7 +11,9 @@ import {
   requestSaveSkin,
   requestSkinStatus,
 } from './widgetStudioApi'
-import { formatWidgetSize, supportedSizesForWidget } from './widgetCatalog'
+import { DEFAULT_WIDGET_SIZE } from 'shared-types'
+import { formatWidgetSize, supportedSizesForWidget, WIDGET_TYPE_LABELS } from './widgetCatalog'
+import { SizeFootprintPicker } from './SizeFootprintPicker'
 import {
   createInstanceGuard,
   createRemoveConfirmationFlow,
@@ -104,49 +106,46 @@ export function WidgetInspectorView({
   return (
     <div className="widget-inspector" data-widget-id={widget.id}>
       <header className="widget-inspector__header">
-        <strong>{widget.label ?? widget.type}</strong>
-        <span>{widget.type.replaceAll('_', ' ')}</span>
+        <strong>{widget.label ?? WIDGET_TYPE_LABELS[widget.type]}</strong>
+        <span>{WIDGET_TYPE_LABELS[widget.type]}</span>
       </header>
 
       <section className="widget-inspector__section" aria-labelledby={`widget-size-${widget.id}`}>
         <h2 id={`widget-size-${widget.id}`}>Tamanho</h2>
-        <div className="widget-inspector__sizes">
-          {supportedSizes.map(size => {
-            const active = widget.size === size
-            return (
-              <button
-                key={size}
-                type="button"
-                aria-pressed={active}
-                disabled={active || pending}
-                onClick={() => onResize(size)}
-              >
-                {formatWidgetSize(size)}
-              </button>
-            )
-          })}
-        </div>
+        <SizeFootprintPicker
+          sizes={supportedSizes}
+          selected={widget.size ?? DEFAULT_WIDGET_SIZE[widget.type]}
+          defaultSize={DEFAULT_WIDGET_SIZE[widget.type]}
+          onSelect={size => {
+            if (size !== widget.size) onResize(size)
+          }}
+          disabled={pending}
+          label={`Tamanho de ${widget.label ?? WIDGET_TYPE_LABELS[widget.type]}`}
+        />
+        <p className="widget-inspector__hint">
+          {`${supportedSizes.length} presets da grade para este widget.`}
+        </p>
       </section>
 
       {configurableHtml && onEditConfig && (
         <section className="widget-inspector__section" aria-labelledby={`widget-content-${widget.id}`}>
           <h2 id={`widget-content-${widget.id}`}>Conteúdo</h2>
+          <p className="widget-inspector__hint">Texto e opções exibidos por este widget.</p>
           <div className="widget-inspector__actions">
-            <button type="button" onClick={() => onEditConfig(widget)}>Configurar conteúdo</button>
+            <button type="button" onClick={() => onEditConfig(widget)}>Editar conteúdo</button>
           </div>
         </section>
       )}
 
-        <section className="widget-inspector__section" aria-labelledby={`widget-appearance-${widget.id}`}>
-          <h2 id={`widget-appearance-${widget.id}`}>Aparência</h2>
-          {!skinnable ? (
-            <p className="widget-inspector__appearance">Aparência nativa</p>
+      <section className="widget-inspector__section" aria-labelledby={`widget-appearance-${widget.id}`}>
+        <h2 id={`widget-appearance-${widget.id}`}>Aparência</h2>
+        {!skinnable ? (
+          <p className="widget-inspector__appearance">Este widget usa a aparência nativa.</p>
         ) : (
           <>
             <p className="widget-inspector__appearance">
-              {activeSkinHtml ? 'Skin ativa' : 'Aparência nativa'}
+              {activeSkinHtml ? `Skin ativa${savedSkin ? `: ${savedSkin.name}` : ''}` : 'Aparência nativa'}
               {skinStatus.phase === 'loading' ? ' · consultando biblioteca…' : ''}
-              {savedSkin ? ` · ${savedSkin.name}` : ''}
             </p>
             {skinStatus.phase === 'error' && (
               <p className="widget-inspector__feedback" data-phase="error" role="alert">
@@ -154,10 +153,10 @@ export function WidgetInspectorView({
               </p>
             )}
             <div className="widget-inspector__actions">
-              <button type="button" onClick={onOpenSkins}>Ver skins compatíveis</button>
+              <button type="button" onClick={onOpenSkins}>Escolher skin</button>
               {activeSkinHtml && (
                 <button type="button" disabled={pending} onClick={onRestore}>
-                  Restaurar aparência nativa
+                  Voltar à nativa
                 </button>
               )}
             </div>
@@ -191,8 +190,14 @@ export function WidgetInspectorView({
 
       {operationFeedback(operation, skinSaveFeedbackKind)}
 
+      <section className="widget-inspector__section widget-inspector__instance" aria-labelledby={`widget-instance-${widget.id}`}>
+        <h2 id={`widget-instance-${widget.id}`}>Instância</h2>
+        <p className="widget-inspector__hint">Identificador usado pelo backend e pelo histórico.</p>
+        <code className="widget-inspector__id">{widget.id}</code>
+      </section>
+
       <section className="widget-inspector__section widget-inspector__danger" aria-labelledby={`widget-remove-${widget.id}`}>
-        <h2 id={`widget-remove-${widget.id}`}>Instância</h2>
+        <h2 id={`widget-remove-${widget.id}`}>Zona de perigo</h2>
         <button type="button" disabled={pending} onClick={onRemove}>
           {removeConfirm ? 'Confirmar remoção' : 'Remover do device'}
         </button>
