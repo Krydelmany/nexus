@@ -134,7 +134,8 @@ acima tornam a medição reproduzível.
   com a senha do usuário `nexus` (ou usar senha/`ssh` interativo).
 - **Pendente para concluir a fase B:** **DHT22** (preferir o **módulo de 3 pinos**, que já traz
   o pull-up) + kit dupont; depois rodar os cenários físicos (§5) e a medição fake×hardware.
-- **Já concluído:** smoke de GPIO (LED, software) e benchmark do broker com fakes no Pi.
+- **Já concluído:** smoke de GPIO (LED, software), caminho físico do LED via broker com
+  DHT11 de bancada (§8) e benchmark do broker com fakes no Pi.
 
 ## 4. Três fatos separados (não confundir)
 
@@ -183,3 +184,121 @@ ACK do adapter **não** prova observação física.
 - Nexus Agent/PC remoto, múltiplos providers ou rede (#31).
 - Generalizar o LED de baixo risco para atuação safety-critical.
 - Alegação de tempo real hard.
+
+## 8. Ensaio físico parcial (2026-09-18)
+
+Bancada validada ponta a ponta no Pi com **LED físico** e **sensor DHT11** como
+stand-in. O DHT11 valida o caminho (leitura real, timing, retry, boundary curado),
+mas **não substitui o DHT22** nos números pré-registrados do estudo.
+
+### 8.1 Registro (§2)
+
+- Pi: Raspberry Pi 4 Model B Rev 1.5 (`nexus-device`).
+- OS: Raspberry Pi OS 64-bit / Debian GNU/Linux 13 (trixie).
+- Kernel: 6.18.34+rpt-rpi-v8.
+- Python: 3.13.5 (venv do serviço em `services/nexus-core/.venv`).
+- GPIO: `RPi.GPIO` do sistema (via `lgpio` 0.2.2) + pacote PyPI `dht11`
+  (bancada); libs de hardware expostas por staging temporário (`PYTHONPATH`).
+- Pinos: LED em **GPIO17** (pino físico 11), GND no pino 9; DHT11 DATA em
+  **GPIO4** (pino físico 7), VCC em 3,3 V (pino 1), GND no pino 14, pull-up
+  **10 kΩ** entre DATA e VCC.
+- Observação do LED: inspeção visual direta no ciclo nominal (`--hold-seconds 5`)
+  e na matriz de safe-state (§8.3); sem foto/vídeo.
+- Hashes: pacote `thermal_guardian_human` (`backend.py`)
+  `8993397faf76773b4db24031d6e66816272b2dee74286f2874783057d21e1ecc`;
+  PluginSpec canônico
+  `2e265e544e1176c02d1c3add8cacaa9679e4aa426f23162c0fd7b733093bcbc5`;
+  binding físico canônico
+  `d87c0574d15772c9202e87983e5627464a1e0a093f7ce108614ef991c11ce469`.
+  `EvidenceManifest` não se aplica a esta bancada manual.
+
+### 8.2 Execução
+
+Script: `services/nexus-core/scripts/run_thermal_guardian_physical.py` — mesmos
+adapters curados dos fakes, com `PhysicalDht22Adapter` alimentado por leitura
+DHT11 real e `PhysicalLedAdapter` escrevendo em GPIO17. Flags de bancada:
+`--threshold` (override do limiar versionado, que segue 30 °C) e
+`--hold-seconds` (atrasa o cleanup para observação).
+
+```bash
+PYTHONPATH=<staging RPi.GPIO/lgpio/dht11> <venv do serviço>/bin/python \
+  scripts/run_thermal_guardian_physical.py --threshold 25 --hold-seconds 5
+```
+
+Resultados observados:
+
+- Leitura 22 °C com policy 30 °C → `led_off`, LED apagado (decisão correta).
+- Leitura 28 °C com override de bancada 25 °C → `led_on`, `actuator_state: on`,
+  LED aceso por 5 s e apagado no cleanup; ciclo `status: ok`, 2 requests
+  `allowed`, ~280 ms.
+- Leitura DHT11 intermitente (checksum/timing): 1 falha com retry automático no
+  ciclo; leituras válidas de 22–29 °C / 36–53 %RH.
+
+### 8.3 Matriz de safe-state (bancada)
+
+Script: `services/nexus-core/scripts/run_thermal_guardian_faults.py`. Cada caso
+pré-acende o LED físico, injeta uma falha e exige negação do broker com
+`safe_state=confirmed` e LED final apagado (leitura do pino + inspeção visual;
+adapters de DHT injetados são stand-ins determinísticos, o LED é real).
+
+| Caso | Código do broker | LED final |
+|---|---|---|
+| DHT sem resposta | `provider-error` | off |
+| NaN | `provider-response-invalid` | off |
+| Infinito | `provider-response-invalid` | off |
+| Fora de faixa (150 °C) | `reading-invalid` | off |
+| Leitura stale (> 5 s) | `reading-stale` | off |
+| Leitura futura | `reading-invalid` | off |
+| LED não confirma (`confirmed=false`) | `actuator-unconfirmed` | off |
+| Rajada de `actuator:led.set` | `rate-limit-exceeded` | off |
+| `set on` sem leitura prévia | `reading-unavailable` | off |
+| Operação não concedida | `operation-denied` | off |
+
+Notas: NaN/infinito são barrados no schema do host (`allow_inf_nan=False`) antes
+do range check; a rajada usa `min_actuation_interval_ms = 1000 ms`. Os 10 casos
+passaram no hardware (2026-09-18).
+
+### 8.4 Matriz de falhas de pacote/assurance (bancada)
+
+Script: `services/nexus-core/scripts/run_thermal_guardian_package_faults.py`
+(DHT fake injetado; LED físico pré-aceso e observado). Cada caso exige o código
+de falha, `safe_state=confirmed` e LED final apagado.
+
+| Caso | Código do host | Quarentena | LED final |
+|---|---|---|---|
+| Plugin trava (timeout de bancada 1,5 s) | `package-timeout` | não | off |
+| Plugin crash (exceção no ciclo) | `package-runtime-error` | não | off |
+| Pacote alterado após o grant | `package-integrity-mismatch` | sim | off |
+| Fonte fora da política AST (`import os`) | `package-source-rejected` | sim | off |
+| Ciclo seguinte com grant em quarentena | `package-quarantined` | sim | off |
+
+Nota: com o grant em quarentena o runner **nem inicia o subprocesso** — o safe
+state é aplicado direto (`package_runtime/runner.py`). Os 5 casos passaram no
+hardware (2026-09-18).
+
+### 8.5 Benchmark fake × hardware (bancada)
+
+Script: `services/nexus-core/scripts/benchmark_physical_adapters.py` (defaults;
+limiar de bancada 20 °C para exercitar a atuação em ambiente frio; DHT11 como
+stand-in). Pi 4, Python 3.13.5:
+
+| Medida | p50 (ms) | p95 (ms) |
+|---|---|---|
+| adapter fake `sensor:dht22.read` | 0,003 | 0,003 |
+| adapter fake `actuator:led.set` | 0,002 | 0,003 |
+| adapter físico `sensor:dht22.read` (DHT11) | 76,8 | 1253,9 |
+| adapter físico `actuator:led.set` (GPIO) | 0,43 | 0,50 |
+| broker físico `sensor:dht22.read` | 78,9 | 2431,2 |
+| broker físico `actuator:led.set` | 1,79 | 2,59 |
+
+Notas: a leitura do DHT11 é bimodal — quando a primeira tentativa falha, o retry
+interno de 1,1 s domina o p95 (4 falhas em 18 tentativas, 0 rejeições no broker);
+o `led.set` físico paga ~0,4 ms de GPIO + hop de thread sobre o fake
+(~0,002 ms). Números de bancada (DHT11); não substituem o DHT22 do estudo.
+
+### 8.6 Ainda pendente para §6
+
+- DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir
+  §8.2–§8.5 com o sensor do estudo.
+- Observação independente do LED com artefato (foto/vídeo) para
+  `led_physically_observed`.
