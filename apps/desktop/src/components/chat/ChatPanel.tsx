@@ -1,6 +1,7 @@
 import React, { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { WidgetSize } from 'shared-types'
+import { NEXUS_POLAR_DEEP } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
 import type { ChatMessage, PendingWidget, QuickAction, QuickActionResult, WidgetData, UserProfile } from '../../types/desktop'
@@ -8,7 +9,7 @@ import { SUGGESTIONS } from '../../types/desktop'
 import { GridPreviewVisual } from './GridPreviewVisual'
 import { EmptyStateGreeting } from './EmptyStateGreeting'
 import { ChatModelPicker } from './ChatModelPicker'
-import { buildDisplayMessages } from '../../utils/chatMessageFlow'
+import { buildDisplayMessages, messageIdentity, selectEnteringMessageIdentities } from '../../utils/chatMessageFlow'
 import { formatChatMessageTime } from '../../utils/chatSession'
 import { getLatestNexusLogoMessageIndex } from './nexusLogoVisibility'
 import { scheduleClearChatConfirmationExpiry } from './clearChatConfirmation'
@@ -142,6 +143,38 @@ export function ChatPanel({
   const activeNamespaces = new Set(deviceWidgets.map(widget => widget._source_plugin ?? widget.type))
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
   const latestNexusLogoMessageIndex = getLatestNexusLogoMessageIndex(displayMessages)
+  // Entrada animada só para mensagens inéditas: o histórico restaurado e um remount
+  // (troca de tela/tema) aparecem em repouso. hasEnteredOnce nasce true para que a
+  // primeira mensagem nova depois do mount ainda anime. Padrão de estado derivado do
+  // React: setState guardado durante o render evita replay sem cancelar a animação.
+  const messageIdentities = displayMessages.map(messageIdentity)
+  const [entryAnimation, setEntryAnimation] = useState(() => ({
+    seen: new Set(messageIdentities),
+    entering: new Set<string>(),
+    hasEnteredOnce: true,
+  }))
+  if (messageIdentities.some(identity => !entryAnimation.seen.has(identity))) {
+    const next = selectEnteringMessageIdentities(messageIdentities, entryAnimation.seen, entryAnimation.hasEnteredOnce)
+    setEntryAnimation({
+      seen: next.seen,
+      // Acumula: uma mensagem que já começou a animar não pode ter o estilo removido
+      // enquanto a animação corre (a chegada do streaming não deve cortar a do usuário).
+      entering: new Set([...entryAnimation.entering, ...next.entering]),
+      hasEnteredOnce: true,
+    })
+  }
+  const enteringMessages = entryAnimation.entering
+  // Ao terminar, o estilo da animação é removido: `display:none` (troca de tela)
+  // reinicia animações CSS ao reexibir, e sem o inline não existe replay.
+  const handleMessageAnimationEnd = (identity: string) => (event: React.AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.animationName !== 'msgInSpring') return
+    setEntryAnimation(previous => {
+      if (!previous.entering.has(identity)) return previous
+      const entering = new Set(previous.entering)
+      entering.delete(identity)
+      return { ...previous, entering }
+    })
+  }
   const chatAvailability = {
     connected,
     isGenerating,
@@ -282,6 +315,8 @@ export function ChatPanel({
             pendingAction?.dynamicHtml
             || (pendingAction?.astAnalysis?.ast_precheck && pendingAction.astAnalysis.restricted_python),
           )
+          const shouldAnimateEntry = enteringMessages.has(messageIdentity(m))
+          const messageEntryIdentity = messageIdentity(m)
 
           return (
           <Fragment key={m.id ?? `history-${i}`}>
@@ -295,6 +330,7 @@ export function ChatPanel({
               </div>
             )}
           <div
+            onAnimationEnd={handleMessageAnimationEnd(messageEntryIdentity)}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -303,8 +339,7 @@ export function ChatPanel({
               width: '100%',
               maxWidth: 760,
               alignSelf: 'center',
-              animation: 'msgInSpring 0.5s cubic-bezier(0.16,1,0.3,1) both',
-              animationDelay: `${i * 0.03}s`,
+              animation: shouldAnimateEntry ? 'msgInSpring 0.5s cubic-bezier(0.16,1,0.3,1) both' : undefined,
             }}
           >
             {/* Sender label */}
@@ -336,8 +371,8 @@ export function ChatPanel({
             {m.role === 'user' ? (
               <div style={{
                 padding: '11px 15px',
-                borderRadius: '18px 18px 4px 18px',
-                background: T.violet,
+                borderRadius: '18px 4px 18px 18px',
+                background: themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP,
                 border: 'none',
                 fontFamily: T.sans,
                 fontSize: 'calc(13px * var(--ui-scale, 1))',
@@ -583,7 +618,7 @@ export function ChatPanel({
                 display: 'flex',
                 gap: 8,
                 overflow: 'visible',
-                ['--nexus-input-accent' as string]: T.violet,
+                ['--nexus-input-accent' as string]: themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP,
                 alignItems: 'center',
                 background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
                 border: `1px solid ${T.border}`,
@@ -726,7 +761,7 @@ export function ChatPanel({
                 width: 40,
                 height: 40,
                 borderRadius: 10,
-                background: canSend ? T.violet : T.s4,
+                background: canSend ? (themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP) : T.s4,
                 border: `1px solid ${canSend ? T.borderV : 'transparent'}`,
                 boxShadow: canSend ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                 display: 'flex',
@@ -738,9 +773,11 @@ export function ChatPanel({
                 transform: canSend ? 'scale(1)' : 'scale(0.95)',
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={canSend ? T.violetT : T.t3} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: canSend ? 'translateX(1px)' : 'none', transition: 'transform 0.2s' }}>
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke={canSend ? T.violetT : T.t3} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transition: 'stroke 0.2s' }}>
+                {/* Nexus send: paper plane rebalanced to the optical center, with a diamond node beading the fold. */}
+                <path d="M21 3.5 14 21l-3.6-8L3 9.7 21 3.5Z" />
+                <path d="M21 3.5 10.4 13" />
+                <path d="M16.2 6.3l1.5 1.5-1.5 1.5-1.5-1.5Z" fill={canSend ? T.violetT : T.t3} stroke="none" />
               </svg>
             </button>
           )}

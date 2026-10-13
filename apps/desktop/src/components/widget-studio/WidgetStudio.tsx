@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
-import type { QuickAction, QuickActionResult, UserProfile } from '../../types/desktop'
+import type { QuickAction, QuickActionResult, ClearAllWidgetsResult, UserProfile } from '../../types/desktop'
 import { SERVER_URL } from '../../config'
 import { useTheme } from '../../contexts/ThemeContext'
 import { WidgetGallery } from '../gallery/WidgetGallery'
@@ -31,7 +31,7 @@ export interface WidgetStudioProps {
   clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   undoLayout?: () => Promise<QuickActionResult>
   redoLayout?: () => Promise<QuickActionResult>
-  clearAllWidgets?: () => Promise<unknown> | void
+  clearAllWidgets?: (options?: { confirmed?: boolean }) => Promise<ClearAllWidgetsResult | void> | void
   updateWidgetConfig?: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
   activeProfile?: UserProfile | null
 }
@@ -70,7 +70,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const [libraryOpen, setLibraryOpen] = useState(() => (
     typeof window === 'undefined' ? true : window.localStorage.getItem(LIBRARY_STORAGE_KEY) !== 'collapsed'
   ))
-  const [menuOpen, setMenuOpen] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [history, setHistory] = useState({ undo: 0, redo: 0 })
   const [toast, setToast] = useState<ToastMessage | null>(null)
@@ -78,7 +77,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const mountedRef = useRef(true)
   const inspectorSkinsRef = useRef<HTMLElement | null>(null)
   const toastKeyRef = useRef(0)
-  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -125,22 +123,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
   useEffect(() => {
     refreshHistory()
   }, [refreshHistory])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [menuOpen])
 
   const selectedWidgetId = reconcileSelectedWidgetId(selectedWidgetIdState, props.deviceWidgets)
   const selectedWidget = props.deviceWidgets.find(widget => widget.id === selectedWidgetId) ?? null
@@ -194,6 +176,9 @@ export function WidgetStudio(props: WidgetStudioProps) {
     }
   }
 
+  // A confirmação é local (primeiro clique arma, segundo executa) e o controller
+  // executa direto com confirmed:true — sem ele, o gate interno do controller
+  // engoliria a chamada e o painel nunca seria limpo.
   const handleClearLayout = async () => {
     if (!props.clearAllWidgets || widgetCount === 0) return
     if (!confirmClear) {
@@ -203,9 +188,13 @@ export function WidgetStudio(props: WidgetStudioProps) {
     }
     setConfirmClear(false)
     try {
-      await props.clearAllWidgets()
+      const result = await props.clearAllWidgets({ confirmed: true })
+      if (result?.status === 'error') {
+        notify('error', result.message ?? 'Não foi possível limpar o painel.')
+        return
+      }
       setSelectedWidgetId(null)
-      notify('info', 'Painel limpo.')
+      notify('success', 'Painel limpo.')
     } catch {
       notify('error', 'Não foi possível limpar o painel.')
     }
@@ -230,23 +219,11 @@ export function WidgetStudio(props: WidgetStudioProps) {
               aria-controls="studio-library"
               onClick={toggleLibrary}
             >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="9.5" y1="4" x2="9.5" y2="20" />
+              </svg>
               {libraryOpen ? 'Ocultar biblioteca' : 'Biblioteca'}
-            </button>
-            <button
-              type="button"
-              className="studio-button studio-button--quiet"
-              disabled={!props.undoLayout || history.undo === 0}
-              onClick={() => void runHistoryOperation(props.undoLayout)}
-            >
-              Desfazer{history.undo > 0 ? ` (${history.undo})` : ''}
-            </button>
-            <button
-              type="button"
-              className="studio-button studio-button--quiet"
-              disabled={!props.redoLayout || history.redo === 0}
-              onClick={() => void runHistoryOperation(props.redoLayout)}
-            >
-              Refazer{history.redo > 0 ? ` (${history.redo})` : ''}
             </button>
             <span className="widget-studio__presence" aria-label="Estado do device">
               <span data-connected={Boolean(props.deviceConnected)}>
@@ -254,34 +231,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
               </span>
             </span>
             <DeviceMobileQrButton />
-            <div className="widget-studio__menu" ref={menuRef}>
-              <button
-                type="button"
-                className="studio-button studio-button--quiet"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                aria-label="Mais ações"
-                onClick={() => setMenuOpen(open => !open)}
-              >
-                ⋯
-              </button>
-              {menuOpen && (
-                <div className="widget-studio__menu-panel" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="studio-button studio-button--quiet"
-                    disabled={!props.clearAllWidgets || widgetCount === 0}
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void handleClearLayout()
-                    }}
-                  >
-                    {confirmClear ? 'Confirmar limpeza' : 'Limpar painel'}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </header>
 
@@ -305,18 +254,64 @@ export function WidgetStudio(props: WidgetStudioProps) {
             />
           </section>
 
-          <DeviceWorkspace
-            widgets={props.deviceWidgets}
-            columns={props.currentColumns}
-            uiScale={props.uiScale}
-            selectedWidgetId={selectedWidgetId}
-            confirmedWidgetId={confirmedWidgetId}
-            connected={Boolean(props.deviceConnected)}
-            activeProfile={props.activeProfile}
-            onSelectWidget={selectWidget}
-            onMoveWidget={props.moveWidget}
-            onNotify={notify}
-          />
+          <div className="widget-studio__stage-col">
+            <DeviceWorkspace
+              widgets={props.deviceWidgets}
+              columns={props.currentColumns}
+              uiScale={props.uiScale}
+              selectedWidgetId={selectedWidgetId}
+              confirmedWidgetId={confirmedWidgetId}
+              connected={Boolean(props.deviceConnected)}
+              activeProfile={props.activeProfile}
+              onSelectWidget={selectWidget}
+              onMoveWidget={props.moveWidget}
+              onNotify={notify}
+            />
+
+            {/*
+              Ações do painel sob o palco, na mesma ordem do Assistente
+              (Desfazer · Refazer · Limpar): memória muscular entre as telas.
+            */}
+            <div className="widget-studio__stage-actions" aria-label="Ações do painel">
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                disabled={!props.undoLayout || history.undo === 0}
+                onClick={() => void runHistoryOperation(props.undoLayout)}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 14-5-5 5-5" />
+                  <path d="M20 20v-7a4 4 0 00-4-4H4" />
+                </svg>
+                Desfazer{history.undo > 0 ? ` (${history.undo})` : ''}
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                disabled={!props.redoLayout || history.redo === 0}
+                onClick={() => void runHistoryOperation(props.redoLayout)}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 14 5-5-5-5" />
+                  <path d="M4 20v-7a4 4 0 014-4h12" />
+                </svg>
+                Refazer{history.redo > 0 ? ` (${history.redo})` : ''}
+              </button>
+              <span className="widget-studio__stage-actions-spacer" aria-hidden="true" />
+              <button
+                type="button"
+                className={confirmClear ? 'studio-button studio-button--danger' : 'studio-button studio-button--quiet'}
+                disabled={!props.clearAllWidgets || widgetCount === 0}
+                onClick={() => void handleClearLayout()}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2M19 6l-1 14H6L5 6" />
+                </svg>
+                {confirmClear ? 'Confirmar limpeza' : 'Limpar painel'}
+              </button>
+            </div>
+          </div>
 
           <aside className="widget-studio__inspector-rail nexus-scroll" aria-label="Inspetor do widget">
             {selectedWidget ? (

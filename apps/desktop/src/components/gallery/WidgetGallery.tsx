@@ -7,6 +7,8 @@ import { AppDeckModal } from './AppDeckModal'
 import {
   CATALOG_GROUP_META,
   WIDGET_CATALOG_ITEMS,
+  matchesCatalogQuery,
+  normalizeSearchText,
   type WidgetCatalogGroup,
   type WidgetCatalogItem,
 } from '../widget-studio/widgetCatalog'
@@ -89,15 +91,16 @@ export function WidgetGallery({
     else flash(key, { kind: 'error', text: result.message ?? 'Algo deu errado — tente de novo.' })
   }
 
-  const normalizedQuery = query.trim().toLowerCase()
-  const matches = (item: WidgetCatalogItem) => (
-    !normalizedQuery
-    || item.name.toLowerCase().includes(normalizedQuery)
-    || item.description.toLowerCase().includes(normalizedQuery)
+  const normalizedQuery = normalizeSearchText(query)
+  const matches = (item: WidgetCatalogItem) => matchesCatalogQuery(
+    item,
+    CATALOG_GROUP_META[item.group].label,
+    normalizedQuery,
   )
   // O Deck de Programas pertence a Controles; entra na busca pelos termos dele.
+  const APP_DECK_SEARCH_TEXT = 'deck de programas apps atalhos abrir aplicativo'
   const appDeckVisible = !normalizedQuery
-    || 'deck de programas apps atalhos abrir aplicativo'.includes(normalizedQuery)
+    || normalizedQuery.split(' ').every(term => term === '' || APP_DECK_SEARCH_TEXT.includes(term))
   const visibleGroups = useMemo(
     () => GROUP_ORDER
       .map(group => ({ group, items: WIDGET_CATALOG_ITEMS.filter(item => item.group === group && matches(item)) }))
@@ -281,7 +284,7 @@ export function WidgetGallery({
         <input
           type="search"
           value={query}
-          placeholder="Buscar widget…"
+          placeholder="Buscar… ex.: música, foco, clima"
           aria-label="Buscar widget na biblioteca"
           onChange={event => setQuery(event.target.value)}
         />
@@ -304,7 +307,19 @@ export function WidgetGallery({
               >
                 <span>{meta.label}</span>
                 <em>{items.length + (group === 'controls' && appDeckVisible ? 1 : 0)}</em>
-                <i aria-hidden="true">{isCollapsed ? '+' : '−'}</i>
+                <svg
+                  className="studio-lib__chevron"
+                  data-open={!isCollapsed}
+                  width="10"
+                  height="10"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
             </h3>
             <div className="studio-lib__group-body" data-open={!isCollapsed} aria-hidden={isCollapsed || undefined}>

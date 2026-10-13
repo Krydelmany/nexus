@@ -14,6 +14,11 @@ export interface WidgetCatalogItem {
   singleton: boolean
   group: WidgetCatalogGroup
   match: (widget: Widget) => boolean
+  /**
+   * Sinônimos em linguagem de leigo para a busca ("música", "foco", "tempo").
+   * Nome + descrição sozinhos são técnicos demais para quem não conhece os termos.
+   */
+  keywords: string[]
 }
 
 export const CATALOG_GROUP_META: Record<WidgetCatalogGroup, { label: string; hint: string }> = {
@@ -72,6 +77,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'media',
     name: 'Controle de Mídia',
     description: 'Player com capa, controles e volume — sincroniza com o que toca no PC (SMTC).',
+    keywords: ['música', 'musica', 'som', 'áudio', 'audio', 'tocar', 'pausar', 'spotify', 'volume', 'player'],
     quickAction: { namespace: 'media', action: 'create', args: {} },
     sizes: ['small', 'medium', 'large', 'banner', 'portrait', 'hero'],
     singleton: true,
@@ -94,6 +100,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'timer',
     name: 'Timer',
     description: 'Contagem regressiva com anel de progresso — toque no card inicia/pausa.',
+    keywords: ['tempo', 'contagem', 'regressiva', 'cozinha', 'alarme', 'cronometrar'],
     quickAction: { namespace: 'timer', action: 'create', args: { duration: 1500, label: 'Timer 25 min' } },
     sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
@@ -108,6 +115,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'pomodoro',
     name: 'Pomodoro',
     description: 'Ciclos de foco e pausa com fases e sessões — a técnica completa, não um timer.',
+    keywords: ['foco', 'concentração', 'concentracao', 'estudo', 'trabalho', 'produtividade', 'pausa', 'sessão', 'sessao', 'técnica', 'tecnica'],
     quickAction: { namespace: 'pomodoro', action: 'create', args: {} },
     sizes: ['small', 'medium', 'large', 'big', 'banner', 'hero'],
     singleton: true,
@@ -125,6 +133,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'system',
     name: 'Monitor do Sistema',
     description: 'CPU, RAM, rede e disco em tempo real, com histórico em gráfico.',
+    keywords: ['desempenho', 'performance', 'processador', 'memória', 'memoria', 'computador', 'pc', 'uso', 'gráfico', 'grafico'],
     quickAction: { namespace: 'system_stats', action: 'get', args: {} },
     sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
     singleton: true,
@@ -140,6 +149,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'weather',
     name: 'Clima',
     description: 'Hero card com condição real, dia/noite e previsão de 3 dias (São Paulo por padrão).',
+    keywords: ['temperatura', 'previsão', 'previsao', 'tempo', 'chuva', 'sol', 'graus', 'cidade', 'meteorologia'],
     quickAction: { namespace: 'weather', action: 'get', args: { city: 'São Paulo' } },
     sizes: ['small', 'medium', 'large', 'banner', 'hero'],
     singleton: false,
@@ -156,6 +166,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'clock',
     name: 'Relógio',
     description: 'Hora e data nativas, com segundos e fuso opcional — atualiza sozinho no device.',
+    keywords: ['hora', 'horário', 'horario', 'data', 'dia', 'segundos', 'despertador'],
     quickAction: { namespace: 'clock', action: 'create', args: { use_24h: true, show_date: true } },
     sizes: ['small', 'medium', 'large', 'wide', 'screen'],
     singleton: true,
@@ -170,6 +181,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'stopwatch',
     name: 'Cronômetro',
     description: 'Conta o tempo para cima com voltas, pausa e zerar — toque no card inicia.',
+    keywords: ['tempo', 'voltas', 'corrida', 'esporte', 'pausar', 'zerar', 'iniciar'],
     quickAction: { namespace: 'stopwatch', action: 'create', args: { label: 'Cronômetro' } },
     sizes: ['small', 'medium', 'large', 'hero'],
     singleton: true,
@@ -185,6 +197,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'battery',
     name: 'Bateria',
     description: 'Nível da bateria do host, carregamento e tempo restante (host sem bateria mostra estado vazio).',
+    keywords: ['carga', 'energia', 'porcentagem', 'carregando', 'carregador', 'notebook', 'celular'],
     quickAction: { namespace: 'battery', action: 'get', args: {} },
     sizes: ['small', 'medium', 'large', 'wide'],
     singleton: true,
@@ -199,6 +212,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'bitcoin',
     name: 'Preço do Bitcoin',
     description: 'Indicador HTTP com atualização periódica e sparkline (CoinGecko).',
+    keywords: ['dinheiro', 'moeda', 'cripto', 'criptomoeda', 'investimento', 'cotação', 'cotacao', 'valor', 'btc'],
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', json_path: 'bitcoin.usd', label: 'Bitcoin', unit: 'USD', interval: 60 } },
     sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
@@ -213,6 +227,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'dolar',
     name: 'Cotação do Dólar',
     description: 'Indicador HTTP do câmbio USD→BRL (AwesomeAPI).',
+    keywords: ['dinheiro', 'moeda', 'câmbio', 'cambio', 'cotação', 'cotacao', 'real', 'dolar', 'valor', 'viagem', 'eua'],
     quickAction: { namespace: 'http_monitor', action: 'create', args: { url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL', json_path: 'USDBRL.bid', label: 'Dólar', unit: 'BRL', interval: 60 } },
     sizes: ['small', 'medium', 'large', 'wide', 'big', 'banner'],
     singleton: false,
@@ -227,6 +242,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'reminder',
     name: 'Lembrete Diário',
     description: 'Lembrete recorrente nativo — destaca na hora, persiste e reseta à meia-noite.',
+    keywords: ['aviso', 'alerta', 'beber água', 'beber agua', 'rotina', 'compromisso', 'recado', 'anotação', 'anotacao', 'alarme'],
     quickAction: { namespace: 'reminder', action: 'create', args: { title: 'Beber água', time: '15:00' } },
     sizes: ['small', 'medium', 'large', 'tall', 'column', 'portrait'],
     singleton: false,
@@ -241,6 +257,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
     key: 'deck',
     name: 'Deck de Botões',
     description: 'Grade estilo Stream Deck com comandos reais — o exemplo combina mídia e perfis. Todos os decks do device aparecem aqui.',
+    keywords: ['atalhos', 'botões', 'botoes', 'comandos', 'streamdeck', 'stream deck', 'programas', 'apps', 'mídia', 'midia', 'perfis'],
     quickAction: { namespace: 'controls', action: 'deck_create', args: { label: 'Modo Foco', columns: 3, buttons: [
       { label: 'Pausar mídia', command: 'media.play_pause', icon: '⏸️' },
       { label: 'Perfil Foco', command: 'system.set_profile', args: { profile: 'ana-pro' }, icon: '🎯' },
@@ -263,6 +280,32 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
 
 export function catalogItemForWidget(widget: Widget): WidgetCatalogItem | undefined {
   return WIDGET_CATALOG_ITEMS.find(item => item.match(widget))
+}
+
+// Normaliza para busca de leigo: minúsculas, sem acentos e sem espaços extras.
+// "cronômetro" === "cronometro", "  MÚSICA " === "musica".
+export function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Casa item contra a busca: cada termo digitado precisa aparecer em algum lugar
+// (nome, descrição, keywords ou grupo). Multi-termo refina ("tempo foco").
+export function matchesCatalogQuery(
+  item: WidgetCatalogItem,
+  groupLabel: string,
+  query: string,
+): boolean {
+  const normalizedQuery = normalizeSearchText(query)
+  if (!normalizedQuery) return true
+  const haystack = normalizeSearchText(
+    [item.name, item.description, groupLabel, ...item.keywords].join(' '),
+  )
+  return normalizedQuery.split(' ').every(term => term === '' || haystack.includes(term))
 }
 
 export function supportedSizesForWidget(widget: Widget): WidgetSize[] {

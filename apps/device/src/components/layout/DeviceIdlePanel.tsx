@@ -122,7 +122,6 @@ export function DeviceIdlePanel({
 
         {/* Marca + estado da conexão */}
         <div className="flex items-center" style={{ gap: 10 }}>
-          <NexusLogo size={28} />
           <span className="flex items-center" style={{ gap: 6 }}>
             <span
               className={connection === 'reconnecting' ? 'indicator-breathe' : undefined}

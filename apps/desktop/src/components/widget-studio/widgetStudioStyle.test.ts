@@ -67,4 +67,22 @@ describe('widget studio visual contract', () => {
     expect(studioCss).not.toContain('grid-column: auto;')
     expect(studioCss).not.toContain('grid-template-columns: 1fr;\n  }')
   })
+
+  it('has no rules swallowed by an unclosed comment', () => {
+    // Regressão real: um comentário sem fechar engoliu as regras de feedback,
+    // actions e pressed — invisível para toContain no CSS cru, então o teste
+    // remove os comentários antes de procurar os seletores.
+    const liveCss = studioCss.replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const selector of [
+      '.studio-card__feedback',
+      ".studio-card__feedback[data-kind='success']",
+      '.widget-inspector__sizes',
+      '.widget-inspector__actions',
+      '.studio-skins__filters',
+      '.skin-card__actions',
+      '.studio-occupancy-rail__grid',
+    ]) {
+      expect(liveCss).toContain(selector)
+    }
+  })
 })

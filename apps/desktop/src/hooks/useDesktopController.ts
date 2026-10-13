@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Widget, WidgetSize } from 'shared-types'
-import type { QuickAction, QuickActionResult, WidgetData } from '../types/desktop'
+import type { QuickAction, QuickActionResult, ClearAllWidgetsResult, WidgetData } from '../types/desktop'
 import {
   requestApplySkin,
   requestClearSkin,
@@ -264,11 +264,14 @@ export function useDesktopController() {
     }
   }
 
-  const clearAllWidgets = async () => {
-    if (!clearConfirm) {
+  // WidgetStudio confirma na própria UI (menu "Limpar painel" → "Confirmar
+  // limpeza") e chama com confirmed:true para executar direto. RightPanel usa
+  // o confirm interno do controller (primeira chamada arma, segunda executa).
+  const clearAllWidgets = async (options?: { confirmed?: boolean }): Promise<ClearAllWidgetsResult> => {
+    if (!options?.confirmed && !clearConfirm) {
       setClearConfirm(true)
       setTimeout(() => setClearConfirm(false), 3000)
-      return
+      return { status: 'armed' }
     }
     setClearConfirm(false)
     const emptyLayout = { version: '1.0', layout: { columns: currentColumns, widgets: [] } }
@@ -285,10 +288,12 @@ export function useDesktopController() {
           summary: 'Layout limpo',
           timestamp: new Date().toISOString(),
         })
+        return { status: 'cleared' }
       }
     } catch (e) {
       console.error('Clear all failed', e)
     }
+    return { status: 'error', message: 'Não foi possível limpar o painel.' }
   }
 
   const updateWidgetConfig = async (widgetId: string, config: Record<string, string | number | boolean>) => {
