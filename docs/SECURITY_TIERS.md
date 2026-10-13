@@ -86,7 +86,7 @@ O plano abaixo (histórico) foi implementado com algumas diferenças em relaçã
 original — registradas aqui para não perder o porquê das escolhas:
 
 - **`plugins/system_actions.py`** — dois plugins, não um: `AppControlPlugin` (namespace
-  `app`, Windows-only) e `SystemActionsPlugin` (namespace `system`, cross-platform). O
+  `app`, cross-platform: `app_discovery` lê atalhos `.desktop` no Linux e shell:AppsFolder no Windows) e `SystemActionsPlugin` (namespace `system`, cross-platform). O
   rascunho previa um namespace único `shortcut`; separar ficou mais claro porque `app` tem
   um modelo de descoberta próprio (catálogo) enquanto `system` é puramente config-driven.
 - **`open_app` não usa um mapa nome→caminho manual** como o rascunho sugeria
@@ -108,7 +108,7 @@ original — registradas aqui para não perder o porquê das escolhas:
   (`os.startfile()`, sem linha de comando); `webhook` só URLs whitelisted com timeout de 8s;
   `macro` bloqueia recursão (`system.macro` não pode chamar `system.macro`) e para no
   primeiro passo que falhar sem derrubar os demais; toda execução vira evento de auditoria
-  (`app_open`, `webhook_call`, `macro_run` em `metrics.jsonl`).
+  (`app_open`, `webhook_call`, `macro_run` em `logs/metrics.v1.jsonl`).
 - **Resultado:** "monta um deck do meu setup dev" cria botões que **de fato** abrem o
   VS Code / disparam o webhook / trocam perfil — o diferencial "Pi com lógica local" já
   demonstrável.
@@ -134,6 +134,9 @@ estão em
 | `NEXUS_API_TOKEN` | `services/nexus-core/.env` | vazio (sem auth) | Token do backend |
 | `VITE_NEXUS_TOKEN` | `apps/device/.env`, `apps/desktop/.env` | vazio | Mesmo token nos apps |
 | `NEXUS_ALLOWED_ORIGINS` | `services/nexus-core/.env` | localhost dev | Origens CORS/Socket |
+| `NEXUS_LLM_PROVIDER` / `NEXUS_LLM_MODEL` / `NEXUS_LLM_BASE_URL` / `NEXUS_LLM_API_KEY` | `services/nexus-core/.env` | gemini / modelo default do provider | Provedor de LLM e credencial (`llm_providers/`); trocáveis em runtime por `/api/provider` |
+| `NEXUS_LLM_FALLBACK_MODEL` / `NEXUS_LLM_FALLBACK_PROVIDER` | `services/nexus-core/.env` | fallback do gemini | Modelo/provedor de reserva quando o primário falha |
+| `TYPESAFE_API_KEY` / `NEXUS_TYPESAFE_ENABLED` | `services/nexus-core/.env` | vazio (desligado) | Roteador semântico opcional (System One/Jev). Sem key o módulo fica inativo e o roteador de regex segue sozinho; **quando ligado, o texto do turno e os labels de widget saem para a API TypeSafe** |
 
 ## 7. Como apresentar no TCC
 
