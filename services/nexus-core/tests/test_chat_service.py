@@ -5,7 +5,7 @@ Testes de _execute_function_calls — validação de fronteira também em EDIÇ�
 import asyncio
 import logging
 
-from chat_service import _execute_function_calls, _is_geometry_only_request
+from chat_service import _execute_function_calls, _is_geometry_only_request, _coverage_expectation
 from nexus_context import NexusContext
 from command_registry import build_command_registry
 
@@ -427,3 +427,10 @@ def test_remove_recreate_guard_ignores_different_types():
 
     assert {w['type'] for w in result.working_layout['widgets']} == {'stopwatch'}
     assert not any(e['status'] == 'skipped' for e in result.ops_log)
+
+def test_skin_request_for_new_widget_warns_instead_of_crashing():
+    """Skin + widget novo (sem tool em _CREATION_TOOL_LABELS) nao pode levantar
+    KeyError — o turno inteiro morria antes de qualquer resposta."""
+    history = [{'role': 'user', 'content': 'cria um cronometro e aplica um tema terminal nele'}]
+    expectation = _coverage_expectation(history, available_tool_names=set())
+    assert any('cronômetro' in w for w in expectation.unsupported_warnings)

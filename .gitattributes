@@ -1,0 +1,5 @@
+# .gitignore com CRLF no Windows (autocrlf=true) transforma linhas vazias em
+# padrão coringa: uma linha "\r" casa QUALQUER diretório (git check-ignore
+# chegou a ignorar src/ e docs/). Forçar LF no checkout mata o problema na
+# raiz, em qualquer máquina.
+/.gitignore text eol=lf
