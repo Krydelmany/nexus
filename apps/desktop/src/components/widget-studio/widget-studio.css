@@ -91,34 +91,6 @@
   background: var(--studio-success);
 }
 
-/* Menu de ações (⋯) */
-.widget-studio__menu {
-  position: relative;
-  display: inline-flex;
-}
-
-.widget-studio__menu-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  min-width: 190px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: 1px solid var(--studio-border-strong);
-  border-radius: var(--studio-radius-md, 12px);
-  background: var(--studio-surface-raised);
-  box-shadow: var(--studio-shadow);
-  animation: studio-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.widget-studio__menu-panel .studio-button {
-  justify-content: flex-start;
-  text-align: left;
-}
-
 /* ── Mesa: biblioteca · palco · inspetor ────────────────────────────────── */
 .widget-studio__desk {
   display: grid;
@@ -145,6 +117,28 @@
 }
 
 .widget-studio__library[hidden] { display: none; }
+
+/* ── Coluna do palco: bancada + ações ────────────────────────────────────
+   As ações (Desfazer · Refazer · Limpar) ficam sob o palco, na mesma ordem
+   do Assistente, para a memória muscular entre as telas. */
+.widget-studio__stage-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.widget-studio__stage-col > .device-workspace { flex: 1; }
+
+.widget-studio__stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.widget-studio__stage-actions-spacer { flex: 1; }
 
 /* ── Toast ──────────────────────────────────────────────────────────────── */
 .studio-toast {
@@ -198,14 +192,21 @@
 .widget-studio .studio-button {
   min-height: 38px;
   padding: 7px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: 1px solid var(--studio-border-strong);
   border-radius: var(--studio-radius-sm, 8px);
   color: var(--studio-action-text);
   background: var(--studio-action-surface);
   font: 650 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--nexus-motion-fast, 160ms) ease, border-color var(--nexus-motion-fast, 160ms) ease, transform var(--nexus-motion-fast, 160ms) ease;
 }
+
+.widget-studio .studio-button > svg { flex: 0 0 auto; }
 
 .widget-studio .studio-button:hover:not(:disabled) {
   border-color: var(--studio-action);
@@ -329,7 +330,7 @@
   background: var(--studio-surface);
 }
 
-/* Stagger dos cards do catálogo por posição — apresentação fica no CSS { animation-delay: 0ms; }
+/* Os cards do catálogo entram com studio-lib-in, sem stagger por posição. */
 .widget-studio .studio-card__installed--muted {
   color: var(--studio-muted);
 }
@@ -384,7 +385,8 @@
   flex-direction: column;
   border: 1px solid var(--studio-border);
   border-radius: var(--studio-radius-lg, 16px);
-  background: var(--studio-stage);
+  /* Mesma superfície da biblioteca e do inspetor: o palco não é mais um buraco. */
+  background: var(--studio-surface);
   overflow: hidden;
 }
 
@@ -520,7 +522,7 @@
 .device-qr__panel {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 40;
   width: min(340px, 86vw);
   padding: 14px;
@@ -797,7 +799,7 @@
 
 .studio-lib__head {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .studio-lib__head h2 {
@@ -853,7 +855,9 @@
   text-align: center;
 }
 
-.studio-lib__group h3 button i { margin-left: auto; color: var(--studio-muted); font-style: normal; }
+/* O chevron do cabeçalho gira junto com a altura (mesmo padrão do toggle de
+   tamanhos): todo filtro mostra a mesma animação ao expandir/recolher. */
+.studio-lib__group h3 button .studio-lib__chevron { margin-left: auto; color: var(--studio-muted); }
 
 .studio-lib__group-hint {
   margin: 0 0 2px;
@@ -903,7 +907,10 @@
 
 .studio-lib__main { min-width: 0; flex: 1; display: grid; gap: 6px; }
 
-.studio-lib__head {
+/* O head de cada item é linha (título + selo); o cabeçalho da biblioteca
+   (h2 + busca) usa a grade empilhada acima — sem isso os dois ficavam lado
+   a lado e o contorno da busca tocava o rótulo. */
+.studio-lib__item .studio-lib__head {
   display: flex;
   align-items: baseline;
   gap: 6px;

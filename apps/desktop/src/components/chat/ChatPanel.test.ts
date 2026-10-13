@@ -11,10 +11,12 @@ function renderPanel({
   chatHistory = [],
   streamingContent = null,
   streamingMessageId = null,
+  promptInput = '',
 }: {
   chatHistory?: ChatMessage[]
   streamingContent?: string | null
   streamingMessageId?: string | null
+  promptInput?: string
 }): string {
   return renderToStaticMarkup(
     createElement(
@@ -24,7 +26,7 @@ function renderPanel({
         connected: true,
         chatHistory,
         isGenerating: streamingContent !== null,
-        promptInput: '',
+        promptInput,
         setPromptInput: vi.fn(),
         handleSend: vi.fn(async () => {}),
         handleStop: vi.fn(),
@@ -119,6 +121,18 @@ describe('streaming message handoff', () => {
     expect(markup).not.toContain('font-size:calc(16px * var(--ui-scale, 1))')
   })
 
+  it('shows restored history at rest, without replaying the entry animation', () => {
+    const markup = renderPanel({
+      chatHistory: [
+        { role: 'user', content: 'Como está o sistema?' },
+        { role: 'model', content: 'Tudo funcionando normalmente.' },
+      ],
+    })
+
+    expect(markup).not.toContain('msgInSpring')
+    expect(markup).toContain('Tudo funcionando normalmente.')
+  })
+
   it.each(Object.keys(THEMES) as ThemeKey[])('keeps the rendered user timestamp at 4.5:1 in %s', themeKey => {
     vi.stubGlobal('localStorage', {
       getItem: () => themeKey,
@@ -137,6 +151,64 @@ describe('streaming message handoff', () => {
     const background = parseHexColor(THEMES[themeKey].bg)
 
     expect(contrastRatio(composite(foreground, background), background)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each([
+    ['dark-ios', '#2F72BA'],
+    ['light-ios', '#2F72BA'],
+    ['dark-mono', '#FFFFFF'],
+    ['light-mono', '#000000'],
+  ])('paints the user bubble %s with %s and the tail on top', (themeKey, expectedBackground) => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => themeKey,
+      setItem: vi.fn(),
+    })
+    const markup = renderPanel({
+      chatHistory: [{ role: 'user', content: 'Olá' }],
+    })
+    vi.unstubAllGlobals()
+
+    expect(markup).toContain(`background:${expectedBackground}`)
+    expect(markup).toContain('border-radius:18px 4px 18px 18px')
+  })
+
+  it.each(['dark-ios', 'light-ios'] as ThemeKey[])('keeps the user bubble text at 4.5:1 in %s', themeKey => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => themeKey,
+      setItem: vi.fn(),
+    })
+    const markup = renderPanel({
+      chatHistory: [{ role: 'user', content: 'Olá' }],
+    })
+    vi.unstubAllGlobals()
+
+    const bubble = markup.match(/<div style="([^"]*padding:11px 15px[^"]*)">/)
+    expect(bubble, 'user bubble rendered by ChatPanel').not.toBeNull()
+    const declarations = Object.fromEntries(bubble![1].split(';').filter(Boolean).map(entry => entry.split(':', 2)))
+
+    expect(contrastRatio(parseHexColor(declarations.color), parseHexColor(declarations.background))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each([
+    ['dark-ios', '#2F72BA'],
+    ['light-ios', '#2F72BA'],
+    ['dark-mono', '#FFFFFF'],
+    ['light-mono', '#000000'],
+  ])('paints the send button and input focus %s with %s when sendable', (themeKey, expectedBackground) => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => themeKey,
+      setItem: vi.fn(),
+    })
+    const markup = renderPanel({ promptInput: 'Olá' })
+    vi.unstubAllGlobals()
+
+    const button = markup.match(/<button[^>]*aria-label="Enviar mensagem"[^>]*>/)
+    expect(button, 'send button rendered by ChatPanel').not.toBeNull()
+    expect(button![0]).toContain(`background:${expectedBackground}`)
+    expect(markup).toContain(`--nexus-input-accent:${expectedBackground}`)
+    // Custom Nexus send glyph: rebalanced plane with the diamond node on the fold.
+    expect(markup).toContain('M21 3.5 14 21l-3.6-8L3 9.7 21 3.5Z')
+    expect(markup).toContain('M16.2 6.3l1.5 1.5-1.5 1.5-1.5-1.5Z')
   })
 })
 

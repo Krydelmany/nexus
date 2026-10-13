@@ -66,6 +66,14 @@ export type QuickActionResult = {
   widgetId?: string
 }
 
+// Resultado de clearAllWidgets: o controller confirma em duas etapas (primeiro
+// clique arma, segundo executa), mas o WidgetStudio confirma por conta própria e
+// precisa executar direto — sem um segundo gate que engoliria a ação.
+export type ClearAllWidgetsResult =
+  | { status: 'armed' }
+  | { status: 'cleared' }
+  | { status: 'error'; message: string }
+
 export type AgeRange = 'child' | 'teen' | 'adult' | 'elderly'
 export type VisualNeeds = 'standard' | 'low_vision' | 'high_contrast'
 export type TechFamiliarity = 'low' | 'medium' | 'high'

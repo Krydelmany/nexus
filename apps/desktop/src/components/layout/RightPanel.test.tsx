@@ -1,10 +1,19 @@
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import type { PendingWidget } from '../../types/desktop'
 import { RightPanel } from './RightPanel'
 import { runCoreMutation } from './coreMutationGuard'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function stubStorage(value: string | null) {
+  vi.stubGlobal('localStorage', {
+    getItem: () => value,
+    setItem: vi.fn(),
+  })
+}
 
 const systemWidget = {
   id: 'system-1',
@@ -55,6 +64,9 @@ it('keeps device and layout controls without duplicating the skin-save flow', ()
   expect(markup).toContain('DISPOSITIVO')
   expect(markup).toContain('Ver dispositivo em tamanho completo')
   expect(markup).toContain('Limpar todos os widgets')
+  // Panel-dock close glyph (frame), not a bare chevron like the width toggle.
+  expect(markup).toContain('M15 3v18')
+  expect(markup).toContain('m8 9 3 3-3 3')
   expect(markup).not.toContain('VISÃO GERAL')
   expect(markup).not.toContain('SALVAR SKIN')
   expect(markup).not.toContain('Salvar esta skin na biblioteca')
@@ -114,6 +126,54 @@ it('disables Core-dependent controls and explains why while offline', () => {
   expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*(?:<svg[\s\S]*?<\/svg>)?Confirmar limpeza<\/button>/)
   expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Revisar código<\/button>/)
   expect(markup).not.toContain('role="dialog"')
+})
+
+it('collapses the whole panel into a slim rail when persisted', () => {
+  stubStorage('0')
+  const markup = renderPanel()
+
+  expect(markup).toContain('Expandir painel lateral')
+  expect(markup).toContain('aria-expanded="false"')
+  // Collapse animates the rail width instead of snapping.
+  expect(markup).toContain('width 0.3s')
+  // Panel-dock open glyph on the rail.
+  expect(markup).toContain('M15 3v18')
+  expect(markup).toContain('m10 15-3-3 3-3')
+  expect(markup).not.toContain('DISPOSITIVO')
+  expect(markup).not.toContain('HISTÓRICO')
+  expect(markup).not.toContain('Limpar todos os widgets')
+})
+
+it('badges the collapsed rail while a dynamic review is pending', () => {
+  stubStorage('0')
+  const markup = renderPanel({ pendingActions: [dynamicAction] })
+
+  expect(markup).toContain('Expandir painel lateral')
+  expect(markup).toContain('1 revisão pendente')
+  expect(markup).not.toContain('DISPOSITIVO')
+})
+
+it('badges the collapsed rail while the device is offline', () => {
+  stubStorage('0')
+  const markup = renderPanel({ connected: true, deviceConnected: false })
+
+  expect(markup).toContain('Expandir painel lateral')
+  expect(markup).toContain('Dispositivo offline')
+  expect(markup).not.toContain('DISPOSITIVO')
+})
+
+it('keeps history collapsed by default and opens it when persisted', () => {
+  const collapsed = renderPanel()
+
+  expect(collapsed).toContain('HISTÓRICO')
+  expect(collapsed).toContain('aria-expanded="false"')
+  expect(collapsed).not.toContain('Nenhuma ação registrada')
+
+  stubStorage('1')
+  const opened = renderPanel()
+
+  expect(opened).toContain('aria-expanded="true"')
+  expect(opened).toContain('Nenhuma ação registrada')
 })
 
 it('prevents every queued Core mutation offline and preserves connected execution', () => {

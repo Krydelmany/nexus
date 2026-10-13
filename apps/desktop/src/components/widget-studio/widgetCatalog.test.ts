@@ -3,7 +3,10 @@ import type { Widget } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import {
   catalogItemForWidget,
+  CATALOG_GROUP_META,
   formatWidgetSize,
+  matchesCatalogQuery,
+  normalizeSearchText,
   supportedSizesForWidget,
   WIDGET_CATALOG_ITEMS,
   WIDGET_SIZE_OPTIONS,
@@ -158,5 +161,42 @@ describe('widget catalog metadata', () => {
     const html = { id: 'html-1', type: 'html', html: '<div />' } as Widget
     expect(supportedSizesForWidget(html)).toEqual(WIDGET_SIZE_OPTIONS)
     expect(WIDGET_SIZE_OPTIONS).toHaveLength(12)
+  })
+})
+
+describe('catalog search for laypeople', () => {
+  const byKey = (key: string) => WIDGET_CATALOG_ITEMS.find(item => item.key === key)!
+  const groupOf = (key: string) => CATALOG_GROUP_META[byKey(key).group].label
+
+  it('normalizes accents, case and whitespace', () => {
+    expect(normalizeSearchText('  CRONÔMETRO ')).toBe('cronometro')
+    expect(normalizeSearchText('MÚSICA')).toBe('musica')
+  })
+
+  it('finds widgets by everyday synonyms, not just technical names', () => {
+    expect(matchesCatalogQuery(byKey('media'), groupOf('media'), 'musica')).toBe(true)
+    expect(matchesCatalogQuery(byKey('pomodoro'), groupOf('pomodoro'), 'foco')).toBe(true)
+    expect(matchesCatalogQuery(byKey('weather'), groupOf('weather'), 'temperatura')).toBe(true)
+    expect(matchesCatalogQuery(byKey('clock'), groupOf('clock'), 'hora')).toBe(true)
+    expect(matchesCatalogQuery(byKey('reminder'), groupOf('reminder'), 'beber agua')).toBe(true)
+  })
+
+  it('ignores accents on both sides of the query', () => {
+    expect(matchesCatalogQuery(byKey('stopwatch'), groupOf('stopwatch'), 'cronometro')).toBe(true)
+    expect(matchesCatalogQuery(byKey('dolar'), groupOf('dolar'), 'câmbio')).toBe(true)
+  })
+
+  it('refines with multiple terms (AND) and matches empty query to everything', () => {
+    expect(matchesCatalogQuery(byKey('pomodoro'), groupOf('pomodoro'), 'foco pausa')).toBe(true)
+    expect(matchesCatalogQuery(byKey('timer'), groupOf('timer'), 'foco pausa')).toBe(false)
+    for (const item of WIDGET_CATALOG_ITEMS) {
+      expect(matchesCatalogQuery(item, CATALOG_GROUP_META[item.group].label, '   ')).toBe(true)
+    }
+  })
+
+  it('gives every entry at least one keyword so new items stay searchable', () => {
+    for (const item of WIDGET_CATALOG_ITEMS) {
+      expect(item.keywords.length).toBeGreaterThan(0)
+    }
   })
 })
