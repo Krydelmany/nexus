@@ -3,12 +3,16 @@ name: Assurance contracts and tests
 on:
   pull_request:
     paths:
-      - 'services/nexus-core/**'
+      - 'services/**'
+      - 'apps/**'
+      - 'packages/**'
       - '.github/workflows/assurance.yml'
   push:
     branches: [main]
     paths:
-      - 'services/nexus-core/**'
+      - 'services/**'
+      - 'apps/**'
+      - 'packages/**'
       - '.github/workflows/assurance.yml'
   workflow_dispatch:
 
@@ -47,52 +51,10 @@ jobs:
           python scripts/export_plugin_contracts.py --check
           python scripts/export_capability_broker_schemas.py --check
           python scripts/export_assurance_schemas.py --check
-      - name: Run deterministic experimental checks
-        run: >-
-          python -m pytest -q -ra --junitxml=assurance-results.xml
-          tests/test_plugin_contracts.py
-          tests/test_capability_broker.py
-          tests/test_physical_adapters.py
-          tests/test_package_runtime.py
-          tests/test_assurance.py
-          tests/test_assurance_trials.py
-          tests/test_install_stage_drift.py
-          tests/test_rate_limit_observability.py
-          tests/test_pi_gpio_smoke.py
-          tests/test_package_artifacts.py
-          tests/test_package_repository.py
-          tests/test_package_gate.py
-          tests/test_package_migration.py
-          tests/test_package_execution.py
-          tests/test_package_execution_migration.py
-          tests/test_package_runtime_owner.py
-          tests/test_package_control.py
-          tests/test_package_control_review.py
-          tests/test_package_control_commands.py
-          tests/test_package_control_online.py
-          tests/test_package_admin_commands.py
-          tests/test_package_online_decisions.py
-          tests/test_package_long_assessments.py
-          tests/test_package_review.py
-          tests/test_package_commands.py
-          tests/test_package_command_execution.py
-          tests/test_package_owner_state.py
-          tests/test_package_runner_cleanup.py
-          tests/test_package_catalog.py
-          tests/test_plugins_api.py
-          tests/test_api_routes.py
-          tests/test_tool_selection.py
-          tests/test_chat_orchestration.py
-          tests/test_chat_service.py
-          tests/test_eval_prompt.py
-          tests/test_llm_providers.py
-          tests/test_llm_tool_routing.py
-          tests/test_model_config.py
-          tests/test_package_export.py
-          tests/test_package_export_safety.py
-          tests/test_package_journal.py
-          tests/test_telemetry_schema.py
-          tests/test_metrics.py
+      # Suíte inteira (antes: lista fixa de 43 arquivos, que escondia os testes
+      # novos). Casos Linux-only já têm skipif explícito.
+      - name: Run deterministic test suite
+        run: python -m pytest tests/ -q -ra --junitxml=assurance-results.xml
       - name: Preserve deterministic test report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -101,3 +63,29 @@ jobs:
           path: services/nexus-core/assurance-results.xml
           if-no-files-found: warn
           retention-days: 14
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+      # shared-types é consumido via dist/ versionado: build obrigatório antes
+      # de tsc/vitest, e o diff --exit-code falha se src e dist divergirem.
+      - name: Build shared-types and check dist drift
+        run: |
+          npm run build -w shared-types
+          git diff --exit-code -- packages/shared-types/dist
+      - name: TypeScript (device)
+        working-directory: apps/device
+        run: npx tsc --noEmit
+      - name: TypeScript (desktop)
+        working-directory: apps/desktop
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test --workspaces --if-present
+      - name: Lint
+        run: npm run lint
