@@ -1,5 +1,4 @@
 import { QRCodeSVG } from 'qrcode.react'
-import { NexusLogo } from '../shared/NexusLogo'
 import { useClock } from '../../hooks/useClock'
 import { formatClock, formatFullDate } from '../../utils/clock'
 import { CONNECTION_COLOR, CONNECTION_IDLE_TEXT } from '../../utils/connectionState'
