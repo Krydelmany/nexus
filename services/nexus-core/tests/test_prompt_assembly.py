@@ -178,7 +178,7 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.19.1"
+        assert PROMPT_VERSION == "3.19.2"
 
     def test_dimensoes_listam_os_doze_presets(self):
         p, _ = build_full_prompt(_layout([TIMER_WIDGET], columns=4), None, "oi")

@@ -82,7 +82,10 @@ from .core_rules import CORE_RULES
 # 3.19.0 = tratamento preferido derivado de first_name/last_name do perfil.
 # 3.19.1 = vocativo é o primeiro nome (idoso ganha tom respeitoso, sem honorífico
 # de sobrenome — no Brasil "Sr./Sra." soa estrangeiro e exigiria gênero).
-PROMPT_VERSION = "3.19.1"
+# 3.19.2 = nota de grade cheia em modo texto passa a ser anexada em runtime
+# (_FULL_GRID_TEXT_ONLY_NOTE), então turnos com e sem a nota precisam de coortes
+# separadas em metrics (llm_call grava prompt_version).
+PROMPT_VERSION = "3.19.2"
 
 
 # ---------------------------------------------------------------------------
