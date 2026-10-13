@@ -1,4 +1,4 @@
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from './branding.js';
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
 export interface ConfigUpdatePayload {
     version: string;
     layout: DeviceLayout;

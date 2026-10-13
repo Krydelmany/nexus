@@ -9,3 +9,55 @@ export declare const NEXUS_LOGO_CORE: {
     readonly rx: 4.8;
     readonly transform: "rotate(45 127.5 128.5)";
 };
+/** NEXUS lettering from the Codex kit (custom outline, single path). */
+export declare const NEXUS_LOGO_WORDMARK_VIEWBOX = "0 0 514 84";
+export declare const NEXUS_LOGO_WORDMARK = "M0 82V2Q0 0 2 0H10Q17 0 25 7L64 43V1Q64 0 65 0H77Q78 0 78 1V83Q78 84 77 84H65Q64 84 64 83V60L14 14V82Q14 84 12 84H2Q0 84 0 82Z M113 0H179Q181 0 181 2V14H131Q122 14 116 6L113 2Z M113 34H181V48H113Z M113 70H180Q181 70 181 71V83Q181 84 180 84H113Z M214 0H230L299 84H282Z M282 0H299L265 42L256 32Z M242 50H255L231 84H214Z M328 0H342V45C342 63 349 71 366 71C383 71 390 63 390 45V0H404V45C404 71 392 84 366 84C340 84 328 71 328 45Z M506 0H468C446 0 435 9 435 25C435 41 446 48 466 48H483C492 48 496 52 496 59C496 67 491 70 482 70H438V84H483C504 84 514 75 514 59C514 44 504 35 485 35H466C455 35 450 33 450 25C450 18 455 14 467 14H506Z";
+/**
+ * Polar ("ice") palette from the kit's gallery engine. Gradient endpoints and
+ * userSpaceOnUse coordinates per ribbon, plus the core and wordmark stops.
+ *
+ * The kit's strong blues are softened to a single lighter main color (#51AAE5,
+ * midpoint between the kit's #3984d6 and #69d0f4) so the mark stays icy on
+ * dark themes without going muddy.
+ */
+export declare const NEXUS_POLAR_MAIN = "#51AAE5";
+/**
+ * Deep Polar blue for text-bearing surfaces (chat bubble, send button, input
+ * focus). Same hue family as the mark, darkened until white text reaches
+ * ~4.96:1 — the mark's own blues (#51AAE5 and lighter) only reach ~2.5:1.
+ */
+export declare const NEXUS_POLAR_DEEP = "#2F72BA";
+export declare const NEXUS_LOGO_POLAR: {
+    readonly ribbons: readonly [{
+        readonly from: "#d2f5ff";
+        readonly to: "#51AAE5";
+        readonly x1: 116;
+        readonly y1: 29;
+        readonly x2: 183;
+        readonly y2: 111;
+    }, {
+        readonly from: "#5bafe8";
+        readonly to: "#a2e9fc";
+        readonly x1: 104;
+        readonly y1: 61;
+        readonly x2: 29;
+        readonly y2: 161;
+    }, {
+        readonly from: "#e9fdff";
+        readonly to: "#69b5ea";
+        readonly x1: 229;
+        readonly y1: 101;
+        readonly x2: 148;
+        readonly y2: 196;
+    }, {
+        readonly from: "#51AAE5";
+        readonly to: "#b0ebfa";
+        readonly x1: 65;
+        readonly y1: 147;
+        readonly x2: 149;
+        readonly y2: 226;
+    }];
+    readonly core: readonly ["#ffffff", "#94defa"];
+    readonly coreEdge: "#51AAE5";
+    readonly wordmark: readonly ["#51AAE5", "#69d0f4", "#dbf8ff"];
+};
