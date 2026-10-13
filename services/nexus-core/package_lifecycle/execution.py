@@ -273,6 +273,11 @@ class PackageExecutionHost:
             return self._all(lease)
         return await self._operate(action)
 
+    def catalog(self):
+        """Observe persisted selections without the effects of status()."""
+        from .catalog import read_catalog
+        return read_catalog(self.repository, host_available=self._ready and self.repository._ready)
+
     async def history(self, package_id):
         async def action(lease):
             return self._tx(lease, lambda conn: _ok("deployment-history", "Deployment decisions",

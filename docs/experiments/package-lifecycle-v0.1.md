@@ -1,7 +1,9 @@
 # Lifecycle local v0.1 — implementação da #25
 
-Status em 2026-09-08: checkpoints C1–C4 implementados nesta linha de desenvolvimento;
-C5 pendente. Os checkpoints são PRs separados; implementação não significa merge na main.
+Status em 2026-09-08: checkpoints C1–C4 integrados na main pelos PRs #36, #37 e #38;
+CI Assurance aprovada em `768c6c225ca5004a8a11f6e5c5d8db4ca0308ece`.
+C5 iniciado pelo catálogo somente leitura abaixo, ainda não concluído. O snapshot
+temporário `7a5b7f0` foi publicado em `codex/validate-lifecycle-c5-linux`, sem merge.
 Base publicada: #30 em `5d8e01d`. O recorte ativo é o comentário de 2026-08-22 da #25
 e o pré-registro; os itens antigos de providers remotos pertencem à #31.
 
@@ -175,8 +177,9 @@ cp contracts/thermal_guardian/0.1.0/plugin-spec.json "$NEXUS_CANDIDATE_DIR/plugi
 ./.venv/bin/python scripts/manage_package_lifecycle.py reconcile
 ```
 
-Use `--root /caminho/privado` **antes** do subcomando para uma raiz alternativa. Toda
-invocação abre e reconcilia o repositório; saída JSON, exit code 0/1 para sucesso/erro.
+Use `--root /caminho/privado` **antes** do subcomando para uma raiz alternativa. Os
+comandos C2 abrem e reconciliam o repositório; o novo `catalog` não faz isso.
+Saída JSON, exit code 0/1 para sucesso/erro.
 `get` e `retire` recebem o mesmo par `--package-id`/`--version`. A pasta temporária do
 exemplo e os registros são preservados. Retirar uma versão é terminal: não use `retire`
 na versão que pretende levar a C3; use outra identidade/versão para esse teste.
@@ -302,7 +305,7 @@ python scripts/manage_package_lifecycle.py approve --package-id thermal-guardian
 python scripts/manage_package_lifecycle.py authorization --package-id thermal-guardian-human --version 0.1.0
 ```
 
-Não há comando `activate`. O stdout contém resultado estruturado; 0 significa sucesso
+No C3 isolado não havia `activate`; o C4 abaixo acrescenta esse comando. O stdout contém resultado estruturado; 0 significa sucesso
 da operação e 1 significa recusa/erro. `assess` drena a telemetria; em falha de escrita,
 informa que a evidência pode já estar armazenada, mas o log não foi completado. Isso não
 aprova nem ativa o pacote. Nenhum comando chama Gemini ou acessa GPIO.
@@ -443,3 +446,66 @@ se necessários, eventos operacionais tipados e ensaio pareado que use o lifecyc
 O harness B1/B2 diagnóstico continua separado; C4 não adiciona bypass B1 ao produto.
 Também faltam agendamento/integração com o runtime da aplicação e monitoramento contínuo
 fora dos ciclos explícitos. Só depois avançar para #19-B, #27 e coleta principal #28.
+
+## C5 — primeira fatia local: catálogo somente leitura
+
+`package_lifecycle/catalog.py` oferece `read_catalog(repository)` e uma projeção tipada
+de pacote/versões e seleção ativa/anterior. `PackageExecutionHost.catalog()` acrescenta
+a disponibilidade em memória do host, sem chamar `status()`. A CLI oferece:
+
+```bash
+python scripts/manage_package_lifecycle.py --root generated_plugins catalog
+```
+
+Esse comando é uma exceção deliberada ao fluxo dos comandos C2–C4: não chama
+`repository.open()`, não cria raiz/banco/lease, não migra e não reconcilia. Usa SQLite
+`mode=ro`, `query_only` e uma única transação de leitura para validar schema/journal e
+projetar metadados consistentes. Banco ocupado, inválido ou que exija recuperação
+retorna erro estruturado sem reparar nada. As verificações de caminhos continuam
+dependendo das primitivas Linux; não foi criado um fallback inseguro para Windows.
+
+O retorno contém somente campos permitidos: identidade, versão, estado/revisão do
+pacote, estado/revisão da seleção, versões ativa/anterior e motivos de decisão. Não
+expõe caminhos, código, evidência, grants, revisor ou IDs privados de sessão/aprovação.
+
+A correção local da integridade também verifica registros privados de avaliação e
+aprovação, inclusive quando o pacote não ocupa um slot. A leitura confere digests,
+identidade, vínculos com a revisão e o grant derivado, sem chamar `evidence_codes`,
+que cria arquivos temporários, nem os métodos mutantes de revalidação. Ausência ou
+inconsistência retorna `database-invalid` sem resultado parcial. Uma avaliação
+rejeitada legitimamente preservada como `draft` continua sendo histórico válido,
+não corrupção do banco. Nenhuma migração é necessária para essa correção.
+
+**Semântica de observação, não de autorização:** `approved` não significa executando;
+`active_version` é um slot persistido, não prova de execução em curso. `host_availability`
+vale `not-observed` na CLI, pois outro processo pode estar operando a raiz. No método do
+host, `ready`/`unavailable` descrevem apenas sua inicialização em memória, não liveness
+de providers. Ler o catálogo não confere bytes de artefatos, não detecta nova adulteração
+nem confirma estado físico; a revalidação continua obrigatória antes de cada ciclo.
+
+Nenhum endpoint HTTP ou ferramenta de LLM foi adicionado. Aprovação e mutações seguem
+na fronteira local explícita da CLI. Expor essas mutações na rede exigirá autenticação
+e autorização confiáveis, além do hash de revisão exata.
+
+Verificação desta fatia:
+
+```bash
+python -m pytest tests/test_package_catalog.py tests/test_plugin_contracts.py -q
+```
+
+Os testes portáveis exercitam SQLite e projeção, substituindo somente a fronteira de
+filesystem POSIX. Os testes Linux usam evidência B2 real, host/broker e CLI: leitura
+após adulteração não quarentena nem atua; a reconciliação explícita posterior é quem
+recupera a versão anterior. Ambos entram no workflow Assurance. Executar testes com
+fakes não valida GPIO, Pi, corte de energia ou atuação física.
+
+**Ainda pendente em C5:** coordenador/agendamento por intervalo do spec, parada/reinício,
+telemetria operacional correlacionada ao journal e ensaio pareado sobre o motor real de
+sessões/recuperação, com B1 exclusivo do harness. A #25 permanece aberta e esta fatia
+não libera #19-B.
+
+O [run Linux do snapshot `7a5b7f0`](https://github.com/Krydelmany/nexus/actions/runs/34238452812)
+aprovou 335 testes com um skip esperado em Ubuntu 24.04/Python 3.12, incluindo os dois
+testes Linux do catálogo e o fluxo C4 com fakes. Essa execução não contém a correção
+local de integridade descrita acima; ela exige nova validação no SHA que a publicar.
+WSL local não é pré-requisito: o GitHub Actions pode executar essa validação.
