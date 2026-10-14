@@ -21,6 +21,7 @@
   background: rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(10px) saturate(120%);
   -webkit-backdrop-filter: blur(10px) saturate(120%);
+  overscroll-behavior: contain;
   animation: profile-backdrop-in 200ms ease-out both;
 }
 
@@ -436,8 +437,8 @@
   border-color: var(--pm-line-strong);
 }
 
-.profile-input:focus,
-.profile-textarea:focus {
+.profile-input:focus-visible,
+.profile-textarea:focus-visible {
   background: var(--pm-card-strong);
   border-color: var(--pm-accent-line);
   box-shadow: 0 0 0 3px var(--pm-accent-soft);
@@ -613,7 +614,7 @@
 .profile-preview__ring {
   border-radius: 50%;
   flex-shrink: 0;
-  transition: all 320ms ease;
+  transition: width 320ms ease, height 320ms ease, border-color 320ms ease;
 }
 
 .profile-preview__time {

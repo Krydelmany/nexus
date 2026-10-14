@@ -117,11 +117,11 @@ function ConnectedChatModelPicker() {
 
   const disabled = loadState !== 'ready' || switching || models.length === 0
   const label = loadState === 'loading'
-      ? 'Carregando modelo...'
+      ? 'Carregando modelo…'
       : loadState === 'error'
         ? 'Falha ao carregar modelo'
         : switching
-          ? 'Trocando modelo...'
+          ? 'Trocando modelo…'
           : (current?.label ?? 'Modelo indisponível')
 
   return (

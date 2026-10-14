@@ -111,7 +111,7 @@ export function LlmProviderSettings() {
                     {selected && <span aria-hidden="true" style={{ color: T.violet2 }}>✓</span>}
                   </span>
                   <span style={{ display: 'block', marginTop: 7, color: T.t2, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>
-                    {busy ? 'Trocando...'
+                    {busy ? 'Trocando…'
                       : provider.available ? `Padrão: ${provider.defaultModel}`
                         : 'API key ausente no Core'}
                   </span>
@@ -122,7 +122,7 @@ export function LlmProviderSettings() {
 
           {loadState === 'loading' && !settings && (
             <div style={{ marginTop: 10, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
-              Carregando providers...
+              Carregando providers…
             </div>
           )}
 

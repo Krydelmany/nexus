@@ -483,6 +483,18 @@
   overflow-wrap: anywhere;
 }
 
+/* Números comparáveis (latência em ms, contagens, percentuais) em colunas alinhadas */
+.metrics-evidence-copy > strong,
+.metrics-value > strong,
+.metrics-count-list li strong,
+.metrics-cohort-list dd,
+.metrics-domain-list article,
+.metrics-risk-total,
+.metrics-risk-legend strong,
+.metrics-event-row > summary time {
+  font-variant-numeric: tabular-nums;
+}
+
 .metrics-value-success > strong,
 .metrics-success-text { color: var(--metrics-success) !important; }
 .metrics-value-warning > strong { color: var(--metrics-warning); }
@@ -838,6 +850,7 @@
   z-index: 100;
   display: flex;
   justify-content: flex-end;
+  overscroll-behavior: contain;
   background: rgba(0, 0, 0, 0.56);
   backdrop-filter: blur(4px);
 }

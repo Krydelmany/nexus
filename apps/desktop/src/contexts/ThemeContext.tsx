@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { THEMES } from '../themes'
 import type { Theme, ThemeKey } from '../themes'
@@ -28,6 +28,13 @@ function loadThemeKey(): ThemeKey {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [themeKey, setThemeKeyState] = useState<ThemeKey>(loadThemeKey)
   const T = THEMES[themeKey]
+
+  // index.css declara color-scheme: dark (o tema padrão é dark-ios), mas existem
+  // temas claros. Sem isto, scrollbar e controles nativos ficam escuros sobre
+  // página clara. Sobrescreve o valor da folha, que é o fallback do 1º paint.
+  useEffect(() => {
+    document.documentElement.style.colorScheme = themeKey.startsWith('dark') ? 'dark' : 'light'
+  }, [themeKey])
 
   const setThemeKey = (k: ThemeKey) => {
     setThemeKeyState(k)

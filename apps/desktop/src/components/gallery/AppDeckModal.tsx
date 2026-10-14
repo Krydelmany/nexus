@@ -166,7 +166,9 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
   const inputStyle = {
     background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8,
-    padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, outline: 'none', width: '100%',
+    // Sem outline inline: estilo inline ganha de qualquer regra de folha e mataria o
+    // :focus-visible global de index.css. O anel é desenhado pela regra global.
+    padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, width: '100%',
   } as const
 
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -216,6 +218,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
         position: 'fixed', inset: 0, zIndex: 50, display: 'flex',
         alignItems: 'center', justifyContent: 'center',
         background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
+        overscrollBehavior: 'contain',
       }}
       onClick={onClose}
     >
@@ -255,15 +258,25 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
         {/* Nome + tamanho */}
         <div style={{ display: 'flex', gap: 10 }}>
           <div style={{ flex: 1 }}>
-            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
-            <input value={deckLabel} onChange={e => setDeckLabel(e.target.value)} maxLength={24} style={inputStyle} />
+            <label htmlFor="app-deck-name" style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
+            <input
+              id="app-deck-name"
+              name="deck_name"
+              autoComplete="off"
+              value={deckLabel}
+              onChange={e => setDeckLabel(e.target.value)}
+              maxLength={24}
+              style={inputStyle}
+            />
           </div>
           <div>
-            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</label>
-            <div style={{ display: 'flex', gap: 5 }}>
+            <span id="app-deck-size-label" style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</span>
+            <div role="group" aria-labelledby="app-deck-size-label" style={{ display: 'flex', gap: 5 }}>
               {(['large', 'screen'] as WidgetSize[]).map(s => (
                 <button
                   key={s}
+                  type="button"
+                  aria-pressed={size === s}
                   onClick={() => { sizeTouched.current = true; setSize(s) }}
                   style={{
                     fontSize: 'calc(10px * var(--ui-scale, 1))', fontFamily: T.sans, padding: '7px 10px', borderRadius: 8,
@@ -282,6 +295,9 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
         {/* Busca */}
         <input
+          aria-label="Buscar programa"
+          name="deck_search"
+          autoComplete="off"
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="Buscar programa…"

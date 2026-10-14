@@ -663,6 +663,9 @@ export function ChatPanel({
           <input
             ref={inputRef}
             className="chat-input"
+            name="chat_prompt"
+            aria-label="Mensagem para o assistente"
+            autoComplete="off"
             value={promptInput}
             onChange={e => setPromptInput(e.target.value)}
             onKeyDown={e => {
@@ -674,7 +677,7 @@ export function ChatPanel({
               }
             }}
             disabled={!connected}
-            placeholder={connected ? 'Descreva o que deseja no dispositivo...' : 'Sem conexão com o servidor...'}
+            placeholder={connected ? 'Descreva o que deseja no dispositivo…' : 'Sem conexão com o servidor…'}
             style={{
               flex: 1,
               background: 'none',

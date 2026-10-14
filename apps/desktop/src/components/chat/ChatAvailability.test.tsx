@@ -21,7 +21,7 @@ describe('chat availability', () => {
     const markup = panel()
     expect(markup).toContain('Nexus Core')
     expect(markup).toContain('automaticamente')
-    expect(markup).not.toContain('Carregando modelo...')
+    expect(markup).not.toContain('Carregando modelo…')
     expect(markup).toContain('Modelo indisponível')
   })
 

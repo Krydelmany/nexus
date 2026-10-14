@@ -163,7 +163,9 @@ function ThemedApp() {
         />
 
         <div
+          id="app-content"
           key={themeKey}
+          tabIndex={-1}
           style={{
             flex: 1,
             display: 'flex',

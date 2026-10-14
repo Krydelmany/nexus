@@ -461,6 +461,9 @@ export function UserProfileModal({
                     <input
                       id="profile-first-name"
                       className="profile-input"
+                      name="first_name"
+                      autoComplete="given-name"
+                      spellCheck={false}
                       value={draft.first_name}
                       onChange={e => handleIdentity('first_name', e.target.value)}
                       placeholder="Ex: Maria"
@@ -471,6 +474,9 @@ export function UserProfileModal({
                     <input
                       id="profile-last-name"
                       className="profile-input"
+                      name="last_name"
+                      autoComplete="family-name"
+                      spellCheck={false}
                       value={draft.last_name}
                       onChange={e => handleIdentity('last_name', e.target.value)}
                       placeholder="Ex: Souza"

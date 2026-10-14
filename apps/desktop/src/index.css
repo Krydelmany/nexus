@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 /* ============================================================
@@ -19,6 +18,7 @@
 }
 
 html {
+  color-scheme: dark;
   font-size: calc(16px * var(--ui-scale, 1)) !important;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
@@ -42,6 +42,29 @@ body {
   height: 100vh;
   display: flex;
   flex-direction: row;
+}
+
+/* Skip link — só aparece no foco por teclado, leva à área de conteúdo (#app-content) */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 200;
+  padding: 9px 14px;
+  border-radius: var(--nexus-radius-control);
+  background: #0A84FF;
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transform: translateY(-150%);
+  transition: transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
 }
 
 /* Glassmorphism Utilities (iOS Acrylic Style) */
@@ -225,7 +248,9 @@ body {
    CHAT INPUT
    ============================================================ */
 .chat-input-ring {
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .chat-input-ring:focus-within {
@@ -411,7 +436,8 @@ body {
 /* Composer focus treatment — stable position with a single border */
 .input-focus {
   position: relative;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .input-focus:focus-within,
