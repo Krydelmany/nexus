@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PendingWidget, AstAnalysis } from '../../types/desktop'
 
 // ---------------------------------------------------------------------------
@@ -123,6 +123,44 @@ type Props = {
 export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegenerate }: Props) {
   const [showRegen, setShowRegen] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const onRejectRef = useRef(onReject)
+
+  useEffect(() => {
+    onRejectRef.current = onReject
+  }, [onReject])
+
+  useEffect(() => {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onRejectRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
+      if (!focusable?.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('keydown', handleKeyDown)
+      requestAnimationFrame(() => returnFocusRef.current?.focus())
+    }
+  }, [])
 
   const isHtml = !!action.dynamicHtml
   const ast = action.astAnalysis as AstAnalysis | undefined
@@ -141,11 +179,16 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
         background: 'rgba(0,0,0,0.7)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 24,
+        overscrollBehavior: 'contain',
       }}
       onClick={onReject}
     >
       {/* Card — stopPropagation para não fechar ao clicar dentro */}
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dynamic-plugin-review-title"
         onClick={e => e.stopPropagation()}
         style={{
           width: '100%', maxWidth: 640,
@@ -173,7 +216,7 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
             </svg>
           </div>
           <div style={{ flex: 1 }}>
-            <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            <div id="dynamic-plugin-review-title" className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
               {isHtml ? 'Revisão de Widget HTML' : 'Revisão de Widget Dinâmico'}
             </div>
             <div className="text-xs" style={{ color: 'var(--text-disabled)' }}>
@@ -181,7 +224,9 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
             </div>
           </div>
           <button
+            type="button"
             onClick={onReject}
+            aria-label="Fechar revisão"
             className="text-xs px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
             style={{ color: 'var(--text-disabled)' }}
           >
@@ -263,10 +308,13 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
               padding: '12px 14px',
               display: 'flex', flexDirection: 'column', gap: 8,
             }}>
-              <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-disabled)' }}>
+              <label htmlFor="dynamic-regen-feedback" className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-disabled)' }}>
                 Feedback para regeneração
-              </div>
+              </label>
               <textarea
+                id="dynamic-regen-feedback"
+                // autoFocus é intencional: o campo acabou de ser revelado pelo botão
+                // "Regenerar" (showRegen), então focar o campo novo é o passo esperado.
                 autoFocus
                 value={feedback}
                 onChange={e => setFeedback(e.target.value)}
@@ -282,7 +330,6 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
                   fontSize: 'calc(13px * var(--ui-scale, 1))',
                   color: 'var(--text-primary)',
                   resize: 'vertical',
-                  outline: 'none',
                 }}
               />
               <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
