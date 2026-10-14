@@ -183,7 +183,14 @@ function Artwork({ thumb, size, radius = 14, fit = 'cover' }: {
       }}
     >
       {thumb ? (
-        <img src={`data:image/jpeg;base64,${thumb}`} alt="" className="w-full h-full" style={{ objectFit: fit }} />
+        <img
+          src={`data:image/jpeg;base64,${thumb}`}
+          alt=""
+          className="w-full h-full"
+          width={typeof size === 'number' ? size : 300}
+          height={typeof size === 'number' ? size : 300}
+          style={{ objectFit: fit }}
+        />
       ) : (
         <>
           <div className="absolute inset-0" style={{
@@ -247,6 +254,8 @@ function MediaPlayerNative({
             src={`data:image/jpeg;base64,${displayThumb}`}
             alt=""
             className="absolute inset-0 w-full h-full"
+            width={300}
+            height={300}
             style={{ objectFit: 'cover', opacity: 0.5, transform: 'scale(1.08)' }}
           />
         ) : null}
@@ -335,6 +344,8 @@ function MediaPlayerNative({
                 src={`data:image/jpeg;base64,${exitingThumb}`}
                 alt=""
                 className="absolute inset-0 w-full h-full object-cover"
+                width={artSize}
+                height={artSize}
                 style={{ animation: 'thumbFadeOut 0.25s ease-out forwards', zIndex: 2, borderRadius: artRadius }}
               />
             )}

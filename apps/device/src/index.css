@@ -12,6 +12,8 @@
 html {
   /* Fundo estático antes do JS aplicar --bg — evita flash branco no boot do Pi */
   background: #0c0c0e;
+  /* Device é dark-only: força controles nativos (<select>, scrollbar) na paleta escura */
+  color-scheme: dark;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -154,11 +156,22 @@ body {
   transform: scale(0.97);
 }
 
+/* Todo botão é alvo de toque real: sem o delay de 300ms do double-tap-zoom
+   (o `.touchable` cobre o resto dos alvos; sliders já usam `touch-none`). */
+button {
+  touch-action: manipulation;
+}
+
 /* Foco visível (teclado/acessibilidade) — sem outline, o usuário de controle
    remoto/teclado não enxerga onde está. O anel acompanha o acento do perfil. */
 .touchable:focus-visible,
-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+.media-play:focus-visible,
+.media-skip:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -568,15 +581,6 @@ button:focus-visible {
   font-size: calc(11px * var(--ui-scale, 1));
   line-height: 1.3;
   color: var(--text-disabled);
-}
-
-/* Foco visível para navegação por teclado (chão de qualidade) */
-.touchable:focus-visible,
-.media-play:focus-visible,
-.media-skip:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 /* ============================================================
