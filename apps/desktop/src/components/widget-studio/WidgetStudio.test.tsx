@@ -52,11 +52,30 @@ describe('WidgetStudio shell', () => {
   it('keeps history and device status in the top bar', () => {
     const markup = renderStudio()
 
+    // O ⋯ saiu: biblioteca, presença e QR ficam no topo; o resto foi para baixo do palco.
+    expect(markup).toContain('aria-controls="studio-library"')
+    expect(markup).toContain('Ocultar biblioteca')
+    expect(markup).not.toContain('aria-label="Mais ações"')
+    expect(markup).toContain('Device offline')
+  })
+
+  it('mirrors the assistant: undo, redo and clear live below the stage', () => {
+    const markup = renderStudio()
+
+    expect(markup).toContain('aria-label="Ações do painel"')
     expect(markup).toContain('>Desfazer</button>')
     expect(markup).toContain('>Refazer</button>')
-    // Sem histórico, os dois ficam desabilitados (o contador do backend).
-    expect(markup).toContain('aria-label="Mais ações"')
-    expect(markup).toContain('Device offline')
+    // Sem menu: o limpar aparece direto na barra (desabilitado sem widgets).
+    expect(markup).toContain('>Limpar painel</button>')
+  })
+
+  it('gives the top bar actions recognizable icons instead of bare text pills', () => {
+    const markup = renderStudio()
+
+    // Biblioteca + desfazer/refazer carregam um ícone decorativo antes do rótulo.
+    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Ocultar biblioteca<\/button>/)
+    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Desfazer<\/button>/)
+    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Refazer<\/button>/)
   })
 
   it('mounts the selected instance inspector with canonical size controls', () => {

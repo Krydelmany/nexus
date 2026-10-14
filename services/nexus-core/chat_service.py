@@ -103,19 +103,23 @@ class _CoverageExpectation:
 
 _UNAVAILABLE_CAPABILITY_MESSAGES = {
     'media_create': (
-        'O controle de mídia não está disponível neste backend: o plugin atual usa '
-        'WinRT/SMTC e só é carregado quando o Nexus Core roda nativamente no Windows.'
+        'O controle de mídia não está disponível neste backend: o plugin usa '
+        'WinRT/SMTC no Windows e MPRIS (playerctl) no Linux, e não carregou '
+        'nesta execução.'
     ),
 }
 
 _CREATION_TOOL_LABELS = {
     'ai_dynamic_create': 'widget de cálculo',
     'ai_dynamic_html_create': 'widget visual personalizado',
+    'battery_get': 'bateria',
+    'clock_create': 'relógio',
     'controls_deck_create': 'deck de botões',
     'http_monitor_create': 'monitor de API/cotação',
     'media_create': 'controle de mídia',
     'pomodoro_create': 'Pomodoro',
     'reminder_create': 'lembrete',
+    'stopwatch_create': 'cronômetro',
     'system_stats_get': 'monitor de CPU/RAM',
     'timer_create': 'timer',
     'weather_get': 'clima',
@@ -353,7 +357,7 @@ def _coverage_expectation(
             })
         elif requested:
             unsupported_types = {
-                _CREATION_TOOL_LABELS[tool_name]
+                _CREATION_TOOL_LABELS.get(tool_name, tool_name)
                 for tool_name in requested
                 if tool_name not in _CREATION_TOOL_TO_WIDGET_TYPE
             }

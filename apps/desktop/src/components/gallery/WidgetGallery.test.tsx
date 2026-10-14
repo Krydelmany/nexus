@@ -43,7 +43,7 @@ describe('WidgetGallery', () => {
 
     expect(markup).toContain('class="studio-lib"')
     expect(markup).toContain('>Biblioteca</h2>')
-    expect(markup).toContain('placeholder="Buscar widget…"')
+    expect(markup).toContain('placeholder="Buscar… ex.: música, foco, clima"')
     expect([...markup.matchAll(/<h4>([^<]+)<\/h4>/g)].map(match => match[1])).toEqual(CATALOG_ITEM_NAMES)
     expect(markup.match(/<li\b/g)).toHaveLength(13)
     expect(markup).toContain('Timer 25 min')
@@ -95,6 +95,23 @@ describe('WidgetGallery', () => {
     expect(markup).toContain('Essenciais')
     expect(markup).toContain('Ambiente &amp; Dados')
     expect(markup).toContain('Controles')
+  })
+
+  it('gives every filter header the same rotating chevron affordance', () => {
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <WidgetGallery
+          handleQuickAction={vi.fn()}
+          removeWidget={vi.fn()}
+          deviceWidgets={[]}
+          isGenerating={false}
+        />
+      </ThemeProvider>,
+    )
+
+    // Um chevron por grupo (3), aberto por padrão, no mesmo padrão do toggle de tamanhos.
+    const chevrons = [...markup.matchAll(/<svg[^>]*class="studio-lib__chevron"[^>]*data-open="true"[^>]*>/g)]
+    expect(chevrons).toHaveLength(3)
   })
 
   it('keeps inline presentation out of studio library markup', () => {

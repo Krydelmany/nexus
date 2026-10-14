@@ -1,5 +1,4 @@
 import { QRCodeSVG } from 'qrcode.react'
-import { NexusLogo } from '../shared/NexusLogo'
 import { useClock } from '../../hooks/useClock'
 import { formatClock, formatFullDate } from '../../utils/clock'
 import { CONNECTION_COLOR, CONNECTION_IDLE_TEXT } from '../../utils/connectionState'
@@ -122,7 +121,6 @@ export function DeviceIdlePanel({
 
         {/* Marca + estado da conexão */}
         <div className="flex items-center" style={{ gap: 10 }}>
-          <NexusLogo size={28} />
           <span className="flex items-center" style={{ gap: 6 }}>
             <span
               className={connection === 'reconnecting' ? 'indicator-breathe' : undefined}

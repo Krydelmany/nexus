@@ -12,9 +12,4 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
   },
-  test: {
-    css: {
-      include: [/widget-studio\.css(?:$|\?)/, /index\.css(?:$|\?)/],
-    },
-  },
 })

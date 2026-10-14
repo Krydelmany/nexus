@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { ProfileBadge } from '../profile/ProfileBadge'
+import { NexusWordmark } from '../shared/NexusWordmark'
 
 interface SidebarProps {
   active: NavPage
@@ -23,10 +24,13 @@ const NAV_ITEMS: NavItem[] = [
     page: 'dashboard',
     icon: (
       <>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        {/* Solid chat bubble with the Nexus diamond knocked out (evenodd = true transparency). */}
+        <path
+          d="M7 4h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H12l-3.5 4v-4H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z M12 8l2.5 2.5L12 13l-2.5-2.5Z"
+          fill="currentColor"
+          stroke="none"
+          fillRule="evenodd"
+        />
       </>
     ),
   },
@@ -35,9 +39,9 @@ const NAV_ITEMS: NavItem[] = [
     page: 'widgets',
     icon: (
       <>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="3" y="3" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
+        <rect x="14" y="3" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
+        <rect x="3" y="14" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
         <path d="M17.5 14v7M14 17.5h7" />
       </>
     ),
@@ -66,7 +70,7 @@ const NAV_ITEMS: NavItem[] = [
     page: 'plugins',
     icon: (
       <>
-        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill="currentColor" stroke="none" />
       </>
     ),
   },
@@ -129,8 +133,10 @@ function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{ 
-          flexShrink: 0, 
+        style={{
+          flexShrink: 0,
+          // Solid glyphs (fill="currentColor") follow the icon state, not the label color.
+          color: isActive ? T.violet2 : item.disabled ? T.t4 : T.t1,
           transition: 'color var(--nexus-motion-fast)'
         }}
       >
@@ -182,23 +188,14 @@ export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: Sid
       }}>
         {!collapsed && (
           <div>
-            <div style={{
-              fontFamily: T.sans,
-              fontSize: 'calc(22px * var(--ui-scale, 1))',
-              fontWeight: 600,
-              color: T.t1,
-              letterSpacing: '-0.02em',
-              lineHeight: 1.1,
-              whiteSpace: 'nowrap',
-            }}>
-              Nexus
-            </div>
+            <NexusWordmark height={16} />
             <div style={{
               fontFamily: T.sans,
               fontSize: 'calc(11px * var(--ui-scale, 1))',
               color: T.t4,
               letterSpacing: '0.08em',
               whiteSpace: 'nowrap',
+              marginTop: 2,
             }}>
               DESKTOP
             </div>

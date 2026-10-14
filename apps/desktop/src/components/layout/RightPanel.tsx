@@ -15,6 +15,20 @@ function pad(n: number) {
   return String(Math.floor(n)).padStart(2, '0')
 }
 
+const PANEL_OPEN_KEY = 'nexus_rightpanel_open_v1'
+const HISTORY_OPEN_KEY = 'nexus_rightpanel_history_open_v1'
+
+// Preferência de recolhido/expandido das seções (smart defaults): persiste
+// entre sessões para o painel "saber" como o usuário gosta.
+function loadPanelFlag(key: string, fallback: boolean): boolean {
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved === '1') return true
+    if (saved === '0') return false
+  } catch { /* localStorage indisponível — usa o padrão */ }
+  return fallback
+}
+
 // SVG icons for each widget type (12×12 viewBox)
 function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
   const p: Record<WidgetType, React.ReactNode> = {
@@ -252,7 +266,7 @@ type RightPanelProps = {
   deviceWidgets: WidgetData[]
   currentColumns: number
   uiScale: number
-  clearAllWidgets: (options?: { skipConfirmation?: boolean }) => Promise<unknown>
+  clearAllWidgets: (options?: { confirmed?: boolean }) => Promise<unknown>
   clearConfirm: boolean
   connected: boolean
   deviceConnected: boolean
@@ -290,6 +304,24 @@ export function RightPanel({
   const [undoLoading, setUndoLoading] = useState(false)
   const [redoCount, setRedoCount] = useState(0)
   const [redoLoading, setRedoLoading] = useState(false)
+  // Painel recolhível (despoluir): um único toggle recolhe a barra inteira
+  // numa trilha fina; o histórico nasce recolhido. Tudo persiste em sessão.
+  const [panelOpen, setPanelOpen] = useState(() => loadPanelFlag(PANEL_OPEN_KEY, true))
+  const [historyOpen, setHistoryOpen] = useState(() => loadPanelFlag(HISTORY_OPEN_KEY, false))
+
+  const persistPanelFlag = (key: string, value: boolean, setValue: (value: boolean) => void) => {
+    setValue(value)
+    try { localStorage.setItem(key, value ? '1' : '0') } catch { /* ok sem persistir */ }
+  }
+
+  // Calm tech: atenção vira badge na trilha, sem reabrir à força. Só com o
+  // servidor reachable faz sentido chamar (offline, nada é acionável).
+  const dynamicPendingCount = connected ? pendingActions.filter(action => action.isDynamic).length : 0
+  const panelAttention = dynamicPendingCount > 0
+    ? `${dynamicPendingCount} revisão${dynamicPendingCount === 1 ? '' : 'ões'} pendente${dynamicPendingCount === 1 ? '' : 's'}`
+    : connected && !deviceConnected
+      ? 'Dispositivo offline'
+      : null
   const connectedRef = useRef(connected)
 
   useLayoutEffect(() => {
@@ -470,6 +502,15 @@ export function RightPanel({
 
   return (
     <div className="right-panel" style={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
+      <div style={{
+        width: panelOpen ? panelWidth : 44,
+        overflow: 'hidden',
+        flexShrink: 0,
+        display: 'flex',
+        transition: 'width 0.3s cubic-bezier(0.32,0.72,0,1)',
+      }}>
+      {panelOpen ? (
+      <>
       {/* Drag handle */}
       <div
         onMouseDown={handleDragStart}
@@ -519,18 +560,10 @@ export function RightPanel({
         <div style={{ padding: '18px 16px 16px', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em' }}>
-                DISPOSITIVO
-              </span>
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
-                {deviceWidgets.length} widget{deviceWidgets.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 onClick={toggleExpand}
-                title={isExpanded ? 'Recolher' : 'Expandir layout'}
-                aria-label={isExpanded ? 'Recolher visualização do dispositivo' : 'Expandir visualização do dispositivo'}
+                title={isExpanded ? 'Estreitar painel' : 'Alargar painel'}
+                aria-label={isExpanded ? 'Estreitar visualização do dispositivo' : 'Alargar visualização do dispositivo'}
                 aria-expanded={isExpanded}
                 style={{
                   width: 30, height: 30, borderRadius: 10,
@@ -551,6 +584,36 @@ export function RightPanel({
                   }}
                 >
                   <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em' }}>
+                DISPOSITIVO
+              </span>
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
+                {deviceWidgets.length} widget{deviceWidgets.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                onClick={() => persistPanelFlag(PANEL_OPEN_KEY, false, setPanelOpen)}
+                title="Recolher painel lateral"
+                aria-label="Recolher painel lateral"
+                aria-expanded={true}
+                style={{
+                  width: 30, height: 30, borderRadius: 10,
+                  background: T.s3,
+                  border: `1px solid ${T.border}`,
+                  color: T.t2,
+                  cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  transition: 'all 0.2s',
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {/* Panel-dock metaphor (lucide panel-right-close): a frame beats a bare chevron next to the width toggle. */}
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <path d="M15 3v18" />
+                  <path d="m8 9 3 3-3 3" />
                 </svg>
               </button>
             </div>
@@ -817,10 +880,35 @@ export function RightPanel({
           <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
         )}
 
-        {/* HISTÓRICO */}
+        {/* HISTÓRICO — recolhido por padrão; Desfazer/Refazer continuam no bloco do dispositivo */}
         <div style={{ padding: '12px 16px 20px', flexShrink: 0 }}>
-          <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em', marginBottom: 10 }}>HISTÓRICO</div>
-          {log.length === 0 ? (
+          <button
+            onClick={() => persistPanelFlag(HISTORY_OPEN_KEY, !historyOpen, setHistoryOpen)}
+            title={historyOpen ? 'Recolher histórico' : 'Expandir histórico'}
+            aria-label={historyOpen ? 'Recolher histórico' : 'Expandir histórico'}
+            aria-expanded={historyOpen}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: 0,
+              marginBottom: historyOpen ? 10 : 0,
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em' }}>HISTÓRICO</span>
+            {log.length > 0 && (
+              <span style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, background: T.s3, borderRadius: 999, padding: '1px 7px' }}>{log.length}</span>
+            )}
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={T.t3} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: historyOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+          {historyOpen && (log.length === 0 ? (
             <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.5, color: T.t3 }}>Nenhuma ação registrada</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -836,8 +924,53 @@ export function RightPanel({
                 </div>
               ))}
             </div>
-          )}
+          ))}
         </div>
+      </div>
+      </>
+      ) : (
+      <div style={{
+        width: 44,
+        flexShrink: 0,
+        background: T.s1,
+        borderLeft: `1px solid ${T.border}`,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        paddingTop: 18,
+        gap: 10,
+      }}>
+        <button
+          onClick={() => persistPanelFlag(PANEL_OPEN_KEY, true, setPanelOpen)}
+          title="Expandir painel lateral"
+          aria-label="Expandir painel lateral"
+          aria-expanded={false}
+          style={{
+            width: 30, height: 30, borderRadius: 10,
+            background: T.s3,
+            border: `1px solid ${T.border}`,
+            color: T.t2,
+            cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {/* Panel-dock open (lucide panel-right-open). */}
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M15 3v18" />
+            <path d="m10 15-3-3 3-3" />
+          </svg>
+        </button>
+        {panelAttention && (
+          <span
+            role="status"
+            title={panelAttention}
+            aria-label={panelAttention}
+            style={{ width: 8, height: 8, borderRadius: '50%', background: connected && !deviceConnected ? T.rose : T.green }}
+          />
+        )}
+      </div>
+      )}
       </div>
 
       {/* DynamicPluginReviewModal — for ai_dynamic pending actions */}

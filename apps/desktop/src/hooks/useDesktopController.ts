@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Widget, WidgetSize } from 'shared-types'
-import type { QuickAction, QuickActionResult, WidgetData } from '../types/desktop'
+import type { QuickAction, QuickActionResult, ClearAllWidgetsResult, WidgetData } from '../types/desktop'
 import {
   requestApplySkin,
   requestClearSkin,
@@ -15,7 +15,6 @@ import {
   createLayoutConfirmationManager,
   createResizeConfirmationManager,
 } from '../components/widget-studio/widgetStudioState'
-import type { ClearPanelOutcome } from '../components/widget-studio/widgetStudioState'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
@@ -266,12 +265,12 @@ export function useDesktopController() {
     }
   }
 
-  const clearAllWidgets = async (options?: { skipConfirmation?: boolean }): Promise<ClearPanelOutcome> => {
-    // O painel lateral não tem confirmação própria: o 1º clique arma aqui.
-    // O estúdio confirma por conta própria e passa skipConfirmation para o 2º
-    // clique executar de imediato — sem empilhar duas confirmações (o que exigia
-    // três cliques e ainda mandava "Painel limpo." no clique do meio).
-    if (!options?.skipConfirmation) {
+  // O painel lateral não tem confirmação própria: o 1º clique arma aqui.
+  // O estúdio confirma na própria UI e passa confirmed:true para o 2º clique
+  // executar de imediato — sem empilhar duas confirmações (o que exigia três
+  // cliques e ainda mandava "Painel limpo." no clique do meio).
+  const clearAllWidgets = async (options?: { confirmed?: boolean }): Promise<ClearAllWidgetsResult> => {
+    if (!options?.confirmed) {
       if (!clearConfirm) {
         setClearConfirm(true)
         setTimeout(() => setClearConfirm(false), CLEAR_CONFIRM_WINDOW_MS)
@@ -290,7 +289,7 @@ export function useDesktopController() {
         summary: 'Layout limpo',
         timestamp: new Date().toISOString(),
       })
-      return { status: 'success' }
+      return { status: 'cleared' }
     } catch (error) {
       console.error('Clear all failed', error)
       return {

@@ -118,7 +118,7 @@ A arquitetura é organizada em 5 camadas bem separadas:
 
 **Responsabilidade:** interpretar linguagem natural, escolher a ação correta entre os plugins disponíveis, gerar HTML dinâmico para widgets customizados, e adaptar o resultado ao perfil do usuário ativo.
 
-**Tecnologia:** Gemini 2.5 Pro/Flash via API. Modelo configurável em runtime via `/api/model`.
+**Tecnologia:** Gemini 3.x Flash/Pro via API (google-genai), com fallback multi-provider em `llm_providers/` (gemini, openai-compatible, opencode-go). Modelo/provider configuráveis em runtime via `/api/model` e `/api/provider`.
 
 ---
 
@@ -365,7 +365,7 @@ Acessos:
 
 | Aspecto | Status |
 |---|---|
-| Backend funcional com 11 plugins | ✅ Implementado |
+| Backend funcional com 14 plugins | ✅ Implementado |
 | Perfis de usuário adaptativos | ✅ Implementado |
 | Tema nativo derivado do perfil (acessibilidade determinística) | ✅ Implementado |
 | Widgets HTML gerados pelo LLM | ✅ Implementado |
@@ -377,11 +377,11 @@ Acessos:
 | Sistema de skins visuais | ✅ Implementado |
 | Métricas e dashboard | ✅ Implementado |
 | Media player (Windows) | ✅ Implementado |
-| Multi-LLM (Claude, GPT, Ollama) | Planejado |
+| Multi-LLM (gemini + provedores OpenAI-compatible) | Implementado |
 | Lógica local no Pi (offline) | Planejado |
 | Demo para área empresarial | A desenvolver |
 | Demo para área educacional | A desenvolver |
 
 ---
 
-*Última atualização: agosto 2026*
+*Última atualização: outubro 2026*

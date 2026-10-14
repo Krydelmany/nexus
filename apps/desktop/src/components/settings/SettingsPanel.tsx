@@ -61,7 +61,7 @@ export function SettingsPanel({
 
         <section style={{ marginTop: 32 }}>
           <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-            Aparência
+            Aparência desktop
           </h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
             {(Object.keys(THEMES) as ThemeKey[]).map(key => {
@@ -87,10 +87,14 @@ export function SettingsPanel({
                   <span style={{ display: 'block', marginTop: 7, color: T.t2, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>
                     {key.startsWith('dark') ? 'Modo escuro' : 'Modo claro'} · {key.includes('ios') ? 'Nexus' : 'Mono'}
                   </span>
-                </button>
-              )
+                </button> 
+              )  
             })}
           </div>
+            <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
+            Aparência device
+            </h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}></div>
         </section>
       </div>
     </main>

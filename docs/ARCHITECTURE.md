@@ -424,10 +424,10 @@ A definição exata vive em `services/nexus-core/api_routes.py`. Os grupos princ
 - chat síncrono e streaming (`/api/chat`, `/api/chat/stream`);
 - aplicação/consulta/histórico/rollback de layout;
 - quick actions e ações diretas de widget (`/api/widget/remove`, `/api/widget/resize`, `/api/widget/move`, `/api/widget/config`);
-- seleção de modelo;
+- seleção de modelo/provider (`/api/model`, `/api/provider`);
 - perfis e preview de tema;
 - skins;
-- catálogo de apps quando suportado;
+- catálogo de apps e ícones (`/api/apps`, `/api/app-icons/{slug}`);
 - métricas/telemetria.
 
 Ao documentar ou consumir um payload específico, confirme o schema no código/Pydantic em vez de copiar exemplos antigos deste arquivo.
@@ -505,7 +505,7 @@ Nunca registre senhas, tokens ou outras credenciais nas métricas.
 
 ## 18. Limites de plataforma
 
-O plugin `media` depende das APIs de mídia do Windows (SMTC/WinRT) e de controle de volume. É esperado que ele não carregue como uma capacidade equivalente em Linux/Raspberry Pi.
+O plugin `media` funciona no Windows (SMTC/WinRT) e no Linux (MPRIS via playerctl, volume via pactl/wpctl/amixer, miniaturas com Pillow). A capacidade carrega nas duas plataformas; onde o backend do player está ausente, o plugin retorna erro estruturado em vez de capacidades silenciosas.
 
 O isolamento e os limites de confiança de ações de sistema não devem ser inferidos apenas a partir desta diferença de plataforma; ver [`SECURITY_TIERS.md`](SECURITY_TIERS.md).
 

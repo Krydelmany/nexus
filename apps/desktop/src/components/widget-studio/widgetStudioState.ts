@@ -74,12 +74,6 @@ export function confirmationStep(armed: boolean): ConfirmationStep {
   return armed ? { armed: false, run: true } : { armed: true, run: false }
 }
 
-/** Desfecho de uma tentativa de limpar o painel (ver clearAllWidgets). */
-export type ClearPanelOutcome =
-  | { status: 'armed' }
-  | { status: 'success' }
-  | { status: 'error'; message: string }
-
 /**
  * Assinatura do layout usada para saber quando reconsultar o histórico no backend.
  * Muda em QUALQUER alteração (mover, redimensionar, skin), não só quando a

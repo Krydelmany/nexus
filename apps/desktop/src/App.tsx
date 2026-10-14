@@ -173,45 +173,59 @@ function ThemedApp() {
             animation: 'themeIn 0.3s ease',
           }}
         >
-        {activePage === 'dashboard' ? (
-          <>
-            <ChatPanel
-              connected={connected}
-              chatHistory={chatHistory}
-              isGenerating={isGenerating}
-              promptInput={promptInput}
-              setPromptInput={setPromptInput}
-              handleSend={handleSend}
-              handleStop={handleStop}
-              clearChatHistory={clearChatHistory}
-              chatEndRef={chatEndRef}
-              handleQuickAction={handleQuickAction}
-              pendingActions={pendingActions}
-              approveAction={approveAction}
-              deviceWidgets={deviceWidgets}
-              thinkingStep={thinkingStep}
-              streamingContent={streamingContent}
-              streamingMessageId={streamingMessageId}
-              activeProfile={userProfile.activeProfile}
-            />
+        {
+          /* O dashboard permanece montado e apenas oculto: voltar ao Assistente
+             mostra a conversa em repouso, sem re-animar o histórico nem perder scroll,
+             como em ChatGPT/Claude. */
+        }
+        <div
+          aria-hidden={activePage !== 'dashboard'}
+          style={{
+            display: activePage === 'dashboard' ? 'flex' : 'none',
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
+          <ChatPanel
+            connected={connected}
+            chatHistory={chatHistory}
+            isGenerating={isGenerating}
+            promptInput={promptInput}
+            setPromptInput={setPromptInput}
+            handleSend={handleSend}
+            handleStop={handleStop}
+            clearChatHistory={clearChatHistory}
+            chatEndRef={chatEndRef}
+            handleQuickAction={handleQuickAction}
+            pendingActions={pendingActions}
+            approveAction={approveAction}
+            deviceWidgets={deviceWidgets}
+            thinkingStep={thinkingStep}
+            streamingContent={streamingContent}
+            streamingMessageId={streamingMessageId}
+            activeProfile={userProfile.activeProfile}
+          />
 
-            <RightPanel
-              pendingActions={pendingActions}
-              approveAction={approveAction}
-              deviceWidgets={deviceWidgets}
-              currentColumns={currentColumns}
-              uiScale={uiScale}
-              clearAllWidgets={clearAllWidgets}
-              clearConfirm={clearConfirm}
-              connected={connected}
-              deviceConnected={deviceConnected}
-              onRegenerate={handleRegenerate}
-              updateWidgetConfig={updateWidgetConfig}
-              showPreviewGrid={showPreviewGrid}
-            />
-          </>
-        ) : (
+          <RightPanel
+            pendingActions={pendingActions}
+            approveAction={approveAction}
+            deviceWidgets={deviceWidgets}
+            currentColumns={currentColumns}
+            uiScale={uiScale}
+            clearAllWidgets={clearAllWidgets}
+            clearConfirm={clearConfirm}
+            connected={connected}
+            deviceConnected={deviceConnected}
+            onRegenerate={handleRegenerate}
+            updateWidgetConfig={updateWidgetConfig}
+            showPreviewGrid={showPreviewGrid}
+          />
+        </div>
+
+        {activePage !== 'dashboard' && (
           <Suspense fallback={<PageLoading />}>
+            <div key={activePage} style={{ display: 'flex', flex: 1, minWidth: 0, animation: 'pageIn 220ms var(--nexus-ease) both' }}>
             {activePage === 'plugins' ? (
               <PluginsPanel />
             ) : activePage === 'metrics' ? (
@@ -248,6 +262,7 @@ function ThemedApp() {
                 activeProfile={userProfile.activeProfile}
               />
             ) : null}
+            </div>
           </Suspense>
         )}
       </div>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload, WidgetSize } from 'shared-types'
+import type { MediaPlayerWidget as MediaPlayerWidgetData, ActionPayload } from 'shared-types'
 import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
-import { MEDIA_IDLE_TITLE, SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
+import { MEDIA_IDLE_TITLE, SIZE_HEIGHT, calcWidgetWidth, DEFAULT_WIDGET_SIZE } from 'shared-types'
 import { buildSkinSrcDoc } from '../../utils/skinUtils'
 import { S, P, getWidgetForm } from './widgetForm'
 
@@ -17,7 +17,7 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
   layoutColumns?: number
   theme?: Record<string, string>
 }) {
-  const size = (widget.size ?? 'medium') as WidgetSize
+  const size = widget.size ?? DEFAULT_WIDGET_SIZE.media_player
   const h = SIZE_HEIGHT[size]
   const colSpan = effectiveCols ?? 2
   const w = calcWidgetWidth(colSpan, layoutColumns)

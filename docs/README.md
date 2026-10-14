@@ -114,4 +114,8 @@ Na raiz do repositório:
 - `CLAUDE.md`: instruções específicas do Claude, idealmente reutilizando `AGENTS.md`;
 - `docs/README.md`: ponto de entrada para contexto técnico adicional sob demanda.
 
+### Skills vendorizadas (`.agents/skills/`)
+
+Skills de terceiros versionadas no repo (`frontend-design`, `typesafe-ai`), cada uma com `SKILL.md` + `LICENSE`. O `skills-lock.json` na raiz registra `source`/`sourcePath`/`computedHash` de cada skill. O lock hoje **não tem consumidor automático** (nenhum script ou job do CI o valida) — ao atualizar uma skill, regravar o lock à mão.
+
 A intenção é progressive disclosure: agentes começam com pouco contexto e só carregam documentos especializados quando a tarefa exige.
