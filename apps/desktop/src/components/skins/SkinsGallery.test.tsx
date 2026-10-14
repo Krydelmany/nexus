@@ -77,12 +77,19 @@ describe('SkinsGalleryView', () => {
     expect(markup).toContain('Selecione um widget para aplicar')
   })
 
-  it('renders explicit type filters without a selected target', () => {
+  it('renders a single type segmented control without counts and without a target', () => {
     const markup = renderSkinView({ targetWidget: null, skins: [deckSkin, mediaSkin] })
 
-    expect(markup).toContain('Mídia (1)')
-    expect(markup).toContain('Deck (1)')
-    expect(markup).toContain('Monitor (0)')
+    // Sem alvo: "Compatíveis" não faz sentido e some — ficam Todas + os tipos.
+    expect(markup).toContain('aria-label="Filtrar skins"')
+    expect(markup).toContain('>Todas</button>')
+    expect(markup).toContain('>Mídia</button>')
+    expect(markup).toContain('>Monitor</button>')
+    expect(markup).toContain('>Deck</button>')
+    expect(markup).not.toContain('Compatíveis')
+    // Sem contagem nos chips: o número vive na grade de cards.
+    expect(markup).not.toContain('Mídia (1)')
+    expect(markup).not.toContain('Monitor (0)')
   })
 
   it('keeps incompatible skins visible but unavailable in the full library', () => {

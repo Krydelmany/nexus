@@ -252,7 +252,7 @@ type RightPanelProps = {
   deviceWidgets: WidgetData[]
   currentColumns: number
   uiScale: number
-  clearAllWidgets: () => Promise<void>
+  clearAllWidgets: (options?: { skipConfirmation?: boolean }) => Promise<unknown>
   clearConfirm: boolean
   connected: boolean
   deviceConnected: boolean

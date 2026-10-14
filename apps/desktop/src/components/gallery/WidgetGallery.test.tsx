@@ -51,6 +51,33 @@ describe('WidgetGallery', () => {
     expect(markup).not.toContain('Galeria de Widgets')
   })
 
+  it('asks for a second click before removing an installed widget', () => {
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <WidgetGallery
+          handleQuickAction={vi.fn()}
+          removeWidget={vi.fn()}
+          deviceWidgets={[{
+            id: 'timer-1',
+            type: 'timer',
+            label: 'Timer 25 min',
+            size: 'small',
+            mode: 'countdown',
+            duration: 1_500,
+            remaining: 1_500,
+            running: false,
+          }]}
+          isGenerating={false}
+        />
+      </ThemeProvider>,
+    )
+
+    // Estado inicial desarmado: o primeiro clique arma, o segundo confirma.
+    // (O clique não é simulável aqui — os testes renderizam markup estático.)
+    expect(markup).toContain('>Remover</button>')
+    expect(markup).not.toContain('Confirmar remoção')
+  })
+
   it('groups the library with collapsible sections', () => {
     const markup = renderToStaticMarkup(
       <ThemeProvider>

@@ -11,9 +11,11 @@ import {
 import {
   awaitSocketConfirmedLayout,
   awaitSocketConfirmedResize,
+  CLEAR_CONFIRM_WINDOW_MS,
   createLayoutConfirmationManager,
   createResizeConfirmationManager,
 } from '../components/widget-studio/widgetStudioState'
+import type { ClearPanelOutcome } from '../components/widget-studio/widgetStudioState'
 import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
@@ -264,30 +266,37 @@ export function useDesktopController() {
     }
   }
 
-  const clearAllWidgets = async () => {
-    if (!clearConfirm) {
-      setClearConfirm(true)
-      setTimeout(() => setClearConfirm(false), 3000)
-      return
-    }
-    setClearConfirm(false)
-    const emptyLayout = { version: '1.0', layout: { columns: currentColumns, widgets: [] } }
-    try {
-      const res = await fetch(`${SERVER_URL}/api/update_config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(emptyLayout)
-      })
-      if (res.ok) {
-        setDeviceWidgets([])
-        addOperation({
-          operation: 'remove_widget',
-          summary: 'Layout limpo',
-          timestamp: new Date().toISOString(),
-        })
+  const clearAllWidgets = async (options?: { skipConfirmation?: boolean }): Promise<ClearPanelOutcome> => {
+    // O painel lateral não tem confirmação própria: o 1º clique arma aqui.
+    // O estúdio confirma por conta própria e passa skipConfirmation para o 2º
+    // clique executar de imediato — sem empilhar duas confirmações (o que exigia
+    // três cliques e ainda mandava "Painel limpo." no clique do meio).
+    if (!options?.skipConfirmation) {
+      if (!clearConfirm) {
+        setClearConfirm(true)
+        setTimeout(() => setClearConfirm(false), CLEAR_CONFIRM_WINDOW_MS)
+        return { status: 'armed' }
       }
-    } catch (e) {
-      console.error('Clear all failed', e)
+      setClearConfirm(false)
+    }
+    try {
+      await requestStudioMutation('/api/update_config', {
+        version: '1.0',
+        layout: { columns: currentColumns, widgets: [] },
+      })
+      setDeviceWidgets([])
+      addOperation({
+        operation: 'remove_widget',
+        summary: 'Layout limpo',
+        timestamp: new Date().toISOString(),
+      })
+      return { status: 'success' }
+    } catch (error) {
+      console.error('Clear all failed', error)
+      return {
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Não foi possível limpar o painel.',
+      }
     }
   }
 

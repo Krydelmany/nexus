@@ -90,7 +90,13 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
   useEffect(() => {
     const element = containerRef.current
     if (!element) return
-    const observer = new ResizeObserver(() => setScale(element.clientWidth / PREVIEW_W))
+    // Guarda width > 0: com content-visibility: auto no .skin-card, o conteúdo
+    // pulado não tem layout e clientWidth pode vir 0 — o que zeraria a escala e
+    // colapsaria a altura do preview (height * scale).
+    const observer = new ResizeObserver(() => {
+      const width = element.clientWidth
+      if (width > 0) setScale(width / PREVIEW_W)
+    })
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -121,6 +127,7 @@ function SkinPreview({ html, widgetType }: { html: string; widgetType: SkinMeta[
         ref={iframeRef}
         srcDoc={buildSkinSrcDoc(html, PREVIEW_W, height)}
         onLoad={() => setReady(true)}
+        loading="lazy"
         sandbox="allow-scripts"
         width={PREVIEW_W}
         height={height}
@@ -205,16 +212,23 @@ export function SkinsGalleryView({
         {state.refreshing && <span className="studio-skins__refreshing">Atualizando…</span>}
       </header>
 
+      {/* O target classifica o que é "compatível", então os filtros vivem dentro
+          dele: um segmentado com os três estados reais (compatíveis, todas e o
+          tipo do alvo). Sem contagens — o número vive na grade de cards. */}
       <section className="studio-skins__target" aria-label="Alvo da skin">
         <div className="studio-skins__target-summary">
           <span>Aplicar em</span>
-          <strong>{targetLabel ?? 'Nenhum widget selecionado'}</strong>
+          <strong>{targetIsSkinnable && targetWidget ? targetLabel : 'Nenhum widget'}</strong>
           <small>
             {targetIsSkinnable && targetWidget
               ? `${TYPE_LABEL[targetWidget.type as SkinMeta['widget_type']]} · instância ${targetWidget.id.slice(0, 8)}`
-              : skinnableWidgets.length === 0
-                ? 'Nenhum widget com skin no device — adicione Mídia, Monitor ou Deck no catálogo.'
-                : 'Selecione a instância abaixo ou no device.'}
+              : targetWidget
+                // Widget selecionado no palco, mas sem suporte a skin: o select
+                // lista só tipos skináveis, então o resumo precisa dizer o porquê.
+                ? `"${widgetLabel(targetWidget)}" não aceita skin. Escolha uma instância abaixo.`
+                : skinnableWidgets.length === 0
+                  ? 'Nenhum widget com skin no device — adicione Mídia, Monitor ou Deck no catálogo.'
+                  : 'Selecione a instância abaixo ou no device.'}
           </small>
           {skinnableWidgets.length > 0 && onSelectTarget && (
             <div className="studio-skins__target-select">
@@ -237,43 +251,48 @@ export function SkinsGalleryView({
           )}
         </div>
         <div className="studio-skins__target-actions">
-          {targetIsSkinnable && (
+          {/* Com alvo, o tipo já está fixado: bastam "Compatíveis" e "Todas".
+              Sem alvo, o tipo é a única forma de navegar — aí ele aparece. */}
+          <nav className="studio-skins__filters" aria-label="Filtrar skins">
+            {targetIsSkinnable && targetWidget ? (
+              <>
+                <button type="button" aria-pressed={filter === 'compatible'} onClick={() => onFilterChange('compatible')}>
+                  Compatíveis
+                </button>
+                <button type="button" aria-pressed={filter === 'all'} onClick={() => onFilterChange('all')}>
+                  Todas
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" aria-pressed={filter === 'all'} onClick={() => onFilterChange('all')}>
+                  Todas
+                </button>
+                {(['media_player', 'system_monitor', 'button_grid'] as const).map(type => (
+                  <button key={type} type="button" aria-pressed={filter === type} onClick={() => onFilterChange(type)}>
+                    {TYPE_LABEL[type]}
+                  </button>
+                ))}
+              </>
+            )}
+          </nav>
+          {/* Mostrar só quando há algo a restaurar: um botão cinza permanente
+              sugere uma ação que não existe. */}
+          {targetIsSkinnable && widgetHasSkin(targetWidget) && (
             <button
               type="button"
-              className="studio-button"
-              disabled={!widgetHasSkin(targetWidget) || busyOperationKeys.has(clearOperationKey ?? '')}
+              className="studio-button studio-button--ghost"
+              disabled={busyOperationKeys.has(clearOperationKey ?? '')}
               onClick={onClearTargetSkin}
             >
               {busyOperationKeys.has(clearOperationKey ?? '') ? 'Restaurando…' : 'Restaurar nativo'}
             </button>
           )}
-          <button type="button" className="studio-button" onClick={onOpenDevice}>
-            {targetWidget ? 'Ver no device' : 'Ver device'}
-          </button>
         </div>
         {clearFeedback && (
           <p className="studio-card__feedback" data-kind={clearFeedback.kind}>{clearFeedback.message}</p>
         )}
       </section>
-
-      <nav className="studio-skins__filters" aria-label="Filtrar skins">
-        <button type="button" aria-pressed={filter === 'all'} onClick={() => onFilterChange('all')}>
-          Todas ({state.skins.length})
-        </button>
-        <button
-          type="button"
-          aria-pressed={filter === 'compatible'}
-          disabled={!targetIsSkinnable}
-          onClick={() => onFilterChange('compatible')}
-        >
-          Compatíveis ({targetIsSkinnable && targetWidget ? state.skins.filter(skin => skin.widget_type === targetWidget.type).length : 0})
-        </button>
-        {(['media_player', 'system_monitor', 'button_grid'] as const).map(type => (
-          <button key={type} type="button" aria-pressed={filter === type} onClick={() => onFilterChange(type)}>
-            {TYPE_LABEL[type]} ({state.skins.filter(skin => skin.widget_type === type).length})
-          </button>
-        ))}
-      </nav>
 
       {state.refreshError && (
         <div className="studio-skins__notice" role="status">
@@ -354,9 +373,14 @@ export function SkinsGalleryView({
                     >
                       {busyOperationKeys.has(applyOperationKey ?? '') ? 'Aplicando…' : applyLabel}
                     </button>
+                  </div>
+                  {/* Excluir fica no rodapé, longe do Aplicar: era a mesma linha
+                      e o mesmo peso, a um clique de distância de uma ação destrutiva. */}
+                  <div className="skin-card__footer">
                     <button
                       type="button"
-                      className="studio-button studio-button--danger"
+                      className="skin-card__delete"
+                      data-armed={deleteConfirmSkinId === skin.id || undefined}
                       disabled={busyOperationKeys.has(deleteOperationKey) || busyOperationKeys.has(applyOperationKey ?? '')}
                       onClick={() => onDelete(skin)}
                     >
@@ -372,9 +396,11 @@ export function SkinsGalleryView({
                       Remove da biblioteca. Instâncias onde ela já foi aplicada não mudam.
                     </p>
                   )}
-                  <p className="studio-card__feedback" data-kind={feedback?.kind ?? 'empty'}>
-                    {feedback?.message ?? 'Sem atualização'}
-                  </p>
+                  {feedback && (
+                    <p className="studio-card__feedback" data-kind={feedback.kind}>
+                      {feedback.message}
+                    </p>
+                  )}
                 </div>
               </article>
             )

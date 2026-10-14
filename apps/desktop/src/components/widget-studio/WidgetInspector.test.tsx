@@ -42,7 +42,7 @@ describe('WidgetInspectorView', () => {
 
     expect(markup).toContain('Mídia')
     expect(markup).toContain('Grande 2×2')
-    expect(markup).toContain('Escolher skin')
+    expect(markup).toContain('Abrir biblioteca de skins')
     expect(markup).toContain('Voltar à nativa')
     expect(markup).toContain('Salvar na biblioteca')
     expect(markup).toContain('Nome da skin')
@@ -61,7 +61,7 @@ describe('WidgetInspectorView', () => {
     expect(markup).toContain('Este widget usa a aparência nativa')
     expect(markup).toContain('Pequeno')
     expect(markup).toContain('Médio')
-    expect(markup).not.toContain('Escolher skin')
+    expect(markup).not.toContain('Abrir biblioteca de skins')
     expect(markup).not.toContain('Salvar na biblioteca')
   })
 

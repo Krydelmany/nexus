@@ -12,6 +12,7 @@ import {
 } from '../widget-studio/widgetCatalog'
 import { SizeFootprintPicker } from '../widget-studio/SizeFootprintPicker'
 import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
+import { scheduleRemoveConfirmation } from '../widget-studio/widgetInspectorState'
 
 const APP_DECK_PREVIEW: Widget = {
   id: 'gallery-app-deck',
@@ -58,12 +59,15 @@ export function WidgetGallery({
   const [appDeckOpen, setAppDeckOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [sizesOpen, setSizesOpen] = useState<Record<string, boolean>>({})
+  const [removeConfirmKey, setRemoveConfirmKey] = useState<string | null>(null)
   const timeouts = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const removeConfirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     const pending = timeouts.current
     return () => {
       Object.values(pending).forEach(clearTimeout)
+      if (removeConfirmTimer.current) clearTimeout(removeConfirmTimer.current)
     }
   }, [])
 
@@ -119,6 +123,20 @@ export function WidgetGallery({
 
   const handleRemove = async (key: string, widget: Widget, fallbackName: string) => {
     if (busyKey || isGenerating) return
+    // Primeiro clique arma a confirmação; o segundo executa — mesmo padrão do
+    // inspetor e da biblioteca de skins. Expira sozinho para não ficar armado.
+    if (removeConfirmKey !== key) {
+      if (removeConfirmTimer.current) clearTimeout(removeConfirmTimer.current)
+      setRemoveConfirmKey(key)
+      removeConfirmTimer.current = scheduleRemoveConfirmation(() => {
+        setRemoveConfirmKey(current => (current === key ? null : current))
+      })
+      return
+    }
+
+    if (removeConfirmTimer.current) clearTimeout(removeConfirmTimer.current)
+    removeConfirmTimer.current = null
+    setRemoveConfirmKey(null)
     setBusyKey(key)
     const result = await removeWidget(widget.id, widget.label || fallbackName)
     setBusyKey(null)
@@ -207,13 +225,24 @@ export function WidgetGallery({
               <button
                 type="button"
                 className="studio-button studio-button--danger"
+                data-armed={removeConfirmKey === item.key || undefined}
                 onClick={() => void handleRemove(item.key, instances[0], item.name)}
                 disabled={disabled || isBusy}
               >
-                {isBusy ? 'Removendo…' : 'Remover'}
+                {isBusy
+                  ? 'Removendo…'
+                  : removeConfirmKey === item.key
+                    ? 'Confirmar remoção'
+                    : 'Remover'}
               </button>
             )}
           </div>
+
+          {removeConfirmKey === item.key && (
+            <p className="studio-lib__remove-note">
+              Remove o widget do device. Esta ação não pode ser desfeita.
+            </p>
+          )}
 
           <div className="studio-lib__sizes-panel" data-open={sizesOpenForItem}>
             <div>

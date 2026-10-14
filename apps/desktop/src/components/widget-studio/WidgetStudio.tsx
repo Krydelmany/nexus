@@ -10,7 +10,8 @@ import { DeviceMobileQrButton } from './DeviceMobileQrButton'
 import { WidgetInspector } from './WidgetInspector'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
 import { StudioToast, type ToastKind, type ToastMessage } from './StudioToast'
-import { reconcileSelectedWidgetId, resolveSkinsTarget } from './widgetStudioState'
+import { reconcileSelectedWidgetId, resolveSkinsTarget, confirmationStep, layoutRevision, CLEAR_CONFIRM_WINDOW_MS } from './widgetStudioState'
+import type { ClearPanelOutcome, StudioLibraryTab } from './widgetStudioState'
 import { studioThemeVariables } from './widgetStudioTheme'
 import { createConfirmationPulseController } from './widgetStudioPulse'
 import type { ConfirmationPulseController } from './widgetStudioPulse'
@@ -31,13 +32,14 @@ export interface WidgetStudioProps {
   clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   undoLayout?: () => Promise<QuickActionResult>
   redoLayout?: () => Promise<QuickActionResult>
-  clearAllWidgets?: () => Promise<unknown> | void
+  clearAllWidgets?: (options?: { skipConfirmation?: boolean }) => Promise<ClearPanelOutcome> | void
   updateWidgetConfig?: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
   activeProfile?: UserProfile | null
 }
 
 const TOAST_MS = 2600
 const LIBRARY_STORAGE_KEY = 'nexus.studio.library'
+const LIBRARY_TAB_STORAGE_KEY = 'nexus.studio.libraryTab'
 
 function studioTitle(profile?: UserProfile | null) {
   const firstName = profile?.name?.split(' ')[0]
@@ -64,11 +66,13 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const [skinLibraryRevision, setSkinLibraryRevision] = useState(0)
   const [confirmedWidgetId, setConfirmedWidgetId] = useState<string | null>(null)
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
-  const [skinsExpandedFor, setSkinsExpandedFor] = useState<string | null>(null)
   // undefined = alvo das skins segue a seleção do inspetor; null = sem alvo.
   const [skinsTargetOverride, setSkinsTargetOverride] = useState<string | null | undefined>(undefined)
   const [libraryOpen, setLibraryOpen] = useState(() => (
     typeof window === 'undefined' ? true : window.localStorage.getItem(LIBRARY_STORAGE_KEY) !== 'collapsed'
+  ))
+  const [libraryTab, setLibraryTab] = useState<StudioLibraryTab>(() => (
+    typeof window === 'undefined' ? 'widgets' : (window.localStorage.getItem(LIBRARY_TAB_STORAGE_KEY) === 'skins' ? 'skins' : 'widgets')
   ))
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -76,7 +80,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const confirmationPulseRef = useRef<ConfirmationPulseController | null>(null)
   const mountedRef = useRef(true)
-  const inspectorSkinsRef = useRef<HTMLElement | null>(null)
   const toastKeyRef = useRef(0)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -111,16 +114,28 @@ export function WidgetStudio(props: WidgetStudioProps) {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  // Desarma a confirmação de limpeza depois da janela (com cleanup: sem vazar
+  // timer nem atualizar estado depois do unmount).
+  useEffect(() => {
+    if (!confirmClear) return
+    const timer = window.setTimeout(() => setConfirmClear(false), CLEAR_CONFIRM_WINDOW_MS)
+    return () => window.clearTimeout(timer)
+  }, [confirmClear])
+
   // O contador acompanha o histórico do backend: botões desabilitados quando não
   // há o que desfazer/refazer (o RightPanel já fazia isso; aqui vira o mesmo sinal).
   const widgetCount = props.deviceWidgets.length
+  // Gatilho de recarga: a assinatura muda em QUALQUER alteração de layout (mover,
+  // redimensionar, skin), não só na contagem — um move mantém a contagem e antes
+  // deixava o "Desfazer" preso em 0, desabilitado, sem poder desfazer o move.
+  const historyKey = useMemo(() => layoutRevision(props.deviceWidgets), [props.deviceWidgets])
   const refreshHistory = useCallback(() => {
     if (!props.connected) return
     fetch(`${SERVER_URL}/api/layout/history`)
       .then(response => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
       .then(data => setHistory({ undo: data.count ?? 0, redo: data.redo_count ?? 0 }))
       .catch(() => setHistory(current => current))
-  }, [props.connected, widgetCount])
+  }, [props.connected, historyKey])
 
   useEffect(() => {
     refreshHistory()
@@ -145,12 +160,15 @@ export function WidgetStudio(props: WidgetStudioProps) {
   const selectedWidgetId = reconcileSelectedWidgetId(selectedWidgetIdState, props.deviceWidgets)
   const selectedWidget = props.deviceWidgets.find(widget => widget.id === selectedWidgetId) ?? null
   const skinsTargetWidget = resolveSkinsTarget(skinsTargetOverride, selectedWidget, props.deviceWidgets)
-  // Skins do inspetor abrem apenas para o widget selecionado; trocar a seleção recolhe.
-  const skinsExpanded = selectedWidgetId !== null && skinsExpandedFor === selectedWidgetId
 
   const selectWidget = (widgetId: string) => {
     setSkinsTargetOverride(undefined)
     setSelectedWidgetId(widgetId)
+  }
+
+  const changeLibraryTab = (tab: StudioLibraryTab) => {
+    setLibraryTab(tab)
+    if (typeof window !== 'undefined') window.localStorage.setItem(LIBRARY_TAB_STORAGE_KEY, tab)
   }
 
   const selectSkinsTarget = (widgetId: string | null) => {
@@ -162,9 +180,13 @@ export function WidgetStudio(props: WidgetStudioProps) {
     if (mountedRef.current) confirmationPulseRef.current?.confirm(widgetId)
   }
 
+  // "Escolher skin" no inspetor leva a biblioteca de skins: abre a rail (se
+  // estiver recolhida), troca a aba e fixa o alvo no widget selecionado.
   const openInspectorSkins = () => {
-    setSkinsExpandedFor(selectedWidgetId)
-    requestAnimationFrame(() => inspectorSkinsRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    setLibraryOpen(true)
+    if (typeof window !== 'undefined') window.localStorage.setItem(LIBRARY_STORAGE_KEY, 'open')
+    changeLibraryTab('skins')
+    setSkinsTargetOverride(selectedWidgetId)
   }
 
   const scrollToDeviceStage = () => {
@@ -196,14 +218,18 @@ export function WidgetStudio(props: WidgetStudioProps) {
 
   const handleClearLayout = async () => {
     if (!props.clearAllWidgets || widgetCount === 0) return
-    if (!confirmClear) {
-      setConfirmClear(true)
-      window.setTimeout(() => setConfirmClear(false), 3000)
-      return
-    }
-    setConfirmClear(false)
+    // Um único dono da confirmação aqui no estúdio; o hook NÃO deve confirmar de
+    // novo (skipConfirmation) — senão o clique 2 só armava o hook e "Painel
+    // limpo." era anunciado sem nada ter sido limpo.
+    const step = confirmationStep(confirmClear)
+    setConfirmClear(step.armed)
+    if (!step.run) return
     try {
-      await props.clearAllWidgets()
+      const outcome = await props.clearAllWidgets({ skipConfirmation: true })
+      if (outcome && outcome.status === 'error') {
+        notify('error', outcome.message || 'Não foi possível limpar o painel.')
+        return
+      }
       setSelectedWidgetId(null)
       notify('info', 'Painel limpo.')
     } catch {
@@ -289,20 +315,64 @@ export function WidgetStudio(props: WidgetStudioProps) {
           <section
             className="widget-studio__library nexus-scroll"
             id="studio-library"
-            aria-label="Biblioteca de widgets"
+            aria-label="Biblioteca do estúdio"
             hidden={!libraryOpen}
           >
-            <WidgetGallery
-              handleQuickAction={props.handleQuickAction}
-              removeWidget={props.removeWidget}
-              deviceWidgets={props.deviceWidgets}
-              isGenerating={props.isGenerating}
-              onWidgetAdded={widgetId => {
-                setSkinsTargetOverride(undefined)
-                setSelectedWidgetId(widgetId)
-              }}
-              onSelectWidget={selectWidget}
-            />
+            <div className="widget-studio__library-tabs" role="tablist" aria-label="Seção da biblioteca">
+              <button
+                type="button"
+                role="tab"
+                id="studio-library-tab-widgets"
+                aria-selected={libraryTab === 'widgets'}
+                aria-controls="studio-library-panel"
+                className="widget-studio__library-tab"
+                onClick={() => changeLibraryTab('widgets')}
+              >
+                Widgets
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="studio-library-tab-skins"
+                aria-selected={libraryTab === 'skins'}
+                aria-controls="studio-library-panel"
+                className="widget-studio__library-tab"
+                onClick={() => changeLibraryTab('skins')}
+              >
+                Skins
+              </button>
+            </div>
+
+            <div
+              id="studio-library-panel"
+              role="tabpanel"
+              aria-labelledby={libraryTab === 'widgets' ? 'studio-library-tab-widgets' : 'studio-library-tab-skins'}
+            >
+              {libraryTab === 'widgets' ? (
+                <WidgetGallery
+                  handleQuickAction={props.handleQuickAction}
+                  removeWidget={props.removeWidget}
+                  deviceWidgets={props.deviceWidgets}
+                  isGenerating={props.isGenerating}
+                  onWidgetAdded={widgetId => {
+                    setSkinsTargetOverride(undefined)
+                    setSelectedWidgetId(widgetId)
+                  }}
+                  onSelectWidget={selectWidget}
+                />
+              ) : (
+                <SkinsGallery
+                  deviceWidgets={props.deviceWidgets}
+                  targetWidget={skinsTargetWidget}
+                  reloadToken={skinLibraryRevision}
+                  onOpenDevice={scrollToDeviceStage}
+                  onSelectTarget={selectSkinsTarget}
+                  applySkin={props.applySkin}
+                  clearSkin={props.clearSkin}
+                  onMutationConfirmed={confirmWidgetMutation}
+                />
+              )}
+            </div>
           </section>
 
           <DeviceWorkspace
@@ -334,36 +404,6 @@ export function WidgetStudio(props: WidgetStudioProps) {
                   }}
                   onMutationConfirmed={confirmWidgetMutation}
                 />
-                <section
-                  ref={inspectorSkinsRef}
-                  className="widget-studio__inspector-skins"
-                  aria-label="Skins do widget selecionado"
-                >
-                  <button
-                    type="button"
-                    className="widget-studio__inspector-skins-toggle"
-                    aria-expanded={skinsExpanded}
-                    aria-controls="studio-inspector-skins-body"
-                    onClick={() => setSkinsExpandedFor(expanded => (expanded === selectedWidgetId ? null : selectedWidgetId))}
-                  >
-                    <span>Skins compatíveis</span>
-                    <span aria-hidden="true">{skinsExpanded ? '−' : '+'}</span>
-                  </button>
-                  {skinsExpanded && (
-                    <div id="studio-inspector-skins-body">
-                      <SkinsGallery
-                        deviceWidgets={props.deviceWidgets}
-                        targetWidget={skinsTargetWidget}
-                        reloadToken={skinLibraryRevision}
-                        onOpenDevice={scrollToDeviceStage}
-                        onSelectTarget={selectSkinsTarget}
-                        applySkin={props.applySkin}
-                        clearSkin={props.clearSkin}
-                        onMutationConfirmed={confirmWidgetMutation}
-                      />
-                    </div>
-                  )}
-                </section>
               </div>
             ) : (
               <div className="widget-studio__inspector-placeholder">

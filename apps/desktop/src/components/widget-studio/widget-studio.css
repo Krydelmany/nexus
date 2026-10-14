@@ -334,12 +334,12 @@
   color: var(--studio-muted);
 }
 
-.widget-studio .widget-inspector__sizes, .widget-studio .widget-inspector__actions, .widget-studio .studio-skins__filters, .widget-studio .studio-skins__target-actions, .widget-studio .skin-card__actions {
+.widget-studio .widget-inspector__sizes, .widget-studio .widget-inspector__actions, .widget-studio .skin-card__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.widget-studio .widget-inspector__sizes button[aria-pressed='true'], .widget-studio .studio-skins__filters button[aria-pressed='true'] {
+.widget-studio .widget-inspector__sizes button[aria-pressed='true'] {
   border-color: var(--studio-border-strong);
   color: var(--studio-action-text);
   background: var(--studio-action-surface);
@@ -692,52 +692,6 @@
   gap: 0;
 }
 
-.widget-studio__inspector-skins {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--studio-border);
-}
-
-.widget-studio__inspector-skins-toggle {
-  width: 100%;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  color: var(--studio-text);
-  background: var(--studio-neutral-surface);
-  font: 650 calc(12px * var(--ui-scale, 1)) var(--studio-body);
-  cursor: pointer;
-}
-
-.widget-studio__inspector-skins-toggle span:last-child {
-  color: var(--studio-muted);
-  font: 600 calc(14px * var(--ui-scale, 1)) var(--studio-mono);
-}
-
-.widget-studio__inspector-skins .studio-skins {
-  padding-top: 12px;
-  gap: 14px;
-  overflow: visible;
-}
-
-.widget-studio__inspector-skins .studio-card-grid--skins {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.widget-studio__inspector-skins .skin-card {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.widget-studio__inspector-skins .skin-card__detail-trigger {
-  min-height: 0;
-  border-right: 0;
-  border-bottom: 1px solid var(--studio-border);
-}
-
 .widget-studio .widget-studio__inspector-placeholder span {
   font: 600 calc(11px * var(--ui-scale, 1)) var(--studio-mono);
   letter-spacing: 0.06em;
@@ -756,6 +710,50 @@
 .widget-studio__library {
   padding: 12px 14px 12px 12px;
   scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Abas da biblioteca: Widgets (catálogo) × Skins. Uma superfície só, o
+   indicador desliza — a ação secundária fica igual nas duas abas. */
+.widget-studio__library-tabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-md, 12px);
+  background: var(--studio-surface-raised);
+}
+
+.widget-studio__library-tab {
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--studio-radius-sm, 8px);
+  color: var(--studio-muted);
+  background: transparent;
+  font: 650 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.widget-studio__library-tab:hover { color: var(--studio-text); }
+
+.widget-studio__library-tab[aria-selected='true'] {
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
+  border-color: var(--studio-border-strong);
+}
+
+.widget-studio__library > [role='tabpanel'] {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Scroll discreto: aparece só quando o mouse está sobre a rail. */
@@ -984,6 +982,19 @@
 .studio-lib__feedback[data-kind='success'] { color: var(--studio-success); }
 .studio-lib__feedback[data-kind='error'] { color: var(--studio-danger); }
 .studio-lib__feedback[data-kind='empty'] { display: none; }
+
+.studio-lib__remove-note {
+  margin: 0;
+  color: var(--studio-danger);
+  font-size: calc(10px * var(--ui-scale, 1));
+  line-height: 1.35;
+}
+
+/* Segundo clique (confirmação): o botão de remover assume o tom de perigo cheio. */
+.widget-studio .studio-button--danger[data-armed] {
+  border-color: var(--studio-danger);
+  background: color-mix(in srgb, var(--studio-danger) 14%, var(--studio-neutral-surface));
+}
 
 /* ── Picker de pegada (grade 4×4) ──────────────────────────────────────── */
 .studio-footprints {
@@ -1312,15 +1323,59 @@
   font: 500 calc(10px * var(--ui-scale, 1)) var(--studio-mono);
 }
 
+/* Alvo + filtros num único cartão. O resumo informa; o segmentado filtra; o
+   "Restaurar nativo" é a única ação e fica discreto. A coluna respeita o
+   `auto-fit` para empilhar no rail estreito sem esmagar o texto. */
 .widget-studio .studio-skins__target {
   padding: 14px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 16px;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 12px;
   border: 1px solid var(--studio-border);
   border-radius: 8px;
   background: var(--studio-surface);
+}
+
+.widget-studio .studio-skins__target-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* Segmentado: sem borda por botão e sem contagem — o chip ativo é o único com
+   superfície própria. Como o rail é estreito, as opções quebram em 2 linhas em
+   vez de comprimir (minmax de 82px garante o rótulo inteiro). */
+.widget-studio .studio-skins__filters {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm, 8px);
+  background: var(--studio-surface-raised);
+}
+
+.widget-studio .studio-skins__filters button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--studio-muted);
+  background: transparent;
+  font: 650 calc(11px * var(--ui-scale, 1)) var(--studio-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.widget-studio .studio-skins__filters button:hover { color: var(--studio-text); }
+
+.widget-studio .studio-skins__filters button[aria-pressed='true'] {
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
 }
 
 .widget-studio .studio-skins__target-summary {
@@ -1356,17 +1411,26 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 38px;
-  padding: 7px 9px;
+  padding: 7px 28px 7px 9px;
   border: 1px solid var(--studio-border);
   border-radius: 5px;
   color: var(--studio-text);
   background: var(--studio-surface-raised);
   font: 500 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+  /* Reset do widget nativo: sem ele o Windows em dark mode pinta a paleta do
+     SO. O caret é desenhado aqui para não depender do nativo removido. */
+  appearance: none;
+  color-scheme: inherit;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 15px) center, calc(100% - 10px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
 }
 
 .widget-studio .studio-skins__target > .studio-card__feedback { grid-column: 1 / -1; }
 
-.widget-studio .studio-skins__filters button,
 .widget-studio .studio-skins__notice button {
   min-height: 38px;
   padding: 7px 10px;
@@ -1407,23 +1471,28 @@
   font: 600 calc(16px * var(--ui-scale, 1)) var(--studio-display);
 }
 
-.widget-studio .studio-card-grid--skins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Na rail a lista é uma coluna única: o preview fica no topo (altura própria)
+   e a informação embaixo. Largura menor que o preview natural (380px) escala
+   o iframe, então o card nunca fica mais largo que a rail. */
+.widget-studio .studio-card-grid--skins { grid-template-columns: minmax(0, 1fr); }
 
 .widget-studio .skin-card {
   display: grid;
-  grid-template-columns: 138px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  /* Fora da viewport o card (e o iframe de preview) não é renderizado. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
   animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: var(--studio-card-delay, 0ms);
 }
 
 .widget-studio .skin-card__detail-trigger {
-  min-height: 136px;
-  padding: 10px;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  padding: 8px;
+  display: block;
   overflow: hidden;
   border: 0;
-  border-right: 1px solid var(--studio-border);
+  border-bottom: 1px solid var(--studio-border);
   color: var(--studio-muted);
   background: var(--studio-device-canvas);
   cursor: pointer;
@@ -1444,7 +1513,7 @@
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .widget-studio .skin-card__title-row {
@@ -1474,8 +1543,48 @@
 
 .widget-studio .skin-card__meta,
 .widget-studio .skin-card__delete-note { margin: 0; line-height: 1.35; }
-.widget-studio .skin-card__actions { margin-top: auto; }
-.widget-studio .skin-card__actions .studio-button:first-child { flex: 1; }
+
+/* Uma ação primária por card. A destrutiva vive num rodapé separado por uma
+   borda sutil, então não compete com "Aplicar" nem fica a um clique dela. */
+.widget-studio .skin-card__actions { margin-top: 2px; }
+.widget-studio .skin-card__actions .studio-button { width: 100%; }
+
+.widget-studio .skin-card__footer {
+  margin-top: 2px;
+  padding-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--studio-border);
+}
+
+.widget-studio .skin-card__delete {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--studio-text-faint, var(--studio-muted));
+  background: transparent;
+  font: 600 calc(11px * var(--ui-scale, 1)) var(--studio-body);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.widget-studio .skin-card__delete:hover:not(:disabled) {
+  color: var(--studio-danger);
+  border-color: color-mix(in srgb, var(--studio-danger) 40%, var(--studio-border));
+}
+
+/* Segundo clique (confirmação): o link assume a cor de perigo. */
+.widget-studio .skin-card__delete[data-armed] {
+  color: var(--studio-danger);
+  border-color: color-mix(in srgb, var(--studio-danger) 55%, var(--studio-border));
+  background: color-mix(in srgb, var(--studio-danger) 10%, transparent);
+}
+
+.widget-studio .skin-card__delete:disabled {
+  color: var(--studio-text-faint, var(--studio-muted));
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 
 /* Dialogs */
 .html-config-modal__backdrop,
@@ -1486,6 +1595,7 @@
   padding: 16px;
   display: grid;
   place-items: center;
+  overscroll-behavior: contain;
   background: rgb(0 0 0 / 66%);
 }
 
@@ -1632,9 +1742,6 @@
 .device-workspace__stage { padding: 14px 0; }
   .device-workspace__ruler { gap: 7px; padding-inline: 8px; }
   .device-workspace__ruler strong { display: none; }
-  .widget-studio .studio-skins__target { grid-template-columns: 1fr; }
-  .widget-studio .studio-skins__target-actions { width: 100%; }
-  .widget-studio .studio-skins__target-actions .studio-button { flex: 1; }
   .widget-studio .widget-inspector__section { gap: 6px; }
   .widget-studio .widget-inspector__section h2 { margin-top: 0; }
 }

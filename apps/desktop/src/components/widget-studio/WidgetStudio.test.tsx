@@ -27,13 +27,26 @@ describe('WidgetStudio shell', () => {
     const markup = renderStudio()
 
     expect(markup).toContain('Estúdio de Widgets')
-    // As três colunas da mesa, sem abas: o palco fica sempre visível.
-    expect(markup).toContain('aria-label="Biblioteca de widgets"')
+    // As três colunas da mesa, com o palco sempre visível.
+    expect(markup).toContain('aria-label="Biblioteca do estúdio"')
     expect(markup).toContain('aria-label="Palco do device"')
     expect(markup).toContain('aria-label="Inspetor do widget"')
     expect(markup).toContain('class="widget-studio__desk"')
-    expect(markup).not.toContain('role="tablist"')
-    expect(markup).not.toContain('role="tabpanel"')
+  })
+
+  it('switches between the widget catalog and the skin library in the left rail', () => {
+    const markup = renderStudio()
+
+    // A rail esquerda é uma única biblioteca com duas abas.
+    expect(markup).toContain('role="tablist"')
+    expect(markup).toContain('role="tabpanel"')
+    expect(markup).toContain('aria-label="Seção da biblioteca"')
+    expect(markup).toContain('>Widgets</button>')
+    expect(markup).toContain('>Skins</button>')
+
+    // Widgets é a aba inicial: o catálogo aparece, a biblioteca de skins não.
+    expect(markup).toContain('aria-labelledby="studio-library-title"')
+    expect(markup).not.toContain('aria-label="Alvo da skin"')
   })
 
   it('keeps history and device status in the top bar', () => {
@@ -72,7 +85,8 @@ describe('WidgetStudio shell', () => {
 
     expect(markup).toContain('Mídia principal')
     expect(markup).toContain('Grande 2×2')
-    expect(markup).toContain('Skins compatíveis')
+    // O acesso às skins vive no inspetor; a biblioteca abre a partir dele.
+    expect(markup).toContain('Abrir biblioteca de skins')
     expect(markup).not.toContain('Os controles desta instância aparecem aqui.')
   })
 

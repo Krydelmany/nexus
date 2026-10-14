@@ -153,7 +153,7 @@ export function WidgetInspectorView({
               </p>
             )}
             <div className="widget-inspector__actions">
-              <button type="button" onClick={onOpenSkins}>Escolher skin</button>
+              <button type="button" onClick={onOpenSkins}>Abrir biblioteca de skins</button>
               {activeSkinHtml && (
                 <button type="button" disabled={pending} onClick={onRestore}>
                   Voltar à nativa
