@@ -966,7 +966,7 @@ export function RightPanel({
             role="status"
             title={panelAttention}
             aria-label={panelAttention}
-            style={{ width: 8, height: 8, borderRadius: '50%', background: connected && !deviceConnected ? T.rose : T.green }}
+            style={{ width: 8, height: 8, borderRadius: '50%', background: dynamicPendingCount > 0 ? T.amber : T.rose }}
           />
         )}
       </div>

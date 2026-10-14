@@ -143,6 +143,7 @@ export function ChatPanel({
   const activeNamespaces = new Set(deviceWidgets.map(widget => widget._source_plugin ?? widget.type))
   const displayMessages = buildDisplayMessages(chatHistory, streamingContent, streamingMessageId)
   const latestNexusLogoMessageIndex = getLatestNexusLogoMessageIndex(displayMessages)
+  const chatAccent = themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP
   // Entrada animada só para mensagens inéditas: o histórico restaurado e um remount
   // (troca de tela/tema) aparecem em repouso. hasEnteredOnce nasce true para que a
   // primeira mensagem nova depois do mount ainda anime. Padrão de estado derivado do
@@ -372,7 +373,7 @@ export function ChatPanel({
               <div style={{
                 padding: '11px 15px',
                 borderRadius: '18px 4px 18px 18px',
-                background: themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP,
+                background: chatAccent,
                 border: 'none',
                 fontFamily: T.sans,
                 fontSize: 'calc(13px * var(--ui-scale, 1))',
@@ -618,7 +619,7 @@ export function ChatPanel({
                 display: 'flex',
                 gap: 8,
                 overflow: 'visible',
-                ['--nexus-input-accent' as string]: themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP,
+                ['--nexus-input-accent' as string]: chatAccent,
                 alignItems: 'center',
                 background: themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF',
                 border: `1px solid ${T.border}`,
@@ -764,7 +765,7 @@ export function ChatPanel({
                 width: 40,
                 height: 40,
                 borderRadius: 10,
-                background: canSend ? (themeKey.endsWith('-mono') ? T.violet : NEXUS_POLAR_DEEP) : T.s4,
+                background: canSend ? (chatAccent) : T.s4,
                 border: `1px solid ${canSend ? T.borderV : 'transparent'}`,
                 boxShadow: canSend ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                 display: 'flex',

@@ -133,11 +133,12 @@ export function WidgetStudio(props: WidgetStudioProps) {
       .then(response => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
       .then(data => setHistory({ undo: data.count ?? 0, redo: data.redo_count ?? 0 }))
       .catch(() => setHistory(current => current))
-  }, [props.connected, historyKey])
+  }, [props.connected])
 
+  // historyKey reexecuta a consulta a cada mudança de layout (mover, redimensionar, skin).
   useEffect(() => {
     refreshHistory()
-  }, [refreshHistory])
+  }, [refreshHistory, historyKey])
 
   const selectedWidgetId = reconcileSelectedWidgetId(selectedWidgetIdState, props.deviceWidgets)
   const selectedWidget = props.deviceWidgets.find(widget => widget.id === selectedWidgetId) ?? null

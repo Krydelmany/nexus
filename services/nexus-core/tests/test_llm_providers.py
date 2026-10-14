@@ -345,7 +345,7 @@ def test_get_provider_gemini_uses_gemini_key(monkeypatch):
 def test_list_selectable_providers_reports_availability(monkeypatch):
     import llm
 
-    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setattr(llm, "GEMINI_API_KEY", "g")
     for var in ("OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY", "ZEN_API_KEY"):
         monkeypatch.delenv(var, raising=False)
 

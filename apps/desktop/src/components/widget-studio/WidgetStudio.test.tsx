@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import type { Widget } from 'shared-types'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetStudio } from './WidgetStudio'
 
 const baseProps = {
   connected: true,
-  deviceWidgets: [],
+  deviceWidgets: [] as Widget[],
   currentColumns: 4,
   uiScale: 1,
   isGenerating: false,

@@ -34,6 +34,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // página clara. Sobrescreve o valor da folha, que é o fallback do 1º paint.
   useEffect(() => {
     document.documentElement.style.colorScheme = themeKey.startsWith('dark') ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeKey.startsWith('dark') ? '#000000' : '#ffffff')
   }, [themeKey])
 
   const setThemeKey = (k: ThemeKey) => {

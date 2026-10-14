@@ -83,10 +83,10 @@ jobs:
           git diff --exit-code -- packages/shared-types/dist
       - name: TypeScript (device)
         working-directory: apps/device
-        run: npx tsc --noEmit
+        run: npx tsc -b --noEmit
       - name: TypeScript (desktop)
         working-directory: apps/desktop
-        run: npx tsc --noEmit
+        run: npx tsc -b --noEmit
       - name: Unit tests
         run: npm test --workspaces --if-present
       - name: Lint

@@ -40,7 +40,7 @@ import {
  * deixa de bater com o ghost. Só o eixo muda; o resto do arrasto é do dnd-kit.
  */
 const centerOnPointer: Modifier = ({ transform, activeNodeRect, activatorEvent }) => {
-  if (!activeNodeRect || !('clientX' in activatorEvent)) return transform
+  if (!activeNodeRect || !activatorEvent || !('clientX' in activatorEvent)) return transform
   const pointerX = (activatorEvent as PointerEvent).clientX
   const pointerY = (activatorEvent as PointerEvent).clientY
   const centerX = activeNodeRect.left + activeNodeRect.width / 2
@@ -291,7 +291,7 @@ export function DeviceMiniature({
     event: DragStartEvent | DragMoveEvent | DragEndEvent,
   ): CellAnchor | null => {
     const node = gridRef.current
-    const point = pointerFromDrag(event.activatorEvent, event.delta)
+    const point = pointerFromDrag(event.activatorEvent, 'delta' in event ? event.delta : { x: 0, y: 0 })
     if (!node || !point) return null
     return anchorFromPoint(point, node.getBoundingClientRect(), cols)
   }

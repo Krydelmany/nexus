@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { StudioStatusBar } from './StudioStatusBar'
 
-function renderBar(overrides: Parameters<typeof StudioStatusBar>[0] = {} as never) {
+function renderBar(overrides: Partial<Parameters<typeof StudioStatusBar>[0]> = {}) {
   return renderToStaticMarkup(
     <ThemeProvider>
       <StudioStatusBar connected widgetCount={4} columns={4} now={new Date(2026, 8, 23, 20, 41)} {...overrides} />

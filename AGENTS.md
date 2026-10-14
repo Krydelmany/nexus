@@ -119,11 +119,11 @@ Prefer targeted verification while iterating.
 
 Device TypeScript:
 
-`cd apps/device && npx tsc --noEmit`
+`cd apps/device && npx tsc -b --noEmit`
 
 Desktop TypeScript:
 
-`cd apps/desktop && npx tsc --noEmit`
+`cd apps/desktop && npx tsc -b --noEmit`
 
 Device tests:
 
