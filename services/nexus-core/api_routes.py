@@ -188,6 +188,15 @@ class ProfileThemePreviewRequest(BaseModel):
 
 
 def register_api_routes(app: FastAPI, sio, ctx):
+  @app.get('/health')
+  async def health():
+    """Liveness barato: responde 200 sem tocar em runtime, plugins ou disco.
+
+    Fica sujeito à dependency global de token (main.py): em dev sem
+    NEXUS_API_TOKEN sempre passa; em rede, exige X-Nexus-Token como as demais.
+    """
+    return {'status': 'ok'}
+
   @app.get("/api/plugins")
   async def plugins_catalog():
     repository = PackageRepository(Path(os.environ.get("NEXUS_LIFECYCLE_ROOT") or DEFAULT_ROOT))

@@ -224,3 +224,12 @@ def test_stale_human_approval_is_not_reclassified_as_rejection(monkeypatch):
     assert ctx.current_layout['widgets'][0]['id'] == 'changed-after-proposal'
     assert [event for event, _ in events] == ['widget_approved', 'layout_apply_conflict']
     assert not any(event == 'widget_rejected' for event, _ in events)
+
+
+def test_health_endpoint_is_registered_as_get():
+    app = FastAPI()
+    api_routes.register_api_routes(app, None, None)
+    route = next(route for route in app.routes if route.path == '/health')
+
+    assert 'GET' in route.methods
+    assert asyncio.run(route.endpoint()) == {'status': 'ok'}
