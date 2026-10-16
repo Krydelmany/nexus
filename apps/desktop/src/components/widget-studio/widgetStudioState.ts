@@ -11,6 +11,7 @@ export interface StoredSkinMeta {
   name: string
   widget_type: SkinWidgetType
   created_at: string
+  updated_at?: string
   description?: string
 }
 

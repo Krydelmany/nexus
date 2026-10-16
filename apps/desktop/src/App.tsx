@@ -160,6 +160,7 @@ function ThemedApp() {
           setActive={setActivePage}
           activeProfile={userProfile.activeProfile}
           onOpenProfile={() => setProfileModalOpen(true)}
+          connected={connected}
         />
 
         <div
@@ -220,6 +221,7 @@ function ThemedApp() {
             onRegenerate={handleRegenerate}
             updateWidgetConfig={updateWidgetConfig}
             showPreviewGrid={showPreviewGrid}
+            activeProfile={activeProfile}
           />
         </div>
 

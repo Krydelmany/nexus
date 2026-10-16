@@ -6,7 +6,7 @@
  * Aqui geramos dados de EXEMPLO animados para mostrar a skin "em uso", sem
  * depender de um device conectado.
  */
-import { DEVICE_CSS_VARS_CSS } from './deviceTokens'
+import type { Widget } from 'shared-types'
 
 // Tamanho natural do preview (escalado por CSS transform no card).
 export const PREVIEW_W = 380
@@ -17,35 +17,9 @@ export function previewHeight(widgetType: string): number {
   return 130
 }
 
-// Fonte única dos tokens em deviceTokens.ts — só o alias específico de skin fica aqui.
-const SKIN_CSS_VARS = `
-  ${DEVICE_CSS_VARS_CSS}
-  --sysmon-accent: var(--stat-cyan);
-`
-
-export function buildSkinSrcDoc(html: string, w: number, h: number): string {
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    :root {
-      ${SKIN_CSS_VARS}
-      --widget-width: ${w}px;
-      --widget-height: ${h}px;
-    }
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0;
-      width: ${w}px; height: ${h}px;
-      overflow: hidden;
-      position: relative;
-    }
-  </style>
-</head>
-<body>${html}</body>
-</html>`
-}
+// O documento do iframe é o MESMO do device (shared-types), com o autoajuste
+// que impede a skin de cortar — a prévia mostra exatamente o que o aparelho mostra.
+export { buildSkinSrcDoc } from 'shared-types'
 
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n))
 
@@ -112,4 +86,81 @@ export function sampleMessage(widgetType: string, elapsedMs: number) {
   if (widgetType === 'system_monitor') return sampleSysmon(elapsedMs)
   if (widgetType === 'button_grid') return sampleDeck()
   return sampleMedia(elapsedMs)
+}
+
+/**
+ * Mensagem de uma skin com o estado REAL do widget (faixa tocando, uso de CPU,
+ * botões do deck), no mesmo formato que o device envia. Campos ausentes caem nos
+ * dados de exemplo, para a miniatura nunca ficar vazia.
+ */
+export function messageForWidget(widget: Widget, elapsedMs: number) {
+  const sample = sampleMessage(widget.type, elapsedMs)
+  const raw = widget as unknown as Record<string, unknown>
+  if (widget.type === 'media_player') {
+    if (!raw.title) return sample
+    return {
+      type: 'nexus_media',
+      data: {
+        title: raw.title,
+        artist: raw.artist,
+        album: raw.album,
+        playing: raw.playing,
+        position_s: raw.position_s,
+        duration_s: raw.duration_s,
+        volume: raw.volume,
+        thumbnail_b64: raw.thumbnail_b64 ?? null,
+        ts: Date.now(),
+      },
+    }
+  }
+  if (widget.type === 'system_monitor') {
+    if (typeof raw.cpu_percent !== 'number') return sample
+    const total = Number(raw.ram_total_mb) || 0
+    return {
+      type: 'nexus_sysmon',
+      data: {
+        cpu_percent: raw.cpu_percent,
+        ram_used_mb: raw.ram_used_mb,
+        ram_total_mb: total,
+        ram_pct: total > 0 ? (Number(raw.ram_used_mb) / total) * 100 : 0,
+        net_sent_mb: raw.net_sent_mb ?? null,
+        net_recv_mb: raw.net_recv_mb ?? null,
+        disk_used_gb: raw.disk_used_gb ?? null,
+        disk_total_gb: raw.disk_total_gb ?? null,
+        display_fields: raw.display_fields ?? ['cpu', 'ram', 'net', 'disk', 'sparkline'],
+        ts: Date.now(),
+      },
+    }
+  }
+  if (widget.type === 'button_grid') {
+    const buttons = Array.isArray(raw.buttons) ? raw.buttons as Array<Record<string, unknown>> : []
+    if (buttons.length === 0) return sample
+    return {
+      type: 'nexus_buttons',
+      data: {
+        buttons: buttons.map(button => {
+          const action = (button.action ?? {}) as { command?: string; args?: Record<string, unknown> }
+          return {
+            label: button.label,
+            icon: button.icon,
+            icon_b64: button.icon_b64,
+            sublabel: button.sublabel,
+            accent: button.accent,
+            command: action.command,
+            args: action.args ?? {},
+          }
+        }),
+      },
+    }
+  }
+  return sample
+}
+
+// Os mesmos tipos em que o device troca o widget nativo pela skin (WidgetRenderer).
+const SKINNABLE_TYPES = new Set(['media_player', 'system_monitor', 'button_grid'])
+
+export function skinHtmlOf(widget: Widget): string | null {
+  if (!SKINNABLE_TYPES.has(widget.type)) return null
+  const html = (widget as { _skin_html?: unknown })._skin_html
+  return typeof html === 'string' && html.trim() ? html : null
 }

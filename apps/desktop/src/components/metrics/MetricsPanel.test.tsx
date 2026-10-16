@@ -53,27 +53,43 @@ describe('Metrics experience', () => {
     })
 
     expect(markup).toContain('aria-busy="true"')
-    expect(markup).toContain('Operação recente')
+    expect(markup).toContain('Resumo da atividade')
     expect(markup.match(/data-skeleton-evidence="true"/g)).toHaveLength(4)
     expect(markup.match(/data-skeleton-section="true"/g)).toHaveLength(4)
   })
 
-  it('shows sample denominators and current layout in the evidence strip', () => {
+  it('explains each number in plain language, with its denominator and the current layout', () => {
     const markup = renderExperience({
       phase: 'ready',
       data: METRICS_FIXTURE,
       refreshError: null,
     })
-    const governanceCard = markup.match(/<article class="metrics-evidence-card">([\s\S]*?)<\/article>/)?.[0] ?? ''
+    const approvalCard = markup.match(/<article class="metrics-card"[^>]*>(?:(?!<\/article>)[\s\S])*Aprovação automática[\s\S]*?<\/article>/)?.[0] ?? ''
 
-    expect(markup).toContain('Operação recente')
-    expect(markup).toContain('3 chamadas')
-    expect(markup).toContain('50% em 2 chamadas')
-    expect(governanceCard).toContain('2 ações classificadas')
-    expect(markup).toContain('4 alterações')
-    expect(markup).toContain('2 widgets agora')
-    expect(markup).not.toContain('1 widget agora')
+    expect(markup).toContain('Resumo da atividade')
+    expect(markup).toContain('<strong>3</strong><span>pedidos</span>')
+    expect(approvalCard).toContain('<strong>50%</strong>')
+    expect(approvalCard).toContain('entre 2 pedidos válidos')
+    expect(approvalCard).toContain('2 ações avaliadas')
+    expect(markup).toContain('<strong>4</strong><span>alterações</span>')
+    expect(markup).toContain('2 widgets no painel agora')
+    expect(markup).not.toContain('1 widget no painel agora')
     expect(markup).toContain('120 eventos observados')
+  })
+
+  it('opens with a plain-language status instead of jargon, eyebrows or fake numbering', () => {
+    const markup = renderExperience({
+      phase: 'ready',
+      data: METRICS_FIXTURE,
+      refreshError: null,
+    })
+
+    expect(markup).toContain('Como o Nexus está funcionando')
+    expect(markup).toContain('Alguns pontos pedem atenção')
+    expect(markup).toContain('1 pedido à IA falhou')
+    expect(markup).not.toContain('metrics-eyebrow')
+    expect(markup).not.toContain('metrics-evidence-index')
+    expect(markup).not.toContain('Observabilidade')
   })
 
   it('does not present the historical layout as the current widget count', () => {
@@ -90,8 +106,8 @@ describe('Metrics experience', () => {
       refreshError: null,
     })
 
-    expect(markup).toContain('estado atual indisponível')
-    expect(markup).not.toContain('1 widget agora')
+    expect(markup).toContain('Contagem atual indisponível')
+    expect(markup).not.toContain('1 widget no painel agora')
   })
 
   it('keeps the four technical sections collapsed by default', () => {
@@ -102,10 +118,10 @@ describe('Metrics experience', () => {
     })
 
     expect(markup.match(/data-metrics-section="true"/g)).toHaveLength(4)
-    expect(markup).toContain('IA e governança')
-    expect(markup).toContain('Device e runtime')
-    expect(markup).toContain('Integrações externas')
-    expect(markup).toContain('Eventos recentes')
+    expect(markup).toContain('Inteligência artificial')
+    expect(markup).toContain('Serviços externos')
+    expect(markup).toContain('Últimos eventos')
+    expect(markup).toContain('Ciclos do sistema')
     expect(markup).not.toContain('data-metrics-section="true" open=""')
   })
 
@@ -138,7 +154,7 @@ describe('Metrics experience', () => {
     expect(initialError).toContain('Não foi possível carregar as métricas')
     expect(initialError).toContain('Tentar novamente')
     expect(stale).toContain('Dados anteriores preservados')
-    expect(stale).toContain('3 chamadas')
+    expect(stale).toContain('<strong>3</strong><span>pedidos</span>')
   })
 
   it('preserves previous data when a refresh fails', () => {

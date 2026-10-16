@@ -22,7 +22,7 @@ const OPERATION_LABELS: Record<string, string> = {
 }
 
 export function formatTime(value: unknown): string {
-  if (typeof value !== 'string' || !value) return '—'
+  if (typeof value !== 'string' || !value) return 'Sem dados'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleTimeString('pt-BR', {
@@ -34,7 +34,8 @@ export function formatTime(value: unknown): string {
 
 export function formatPercent(value: number): string {
   const percentage = value * 100
-  return `${Number.isInteger(percentage) ? percentage.toFixed(0) : percentage.toFixed(1)}%`
+  const text = Number.isInteger(percentage) ? percentage.toFixed(0) : percentage.toFixed(1)
+  return `${text.replace('.', ',')}%`
 }
 
 export function pluralize(count: number, singular: string, plural: string): string {

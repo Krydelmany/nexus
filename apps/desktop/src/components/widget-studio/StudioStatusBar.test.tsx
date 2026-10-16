@@ -2,30 +2,37 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { StudioStatusBar } from './StudioStatusBar'
+import { formatShortDate } from '../../utils/deviceClock'
 
 function renderBar(overrides: Partial<Parameters<typeof StudioStatusBar>[0]> = {}) {
   return renderToStaticMarkup(
     <ThemeProvider>
-      <StudioStatusBar connected widgetCount={4} columns={4} now={new Date(2026, 8, 23, 20, 41)} {...overrides} />
+      <StudioStatusBar connected now={new Date(2026, 8, 23, 20, 41)} {...overrides} />
     </ThemeProvider>,
   )
 }
 
 describe('StudioStatusBar', () => {
-  it('mirrors the real device status: brand, profile, meta, clock and connection', () => {
+  it('mirrors the device top bar: brand, first name, short date and clock', () => {
     const markup = renderBar({ profile: { name: 'Giovani Claro', age_range: 'adult' } as never })
 
-    expect(markup).toContain('NEXUS')
-    expect(markup).toContain('Giovani')
-    expect(markup).toContain('4 widgets · 4 colunas')
+    expect(markup).toContain('studio-statusbar__mark')
+    expect(markup).toContain('>Giovani<')
+    expect(markup).toContain(formatShortDate(new Date(2026, 8, 23)))
     expect(markup).toContain('20:41')
-    expect(markup).toContain('data-connected="true"')
+    // Telemetria de layout não aparece na tela do aparelho.
+    expect(markup).not.toContain('colunas')
+    expect(markup).not.toContain('Offline')
   })
 
-  it('pluralizes a single widget and shows the device offline', () => {
-    const markup = renderBar({ connected: false, widgetCount: 1 })
+  it('labels the device offline like the real top bar', () => {
+    const markup = renderBar({ connected: false })
 
-    expect(markup).toContain('1 widget · 4 colunas')
     expect(markup).toContain('data-connected="false"')
+    expect(markup).toContain('Offline')
+  })
+
+  it('formats the date like the device ("qua, 23 set")', () => {
+    expect(formatShortDate(new Date(2026, 8, 23))).toBe('qua, 23 set')
   })
 })

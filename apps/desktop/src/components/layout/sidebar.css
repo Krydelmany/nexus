@@ -1,0 +1,221 @@
+/* ============================================================
+   SIDEBAR — colors come from the active theme via --sb-* vars
+   ============================================================ */
+.nexus-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 0 14px;
+  background: var(--sb-bg);
+  border-right: 1px solid var(--sb-border);
+  font-family: var(--sb-font);
+  z-index: 10;
+  overflow: hidden;
+  transition: width var(--nexus-motion-normal) var(--nexus-ease);
+}
+
+.nexus-sidebar--collapsed {
+  width: 64px;
+}
+
+/* Brand ---------------------------------------------------------------- */
+.nexus-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+  margin-bottom: 26px;
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__brand {
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+}
+
+/* Estado da conexão no próprio logotipo: offline esmaece e o x perde a cor. */
+.nexus-wordmark { transition: opacity 600ms var(--nexus-ease); }
+.nexus-wordmark__x { display: inline-block; transition: filter 600ms var(--nexus-ease); }
+.nexus-sidebar--offline .nexus-wordmark { opacity: 0.5; }
+.nexus-sidebar--offline .nexus-wordmark__x { filter: grayscale(1); }
+
+/* Reconectou: o x dá um quarto de volta, como as fitas do símbolo ao chegar. */
+.nexus-wordmark--arriving .nexus-wordmark__x { animation: nexusWordmarkArrive 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes nexusWordmarkArrive {
+  from { transform: rotate(-90deg) scale(0.7); }
+  to { transform: none; }
+}
+
+.nexus-sidebar__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nexus-sidebar__name {
+  flex: 1;
+  min-width: 0;
+  animation: sidebarFadeIn var(--nexus-motion-normal) var(--nexus-ease) both;
+  color: var(--sb-t1);
+}
+
+/* Logotipo "nexus": Outfit 600 em minúsculas, apertado como uma marca (não texto corrido). */
+.nexus-wordmark {
+  font-family: 'Outfit', var(--sb-font);
+  font-size: calc(25px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  /* Alinha a altura-x com o botão de recolher ao lado. */
+  padding: 0 0 3px 4px;
+}
+
+.nexus-wordmark__x {
+  background: linear-gradient(135deg, #a2e9fc 10%, #51aae5 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.nexus-sidebar[data-tone='light'] .nexus-wordmark__x { background-image: linear-gradient(135deg, #51aae5 10%, #2f72ba 90%); }
+.nexus-sidebar[data-tone='mono'] .nexus-wordmark__x { background: none; color: inherit; }
+
+.nexus-sidebar__collapse {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--sb-t4);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast), border-color var(--nexus-motion-fast);
+}
+
+.nexus-sidebar__collapse:hover {
+  background: var(--sb-hover);
+  color: var(--sb-t1);
+}
+
+/* Items ---------------------------------------------------------------- */
+.nexus-sidebar__nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 10px;
+}
+
+.nexus-sidebar__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--sb-border);
+}
+
+.nexus-sidebar__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: calc(40px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border-radius: var(--nexus-radius-control);
+  border: 0;
+  background: transparent;
+  color: var(--sb-t2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__item {
+  justify-content: center;
+  padding: 0;
+}
+
+.nexus-sidebar__item:hover {
+  background: var(--sb-hover);
+  color: var(--sb-t1);
+}
+
+/* Selected: a soft tinted pill — same shape as hover, just filled with the accent. */
+.nexus-sidebar__item[aria-current="page"] {
+  background: var(--sb-active-bg);
+  color: var(--sb-t1);
+}
+
+.nexus-sidebar__icon {
+  flex-shrink: 0;
+  transition: color var(--nexus-motion-fast);
+}
+
+.nexus-sidebar__item[aria-current="page"] .nexus-sidebar__icon {
+  color: var(--sb-accent);
+}
+
+.nexus-sidebar__label {
+  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  animation: sidebarFadeIn var(--nexus-motion-normal) var(--nexus-ease) both;
+}
+
+.nexus-sidebar__item[aria-current="page"] .nexus-sidebar__label {
+  font-weight: 600;
+}
+
+/* Account -------------------------------------------------------------- */
+.nexus-sidebar__account {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.nexus-sidebar__settings {
+  width: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--nexus-radius-control);
+  border: 0;
+  background: transparent;
+  color: var(--sb-t2);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+
+.nexus-sidebar__settings:hover {
+  background: var(--sb-hover);
+  color: var(--sb-t1);
+}
+
+.nexus-sidebar__settings[aria-current="page"] {
+  background: var(--sb-active-bg);
+  color: var(--sb-accent);
+}
+
+@keyframes sidebarFadeIn {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Recolhida: o x sozinho, centralizado, como monograma. */
+.nexus-sidebar--collapsed .nexus-wordmark { flex: none; padding: 0 0 3px; font-size: calc(28px * var(--ui-scale, 1)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-wordmark--arriving .nexus-wordmark__x { animation: none; }
+}

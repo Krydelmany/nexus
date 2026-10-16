@@ -38,6 +38,7 @@ export type ChatMessage = {
   widgetName?: string
   pendingId?: string
   sessionBoundary?: boolean  // primeira mensagem de uma sessão restaurada
+  recap?: string[]  // o que mudou na sessão anterior (só no bloco de abertura restaurado)
   layoutUpdate?: ConfigUpdatePayload
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
   gridPreview?: {

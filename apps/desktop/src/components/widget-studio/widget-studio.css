@@ -468,47 +468,6 @@
 }
 
 /* Régua de status do device (espelho dos 30px reais). */
-.studio-statusbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 30px;
-  padding: 0 12px;
-  color: var(--studio-text);
-  background: color-mix(in srgb, var(--studio-bg) 88%, transparent);
-  border-bottom: 1px solid var(--studio-border);
-  font-size: 11px;
-}
-
-.studio-statusbar__brand {
-  font: 700 10px var(--studio-mono);
-  letter-spacing: 0.16em;
-}
-
-.studio-statusbar__profile { color: var(--studio-muted); }
-
-.studio-statusbar__spacer { flex: 1; }
-
-.studio-statusbar__meta {
-  color: var(--studio-text-faint, var(--studio-muted));
-  font: 500 9px var(--studio-mono);
-  letter-spacing: 0.04em;
-}
-
-.studio-statusbar__time {
-  font: 600 12px var(--studio-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.studio-statusbar__connection {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--studio-danger);
-}
-
-.studio-statusbar__connection[data-connected='true'] { background: var(--studio-success); }
-
 /* O palco com cabeçalho empilha status bar + grade dentro da mesma escala. */
 .device-miniature__scale-layer[data-header='true'] { display: flex; flex-direction: column; }
 .device-miniature__grid-layer { flex: 0 0 auto; }

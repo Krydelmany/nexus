@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '../types/desktop'
 import {
   formatChatMessageTime,
+  formatSessionAge,
   keepCompletedTurns,
   prepareStoredMessages,
 } from './chatSession'
@@ -63,5 +64,22 @@ describe('chat session history', () => {
   it('formats the timestamp stored on the message instead of the current time', () => {
     expect(formatChatMessageTime('2026-07-22T14:01:00.000Z', 'pt-BR', 'UTC')).toBe('14:01')
     expect(formatChatMessageTime(undefined, 'pt-BR', 'UTC')).toBeNull()
+  })
+})
+
+describe('formatSessionAge', () => {
+  const now = new Date('2026-10-16T12:00:00Z')
+
+  it('describes how long ago the restored conversation happened', () => {
+    expect(formatSessionAge('2026-10-16T11:59:40Z', now)).toBe('agora há pouco')
+    expect(formatSessionAge('2026-10-16T11:55:00Z', now)).toBe('há 5 min')
+    expect(formatSessionAge('2026-10-16T09:00:00Z', now)).toBe('há 3 h')
+    expect(formatSessionAge('2026-10-15T09:00:00Z', now)).toBe('ontem')
+    expect(formatSessionAge('2026-10-12T09:00:00Z', now)).toBe('há 4 dias')
+  })
+
+  it('returns null without a valid timestamp', () => {
+    expect(formatSessionAge(undefined, now)).toBeNull()
+    expect(formatSessionAge('not a date', now)).toBeNull()
   })
 })

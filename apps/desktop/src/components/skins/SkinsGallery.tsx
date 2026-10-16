@@ -42,6 +42,8 @@ export interface SkinsGalleryProps {
   applySkin?: (skinId: string, widgetId: string) => Promise<QuickActionResult>
   clearSkin?: (widgetId: string) => Promise<QuickActionResult>
   onMutationConfirmed: (widgetId: string) => void
+  /** Mostra no palco o widget alvo com a skin sob o ponteiro (null = parar). */
+  onPreviewSkin?: (preview: { widgetId: string; html: string; name: string } | null) => void
 }
 
 export interface SkinsGalleryViewProps {
@@ -61,6 +63,7 @@ export interface SkinsGalleryViewProps {
   onOpenDevice: () => void
   onSelectTarget?: (widgetId: string | null) => void
   onLoadSkinPreview?: (skinId: string) => void
+  onPreview?: (skin: SkinMeta | null) => void
   onRetry: () => void
 }
 
@@ -193,6 +196,7 @@ export function SkinsGalleryView({
   onOpenDevice,
   onSelectTarget,
   onLoadSkinPreview = () => undefined,
+  onPreview,
   onRetry,
 }: SkinsGalleryViewProps) {
   const targetIsSkinnable = isSkinnableWidget(targetWidget)
@@ -227,7 +231,7 @@ export function SkinsGalleryView({
                 // lista só tipos skináveis, então o resumo precisa dizer o porquê.
                 ? `"${widgetLabel(targetWidget)}" não aceita skin. Escolha uma instância abaixo.`
                 : skinnableWidgets.length === 0
-                  ? 'Nenhum widget com skin no device — adicione Mídia, Monitor ou Deck no catálogo.'
+                  ? 'Nenhum widget com skin no dispositivo. Adicione Mídia, Monitor ou Deck no catálogo.'
                   : 'Selecione a instância abaixo ou no device.'}
           </small>
           {skinnableWidgets.length > 0 && onSelectTarget && (
@@ -297,7 +301,7 @@ export function SkinsGalleryView({
       {state.refreshError && (
         <div className="studio-skins__notice" role="status">
           <span>{state.refreshError}</span>
-          <button type="button" onClick={onRetry}>Tentar novamente</button>
+          <button type="button" className="nx-btn nx-btn--soft" onClick={onRetry}>Tentar novamente</button>
         </div>
       )}
 
@@ -340,6 +344,10 @@ export function SkinsGalleryView({
                 key={skin.id}
                 className="studio-card skin-card"
                 data-selected={selectedSkinId === skin.id}
+                onMouseEnter={() => { if (compatible) onPreview?.(skin) }}
+                onMouseLeave={() => onPreview?.(null)}
+                onFocus={() => { if (compatible) onPreview?.(skin) }}
+                onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onPreview?.(null) }}
                 style={{ '--studio-card-delay': `${Math.min(index, 8) * 45}ms` } as React.CSSProperties}
               >
                 <button
@@ -424,6 +432,7 @@ export function SkinsGallery({
   clearSkin,
   onMutationConfirmed,
   deviceWidgets,
+  onPreviewSkin,
 }: SkinsGalleryProps) {
   const [state, dispatch] = useReducer(skinLibraryReducer, INITIAL_SKIN_LIBRARY_STATE)
   const [filterByTarget, setFilterByTarget] = useState<Record<string, SkinFilterKey>>({})
@@ -584,6 +593,10 @@ export function SkinsGallery({
         onOpenDevice={onOpenDevice}
         onSelectTarget={onSelectTarget}
         onLoadSkinPreview={skinId => void loadSkinPreview(skinId)}
+        onPreview={skin => {
+          const html = skin ? state.htmls[skin.id] : undefined
+          onPreviewSkin?.(skin && html && targetWidget ? { widgetId: targetWidget.id, html, name: skin.name } : null)
+        }}
         onRetry={() => void loadLibrary()}
       />
       <SkinDetailDialog

@@ -6,6 +6,7 @@ import { ThemeProvider } from '../../contexts/ThemeContext'
 import { THEMES, type ThemeKey } from '../../themes'
 import { buildDisplayMessages } from '../../utils/chatMessageFlow'
 import { ChatPanel } from './ChatPanel'
+import chatStylesheet from './chat.css?raw'
 
 function renderPanel({
   chatHistory = [],
@@ -71,17 +72,20 @@ describe('streaming message handoff', () => {
     expect(markup).toContain('Resposta')
   })
 
-  it('keeps the sticky chat composer opaque with a gentle fade', () => {
+  it('keeps the sticky chat composer opaque on the theme surface', () => {
     const markup = renderPanel({})
 
-    expect(markup).toContain('background:#1C1C1E')
-    expect(markup).toContain('rgba(0,0,0,0.65) 30%')
+    expect(markup).toContain('--chat-composer-bg:#1C1C1E')
+    expect(markup).toContain('class="chat__dock"')
+    // O degradê da doca usa a cor do tema (var(--nx-surface)), não branco/preto fixos.
+    expect(chatStylesheet).toMatch(/\.chat__dock \{[^}]*var\(--nx-surface\)/s)
   })
 
   it('lets dropdown overlays escape the chat composer', () => {
     const markup = renderPanel({})
 
-    expect(markup).toContain('class="input-focus" style="display:flex;gap:8px;overflow:visible')
+    expect(markup).toContain('class="chat-composer input-focus"')
+    expect(chatStylesheet).not.toMatch(/\.chat-composer \{[^}]*overflow:\s*hidden/s)
   })
 
   it('marks the composer as processing while Nexus is generating', () => {
@@ -90,7 +94,7 @@ describe('streaming message handoff', () => {
       streamingMessageId: 'stream-1',
     })
 
-    expect(markup).toContain('class="input-focus input-focus--processing"')
+    expect(markup).toContain('class="chat-composer input-focus input-focus--processing"')
   })
 
   it('renders a completed widget action with the green success icon instead of a text check', () => {
@@ -103,9 +107,9 @@ describe('streaming message handoff', () => {
       }],
     })
 
+    expect(markup).toContain('class="chat-done__check"')
     expect(markup).toContain('d="M20 6L9 17l-5-5"')
-    expect(markup).toContain('opacity:0.6')
-    expect(markup).toContain("Adicionando &#x27;Beber agua&#x27;</div>")
+    expect(markup).toContain("<span>Adicionando &#x27;Beber agua&#x27;</span>")
     expect(markup).not.toContain("✓ Adicionando 'Beber agua'")
   })
 
@@ -117,8 +121,9 @@ describe('streaming message handoff', () => {
       ],
     })
 
-    expect(markup).toContain('padding:76px 24px 32px;display:flex;flex-direction:column;gap:20px')
-    expect(markup).not.toContain('font-size:calc(16px * var(--ui-scale, 1))')
+    expect(markup).toContain('class="chat__thread chat__thread--history"')
+    expect(chatStylesheet).toMatch(/\.chat__thread--history \{ padding-top: 76px; \}/)
+    expect(chatStylesheet).not.toContain('font-size: calc(16px')
   })
 
   it('shows restored history at rest, without replaying the entry animation', () => {
@@ -129,11 +134,35 @@ describe('streaming message handoff', () => {
       ],
     })
 
-    expect(markup).not.toContain('msgInSpring')
+    expect(markup).not.toContain('chat-msg--enter')
     expect(markup).toContain('Tudo funcionando normalmente.')
   })
 
-  it.each(Object.keys(THEMES) as ThemeKey[])('keeps the rendered user timestamp at 4.5:1 in %s', themeKey => {
+  it('opens a restored conversation with one caption and the changes as pills, without separator lines', () => {
+    const markup = renderPanel({
+      chatHistory: [
+        {
+          role: 'model',
+          type: 'system',
+          content: 'Conversa anterior: Layout limpo',
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
+          sessionBoundary: true,
+          recap: ['Layout limpo', 'Pomodoro adicionado'],
+        },
+        { role: 'user', content: 'Oi' },
+        { role: 'model', content: 'Olá!' },
+      ],
+    })
+
+    expect(markup.match(/Conversa anterior/g)).toHaveLength(1)
+    expect(markup).toContain('há 1 min')
+    expect(markup).toContain('<li>Layout limpo</li>')
+    expect(markup).toContain('<li>Pomodoro adicionado</li>')
+    expect(markup).not.toContain('Sessão anterior')
+    expect(markup).not.toContain('chat-divider')
+  })
+
+  it.each(Object.keys(THEMES) as ThemeKey[])('keeps the user timestamp at 4.5:1 in %s', themeKey => {
     vi.stubGlobal('localStorage', {
       getItem: () => themeKey,
       setItem: vi.fn(),
@@ -143,14 +172,11 @@ describe('streaming message handoff', () => {
     })
     vi.unstubAllGlobals()
 
-    const tag = markup.match(/<span style="([^"]*font-size:calc\(11px \* var\(--ui-scale, 1\)\)[^"]*)">\d{2}:\d{2}<\/span>/)
-    expect(tag, 'timestamp rendered by ChatPanel').not.toBeNull()
-    const declarations = Object.fromEntries(tag![1].split(';').filter(Boolean).map(entry => entry.split(':', 2)))
-    const foreground = parseHexColor(declarations.color)
-    foreground.a *= Number(declarations.opacity ?? 1)
+    // A hora aparece sem repetir o nome do perfil, em --nx-ink-2 (T.t2).
+    expect(markup).toMatch(/<span class="chat-msg__time">\d{2}:\d{2}<\/span>/)
+    expect(chatStylesheet).toMatch(/\.chat-msg__time \{[^}]*color: var\(--nx-ink-2\)/s)
     const background = parseHexColor(THEMES[themeKey].bg)
-
-    expect(contrastRatio(composite(foreground, background), background)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(composite(parseHexColor(THEMES[themeKey].t2), background), background)).toBeGreaterThanOrEqual(4.5)
   })
 
   it.each([
@@ -158,7 +184,7 @@ describe('streaming message handoff', () => {
     ['light-ios', '#2F72BA'],
     ['dark-mono', '#FFFFFF'],
     ['light-mono', '#000000'],
-  ])('paints the user bubble %s with %s and the tail on top', (themeKey, expectedBackground) => {
+  ])('paints the user bubble %s with %s and the tail toward the composer', (themeKey, expectedBackground) => {
     vi.stubGlobal('localStorage', {
       getItem: () => themeKey,
       setItem: vi.fn(),
@@ -168,8 +194,9 @@ describe('streaming message handoff', () => {
     })
     vi.unstubAllGlobals()
 
-    expect(markup).toContain(`background:${expectedBackground}`)
-    expect(markup).toContain('border-radius:18px 4px 18px 18px')
+    expect(markup).toContain(`--chat-accent:${expectedBackground}`)
+    expect(markup).toContain('class="chat-bubble"')
+    expect(chatStylesheet).toMatch(/\.chat-bubble \{[^}]*border-radius: 20px 20px 6px 20px;[^}]*background: var\(--chat-accent\);[^}]*color: var\(--chat-accent-ink\)/s)
   })
 
   it.each(['dark-ios', 'light-ios'] as ThemeKey[])('keeps the user bubble text at 4.5:1 in %s', themeKey => {
@@ -182,11 +209,12 @@ describe('streaming message handoff', () => {
     })
     vi.unstubAllGlobals()
 
-    const bubble = markup.match(/<div style="([^"]*padding:11px 15px[^"]*)">/)
-    expect(bubble, 'user bubble rendered by ChatPanel').not.toBeNull()
-    const declarations = Object.fromEntries(bubble![1].split(';').filter(Boolean).map(entry => entry.split(':', 2)))
+    const accent = markup.match(/--chat-accent:(#[0-9A-Fa-f]{6})/)
+    const ink = markup.match(/--chat-accent-ink:(#[0-9A-Fa-f]{6})/)
+    expect(accent, 'chat accent exposed by ChatPanel').not.toBeNull()
+    expect(ink, 'chat accent ink exposed by ChatPanel').not.toBeNull()
 
-    expect(contrastRatio(parseHexColor(declarations.color), parseHexColor(declarations.background))).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(parseHexColor(ink![1]), parseHexColor(accent![1]))).toBeGreaterThanOrEqual(4.5)
   })
 
   it.each([
@@ -204,7 +232,8 @@ describe('streaming message handoff', () => {
 
     const button = markup.match(/<button[^>]*aria-label="Enviar mensagem"[^>]*>/)
     expect(button, 'send button rendered by ChatPanel').not.toBeNull()
-    expect(button![0]).toContain(`background:${expectedBackground}`)
+    expect(button![0]).toContain('class="chat-send chat-send--ready"')
+    expect(markup).toContain(`--chat-accent:${expectedBackground}`)
     expect(markup).toContain(`--nexus-input-accent:${expectedBackground}`)
     // Custom Nexus send glyph: rebalanced plane with the diamond node on the fold.
     expect(markup).toContain('M21 3.5 14 21l-3.6-8L3 9.7 21 3.5Z')

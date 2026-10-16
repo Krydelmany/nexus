@@ -1,337 +1,288 @@
-import { useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import type { NavPage, UserProfile } from '../../types/desktop'
 import { useTheme } from '../../contexts/ThemeContext'
 import { ProfileBadge } from '../profile/ProfileBadge'
-import { NexusWordmark } from '../shared/NexusWordmark'
+import './sidebar.css'
 
 interface SidebarProps {
   active: NavPage
   setActive: (page: NavPage) => void
   activeProfile: UserProfile | null
   onOpenProfile: () => void
+  /** Nexus Core socket state. */
+  connected?: boolean
 }
 
 interface NavItem {
-  id: string
-  icon: React.ReactNode
-  page?: NavPage
-  disabled?: boolean
+  label: string
+  page: NavPage
+  icon: ReactNode
 }
 
+/*
+ * One icon family: 24-unit grid, 1.75 stroke, round joins, outline only.
+ * The single filled detail is the Nexus core diamond inside the Assistente
+ * bubble — the same diamond that sits at the centre of the brand mark.
+ */
 const NAV_ITEMS: NavItem[] = [
   {
-    id: 'Assistente',
+    label: 'Assistente',
     page: 'dashboard',
     icon: (
       <>
-        {/* Solid chat bubble with the Nexus diamond knocked out (evenodd = true transparency). */}
-        <path
-          d="M7 4h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H12l-3.5 4v-4H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z M12 8l2.5 2.5L12 13l-2.5-2.5Z"
-          fill="currentColor"
-          stroke="none"
-          fillRule="evenodd"
-        />
+        {/* Four-point spark: the assistant's gesture, with the Nexus core diamond at its centre. */}
+        <path d="M12 2.8c.7 5.2 3.9 8.4 9.2 9.2-5.3.8-8.5 4-9.2 9.2-.7-5.2-3.9-8.4-9.2-9.2 5.3-.8 8.5-4 9.2-9.2Z" />
+        <path d="M12 9.9l2.1 2.1-2.1 2.1-2.1-2.1Z" fill="currentColor" stroke="none" />
       </>
     ),
   },
   {
-    id: 'Widgets',
+    label: 'Widgets',
     page: 'widgets',
     icon: (
       <>
-        <rect x="3" y="3" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
-        <rect x="14" y="3" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
-        <rect x="3" y="14" width="7" height="7" rx="2" fill="currentColor" stroke="none" />
-        <path d="M17.5 14v7M14 17.5h7" />
+        {/* Bento layout, like the device grid the studio arranges. */}
+        <rect x="3" y="3.5" width="8" height="17" rx="2.2" />
+        <rect x="13" y="3.5" width="8" height="7" rx="2.2" />
+        <rect x="13" y="13.5" width="8" height="7" rx="2.2" />
       </>
     ),
   },
   {
-    id: 'Métricas',
+    label: 'Métricas',
     page: 'metrics',
     icon: (
       <>
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        <path d="M3.5 20.5h17" />
+        <path d="M7 17v-5" />
+        <path d="M12 17V5.5" />
+        <path d="M17 17V9" />
       </>
     ),
   },
   {
-    id: 'Dispositivo',
-    disabled: true,
-    icon: (
-      <>
-        <rect x="2" y="4" width="20" height="14" rx="2" />
-        <path d="M8 20h8M12 18v2" />
-      </>
-    ),
-  },
-  {
-    id: 'Plugins',
+    label: 'Plugins',
     page: 'plugins',
     icon: (
       <>
-        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill="currentColor" stroke="none" />
-      </>
-    ),
-  },
-  {
-    id: 'Console',
-    disabled: true,
-    icon: (
-      <>
-        <polyline points="4 17 10 11 4 5" />
-        <line x1="12" y1="19" x2="20" y2="19" />
+        <path d="M9 3v4M15 3v4" />
+        <path d="M6.5 7h11v3a5.5 5.5 0 0 1-11 0V7Z" />
+        <path d="M12 15.5V21" />
       </>
     ),
   },
 ]
 
-interface NavButtonProps {
+const FOOTER_ITEMS: NavItem[] = [
+  {
+    label: 'Suporte',
+    page: 'support',
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.6-2.4 2.1-2.4 3.4" />
+        <path d="M12 17h.01" />
+      </>
+    ),
+  },
+  {
+    label: 'Logs',
+    page: 'logs',
+    icon: (
+      <>
+        <path d="M9 6h11M9 12h11M9 18h7" />
+        <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
+      </>
+    ),
+  },
+]
+
+const SETTINGS_ICON = (
+  <>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2" />
+    <circle cx="9" cy="17" r="2" />
+  </>
+)
+
+function NavIcon({ children, size = 18 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg
+      className="nexus-sidebar__icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  )
+}
+
+function NavButton({ item, active, collapsed, onNavigate }: {
   item: NavItem
   active: NavPage
   collapsed: boolean
   onNavigate: (page: NavPage) => void
-}
-
-function NavButton({ item, active, collapsed, onNavigate }: NavButtonProps) {
-  const { T } = useTheme()
-  const [hovered, setHovered] = useState(false)
-  const isActive = item.page !== undefined && active === item.page
+}) {
+  const isActive = active === item.page
 
   return (
     <button
-      aria-label={item.id}
+      aria-label={item.label}
       aria-current={isActive ? 'page' : undefined}
-      title={collapsed ? item.id : undefined}
-      onClick={() => !item.disabled && item.page && onNavigate(item.page)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className="nav-btn tactile-btn"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 9,
-        padding: '9px 10px',
-        borderRadius: 'var(--nexus-radius-control)',
-        justifyContent: collapsed ? 'center' : 'flex-start',
-        background: isActive ? T.violetG : hovered && !item.disabled ? T.s3 : 'transparent',
-        border: `1px solid ${isActive ? T.borderV : 'transparent'}`,
-        color: isActive ? T.t1 : item.disabled ? T.t4 : T.t1,
-        cursor: item.disabled ? 'not-allowed' : 'pointer',
-        width: '100%',
-        textAlign: 'left',
-        position: 'relative',
-        opacity: item.disabled ? 0.5 : 1,
-        transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast)',
-      }}
+      title={collapsed ? item.label : undefined}
+      onClick={() => onNavigate(item.page)}
+      className="nexus-sidebar__item tactile-btn"
     >
-      <svg
-        width="15" height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={isActive ? T.violet2 : "currentColor"}
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{
-          flexShrink: 0,
-          // Solid glyphs (fill="currentColor") follow the icon state, not the label color.
-          color: isActive ? T.violet2 : item.disabled ? T.t4 : T.t1,
-          transition: 'color var(--nexus-motion-fast)'
-        }}
-      >
-        {item.icon}
-      </svg>
-      {!collapsed && (
-        <span style={{
-          fontFamily: T.sans,
-          fontSize: 'calc(13px * var(--ui-scale, 1))',
-          fontWeight: isActive ? 600 : 400,
-          letterSpacing: '0.01em',
-          whiteSpace: 'nowrap',
-        }}>
-          {item.id}
-        </span>
-      )}
+      <NavIcon>{item.icon}</NavIcon>
+      {!collapsed && <span className="nexus-sidebar__label">{item.label}</span>}
     </button>
   )
 }
 
-export function Sidebar({ active, setActive, activeProfile, onOpenProfile }: SidebarProps) {
-  const { T } = useTheme()
+/*
+ * Connection is never announced with a badge. The mark itself carries it:
+ * full colour when the Core answers, softly faded while it is away, and one
+ * gentle turn when it comes back. Screen readers get the same facts in words.
+ */
+const LINK_LABEL = {
+  online: 'Nexus conectado',
+  offline: 'Reconectando ao Nexus Core',
+} as const
+
+export function Sidebar({
+  active,
+  setActive,
+  activeProfile,
+  onOpenProfile,
+  connected = false,
+}: SidebarProps) {
+  const { T, themeKey } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
-  const [collapseHovered, setCollapseHovered] = useState(false)
-  const [footerHovered, setFooterHovered] = useState<string | null>(null)
-  const [settingsHovered, setSettingsHovered] = useState(false)
+
+  const link = connected ? 'online' : 'offline'
+
+  // Derived-state pattern: compare against the previous value during render.
+  const [previousLink, setPreviousLink] = useState(link)
+  const [arriving, setArriving] = useState(false)
+  if (previousLink !== link) {
+    setPreviousLink(link)
+    setArriving(previousLink === 'offline' && link === 'online')
+  }
+  useEffect(() => {
+    if (!arriving) return
+    const timer = window.setTimeout(() => setArriving(false), 1300)
+    return () => window.clearTimeout(timer)
+  }, [arriving])
+
+  const vars = {
+    '--sb-bg': T.s1,
+    '--sb-border': T.border,
+    '--sb-hover': T.s3,
+    '--sb-active-bg': T.violetG,
+    '--sb-active-border': T.borderV,
+    '--sb-accent': T.violet2,
+    '--sb-t1': T.t1,
+    '--sb-t2': T.t2,
+    '--sb-t3': T.t3,
+    '--sb-t4': T.t4,
+    '--sb-font': T.sans,
+    '--sb-mono': T.mono,
+  } as CSSProperties
 
   return (
-    <div role="navigation" aria-label="Navegação principal" style={{
-      width: collapsed ? 80 : 180,
-      flexShrink: 0,
-      background: T.s1,
-      borderRight: `1px solid ${T.border}`,
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '16px 0',
-      zIndex: 10,
-      transition: 'width var(--nexus-motion-normal) var(--nexus-ease)',
-      overflow: 'hidden',
-    }}>
-      {/* Logo + branding */}
-      <div style={{
-        padding: collapsed ? '0 12px 24px' : '0 14px 24px',
-        display: 'flex',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: collapsed ? 'center' : 'space-between',
-        gap: 10,
-      }}>
-        {!collapsed && (
-          <div>
-            <NexusWordmark height={16} />
-            <div style={{
-              fontFamily: T.sans,
-              fontSize: 'calc(11px * var(--ui-scale, 1))',
-              color: T.t4,
-              letterSpacing: '0.08em',
-              whiteSpace: 'nowrap',
-              marginTop: 2,
-            }}>
-              DESKTOP
-            </div>
-          </div>
-        )}
+    <div
+      role="navigation"
+      aria-label="Navegação principal"
+      className={`nexus-sidebar nexus-sidebar--${link}${collapsed ? ' nexus-sidebar--collapsed' : ''}`}
+      data-tone={themeKey.endsWith('-mono') ? 'mono' : themeKey.startsWith('light') ? 'light' : 'dark'}
+      style={vars}
+    >
+      {/* Marca: só o logotipo — o símbolo já aparece no chat, no device e nas prévias.
+          Minúsculas arredondadas como as fitas; o x é o cruzamento delas, por isso só ele
+          leva a cor do símbolo (nos temas Mono, a do texto). Recolhida, fica o x sozinho.
+          O logotipo também carrega o estado: esmaece enquanto o Core está fora. */}
+      <div className="nexus-sidebar__brand">
+        <span
+          className={`nexus-sidebar__name nexus-wordmark${arriving ? ' nexus-wordmark--arriving' : ''}`}
+          role="img"
+          aria-label="Nexus"
+          title={collapsed ? 'Nexus' : undefined}
+        >
+          {collapsed ? (
+            <span aria-hidden="true" className="nexus-wordmark__x">x</span>
+          ) : (
+            <span aria-hidden="true">ne<span className="nexus-wordmark__x">x</span>us</span>
+          )}
+        </span>
+        <span className="nexus-sidebar__sr" role="status">{LINK_LABEL[link]}</span>
 
-        {/* Collapse toggle */}
         <button
-          className="tactile-btn"
+          className="nexus-sidebar__collapse tactile-btn"
           onClick={() => setCollapsed(c => !c)}
           aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
           aria-expanded={!collapsed}
-          onMouseEnter={() => setCollapseHovered(true)}
-          onMouseLeave={() => setCollapseHovered(false)}
-          style={{
-            width: 28,
-            height: 28,
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 'var(--nexus-radius-control)',
-            background: collapseHovered ? T.s4 : T.s3,
-            border: `1px solid ${T.border}`,
-            color: collapseHovered ? T.t2 : T.t4,
-            cursor: 'pointer',
-            transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast)',
-          }}
+          title={collapsed ? 'Expandir menu' : 'Recolher menu'}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            {collapsed
-              ? <polyline points="9 18 15 12 9 6" />
-              : <polyline points="15 18 9 12 15 6" />}
-          </svg>
+          <NavIcon size={16}>
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9.5 4v16" />
+            {collapsed ? <path d="M13.5 10l2 2-2 2" /> : <path d="M16 10l-2 2 2 2" />}
+          </NavIcon>
         </button>
       </div>
 
-      {/* Main nav */}
-      <div style={{
-        flex: 1,
-        padding: collapsed ? '0 12px' : '0 8px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 3,
-      }}>
-        {/* Itens desabilitados (Dispositivo/Plugins/Console) ficam ocultos até serem
-            implementados — nav acinzentada passa sensação de "em obras" na demo. */}
-        {NAV_ITEMS.filter(item => !item.disabled).map(item => (
-          <NavButton
-            key={item.id}
-            item={item}
-            active={active}
-            collapsed={collapsed}
-            onNavigate={setActive}
-          />
+      <div className="nexus-sidebar__nav">
+        {NAV_ITEMS.map(item => (
+          <NavButton key={item.page} item={item} active={active} collapsed={collapsed} onNavigate={setActive} />
         ))}
       </div>
 
-      {/* Footer */}
-      <div style={{
-        padding: collapsed ? '14px 12px 0' : '14px 8px 0',
-        borderTop: `1px solid ${T.border}`,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 2,
-      }}>
-        {/* Suporte + Logs */}
-        {[
-          { label: 'Suporte', page: 'support' as const, icon: <circle cx="12" cy="12" r="10" /> },
-          { label: 'Logs', page: 'logs' as const, icon: <><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></> },
-        ].map(({ label, page, icon }) => (
-          <button
-            key={label}
-            className="nav-btn tactile-btn"
-            aria-label={label}
-            aria-current={active === page ? 'page' : undefined}
-            title={collapsed ? label : undefined}
-            onClick={() => setActive(page)}
-            onMouseEnter={() => setFooterHovered(label)}
-            onMouseLeave={() => setFooterHovered(null)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: collapsed ? 'center' : 'flex-start',
-              gap: 9,
-              padding: '9px 10px',
-              borderRadius: 'var(--nexus-radius-control)',
-              background: active === page ? T.violetG : footerHovered === label ? T.s2 : 'transparent',
-              border: `1px solid ${active === page ? T.borderV : footerHovered === label ? T.border : 'transparent'}`,
-              color: active === page ? T.t1 : footerHovered === label ? T.t2 : T.t3,
-              cursor: 'pointer',
-              width: '100%',
-              textAlign: 'left',
-              transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast)',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" style={{ flexShrink: 0 }}>{icon}</svg>
-            {!collapsed && <span style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', whiteSpace: 'nowrap' }}>{label}</span>}
-          </button>
+      <div className="nexus-sidebar__footer">
+        {FOOTER_ITEMS.map(item => (
+          <NavButton key={item.page} item={item} active={active} collapsed={collapsed} onNavigate={setActive} />
         ))}
 
-        {/* Perfil de usuário + configurações */}
-        <div style={{ marginTop: 4, display: 'flex', alignItems: 'stretch', gap: 4 }}>
+        <div className="nexus-sidebar__account">
           <div style={{ flex: 1, minWidth: 0 }}>
-          <ProfileBadge
-            className="tactile-btn"
-            activeProfile={activeProfile}
-            collapsed={collapsed}
-            onClick={onOpenProfile}
-          />
+            <ProfileBadge
+              className="tactile-btn"
+              activeProfile={activeProfile}
+              collapsed={collapsed}
+              onClick={onOpenProfile}
+            />
           </div>
+          {!collapsed && (
+            <button
+              className="nexus-sidebar__settings tactile-btn"
+              onClick={() => setActive('settings')}
+              title="Configurações"
+              aria-label="Abrir configurações"
+              aria-current={active === 'settings' ? 'page' : undefined}
+            >
+              <NavIcon>{SETTINGS_ICON}</NavIcon>
+            </button>
+          )}
+        </div>
+        {collapsed && (
           <button
-            className="tactile-btn"
+            className="nexus-sidebar__item tactile-btn"
             onClick={() => setActive('settings')}
-            onMouseEnter={() => setSettingsHovered(true)}
-            onMouseLeave={() => setSettingsHovered(false)}
             title="Configurações"
             aria-label="Abrir configurações"
             aria-current={active === 'settings' ? 'page' : undefined}
-            style={{
-              width: 34, flexShrink: 0, borderRadius: 'var(--nexus-radius-control)',
-              background: settingsHovered ? T.s2 : 'transparent', border: `1px solid ${settingsHovered ? T.border : 'transparent'}`,
-              color: settingsHovered ? T.t1 : T.t2, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast)',
-            }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-              <line x1="4" y1="6" x2="20" y2="6" />
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <line x1="4" y1="18" x2="20" y2="18" />
-              <circle cx="9" cy="6" r="2" fill={T.s2} />
-              <circle cx="15" cy="12" r="2" fill={T.s2} />
-              <circle cx="11" cy="18" r="2" fill={T.s2} />
-            </svg>
+            <NavIcon>{SETTINGS_ICON}</NavIcon>
           </button>
-        </div>
+        )}
       </div>
     </div>
   )

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTheme } from '../../contexts/ThemeContext'
 import { changeChatModel, loadChatModels, type ChatModel } from './chatModelApi'
 import { PROVIDER_CHANGED_EVENT } from '../settings/providerApi'
 import { closeMenuOnFocusLeave } from './focusBoundary'
@@ -14,38 +13,33 @@ export function ChatModelPicker({ connected = true }: { connected?: boolean }) {
   return connected ? <ConnectedChatModelPicker /> : <OfflineChatModelPicker />
 }
 
+const CHEVRON = (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+)
+
 function OfflineChatModelPicker() {
-  const { T } = useTheme()
   const label = 'Modelo indisponível'
   return (
-    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div className="chat-model">
       <button
         type="button"
+        className="chat-model__button"
         disabled
         aria-haspopup="listbox"
         aria-expanded={false}
         aria-label={`Modelo: ${label}`}
         title={label}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 6,
-          padding: '7px 10px', borderRadius: 10,
-          background: T.s2, border: `1px solid ${T.border}`,
-          color: T.t3, cursor: 'not-allowed',
-          fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
-          transition: 'all 0.2s',
-        }}
       >
         {label}
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'inherit', transition: 'transform 0.2s' }}>
-          <path d="M6 9l6 6 6-6" />
-        </svg>
+        {CHEVRON}
       </button>
     </div>
   )
 }
 
 function ConnectedChatModelPicker() {
-  const { T, themeKey } = useTheme()
   const [current, setCurrent] = useState<ChatModel | null>(null)
   const [models, setModels] = useState<ChatModel[]>([])
   const [providerLabel, setProviderLabel] = useState<string | null>(null)
@@ -126,71 +120,50 @@ function ConnectedChatModelPicker() {
 
   return (
     <div
+      className="chat-model"
       onBlur={event => closeMenuOnFocusLeave(event.currentTarget, event.relatedTarget, () => setOpen(false))}
-      style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}
     >
       <button
         type="button"
+        className="chat-model__button"
         onClick={() => setOpen(value => !value)}
         disabled={disabled}
+        aria-busy={switching || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Modelo: ${label}${providerLabel ? ` (${providerLabel})` : ''}`}
         title={errorMessage ?? (providerLabel ? `${providerLabel} · ${label}` : label)}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 6,
-          padding: '7px 10px', borderRadius: 10,
-          background: open ? T.s3 : T.s2,
-          border: `1px solid ${open ? T.borderV : T.border}`,
-          color: disabled ? T.t3 : T.t1,
-          cursor: switching ? 'wait' : disabled ? 'not-allowed' : 'pointer',
-          fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
-          transition: 'all 0.2s',
-        }}
       >
         {label}
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'inherit', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
-          <path d="M6 9l6 6 6-6" />
-        </svg>
+        {CHEVRON}
       </button>
 
       {loadState === 'error' && (
-        <button type="button" onClick={retry} style={{ border: 'none', background: 'transparent', color: T.t2, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', cursor: 'pointer', padding: 6 }}>
+        <button type="button" className="chat-model__retry" onClick={retry}>
           Tentar novamente
         </button>
       )}
 
       {open && (
-        <div role="listbox" aria-label="Escolher modelo" style={{
-          position: 'absolute', bottom: 'calc(100% + 8px)', right: -48, minWidth: 220,
-          padding: 6, borderRadius: 12, zIndex: 30,
-          background: themeKey.startsWith('dark') ? 'rgba(24,24,27,0.98)' : 'rgba(255,255,255,0.98)',
-          border: `1px solid ${T.border}`, boxShadow: '0 12px 32px rgba(0,0,0,0.24)',
-          transformOrigin: 'bottom right',
-        }}>
-          <div style={{ padding: '6px 8px 8px', color: T.t3, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))' }}>
+        <div role="listbox" aria-label="Escolher modelo" className="chat-menu chat-menu--models">
+          <div className="chat-menu__title">
             <div>Escolha como o Nexus responde</div>
-            <div data-model-provider={providerLabel ?? 'unknown'} style={{ marginTop: 4, color: T.t2 }}>
+            <div className="chat-menu__hint" data-model-provider={providerLabel ?? 'unknown'}>
               {providerLabel ? `Provider: ${providerLabel}` : 'Provider não informado'}
               {fallbackProviderLabel ? ` · Fallback: ${fallbackProviderLabel}` : ''}
             </div>
           </div>
-          {errorMessage && <div role="alert" style={{ padding: '6px 8px 8px', color: T.amber, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.4 }}>{errorMessage}</div>}
+          {errorMessage && <div role="alert" className="chat-menu__alert">{errorMessage}</div>}
           {models.map(model => {
             const selected = model.id === current?.id
             return (
               <button
                 key={model.id} type="button" role="option" aria-selected={selected}
+                className="chat-menu__item"
                 disabled={switching} onClick={() => selectModel(model)}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-                  padding: '9px 10px', borderRadius: 10, border: 'none', textAlign: 'left', cursor: switching ? 'wait' : 'pointer',
-                  background: selected ? T.violetG : 'transparent', color: selected ? T.t1 : T.t2,
-                  fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: selected ? 600 : 400,
-                }}
               >
                 {model.label}
-                {selected && <span aria-hidden="true" style={{ color: T.violet2 }}>✓</span>}
+                {selected && <span aria-hidden="true" className="chat-menu__check">✓</span>}
               </button>
             )
           })}

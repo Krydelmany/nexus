@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
+import { SkinSurface } from './SkinSurface'
+import { skinHtmlOf } from '../../utils/skinPreview'
 
 /**
  * Espelhos visuais dos widgets do device — cópias ESTÁTICAS 1:1 dos componentes
@@ -30,8 +32,11 @@ export function DeviceWidget({
 }) {
   const metrics = getWidgetLayoutMetrics(widget, currentColumns, uiScale)
   let content: React.ReactNode
+  // Com skin, o device troca o card nativo pela skin — o espelho faz o mesmo.
+  const skinHtml = skinHtmlOf(widget)
 
-  switch (widget.type) {
+  if (skinHtml) content = <SkinSurface widget={widget} html={skinHtml} columns={currentColumns} />
+  else switch (widget.type) {
     case 'timer':
       content = <TimerWidgetPreview widget={widget} />
       break

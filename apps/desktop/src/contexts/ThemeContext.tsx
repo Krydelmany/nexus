@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { THEMES } from '../themes'
 import type { Theme, ThemeKey } from '../themes'
+import { reportDesktopMode } from '../components/settings/deviceSettingsApi'
 
 interface ThemeContextValue {
   T: Theme
@@ -34,8 +35,31 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // página clara. Sobrescreve o valor da folha, que é o fallback do 1º paint.
   useEffect(() => {
     document.documentElement.style.colorScheme = themeKey.startsWith('dark') ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeKey.startsWith('dark') ? '#000000' : '#ffffff')
-  }, [themeKey])
+    // Shared button system (.nx-btn in index.css) reads the active theme from CSS variables.
+    const root = document.documentElement.style
+    root.setProperty('--nx-accent', T.violet)
+    root.setProperty('--nx-accent-ink', T.violetT)
+    root.setProperty('--nx-accent-text', T.violet2)
+    root.setProperty('--nx-soft', T.violetG)
+    root.setProperty('--nx-fill', T.s3)
+    root.setProperty('--nx-fill-hover', T.s4)
+    root.setProperty('--nx-line', T.border)
+    root.setProperty('--nx-ink', T.t1)
+    root.setProperty('--nx-font', T.sans)
+    root.setProperty('--nx-ink-2', T.t2)
+    root.setProperty('--nx-ink-3', T.t3)
+    root.setProperty('--nx-success', T.green)
+    root.setProperty('--nx-warning', T.amber)
+    root.setProperty('--nx-danger', T.rose)
+    root.setProperty('--nx-surface', T.bg)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeKey.startsWith('dark') ? '#111113' : '#ffffff')
+  }, [T, themeKey])
+
+  // O device pode acompanhar o modo do desktop ("Igual ao desktop" nas Configurações).
+  const mode = themeKey.startsWith('dark') ? 'dark' : 'light'
+  useEffect(() => {
+    reportDesktopMode(mode)
+  }, [mode])
 
   const setThemeKey = (k: ThemeKey) => {
     setThemeKeyState(k)

@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react'
 import type { UserProfile } from '../../types/desktop'
+import { profileFirstName } from '../../utils/profileName'
+import { NexusLogo } from '../shared/NexusLogo'
+import { formatShortDate } from '../../utils/deviceClock'
+import './studio-statusbar.css'
 
 export interface StudioStatusBarProps {
   connected: boolean
-  widgetCount: number
-  columns: number
   profile?: UserProfile | null
   /** Relógio injetado só para teste determinístico. */
   now?: Date
-}
-
-function firstNameOf(profile?: UserProfile | null) {
-  return profile?.name?.split(' ')[0] ?? null
 }
 
 function useMinuteClock(now?: Date) {
@@ -25,24 +23,27 @@ function useMinuteClock(now?: Date) {
 }
 
 /**
- * Espelho honesto da régua de status do device (os mesmos 30px do topo).
- *
- * Mostra dados de verdade — nome do perfil, relógio e conexão — para o preview
- * do estúdio ser 1:1 com a tela do Pi, e não um enfeite.
+ * Espelho da barra superior do device (DeviceStatusBar, 30px): transparente sobre
+ * o fundo da tela, marca + primeiro nome à esquerda, data curta + relógio à direita.
+ * Conectado não tem rótulo; só "Offline" aparece, como no aparelho.
  */
-export function StudioStatusBar({ connected, widgetCount, columns, profile, now }: StudioStatusBarProps) {
+export function StudioStatusBar({ connected, profile, now }: StudioStatusBarProps) {
   const clock = useMinuteClock(now)
-  const firstName = firstNameOf(profile)
+  const firstName = profileFirstName(profile)
   const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
 
   return (
-    <div className="studio-statusbar" aria-label="Status do device (prévia)">
-      <span className="studio-statusbar__brand">NEXUS</span>
-      {firstName && <span className="studio-statusbar__profile">{firstName}</span>}
+    <div className="studio-statusbar" data-connected={connected} aria-label="Barra superior do device (prévia)">
+      <span className="studio-statusbar__brand">
+        <span className="studio-statusbar__mark">
+          <NexusLogo size={13} color="currentColor" />
+        </span>
+        {!connected && <span className="studio-statusbar__state">Offline</span>}
+        {firstName && <span className="studio-statusbar__name">{firstName}</span>}
+      </span>
       <span className="studio-statusbar__spacer" />
-      <span className="studio-statusbar__meta" aria-hidden="true">{`${widgetCount} widget${widgetCount === 1 ? '' : 's'} · ${columns} colunas`}</span>
-      <span className="studio-statusbar__time">{time}</span>
-      <span className="studio-statusbar__connection" data-connected={connected} title={connected ? 'Device conectado' : 'Device offline'} />
+      <span className="studio-statusbar__date">{formatShortDate(clock)}</span>
+      <span className="studio-statusbar__clock">{time}</span>
     </div>
   )
 }

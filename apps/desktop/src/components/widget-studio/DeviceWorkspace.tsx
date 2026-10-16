@@ -25,32 +25,35 @@ export interface DeviceWorkspaceProps {
   onSelectWidget: (widgetId: string) => void
   onMoveWidget?: (widgetId: string, gridColumn: number, gridRow: number) => Promise<QuickActionResult>
   onNotify?: (kind: ToastKind, text: string) => void
+  /** Uma skin está em prévia no palco (ainda não aplicada). */
+  previewLabel?: string | null
 }
 
 const DRAG_HINT_KEY = 'nexus.studio.drag-hint-seen'
 
+function rangeLabel(from: number, to: number): string {
+  return from === to ? String(from) : `${from}–${to}`
+}
+
 function PositionRuler({
   columns,
   selectedWidget,
-  confirmedWidgetId,
 }: {
   columns: number
   selectedWidget: Widget | null
-  confirmedWidgetId?: string | null
 }) {
   const size = selectedWidget?.size ?? (selectedWidget ? DEFAULT_WIDGET_SIZE[selectedWidget.type] : null)
   const footprint = size ? WIDGET_SIZE_DIMENSIONS[size] : null
   const effectiveCols = selectedWidget ? getEffectiveWidgetCols(selectedWidget, columns) : null
   const position = selectedWidget && footprint && effectiveCols !== null
-    ? `C${(selectedWidget.gridColumn ?? 0) + 1}–${(selectedWidget.gridColumn ?? 0) + effectiveCols} · L${(selectedWidget.gridRow ?? 0) + 1}–${(selectedWidget.gridRow ?? 0) + footprint.rows} · ${effectiveCols}×${footprint.rows}`
+    ? `Colunas ${rangeLabel((selectedWidget.gridColumn ?? 0) + 1, (selectedWidget.gridColumn ?? 0) + effectiveCols)} · linhas ${rangeLabel((selectedWidget.gridRow ?? 0) + 1, (selectedWidget.gridRow ?? 0) + footprint.rows)}`
     : null
 
   return (
     <div className="device-workspace__ruler" aria-live="polite">
       <span>{GRID_GEOMETRY.STAGE_WIDTH} × {GRID_GEOMETRY.STAGE_HEIGHT}</span>
       <span>Grade {columns}×{GRID_GEOMETRY.ROWS}</span>
-      <strong>{position ?? 'Selecione um widget para ver sua posição'}</strong>
-      {selectedWidget && confirmedWidgetId === selectedWidget.id && <em>Sincronizado</em>}
+      {position && <strong>{position}</strong>}
     </div>
   )
 }
@@ -71,6 +74,7 @@ export function DeviceWorkspace({
   onSelectWidget,
   onMoveWidget,
   onNotify,
+  previewLabel = null,
 }: DeviceWorkspaceProps) {
   const [movePending, setMovePending] = useState(false)
   // Contador (não booleano): permite mover outro widget enquanto um anterior
@@ -133,7 +137,7 @@ export function DeviceWorkspace({
         tabIndex={selectedWidget ? 0 : undefined}
         onKeyDown={handleStageKeyDown}
         aria-label={selectedWidget
-          ? `Palco do device. ${selectedWidget.label ?? 'Widget'} selecionado — use as setas para mover.`
+          ? `Palco do device. ${selectedWidget.label ?? 'Widget'} selecionado. Use as setas para mover.`
           : 'Palco do device'}
       >
         <div className="device-workspace__bench">
@@ -142,9 +146,13 @@ export function DeviceWorkspace({
             <PositionRuler
               columns={columns}
               selectedWidget={selectedWidget}
-              confirmedWidgetId={confirmedWidgetId}
             />
-            <div className="device-workspace__screen">
+            <div className="device-workspace__screen" data-previewing={previewLabel ? 'true' : undefined}>
+              {previewLabel && (
+                <span className="device-workspace__preview-badge" role="status">
+                  {previewLabel} <span>· clique para aplicar</span>
+                </span>
+              )}
               {widgets.length === 0 ? (
                 <div className="device-workspace__empty">
                   <strong>Escolha um widget na biblioteca</strong>
@@ -162,8 +170,6 @@ export function DeviceWorkspace({
                   header={(
                     <StudioStatusBar
                       connected={connected}
-                      widgetCount={widgets.length}
-                      columns={columns}
                       profile={activeProfile}
                     />
                   )}

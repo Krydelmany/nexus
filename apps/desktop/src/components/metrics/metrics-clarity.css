@@ -1,0 +1,335 @@
+/* ============================================================================
+   Métricas — leitura em linguagem comum
+
+   Camada sobre metrics.css: título e frase de estado no topo, quatro cartões
+   com ícone (número grande + o que ele significa) e detalhes em blocos
+   recolhidos. Sem rótulos em caixa alta monoespaçada, sem numeração falsa.
+   ============================================================================ */
+
+.metrics-page-inner { width: min(100%, 1120px); }
+
+/* ── Topo ─────────────────────────────────────────────────────────────── */
+.metrics-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+
+.metrics-top h1 {
+  margin: 0;
+  font-family: var(--metrics-sans);
+  font-size: calc(30px * var(--ui-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.metrics-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 0;
+  font-size: calc(15px * var(--ui-scale, 1));
+  line-height: 1.5;
+  color: var(--metrics-muted);
+}
+
+.metrics-status strong { color: var(--metrics-text); font-weight: 600; }
+
+.metrics-status__icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--metrics-success) 18%, transparent);
+  color: var(--metrics-success);
+  animation: metrics-pop 420ms var(--nexus-ease) 200ms both;
+}
+
+.metrics-status[data-tone='attention'] .metrics-status__icon {
+  background: color-mix(in srgb, var(--metrics-warning) 20%, transparent);
+  color: var(--metrics-warning);
+}
+
+.metrics-status__icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.metrics-basis {
+  margin: 6px 0 0;
+  font-size: calc(13px * var(--ui-scale, 1));
+  color: var(--metrics-subdued);
+}
+
+.metrics-basis strong { color: var(--metrics-muted); font-weight: 500; }
+
+.metrics-refresh-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  color: var(--metrics-subdued);
+}
+
+.nx-btn.metrics-refresh svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nx-btn.metrics-refresh[data-refreshing] svg { animation: metrics-spin 900ms linear infinite; }
+
+/* ── Resumo: quatro cartões ───────────────────────────────────────────── */
+.metrics-summary { margin-top: clamp(24px, 3vw, 36px); }
+
+.metrics-section-title {
+  margin: 0 0 14px;
+  font-family: var(--metrics-sans);
+  font-size: calc(15px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--metrics-text);
+}
+
+.metrics-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.metrics-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 18px 16px;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--metrics-surface);
+  box-shadow: inset 0 0 0 1px var(--metrics-border);
+  animation: metrics-rise 420ms var(--nexus-ease) both;
+  transition: transform var(--nexus-motion-normal) var(--nexus-ease), box-shadow var(--nexus-motion-normal);
+}
+
+.metrics-card:nth-child(1) { animation-delay: 60ms; }
+.metrics-card:nth-child(2) { animation-delay: 120ms; }
+.metrics-card:nth-child(3) { animation-delay: 180ms; }
+.metrics-card:nth-child(4) { animation-delay: 240ms; }
+
+.metrics-card:hover {
+  transform: translateY(-3px);
+  box-shadow: inset 0 0 0 1px var(--metrics-border-strong), 0 12px 28px color-mix(in srgb, #000 20%, transparent);
+}
+
+.metrics-card > header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+
+.metrics-card h3 {
+  margin: 0;
+  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-weight: 500;
+  color: var(--metrics-muted);
+}
+
+.metrics-card__icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--metrics-info) 14%, transparent);
+  color: var(--metrics-info);
+  transition: transform 260ms var(--nexus-ease);
+}
+
+.metrics-card:hover .metrics-card__icon { transform: rotate(-6deg) scale(1.08); }
+
+.metrics-card[data-tone='attention'] .metrics-card__icon {
+  background: color-mix(in srgb, var(--metrics-warning) 16%, transparent);
+  color: var(--metrics-warning);
+}
+
+.metrics-card__icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.metrics-card__value { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; }
+
+.metrics-card__value strong {
+  font-family: var(--metrics-sans);
+  font-size: calc(36px * var(--ui-scale, 1));
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--metrics-text);
+}
+
+.metrics-card__value span { font-size: calc(14px * var(--ui-scale, 1)); color: var(--metrics-muted); }
+
+.metrics-card__note {
+  margin: 2px 0 0;
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  line-height: 1.45;
+  color: var(--metrics-subdued);
+}
+
+/* Risco: barra empilhada que cresce ao entrar */
+.metrics-risk { margin-top: 12px; }
+
+.metrics-risk__bar {
+  display: flex;
+  height: 8px;
+  gap: 3px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.metrics-risk__bar span {
+  min-width: 6px;
+  border-radius: 999px;
+  transform-origin: left center;
+  animation: metrics-grow 700ms var(--nexus-ease) 350ms both;
+}
+
+.metrics-risk p { margin: 8px 0 0; font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.4; color: var(--metrics-subdued); }
+
+/* ── Detalhes ─────────────────────────────────────────────────────────── */
+.metrics-details { margin-top: clamp(28px, 4vw, 44px); }
+
+.metrics-details-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.metrics-details-heading .metrics-section-title { margin: 0; }
+.metrics-details-heading p { margin: 0; font-size: calc(13px * var(--ui-scale, 1)); color: var(--metrics-subdued); }
+
+.metrics-details-stack {
+  border: 0;
+  border-radius: var(--nexus-radius-panel);
+  box-shadow: inset 0 0 0 1px var(--metrics-border);
+  backdrop-filter: none;
+}
+
+.metrics-technical-section > summary { min-height: 64px; transition: background var(--nexus-motion-fast); }
+.metrics-technical-section > summary strong { font-size: calc(14.5px * var(--ui-scale, 1)); font-weight: 600; }
+
+.metrics-technical-section > summary small {
+  font-family: var(--metrics-sans);
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  color: var(--metrics-subdued);
+}
+
+.metrics-technical-section[open] .metrics-section-content { animation: metrics-rise 260ms var(--nexus-ease) both; }
+
+/* Números dos blocos: sans, com o que cada um significa logo abaixo */
+.metrics-value { min-height: 96px; padding: 14px; }
+.metrics-value > span { font-size: calc(12.5px * var(--ui-scale, 1)); color: var(--metrics-muted); }
+.metrics-value > small { font-size: calc(11.5px * var(--ui-scale, 1)); }
+
+.metrics-value > strong {
+  font-family: var(--metrics-sans);
+  font-size: calc(20px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics-list-block h4,
+.metrics-detail-group h4 {
+  font-family: var(--metrics-sans);
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--metrics-text);
+}
+
+.metrics-event-payload > span { font-family: var(--metrics-sans); letter-spacing: 0; text-transform: none; font-size: calc(12px * var(--ui-scale, 1)); }
+
+/* ── Botão de ajuda e movimento ──────────────────────────────────────── */
+.metrics-help-button { transition: transform var(--nexus-motion-fast) var(--nexus-ease), background var(--nexus-motion-fast); }
+.metrics-help-button:hover { transform: scale(1.08); }
+
+@keyframes metrics-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes metrics-grow {
+  from { transform: scaleX(0); opacity: 0.4; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes metrics-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@keyframes metrics-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 1100px) { .metrics-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .metrics-cards { grid-template-columns: minmax(0, 1fr); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .metrics-card,
+  .metrics-status__icon,
+  .metrics-risk__bar span,
+  .metrics-technical-section[open] .metrics-section-content,
+  .nx-btn.metrics-refresh[data-refreshing] svg { animation: none; }
+  .metrics-card:hover,
+  .metrics-card:hover .metrics-card__icon,
+  .metrics-help-button:hover { transform: none; }
+}
+
+/* ── Tudo em sans: sobraram textos monoespaçados e cabeçalhos em caixa alta ── */
+.metrics-refresh-group span,
+.metrics-section-content *:not(pre):not(code) {
+  font-family: var(--metrics-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.metrics-refresh-group span { font-size: calc(12.5px * var(--ui-scale, 1)); }
+
+.metrics-section-content dt,
+.metrics-risk-legend,
+.metrics-count-list li,
+.metrics-domain-list article,
+.metrics-cohort-list article span { font-size: calc(12.5px * var(--ui-scale, 1)); }
+
+.metrics-cohort-list dd,
+.metrics-count-list li strong { font-size: calc(13px * var(--ui-scale, 1)); font-variant-numeric: tabular-nums; }
+
+/* Números do bloco: cartões separados, sem célula vazia no fim */
+.metrics-value-grid {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.metrics-value {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--metrics-border);
+  background: var(--metrics-surface-raised);
+}

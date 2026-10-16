@@ -1,0 +1,23 @@
+/* Miniatura do device — a mesma tela do DeviceScreen (apps/device):
+   fundo do tema (--bg) + estilo de fundo de components/layout/screen.css. */
+.device-miniature__scale-layer[data-background='aurora'] {
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 58%),
+    radial-gradient(110% 90% at 100% 100%, color-mix(in srgb, var(--stat-cyan) 16%, transparent), transparent 62%);
+}
+
+.device-miniature__scale-layer[data-background='dots'] {
+  background-image: radial-gradient(color-mix(in srgb, var(--text-primary) 10%, transparent) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+  background-position: 9px 9px;
+}
+
+/* "Grade na prévia": as células vazias, por baixo dos widgets. */
+.device-miniature__grid-guide { pointer-events: none; }
+.device-miniature__grid-guide > span {
+  border-radius: 18px;
+  border: 2px dashed color-mix(in srgb, var(--text-primary) 14%, transparent);
+}
+
+/* As células ficam acima da guia da grade (que é absoluta). */
+.device-miniature__cell { position: relative; z-index: 1; }

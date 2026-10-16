@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { eventTypeLabel, formatPercent, formatTime, pluralize, summarizeEvent } from './metricsFormatters'
+import { formatCount } from './metricsSummary'
 import type { MetricsData } from './metricsTypes'
 
 interface TechnicalSectionProps {
@@ -74,7 +75,7 @@ function RiskDistribution({ data }: { data?: NonNullable<MetricsData['llm']>['ri
   const total = RISK_LEVELS.reduce((sum, level) => sum + (data?.[level.key] ?? 0), 0)
   return (
     <div className="metrics-list-block">
-      <h4>Distribuição de risco · {pluralize(total, 'ação classificada', 'ações classificadas')}</h4>
+      <h4>Risco das ações · {pluralize(total, 'ação avaliada', 'ações avaliadas')}</h4>
       <div className="metrics-risk-bar" aria-label={`Distribuição de risco em ${total} ações`}>
         {total > 0 && RISK_LEVELS.map(level => {
           const value = data?.[level.key] ?? 0
@@ -102,25 +103,25 @@ function RiskDistribution({ data }: { data?: NonNullable<MetricsData['llm']>['ri
 
 function AiDetails({ data }: { data: MetricsData }) {
   const llm = data.llm
-  if (!llm) return <p className="metrics-unavailable">Nenhuma chamada de IA nesta janela.</p>
+  if (!llm) return <p className="metrics-unavailable">Nenhum pedido à IA nesta janela.</p>
 
   return (
     <>
       <div className="metrics-value-grid">
-        <MetricValue label="Latência média" value={`${llm.latency_mean_ms} ms`} />
-        <MetricValue label="p95" value={`${llm.latency_p95_ms} ms`} />
-        <MetricValue label="Gemini" value={`${llm.gemini_mean_ms} ms`} note="média do modelo" />
+        <MetricValue label="Tempo médio de resposta" value={`${llm.latency_mean_ms} ms`} />
+        <MetricValue label="Respostas mais lentas" value={`${llm.latency_p95_ms} ms`} note="95% terminam em até isso (p95)" />
+        <MetricValue label="Tempo no modelo" value={`${llm.gemini_mean_ms} ms`} note="média só da IA" />
         <MetricValue
-          label="Erros"
-          value={`${llm.errors}/${llm.total}`}
+          label="Falhas"
+          value={`${llm.errors} de ${llm.total}`}
           tone={llm.errors > 0 ? 'danger' : 'success'}
         />
-        <MetricValue label="Tokens de entrada" value={String(llm.tokens_in_mean)} note="média por chamada válida" />
-        <MetricValue label="Tokens de saída" value={String(llm.tokens_out_mean)} note="média por chamada válida" />
+        <MetricValue label="Texto enviado à IA" value={`${llm.tokens_in_mean} tokens`} note="média por pedido válido" />
+        <MetricValue label="Texto recebido da IA" value={`${llm.tokens_out_mean} tokens`} note="média por pedido válido" />
         <MetricValue
-          label="Schemas de ferramentas"
-          value={llm.tool_count_mean == null ? '—' : llm.tool_count_mean.toFixed(1)}
-          note={`${llm.instrumented_count ?? 0}/${llm.total} chamadas instrumentadas`}
+          label="Ferramentas oferecidas"
+          value={llm.tool_count_mean == null ? 'Sem dados' : llm.tool_count_mean.toFixed(1)}
+          note={`medido em ${llm.instrumented_count ?? 0} de ${llm.total} pedidos`}
         />
       </div>
 
@@ -128,20 +129,20 @@ function AiDetails({ data }: { data: MetricsData }) {
 
       {(llm.cohorts?.length ?? 0) > 0 && (
         <div className="metrics-list-block">
-          <h4>Modelo e versão do prompt</h4>
+          <h4>Modelo e versão das instruções</h4>
           <div className="metrics-cohort-list">
             {llm.cohorts?.map(cohort => (
               <article key={`${cohort.model}-${cohort.prompt_version}`}>
                 <div>
                   <strong>{cohort.model}</strong>
-                  <span>prompt v{cohort.prompt_version}</span>
+                  <span>instruções v{cohort.prompt_version}</span>
                 </div>
                 <dl>
-                  <div><dt>Chamadas</dt><dd>{cohort.total}</dd></div>
-                  <div><dt>Erros</dt><dd className={cohort.errors > 0 ? 'metrics-danger-text' : ''}>{cohort.errors}</dd></div>
-                  <div><dt>Schemas</dt><dd>{cohort.tool_count_mean == null ? '—' : cohort.tool_count_mean.toFixed(1)}</dd></div>
+                  <div><dt>Pedidos</dt><dd>{cohort.total}</dd></div>
+                  <div><dt>Falhas</dt><dd className={cohort.errors > 0 ? 'metrics-danger-text' : ''}>{cohort.errors}</dd></div>
+                  <div><dt>Ferramentas</dt><dd>{cohort.tool_count_mean == null ? 'Sem dados' : cohort.tool_count_mean.toFixed(1)}</dd></div>
                   <div><dt>Tokens</dt><dd>{cohort.tokens_in_mean}</dd></div>
-                  <div><dt>Gemini</dt><dd>{cohort.gemini_mean_ms} ms</dd></div>
+                  <div><dt>Tempo no modelo</dt><dd>{cohort.gemini_mean_ms} ms</dd></div>
                 </dl>
               </article>
             ))}
@@ -151,7 +152,7 @@ function AiDetails({ data }: { data: MetricsData }) {
 
       <CountList
         title="Plugins mais usados"
-        emptyLabel="Nenhum plugin associado às chamadas válidas."
+        emptyLabel="Nenhum plugin associado aos pedidos válidos."
         items={(llm.top_plugins ?? []).map(item => ({ label: item.plugin, value: pluralize(item.count, 'uso', 'usos') }))}
       />
     </>
@@ -164,32 +165,32 @@ function RuntimeDetails({ data }: { data: MetricsData }) {
   return (
     <>
       <div className="metrics-detail-group">
-        <h4>Fast path</h4>
+        <h4>Comandos diretos</h4>
         {fastPath ? (
           <div className="metrics-value-grid">
             <MetricValue label="Ações" value={String(fastPath.total)} />
-            <MetricValue label="Erros" value={String(fastPath.errors)} tone={fastPath.errors > 0 ? 'danger' : 'success'} />
-            <MetricValue label="Latência média" value={`${fastPath.latency_mean_ms} ms`} />
-            <MetricValue label="p95" value={`${fastPath.latency_p95_ms} ms`} />
+            <MetricValue label="Falhas" value={String(fastPath.errors)} tone={fastPath.errors > 0 ? 'danger' : 'success'} />
+            <MetricValue label="Tempo médio de resposta" value={`${fastPath.latency_mean_ms} ms`} />
+            <MetricValue label="Respostas mais lentas" value={`${fastPath.latency_p95_ms} ms`} note="95% terminam em até isso (p95)" />
           </div>
         ) : <p className="metrics-unavailable">Nenhuma ação direta nesta janela.</p>}
       </div>
 
       <CountList
-        title="Comandos do device"
+        title="Comandos mais usados"
         emptyLabel="Nenhum comando direto registrado."
         items={(fastPath?.top_commands ?? []).map(item => ({ label: item.command, value: `${item.count}×` }))}
       />
 
       <div className="metrics-detail-group">
-        <h4>Runtime e ticks</h4>
+        <h4>Ciclos do sistema</h4>
         {tick ? (
           <div className="metrics-value-grid">
             <MetricValue label="Ciclos" value={String(tick.total)} />
-            <MetricValue label="Média" value={`${tick.duration_mean_ms} ms`} />
-            <MetricValue label="p95" value={`${tick.duration_p95_ms} ms`} />
+            <MetricValue label="Duração média" value={`${tick.duration_mean_ms} ms`} />
+            <MetricValue label="Ciclos mais lentos" value={`${tick.duration_p95_ms} ms`} note="95% terminam em até isso (p95)" />
             <MetricValue
-              label="Taxa de erro"
+              label="Ciclos com erro"
               value={formatPercent(tick.error_rate)}
               tone={tick.error_rate > 0 ? 'danger' : 'success'}
             />
@@ -198,7 +199,7 @@ function RuntimeDetails({ data }: { data: MetricsData }) {
       </div>
 
       <CountList
-        title="Plugins mais lentos no tick"
+        title="Plugins mais lentos"
         emptyLabel="Nenhum plugin lento identificado."
         items={(tick?.slowest_plugins ?? []).map(item => ({ label: item.plugin, value: `${item.avg_max_ms} ms` }))}
       />
@@ -208,19 +209,19 @@ function RuntimeDetails({ data }: { data: MetricsData }) {
 
 function ExternalDetails({ data }: { data: MetricsData }) {
   const health = data.api_health
-  if (!health) return <p className="metrics-unavailable">Nenhuma integração externa observada nesta janela.</p>
+  if (!health) return <p className="metrics-unavailable">Nenhum serviço externo consultado nesta janela.</p>
 
   return (
     <>
       <div className="metrics-value-grid">
         <MetricValue label="Consultas" value={String(health.total)} />
         <MetricValue
-          label="Sucesso"
+          label="Bem-sucedidas"
           value={formatPercent(health.success_rate)}
           tone={health.success_rate >= 0.95 ? 'success' : health.success_rate >= 0.8 ? 'warning' : 'danger'}
         />
-        <MetricValue label="Latência média" value={`${health.latency_mean_ms} ms`} />
-        <MetricValue label="p95" value={`${health.latency_p95_ms} ms`} />
+        <MetricValue label="Tempo médio de resposta" value={`${health.latency_mean_ms} ms`} />
+        <MetricValue label="Respostas mais lentas" value={`${health.latency_p95_ms} ms`} note="95% terminam em até isso (p95)" />
       </div>
 
       <div className="metrics-list-block">
@@ -230,8 +231,8 @@ function ExternalDetails({ data }: { data: MetricsData }) {
             {health.by_domain.map(domain => (
               <article key={domain.domain}>
                 <strong>{domain.domain}</strong>
-                <span className="metrics-success-text">{domain.ok} OK</span>
-                <span className={domain.fail > 0 ? 'metrics-danger-text' : ''}>{domain.fail} falhas</span>
+                <span className="metrics-success-text">{domain.ok} ok</span>
+                <span className={domain.fail > 0 ? 'metrics-danger-text' : ''}>{pluralize(domain.fail, 'falha', 'falhas')}</span>
                 <span>{domain.avg_ms} ms em média</span>
               </article>
             ))}
@@ -258,7 +259,7 @@ function EventsDetails({ events }: { events: Array<Record<string, unknown>> }) {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
           </summary>
           <div className="metrics-event-payload">
-            <span>Payload completo</span>
+            <span>Dados completos do evento</span>
             <pre>{JSON.stringify(event, null, 2)}</pre>
           </div>
         </details>
@@ -270,36 +271,33 @@ function EventsDetails({ events }: { events: Array<Record<string, unknown>> }) {
 export function MetricsTechnicalDetails({ data }: { data: MetricsData }) {
   return (
     <section className="metrics-details metrics-enter" aria-labelledby="details-title">
-      <div className="metrics-section-heading metrics-details-heading">
-        <div>
-          <span className="metrics-eyebrow">Sob demanda</span>
-          <h2 id="details-title">Detalhes técnicos</h2>
-        </div>
-        <p>Abra apenas o bloco necessário durante a análise.</p>
+      <div className="metrics-details-heading">
+        <h2 id="details-title" className="metrics-section-title">Detalhes</h2>
+        <p>Abra um bloco para ver os números completos.</p>
       </div>
 
       <div className="metrics-details-stack">
         <TechnicalSection
-          title="IA e governança"
-          summary={`${pluralize(data.llm?.total ?? 0, 'chamada', 'chamadas')} · ${pluralize(data.llm?.errors ?? 0, 'erro', 'erros')}`}
+          title="Inteligência artificial"
+          summary={`${pluralize(data.llm?.total ?? 0, 'pedido', 'pedidos')} · ${pluralize(data.llm?.errors ?? 0, 'falha', 'falhas')}`}
         >
           <AiDetails data={data} />
         </TechnicalSection>
         <TechnicalSection
-          title="Device e runtime"
-          summary={`${pluralize(data.fast_path?.total ?? 0, 'ação', 'ações')} · ${pluralize(data.tick?.total ?? 0, 'ciclo', 'ciclos')}`}
+          title="Dispositivo"
+          summary={`${pluralize(data.fast_path?.total ?? 0, 'ação', 'ações')} · ${formatCount(data.tick?.total ?? 0)} ${(data.tick?.total ?? 0) === 1 ? 'ciclo' : 'ciclos'} do sistema`}
         >
           <RuntimeDetails data={data} />
         </TechnicalSection>
         <TechnicalSection
-          title="Integrações externas"
-          summary={`${pluralize(data.api_health?.total ?? 0, 'consulta', 'consultas')} · ${formatPercent(data.api_health?.success_rate ?? 1)} de sucesso`}
+          title="Serviços externos"
+          summary={`${pluralize(data.api_health?.total ?? 0, 'consulta', 'consultas')} · ${formatPercent(data.api_health?.success_rate ?? 1)} bem-sucedidas`}
         >
           <ExternalDetails data={data} />
         </TechnicalSection>
         <TechnicalSection
-          title="Eventos recentes"
-          summary={`${pluralize(data.recent_events?.length ?? 0, 'evento exibido', 'eventos exibidos')} · payloads recolhidos`}
+          title="Últimos eventos"
+          summary={`${pluralize(data.recent_events?.length ?? 0, 'evento', 'eventos')} recentes`}
         >
           <EventsDetails events={data.recent_events ?? []} />
         </TechnicalSection>

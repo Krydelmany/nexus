@@ -107,7 +107,7 @@ export function DeviceMobileQrButton() {
                     </div>
                     <div className="device-qr__info">
                       <strong>Escaneie com o celular</strong>
-                      {isTailscaleUrl(url) && <span>Tailscale — app ligado no celular</span>}
+                      {isTailscaleUrl(url) && <span>Tailscale: app ligado no celular</span>}
                       <code>{url}</code>
                     </div>
                   </div>

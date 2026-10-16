@@ -12,7 +12,6 @@ import {
   type WidgetCatalogGroup,
   type WidgetCatalogItem,
 } from '../widget-studio/widgetCatalog'
-import { SizeFootprintPicker } from '../widget-studio/SizeFootprintPicker'
 import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
 import { scheduleRemoveConfirmation } from '../widget-studio/widgetInspectorState'
 
@@ -46,6 +45,8 @@ export function WidgetGallery({
   isGenerating,
   onWidgetAdded,
   onSelectWidget,
+  onOpenDetail,
+  activeDetailKey,
 }: {
   handleQuickAction: (qa: QuickAction, label?: string, size?: WidgetSize) => Promise<QuickActionResult>
   removeWidget: (widgetId: string, label?: string) => Promise<QuickActionResult>
@@ -53,14 +54,15 @@ export function WidgetGallery({
   isGenerating: boolean
   onWidgetAdded?: (widgetId: string) => void
   onSelectWidget?: (widgetId: string) => void
+  /** Abre o detalhe do widget (todos os tamanhos, estado atual) no inspetor. */
+  onOpenDetail?: (key: string) => void
+  activeDetailKey?: string | null
 }) {
   const [query, setQuery] = useState('')
-  const [selectedSizes, setSelectedSizes] = useState<Record<string, WidgetSize>>({})
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({})
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [appDeckOpen, setAppDeckOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [sizesOpen, setSizesOpen] = useState<Record<string, boolean>>({})
   const [removeConfirmKey, setRemoveConfirmKey] = useState<string | null>(null)
   const timeouts = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const removeConfirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -88,11 +90,11 @@ export function WidgetGallery({
     )
   }
 
-  const resultToFeedback = (key: string, result: QuickActionResult, successText: string) => {
-    if (result.status === 'success') flash(key, { kind: 'success', text: successText })
+  const resultToFeedback = (key: string, result: QuickActionResult) => {
+    if (result.status === 'success') return // o resultado já aparece no palco
     else if (result.status === 'duplicate')
       flash(key, { kind: 'info', text: result.message ?? 'Já existe no device.' })
-    else flash(key, { kind: 'error', text: result.message ?? 'Algo deu errado — tente de novo.' })
+    else flash(key, { kind: 'error', text: result.message ?? 'Algo deu errado. Tente de novo.' })
   }
 
   const normalizedQuery = normalizeSearchText(query)
@@ -118,9 +120,9 @@ export function WidgetGallery({
   const handleAdd = async (item: WidgetCatalogItem) => {
     if (busyKey || isGenerating) return
     setBusyKey(item.key)
-    const result = await handleQuickAction(item.quickAction, item.name, selectedSizes[item.key])
+    const result = await handleQuickAction(item.quickAction, item.name)
     setBusyKey(null)
-    resultToFeedback(item.key, result, 'Adicionado ✓')
+    resultToFeedback(item.key, result)
     if (result.status === 'success' && result.widgetId) onWidgetAdded?.(result.widgetId)
   }
 
@@ -143,7 +145,7 @@ export function WidgetGallery({
     setBusyKey(key)
     const result = await removeWidget(widget.id, widget.label || fallbackName)
     setBusyKey(null)
-    resultToFeedback(key, result, 'Removido ✓')
+    resultToFeedback(key, result)
   }
 
   const handleDeckAdd = async (qa: QuickAction, label: string, size: WidgetSize): Promise<QuickActionResult> => {
@@ -157,19 +159,34 @@ export function WidgetGallery({
 
   const renderItem = (item: WidgetCatalogItem) => {
     const defaultSize = DEFAULT_WIDGET_SIZE[item.preview.type]
-    const selected = selectedSizes[item.key] ?? defaultSize
     const instances = deviceWidgets.filter(item.match)
     const installed = instances.length > 0
+    // Instalado: o cartão mostra o widget de verdade (estado e tamanho atuais).
+    const previewWidget = installed ? instances[0] : item.preview
+    const previewSize = (installed ? instances[0].size : undefined) ?? defaultSize
     const isBusy = busyKey === item.key
     const disabled = isGenerating || (busyKey !== null && !isBusy)
     const fb = feedback[item.key]
-    const sizesOpenForItem = sizesOpen[item.key] ?? false
 
     return (
-      <li key={item.key} className="studio-lib__item" data-installed={installed || undefined}>
-        <div className="studio-lib__preview" aria-hidden="true">
-          <WidgetMiniature widget={item.preview} size={selected} />
-        </div>
+      <li
+        key={item.key}
+        className="studio-lib__item"
+        data-installed={installed || undefined}
+        data-active={activeDetailKey === item.key || undefined}
+        onClick={event => {
+          if (!(event.target as HTMLElement).closest('button')) onOpenDetail?.(item.key)
+        }}
+      >
+        <button
+          type="button"
+          className="studio-lib__preview"
+          aria-label={`Ver ${item.name} em todos os tamanhos`}
+          aria-pressed={activeDetailKey === item.key}
+          onClick={() => onOpenDetail?.(item.key)}
+        >
+          <WidgetMiniature widget={previewWidget} size={previewSize} />
+        </button>
 
         <div className="studio-lib__main">
           <div className="studio-lib__head">
@@ -201,29 +218,6 @@ export function WidgetGallery({
             >
               {isBusy ? 'Adicionando…' : installed && !item.singleton ? 'Adicionar' : 'Adicionar'}
             </button>
-            <button
-              type="button"
-              className="studio-button studio-button--ghost studio-lib__sizes-toggle"
-              aria-expanded={sizesOpenForItem}
-              aria-label={`Tamanhos de ${item.name} (${item.sizes.length})`}
-              onClick={() => setSizesOpen(prev => ({ ...prev, [item.key]: !sizesOpenForItem }))}
-              disabled={disabled}
-            >
-              <span className="studio-lib__sizes-label">{`Tamanhos · ${WIDGET_SIZE_LABELS[selected]}`}</span>
-              <svg
-                className="studio-lib__chevron"
-                data-open={sizesOpenForItem}
-                width="10"
-                height="10"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                aria-hidden="true"
-              >
-                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
             {item.singleton && installed && (
               <button
                 type="button"
@@ -247,23 +241,6 @@ export function WidgetGallery({
             </p>
           )}
 
-          <div className="studio-lib__sizes-panel" data-open={sizesOpenForItem}>
-            <div>
-              <SizeFootprintPicker
-                sizes={item.sizes}
-                selected={selected}
-                defaultSize={defaultSize}
-                onSelect={size => setSelectedSizes(prev => ({ ...prev, [item.key]: size }))}
-                disabled={disabled}
-                label={`Tamanho de ${item.name}`}
-                compact
-              />
-            </div>
-          </div>
-
-          {!sizesOpenForItem && !installed && (
-            <p className="studio-lib__hint">Abrir tamanhos · {item.sizes.length} presets</p>
-          )}
           <span className="studio-lib__feedback" data-kind={fb?.kind ?? 'empty'} aria-live="polite">
             {fb ? (fb.kind === 'error' ? `✗ ${fb.text}` : fb.text) : ''}
           </span>

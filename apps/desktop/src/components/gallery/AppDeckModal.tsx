@@ -252,7 +252,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           </button>
         </div>
         <p style={{ margin: 0, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>
-          Escolha até {MAX_APPS} programas instalados — cada botão usa o ícone real do app e abre direto do device.
+          Escolha até {MAX_APPS} programas instalados. Cada botão usa o ícone real do app e abre direto do dispositivo.
         </p>
 
         {/* Nome + tamanho */}
@@ -368,7 +368,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
         {error && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: ERROR_RED }}>✗ {error}</span>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 'calc(10.5px * var(--ui-scale, 1))', color: T.t3, flex: 1 }}>
-            {selected.length}/{MAX_APPS} selecionados{selected.length > 4 ? ' — decks com 5+ botões ficam melhores em screen' : ''}
+            {selected.length}/{MAX_APPS} selecionados{selected.length > 4 ? ': decks com 5+ botões ficam melhores em tela cheia' : ''}
           </span>
           <button
             onClick={handleAdd}

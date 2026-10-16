@@ -53,29 +53,22 @@ function clearSession() {
   }
 }
 
-function formatTimeAgo(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime()
-  const h = Math.floor(diff / 3600000)
-  const m = Math.floor((diff % 3600000) / 60000)
-  if (h > 23) return `${Math.floor(h / 24)}d atrás`
-  if (h > 0) return `${h}h atrás`
-  if (m > 0) return `${m}min atrás`
-  return 'agora'
-}
-
 function buildRestoredHistory(session: StoredSession): ChatMessage[] {
   const { operationLog, savedAt } = session
   const messages = keepCompletedTurns(session.messages)
   const result: ChatMessage[] = []
 
+  // Um único bloco de abertura: a legenda "Conversa anterior · há X" e, se houve
+  // mudanças no dispositivo, cada uma como item curto (o painel mostra em pílulas).
   if (operationLog.length > 0) {
-    const lines = operationLog.slice(-8).map(o => `• ${o.summary}`).join('\n')
+    const recap = operationLog.slice(-8).map(o => o.summary)
     result.push({
       role: 'model',
-      content: `Sessão anterior (${formatTimeAgo(savedAt)}):\n${lines}`,
+      content: `Conversa anterior: ${recap.join('; ')}`,
       type: 'system',
       timestamp: savedAt,
       sessionBoundary: true,
+      recap,
     })
   }
 

@@ -61,8 +61,8 @@ function renderPanel(overrides: Partial<ComponentProps<typeof RightPanel>> & { d
 it('keeps device and layout controls without duplicating the skin-save flow', () => {
   const markup = renderPanel()
 
-  expect(markup).toContain('DISPOSITIVO')
-  expect(markup).toContain('Ver dispositivo em tamanho completo')
+  expect(markup).toContain('Dispositivo')
+  expect(markup).toContain('Ver em tamanho completo')
   expect(markup).toContain('Limpar todos os widgets')
   // Panel-dock close glyph (frame), not a bare chevron like the width toggle.
   expect(markup).toContain('M15 3v18')
@@ -139,8 +139,8 @@ it('collapses the whole panel into a slim rail when persisted', () => {
   // Panel-dock open glyph on the rail.
   expect(markup).toContain('M15 3v18')
   expect(markup).toContain('m10 15-3-3 3-3')
-  expect(markup).not.toContain('DISPOSITIVO')
-  expect(markup).not.toContain('HISTÓRICO')
+  expect(markup).not.toContain('rp-title')
+  expect(markup).not.toContain('Histórico')
   expect(markup).not.toContain('Limpar todos os widgets')
 })
 
@@ -150,7 +150,7 @@ it('badges the collapsed rail while a dynamic review is pending', () => {
 
   expect(markup).toContain('Expandir painel lateral')
   expect(markup).toContain('1 revisão pendente')
-  expect(markup).not.toContain('DISPOSITIVO')
+  expect(markup).not.toContain('rp-title')
 })
 
 it('badges the collapsed rail while the device is offline', () => {
@@ -159,13 +159,13 @@ it('badges the collapsed rail while the device is offline', () => {
 
   expect(markup).toContain('Expandir painel lateral')
   expect(markup).toContain('Dispositivo offline')
-  expect(markup).not.toContain('DISPOSITIVO')
+  expect(markup).not.toContain('rp-title')
 })
 
 it('keeps history collapsed by default and opens it when persisted', () => {
   const collapsed = renderPanel()
 
-  expect(collapsed).toContain('HISTÓRICO')
+  expect(collapsed).toContain('Histórico')
   expect(collapsed).toContain('aria-expanded="false"')
   expect(collapsed).not.toContain('Nenhuma ação registrada')
 
@@ -185,4 +185,19 @@ it('prevents every queued Core mutation offline and preserves connected executio
 
   for (const mutation of mutations) runCoreMutation(true, mutation)
   expect(mutations.every(mutation => mutation.mock.calls.length === 1)).toBe(true)
+})
+
+it('keeps the compact preview minimal but in the device proportions', () => {
+  const markup = renderPanel()
+
+  // Minimapa (não a miniatura completa) sobre a proporção da grade do device: 800×450, 4 linhas.
+  expect(markup).toContain('aspect-ratio:800 / 450')
+  expect(markup).toContain('grid-template-rows:repeat(4, minmax(0, 1fr))')
+  expect(markup).toContain('data-minimap-widget="system_monitor"')
+  expect(markup).not.toContain('data-skin="true"')
+})
+
+it('draws empty grid cells in the compact preview only when asked', () => {
+  expect(renderPanel({ showPreviewGrid: true }).match(/1px dashed/g)).toHaveLength(16)
+  expect(renderPanel({ showPreviewGrid: false })).not.toContain('1px dashed')
 })

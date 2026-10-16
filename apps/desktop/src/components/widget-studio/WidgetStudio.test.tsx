@@ -57,7 +57,15 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('aria-controls="studio-library"')
     expect(markup).toContain('Ocultar biblioteca')
     expect(markup).not.toContain('aria-label="Mais ações"')
-    expect(markup).toContain('Device offline')
+    // Sem dispositivo: aviso calmo em texto, sem selo/ponto de status.
+    expect(markup).toContain('Dispositivo não conectado')
+  })
+
+  it('shows no device badge when the device is connected', () => {
+    const markup = renderStudio({ deviceConnected: true })
+
+    expect(markup).not.toContain('Dispositivo não conectado')
+    expect(markup).not.toContain('widget-studio__presence')
   })
 
   it('mirrors the assistant: undo, redo and clear live below the stage', () => {
@@ -68,6 +76,23 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('>Refazer</button>')
     // Sem menu: o limpar aparece direto na barra (desabilitado sem widgets).
     expect(markup).toContain('>Limpar painel</button>')
+  })
+
+  it('keeps every stage action in one toolbar above the stage, with clear after the phone QR', () => {
+    const markup = renderStudio()
+
+    const toolbar = markup.indexOf('widget-studio__stage-toolbar')
+    const stage = markup.indexOf('id="studio-device-stage"')
+    const qr = markup.indexOf('Abrir no celular')
+    const clear = markup.indexOf('Limpar painel')
+
+    expect(toolbar).toBeGreaterThan(-1)
+    expect(markup.indexOf('Desfazer')).toBeGreaterThan(toolbar)
+    expect(qr).toBeGreaterThan(markup.indexOf('Refazer'))
+    expect(clear).toBeGreaterThan(qr)
+    expect(clear).toBeLessThan(stage)
+    expect(markup).not.toContain('widget-studio__stage-footer')
+    expect(markup).not.toContain('Sincronizado')
   })
 
   it('gives the top bar actions recognizable icons instead of bare text pills', () => {
@@ -106,7 +131,7 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('Mídia principal')
     expect(markup).toContain('Grande 2×2')
     // O acesso às skins vive no inspetor; a biblioteca abre a partir dele.
-    expect(markup).toContain('Abrir biblioteca de skins')
+    expect(markup).toContain('Gerenciar skins')
     expect(markup).not.toContain('Os controles desta instância aparecem aqui.')
   })
 
@@ -144,6 +169,6 @@ describe('WidgetStudio shell', () => {
 
     // O palco entra já com o primeiro widget selecionado e a régua na posição dele.
     expect(markup).toContain('Relógio selecionado')
-    expect(markup).toContain('C1–2 · L1–1 · 2×1')
+    expect(markup).toContain('Colunas 1–2 · linhas 1')
   })
 })

@@ -1,0 +1,630 @@
+/* ============================================================================
+   Estúdio de Widgets — camada de harmonia
+
+   Alinha o estúdio à linguagem do resto do app: botões .nx-btn (36px, raio de
+   controle, sem contorno), rótulos em frase normal (sem caixa alta monoespaçada),
+   seletores em pílula e nenhum selo de status permanente. Carregado depois de
+   widget-studio.css para só sobrescrever aparência, nunca estrutura.
+   ============================================================================ */
+
+/* ── Botões: uma família ──────────────────────────────────────────────── */
+.widget-studio .studio-button {
+  min-height: calc(36px * var(--ui-scale, 1));
+  padding: 0 14px;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
+  font: 500 calc(13px * var(--ui-scale, 1)) / 1 var(--studio-body);
+  letter-spacing: 0.005em;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    transform var(--nexus-motion-fast) var(--nexus-ease), filter var(--nexus-motion-fast);
+}
+
+.widget-studio .studio-button:hover:not(:disabled) {
+  border: 0;
+  background: var(--studio-action-surface);
+  filter: brightness(1.25);
+}
+
+.widget-studio .studio-button:active:not(:disabled) { transform: scale(0.97); }
+
+.widget-studio .studio-button--quiet {
+  border: 0;
+  color: var(--studio-text);
+  background: var(--studio-neutral-surface);
+}
+
+.widget-studio .studio-button--quiet:hover:not(:disabled) {
+  background: var(--studio-neutral-hover);
+  filter: none;
+}
+
+.widget-studio .studio-button--ghost {
+  color: var(--studio-muted);
+  background: transparent;
+}
+
+.widget-studio .studio-button--ghost:hover:not(:disabled) {
+  color: var(--studio-text);
+  background: var(--studio-neutral-hover);
+  filter: none;
+}
+
+.widget-studio .studio-button--danger {
+  border: 0;
+  color: var(--studio-danger);
+  background: color-mix(in srgb, var(--studio-danger) 12%, transparent);
+}
+
+.widget-studio .studio-button--danger[data-armed] {
+  border: 0;
+  background: color-mix(in srgb, var(--studio-danger) 22%, transparent);
+}
+
+.studio-lib__actions .studio-button { min-height: calc(32px * var(--ui-scale, 1)); padding: 0 12px; }
+
+/* ── Topo: título + ações, sem linha divisória nem selo piscando ─────── */
+.widget-studio__topbar { border-bottom: 0; padding-bottom: 4px; }
+
+.widget-studio__presence {
+  font: 400 calc(12.5px * var(--ui-scale, 1)) var(--studio-body);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--studio-muted);
+  opacity: 1;
+}
+
+.widget-studio__presence span::before { display: none; }
+
+/* ── Abas da biblioteca: pílula segmentada ───────────────────────────── */
+.widget-studio__library-tabs {
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+}
+
+.widget-studio__library-tab {
+  padding: 0;
+  height: calc(32px * var(--ui-scale, 1));
+  border: 0;
+  border-radius: calc(var(--nexus-radius-control) - 3px);
+  font: 500 calc(13px * var(--ui-scale, 1)) var(--studio-body);
+  letter-spacing: 0;
+}
+
+.widget-studio__library-tab[aria-selected='true'] {
+  border: 0;
+  font-weight: 600;
+}
+
+/* ── Painéis laterais: superfície suave, sem moldura dupla ───────────── */
+.widget-studio__library,
+.widget-studio__inspector-rail {
+  border-color: transparent;
+  border-radius: var(--nexus-radius-panel);
+}
+
+/* ── Campos ──────────────────────────────────────────────────────────── */
+.widget-studio :where(input, select, textarea) {
+  min-height: calc(40px * var(--ui-scale, 1));
+  padding: 0 14px;
+  border-color: transparent;
+  border-radius: var(--nexus-radius-control);
+  background: var(--studio-surface-raised);
+}
+
+.widget-studio :where(input, select, textarea):focus-visible {
+  border-color: var(--studio-action-text);
+  outline: none;
+}
+
+/* ── Rótulos: frase normal, nada de caixa alta monoespaçada ──────────── */
+.widget-studio .widget-studio__inspector-placeholder span,
+.widget-studio .widget-inspector__header span {
+  font: 400 calc(12.5px * var(--ui-scale, 1)) var(--studio-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.widget-studio__inspector-placeholder span { display: none; }
+
+.studio-lib__badge,
+.studio-lib__installed button {
+  font: 500 calc(11px * var(--ui-scale, 1)) var(--studio-body);
+}
+
+.studio-lib__sizes-toggle { font-family: var(--studio-body); font-size: calc(12.5px * var(--ui-scale, 1)); }
+
+/* Cartões da biblioteca: respiro e raio de painel */
+.studio-lib__item {
+  border-color: transparent;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--studio-surface-raised);
+}
+
+.studio-lib__item:hover { border-color: var(--studio-border-strong); }
+.studio-lib__preview { border: 0; border-radius: var(--nexus-radius-control); }
+.studio-lib__desc { font-size: calc(12px * var(--ui-scale, 1)); }
+
+/* ── Régua do palco: informação quieta ───────────────────────────────── */
+.device-workspace__ruler {
+  font: 400 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+  border-bottom-color: transparent;
+}
+
+/* ── Fundos neutros que funcionam nos dois temas ─────────────────────── */
+.widget-studio .studio-button--quiet { background: color-mix(in srgb, var(--studio-text) 7%, transparent); }
+.widget-studio .studio-button--quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--studio-text) 12%, transparent); }
+.widget-studio__library-tabs { background: color-mix(in srgb, var(--studio-text) 6%, transparent); }
+.studio-lib__item { background: color-mix(in srgb, var(--studio-text) 4.5%, transparent); }
+.widget-studio :where(input, select, textarea) { background: color-mix(in srgb, var(--studio-text) 6%, transparent); }
+
+.studio-skins__widget-count { font: 400 calc(12px * var(--ui-scale, 1)) var(--studio-body); }
+
+/* ── Palco: ferramentas em cima (onde o olhar está), limpar embaixo ───── */
+.widget-studio__stage-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.widget-studio__stage-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ── Cartão da biblioteca: o preview abre o detalhe ──────────────────── */
+button.studio-lib__preview {
+  padding: 0;
+  cursor: pointer;
+  appearance: none;
+  transition: transform var(--nexus-motion-fast) var(--nexus-ease), box-shadow var(--nexus-motion-fast);
+}
+
+button.studio-lib__preview:hover { transform: scale(1.015); }
+button.studio-lib__preview:focus-visible { outline: 2px solid var(--studio-action-text); outline-offset: 2px; }
+
+.studio-lib__item { cursor: pointer; }
+
+.studio-lib__item[data-active] {
+  border-color: var(--studio-action-text);
+  box-shadow: 0 0 0 1px var(--studio-action-text);
+}
+
+/* ── Detalhe do widget (painel direito) ──────────────────────────────── */
+.widget-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: studio-lib-in 240ms var(--nexus-ease) both;
+}
+
+.widget-detail__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.widget-detail__header h2 {
+  margin: 0;
+  font: 650 calc(19px * var(--ui-scale, 1)) var(--studio-display);
+  letter-spacing: -0.02em;
+  color: var(--studio-text);
+}
+
+.widget-detail__header p,
+.widget-detail__hint {
+  margin: 4px 0 0;
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  line-height: 1.45;
+  color: var(--studio-muted);
+}
+
+.widget-detail h3 {
+  margin: 0;
+  font: 600 calc(13px * var(--ui-scale, 1)) var(--studio-body);
+  color: var(--studio-text);
+}
+
+.widget-detail__close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  color: var(--studio-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+
+.widget-detail__close:hover { color: var(--studio-text); background: color-mix(in srgb, var(--studio-text) 8%, transparent); }
+
+.widget-detail__sizes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.widget-detail__size {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  background: color-mix(in srgb, var(--studio-text) 5%, transparent);
+  color: var(--studio-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), box-shadow var(--nexus-motion-fast);
+}
+
+.widget-detail__size:hover { background: color-mix(in srgb, var(--studio-text) 9%, transparent); }
+
+.widget-detail__size[aria-checked='true'] {
+  background: var(--studio-action-surface);
+  box-shadow: inset 0 0 0 1.5px var(--studio-action-text);
+}
+
+.widget-detail__size:focus-visible { outline: 2px solid var(--studio-action-text); outline-offset: 2px; }
+
+.widget-detail__preview {
+  display: block;
+  height: 92px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--studio-device-canvas);
+  pointer-events: none;
+}
+
+.widget-detail__label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 2px 2px;
+}
+
+.widget-detail__label strong { font: 600 calc(12.5px * var(--ui-scale, 1)) var(--studio-body); }
+.widget-detail__label span { font-size: calc(11.5px * var(--ui-scale, 1)); color: var(--studio-muted); }
+
+.widget-detail__action { width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-detail { animation: none; }
+  button.studio-lib__preview { transition: none; }
+}
+
+/* ── Inspetor: nome, tamanho, aparência — e só ───────────────────────── */
+.widget-studio .widget-inspector { gap: 22px; }
+
+.widget-studio .widget-inspector__header { flex-direction: column; gap: 2px; align-items: flex-start; }
+
+.widget-studio .widget-inspector__section {
+  gap: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.widget-studio .widget-inspector__section h2 {
+  font: 600 calc(13px * var(--ui-scale, 1)) var(--studio-body);
+  color: var(--studio-text);
+}
+
+.widget-studio .widget-inspector__appearance {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: calc(12.5px * var(--ui-scale, 1));
+}
+
+/* Pegadas de tamanho: sem moldura, no mesmo tom dos outros seletores */
+.studio-footprints {
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  background: color-mix(in srgb, var(--studio-text) 5%, transparent);
+}
+
+.studio-footprint { border-radius: 10px; }
+.studio-footprint__label { font: 500 calc(11.5px * var(--ui-scale, 1)) var(--studio-body); }
+
+/* Botões do inspetor na mesma família */
+.widget-studio .widget-inspector__actions button,
+.widget-studio .widget-inspector__save button {
+  min-height: calc(36px * var(--ui-scale, 1));
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
+  font: 500 calc(13px * var(--ui-scale, 1)) / 1 var(--studio-body);
+  transition: filter var(--nexus-motion-fast), transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.widget-studio .widget-inspector__actions button:hover:not(:disabled),
+.widget-studio .widget-inspector__save button:hover:not(:disabled) { filter: brightness(1.25); }
+
+.widget-studio .widget-inspector__actions button:active:not(:disabled),
+.widget-studio .widget-inspector__save button:active:not(:disabled) { transform: scale(0.97); }
+
+.widget-studio .widget-inspector__actions { gap: 8px; flex-wrap: wrap; }
+.widget-studio .widget-inspector__actions button:not(:first-child) {
+  color: var(--studio-text);
+  background: color-mix(in srgb, var(--studio-text) 7%, transparent);
+}
+
+/* Remover: ação rara e destrutiva. Vermelho suave em repouso; no 2º toque
+   enche de vermelho e pulsa uma vez, para ninguém confirmar sem perceber. */
+.widget-inspector__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.widget-studio .widget-inspector__remove {
+  width: 100%;
+  min-height: calc(42px * var(--ui-scale, 1));
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  color: var(--studio-danger);
+  background: color-mix(in srgb, var(--studio-danger) 11%, transparent);
+  font: 600 calc(13.5px * var(--ui-scale, 1)) / 1 var(--studio-body);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.widget-studio .widget-inspector__remove svg { transition: transform 220ms var(--nexus-ease); }
+.widget-studio .widget-inspector__remove:hover:not(:disabled) { background: color-mix(in srgb, var(--studio-danger) 20%, transparent); }
+.widget-studio .widget-inspector__remove:hover:not(:disabled) svg { transform: rotate(-8deg) scale(1.08); }
+.widget-studio .widget-inspector__remove:active:not(:disabled) { transform: scale(0.98); }
+.widget-studio .widget-inspector__remove:disabled { opacity: 0.5; cursor: not-allowed; }
+.widget-studio .widget-inspector__remove:focus-visible { outline: 2px solid var(--studio-danger); outline-offset: 2px; }
+
+.widget-studio .widget-inspector__remove[data-armed] {
+  color: #fff;
+  background: var(--studio-danger);
+  animation: studio-armed 520ms var(--nexus-ease) both;
+}
+
+.widget-inspector__remove-note {
+  margin: 0;
+  color: var(--studio-danger);
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  line-height: 1.45;
+  text-align: center;
+  animation: studio-note-in 220ms var(--nexus-ease) both;
+}
+
+@keyframes studio-armed {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--studio-danger) 55%, transparent); transform: scale(0.97); }
+  60% { box-shadow: 0 0 0 10px transparent; transform: scale(1.01); }
+  100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); }
+}
+
+@keyframes studio-note-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Barra de ações do palco: uma linha só (Desfazer · Refazer ··· Abrir no celular · Limpar painel) */
+.widget-studio__stage-toolbar { flex-wrap: nowrap; gap: 6px; }
+.widget-studio__stage-toolbar .studio-button { padding: 0 12px; flex: 0 0 auto; }
+.widget-studio__stage-toolbar .device-qr { flex: 0 0 auto; }
+
+.widget-studio .widget-inspector__actions button { flex: 0 1 auto; white-space: nowrap; }
+
+
+/* ============================================================================
+   Movimento do estúdio
+
+   Uma sequência de entrada (barra → biblioteca → palco → painel) e pequenos
+   retornos de toque. Nada se repete sozinho; tudo respeita prefers-reduced-motion.
+   ============================================================================ */
+
+@keyframes studio-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes studio-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes studio-pop {
+  0% { transform: scale(0.94); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes studio-frame-in {
+  from { opacity: 0; transform: scale(0.985) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Barra de ações do palco entra em cascata */
+.widget-studio__stage-toolbar > * { animation: studio-rise 320ms var(--nexus-ease) both; }
+.widget-studio__stage-toolbar > *:nth-child(1) { animation-delay: 120ms; }
+.widget-studio__stage-toolbar > *:nth-child(2) { animation-delay: 170ms; }
+.widget-studio__stage-toolbar > *:nth-child(4) { animation-delay: 220ms; }
+.widget-studio__stage-toolbar > *:nth-child(5) { animation-delay: 270ms; }
+
+/* Palco: o painel do dispositivo "assenta" e só depois o texto aparece */
+.device-workspace__device-frame { animation: studio-frame-in 420ms var(--nexus-ease) 140ms both; }
+.device-workspace__empty > * { animation: studio-rise 360ms var(--nexus-ease) 380ms both; }
+.device-workspace__empty > p { animation-delay: 460ms; }
+
+/* Biblioteca: trocar de aba esmaece o conteúdo; os cartões entram em escada */
+.widget-studio__library > [role='tabpanel'] > * { animation: studio-fade 240ms ease both; }
+.studio-lib__item { animation: studio-rise 340ms var(--nexus-ease) both; }
+.studio-lib__item:nth-child(1) { animation-delay: 40ms; }
+.studio-lib__item:nth-child(2) { animation-delay: 90ms; }
+.studio-lib__item:nth-child(3) { animation-delay: 140ms; }
+.studio-lib__item:nth-child(4) { animation-delay: 190ms; }
+.studio-lib__item:nth-child(5) { animation-delay: 240ms; }
+.studio-lib__item:nth-child(n+6) { animation-delay: 280ms; }
+
+.studio-lib__item {
+  transition: transform var(--nexus-motion-normal) var(--nexus-ease), box-shadow var(--nexus-motion-normal), border-color var(--nexus-motion-fast), background var(--nexus-motion-fast);
+}
+
+.studio-lib__item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px color-mix(in srgb, #000 22%, transparent);
+}
+
+/* Inspetor e detalhe: seções entram uma a uma a cada seleção */
+.widget-inspector { animation: studio-fade 200ms ease both; }
+.widget-inspector > * { animation: studio-rise 320ms var(--nexus-ease) both; }
+.widget-inspector > *:nth-child(1) { animation-delay: 0ms; }
+.widget-inspector > *:nth-child(2) { animation-delay: 60ms; }
+.widget-inspector > *:nth-child(3) { animation-delay: 120ms; }
+.widget-inspector > *:nth-child(4) { animation-delay: 180ms; }
+.widget-inspector > *:nth-child(n+5) { animation-delay: 230ms; }
+
+.widget-detail > * { animation: studio-rise 320ms var(--nexus-ease) both; }
+.widget-detail > *:nth-child(2) { animation-delay: 70ms; }
+.widget-detail > *:nth-child(3) { animation-delay: 140ms; }
+.widget-detail__size { animation: studio-rise 300ms var(--nexus-ease) both; }
+.widget-detail__size:nth-child(1) { animation-delay: 110ms; }
+.widget-detail__size:nth-child(2) { animation-delay: 150ms; }
+.widget-detail__size:nth-child(3) { animation-delay: 190ms; }
+.widget-detail__size:nth-child(4) { animation-delay: 230ms; }
+.widget-detail__size:nth-child(5) { animation-delay: 270ms; }
+.widget-detail__size:nth-child(6) { animation-delay: 310ms; }
+.widget-detail__size[aria-checked='true'] { animation: studio-rise 300ms var(--nexus-ease) both, studio-pop 300ms var(--nexus-ease) both; }
+.widget-detail__size { transition: transform var(--nexus-motion-fast) var(--nexus-ease), background var(--nexus-motion-fast), box-shadow var(--nexus-motion-fast); }
+.widget-detail__size:hover { transform: translateY(-2px); }
+.widget-detail__size:active { transform: scale(0.97); }
+
+/* Pegadas de tamanho: a escolhida "salta" ao ser marcada */
+.studio-footprint { transition: transform 200ms var(--nexus-ease), background var(--nexus-motion-fast), border-color var(--nexus-motion-fast); }
+.studio-footprint[aria-pressed='true'] { animation: studio-pop 320ms var(--nexus-ease) both; }
+.studio-footprint:active:not(:disabled) { transform: scale(0.94); }
+
+/* Abas e botões do topo */
+.widget-studio__library-tab { transition: color var(--nexus-motion-fast), background var(--nexus-motion-normal) var(--nexus-ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-studio__stage-toolbar > *,
+  .device-workspace__device-frame,
+  .device-workspace__empty > *,
+  .widget-studio__library > [role='tabpanel'] > *,
+  .studio-lib__item,
+  .widget-inspector,
+  .widget-inspector > *,
+  .widget-detail > *,
+  .widget-detail__size,
+  .studio-footprint[aria-pressed='true'],
+  .widget-inspector__remove[data-armed],
+  .widget-inspector__remove-note { animation: none !important; }
+  .studio-lib__item:hover,
+  .widget-detail__size:hover { transform: none; }
+}
+
+/* ── Aparência no inspetor: Nativa + skins, cada uma com o estado atual ── */
+.skin-picker { display: flex; flex-direction: column; gap: 10px; }
+
+.skin-picker__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+.skin-picker__tile {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: var(--nexus-radius-control);
+  background: color-mix(in srgb, var(--studio-text) 5%, transparent);
+  color: var(--studio-text);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), box-shadow var(--nexus-motion-fast), transform var(--nexus-motion-fast) var(--nexus-ease);
+  animation: studio-rise 320ms var(--nexus-ease) both;
+}
+
+.skin-picker__tile:nth-child(2) { animation-delay: 50ms; }
+.skin-picker__tile:nth-child(3) { animation-delay: 100ms; }
+.skin-picker__tile:nth-child(4) { animation-delay: 150ms; }
+.skin-picker__tile:nth-child(n+5) { animation-delay: 200ms; }
+
+.skin-picker__tile:hover:not(:disabled) { background: color-mix(in srgb, var(--studio-text) 9%, transparent); transform: translateY(-2px); }
+.skin-picker__tile:active:not(:disabled) { transform: scale(0.97); }
+.skin-picker__tile:focus-visible { outline: 2px solid var(--studio-action-text); outline-offset: 2px; }
+.skin-picker__tile:disabled { opacity: 0.55; cursor: progress; }
+
+.skin-picker__tile[aria-checked='true'] {
+  background: var(--studio-action-surface);
+  box-shadow: inset 0 0 0 1.5px var(--studio-action-text);
+}
+
+.skin-picker__thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--studio-device-canvas);
+  pointer-events: none;
+}
+
+.skin-picker__thumb iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
+.skin-picker__thumb--native > * { position: absolute; inset: 0; }
+
+.skin-picker__name { padding: 0 2px 2px; font: 600 calc(12.5px * var(--ui-scale, 1)) var(--studio-body); }
+
+.skin-picker__tile--loading { cursor: default; animation: none; }
+.skin-picker__tile--loading .skin-picker__thumb { background: color-mix(in srgb, var(--studio-text) 8%, transparent); animation: studio-shimmer 1.2s ease-in-out infinite alternate; }
+
+.skin-picker__note { margin: 0; font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.45; color: var(--studio-muted); }
+
+@keyframes studio-shimmer { from { opacity: 0.5; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-picker__tile,
+  .skin-picker__tile--loading .skin-picker__thumb { animation: none; }
+  .skin-picker__tile:hover:not(:disabled) { transform: none; }
+}
+
+/* Prévia de skin no palco: selo flutuante enquanto o ponteiro está numa skin. */
+.device-workspace__screen { position: relative; }
+
+.device-workspace__preview-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 5;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--nx-accent);
+  color: var(--nx-accent-ink);
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--nx-accent) 80%, transparent);
+  translate: -50% 0;
+  animation: studio-preview-badge 200ms var(--nexus-ease) both;
+}
+
+.device-workspace__preview-badge > span { font-weight: 400; opacity: 0.85; }
+
+@keyframes studio-preview-badge { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) { .device-workspace__preview-badge { animation: none; } }
