@@ -25,7 +25,7 @@ export interface DeviceWorkspaceProps {
   onSelectWidget: (widgetId: string) => void
   onMoveWidget?: (widgetId: string, gridColumn: number, gridRow: number) => Promise<QuickActionResult>
   onNotify?: (kind: ToastKind, text: string) => void
-  /** Uma skin está em prévia no palco (ainda não aplicada). */
+  /** Uma prévia (skin ou tamanho) está no palco, ainda não aplicada. */
   previewLabel?: string | null
 }
 

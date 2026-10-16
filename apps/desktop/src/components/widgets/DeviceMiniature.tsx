@@ -506,6 +506,66 @@ export function DeviceMiniature({
   )
 }
 
+/**
+ * Um tamanho de widget DENTRO da grade do device, em escala comum.
+ *
+ * `WidgetMiniature` escala cada widget para encher o próprio quadrado, então 1×1 e
+ * 4×3 ficavam iguais e o tamanho real se perdia. Aqui todo quadrado desenha a grade
+ * inteira (4 colunas × 4 linhas, a do device) na mesma escala, com o widget ocupando
+ * só o seu footprint: o tamanho se lê pela proporção ocupada, não pelo conteúdo.
+ */
+export function WidgetSizeMiniature({ widget, size, columns = 4, blocked = false }: {
+  widget: Widget
+  size: WidgetSize
+  columns?: number
+  /** O Core recusou este tamanho (não cabe): o footprint aparece riscado. */
+  blocked?: boolean
+}) {
+  const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size] ?? { cols: 1, rows: 1 }
+  const span = Math.min(cols, columns)
+  const rowSpan = Math.min(rows, GRID_GEOMETRY.ROWS)
+  const { ref, scale } = useFitScale(GRID_GEOMETRY.TOTAL_WIDTH, GRID_GEOMETRY.GRID_HEIGHT, 'width')
+  const previewWidget = { ...widget, size } as Widget
+
+  return (
+    <div
+      ref={ref}
+      className="size-miniature"
+      data-blocked={blocked || undefined}
+      style={{ width: '100%', height: Math.round(GRID_GEOMETRY.GRID_HEIGHT * scale) }}
+    >
+      {scale > 0 && (
+        <div
+          className="size-miniature__layer"
+          style={{
+            ...DEVICE_CSS_VARS_STYLE,
+            width: GRID_GEOMETRY.TOTAL_WIDTH,
+            height: GRID_GEOMETRY.GRID_HEIGHT,
+            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
+            gap: GRID_GEOMETRY.GAP,
+            transform: `scale(${scale})`,
+          }}
+        >
+          {Array.from({ length: columns * GRID_GEOMETRY.ROWS }, (_, index) => (
+            <span
+              key={index}
+              className="size-miniature__cell"
+              style={{ gridColumn: (index % columns) + 1, gridRow: Math.floor(index / columns) + 1 }}
+            />
+          ))}
+          <div
+            className="size-miniature__widget"
+            style={{ gridColumn: `1 / span ${span}`, gridRow: `1 / span ${rowSpan}` }}
+          >
+            <DeviceWidget widget={previewWidget} currentColumns={columns} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function WidgetMiniature({ widget, size, columns = 2 }: {
   widget: Widget
   size?: WidgetSize

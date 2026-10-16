@@ -4,23 +4,37 @@ import type { Widget } from 'shared-types'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetDetail } from './WidgetDetail'
 import { WIDGET_CATALOG_ITEMS } from './widgetCatalog'
+import type { SizePlans } from './useSizePlans'
 
-// A miniatura real mede o DOM (escala 0 no render estático); o stub expõe qual widget/tamanho ela recebe.
+// A miniatura real mede o DOM (escala 0 no render estático); o stub expõe o que ela recebe.
 vi.mock('../widgets/DeviceMiniature', () => ({
-  WidgetMiniature: ({ widget, size }: { widget: { id: string }; size: string }) => (
-    <i data-widget={widget.id} data-size={size} />
+  WidgetSizeMiniature: ({ widget, size, blocked }: { widget: { id: string }; size: string; blocked?: boolean }) => (
+    <i data-widget={widget.id} data-size={size} data-miniature-blocked={blocked ? 'true' : undefined} />
   ),
 }))
 
 const timer = WIDGET_CATALOG_ITEMS.find(item => item.key === 'timer')!
 
-function render(deviceWidgets: Widget[]) {
+const installedTimer: Widget = {
+  id: 'timer-1',
+  type: 'timer',
+  label: 'Timer 25 min',
+  size: 'medium',
+  mode: 'countdown',
+  duration: 1_500,
+  remaining: 321,
+  running: true,
+}
+
+function render(deviceWidgets: Widget[], plans?: SizePlans) {
   return renderToStaticMarkup(
     <ThemeProvider>
       <WidgetDetail
         item={timer}
         deviceWidgets={deviceWidgets}
         busy={false}
+        plans={plans}
+        onPreviewSize={vi.fn()}
         onAdd={vi.fn()}
         onResize={vi.fn()}
         onShowInstance={vi.fn()}
@@ -36,7 +50,7 @@ describe('WidgetDetail', () => {
 
     expect(markup).toContain('>Timer</h2>')
     expect((markup.match(/role="radio"/g) ?? [])).toHaveLength(timer.sizes.length)
-    expect(markup).toContain('Veja como fica em cada tamanho antes de adicionar.')
+    expect(markup).toContain('veja o espaço que cada tamanho ocupa')
     expect(markup).toContain('Adicionar ao dispositivo')
     expect(markup).toContain('padrão')
     // Sem instância: todos os tamanhos usam o exemplo do catálogo.
@@ -44,18 +58,9 @@ describe('WidgetDetail', () => {
   })
 
   it('shows the live instance and marks its current size when the widget is installed', () => {
-    const markup = render([{
-      id: 'timer-1',
-      type: 'timer',
-      label: 'Timer 25 min',
-      size: 'medium',
-      mode: 'countdown',
-      duration: 1_500,
-      remaining: 321,
-      running: true,
-    }])
+    const markup = render([installedTimer])
 
-    expect(markup).toContain('Cada tamanho mostra o estado atual no dispositivo.')
+    expect(markup).toContain('Passe o mouse para ver o painel com aquele tamanho.')
     expect(markup).toContain('atual')
     expect(markup).toContain('Ver no painel')
     expect(markup).not.toContain('Adicionar ao dispositivo')
@@ -63,5 +68,24 @@ describe('WidgetDetail', () => {
     expect((markup.match(/data-widget="timer-1"/g) ?? [])).toHaveLength(timer.sizes.length)
     expect(markup).not.toContain('gallery-timer')
     for (const size of timer.sizes) expect(markup).toContain(`data-size="${size}"`)
+  })
+
+  it('marks the sizes the Core refuses, with the reason, and does not offer them as a choice', () => {
+    const markup = render([installedTimer], {
+      hero: { status: 'blocked', message: 'Não cabe na grade fixa.' },
+      big: { status: 'ok', widgets: [] },
+    })
+
+    expect(markup).toContain('não cabe')
+    expect(markup).toContain('title="Não cabe na grade fixa."')
+    expect((markup.match(/aria-disabled="true"/g) ?? [])).toHaveLength(1)
+    expect((markup.match(/data-miniature-blocked="true"/g) ?? [])).toHaveLength(1)
+  })
+
+  it('ignores simulations when there is no installed instance to resize', () => {
+    const markup = render([], { hero: { status: 'blocked', message: 'Não cabe na grade fixa.' } })
+
+    expect(markup).not.toContain('não cabe')
+    expect(markup).not.toContain('aria-disabled')
   })
 })

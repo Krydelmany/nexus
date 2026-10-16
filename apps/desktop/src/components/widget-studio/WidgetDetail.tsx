@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { DEFAULT_WIDGET_SIZE, WIDGET_SIZE_DIMENSIONS } from 'shared-types'
 import type { Widget, WidgetSize } from 'shared-types'
-import { WidgetMiniature } from '../widgets/DeviceMiniature'
+import { WidgetSizeMiniature } from '../widgets/DeviceMiniature'
 import { WIDGET_SIZE_LABELS, type WidgetCatalogItem } from './widgetCatalog'
+import type { SizePlans } from './useSizePlans'
 
 interface WidgetDetailProps {
   item: WidgetCatalogItem
   deviceWidgets: Widget[]
   busy: boolean
+  /** Simulação do Core por tamanho (só existe com o widget já no dispositivo). */
+  plans?: SizePlans
+  /** Mostra no palco o widget naquele tamanho (null = parar). Só vale com instância. */
+  onPreviewSize?: (size: WidgetSize | null) => void
   onAdd: (item: WidgetCatalogItem, size: WidgetSize) => void
   onResize: (widget: Widget, size: WidgetSize) => void
   onShowInstance: (widgetId: string) => void
@@ -17,12 +22,25 @@ interface WidgetDetailProps {
 /**
  * Detalhe de um widget da biblioteca, no painel do inspetor.
  *
- * Mostra o widget em todos os tamanhos ao mesmo tempo. Se ele já está no
- * dispositivo, cada tamanho usa o estado real da instância (tempo restante,
- * faixa tocando…); senão usa o exemplo do catálogo. A escolha do tamanho e a
- * ação ficam juntas: adicionar, aplicar outro tamanho ou ir até o widget.
+ * Mostra o widget em todos os tamanhos ao mesmo tempo, cada um dentro da grade do
+ * device e na mesma escala — dá para comparar o espaço que ocupam. Se ele já está no
+ * dispositivo, cada tamanho usa o estado real da instância (tempo restante, faixa
+ * tocando…) e passar o mouse mostra o painel inteiro com aquele tamanho; tamanhos que
+ * o Core recusa (não cabem) aparecem marcados. Sem instância, usa o exemplo do catálogo.
+ * A escolha do tamanho e a ação ficam juntas: adicionar, aplicar outro tamanho ou ir
+ * até o widget.
  */
-export function WidgetDetail({ item, deviceWidgets, busy, onAdd, onResize, onShowInstance, onClose }: WidgetDetailProps) {
+export function WidgetDetail({
+  item,
+  deviceWidgets,
+  busy,
+  plans = {},
+  onPreviewSize,
+  onAdd,
+  onResize,
+  onShowInstance,
+  onClose,
+}: WidgetDetailProps) {
   const instance = deviceWidgets.find(item.match)
   const defaultSize = DEFAULT_WIDGET_SIZE[item.preview.type] as WidgetSize
   const currentSize = (instance?.size ?? defaultSize) as WidgetSize
@@ -52,26 +70,40 @@ export function WidgetDetail({ item, deviceWidgets, busy, onAdd, onResize, onSho
       <section aria-labelledby={`detail-sizes-${item.key}`}>
         <h3 id={`detail-sizes-${item.key}`}>Tamanhos</h3>
         <p className="widget-detail__hint">
-          {instance ? 'Cada tamanho mostra o estado atual no dispositivo.' : 'Veja como fica em cada tamanho antes de adicionar.'}
+          {instance
+            ? 'Cada quadrado é a grade do dispositivo. Passe o mouse para ver o painel com aquele tamanho.'
+            : 'Cada quadrado é a grade do dispositivo, na mesma escala: veja o espaço que cada tamanho ocupa.'}
         </p>
 
         <div className="widget-detail__sizes" role="radiogroup" aria-labelledby={`detail-sizes-${item.key}`}>
           {item.sizes.map(size => {
             const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size]
-            const note = instance
-              ? (size === currentSize ? 'atual' : '')
-              : (size === defaultSize ? 'padrão' : '')
+            const plan = instance ? plans[size] : undefined
+            const blocked = plan?.status === 'blocked'
+            const note = blocked
+              ? 'não cabe'
+              : instance
+                ? (size === currentSize ? 'atual' : '')
+                : (size === defaultSize ? 'padrão' : '')
+            const preview = instance && onPreviewSize ? onPreviewSize : undefined
             return (
               <button
                 key={size}
                 type="button"
                 role="radio"
                 aria-checked={size === selected}
+                aria-disabled={blocked || undefined}
+                data-blocked={blocked || undefined}
+                title={plan?.status === 'blocked' ? plan.message : undefined}
                 className="widget-detail__size"
-                onClick={() => setSelected(size)}
+                onClick={() => { if (!blocked) setSelected(size) }}
+                onMouseEnter={() => preview?.(size)}
+                onMouseLeave={() => preview?.(null)}
+                onFocus={() => preview?.(size)}
+                onBlur={() => preview?.(null)}
               >
                 <span className="widget-detail__preview" aria-hidden="true">
-                  <WidgetMiniature widget={source} size={size} />
+                  <WidgetSizeMiniature widget={source} size={size} blocked={blocked} />
                 </span>
                 <span className="widget-detail__label">
                   <strong>{WIDGET_SIZE_LABELS[size]}</strong>

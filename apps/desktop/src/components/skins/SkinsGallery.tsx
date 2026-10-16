@@ -2,6 +2,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { Widget } from 'shared-types'
 import type { QuickActionResult } from '../../types/desktop'
 import { buildSkinSrcDoc, previewHeight, sampleMessage, PREVIEW_W } from '../../utils/skinPreview'
+import { Notice } from '../shared/Notice'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 import { SkinDetailDialog } from '../widget-studio/SkinDetailDialog'
 import {
   requestApplySkin,
@@ -173,7 +175,9 @@ function DeferredSkinPreview({
       ) : loadError ? (
         <span className="skin-card__preview-missing" role="status">Preview indisponível. Abra para tentar novamente.</span>
       ) : (
-        <span className="skin-card__preview-missing">Carregando preview…</span>
+        <SkeletonRegion label="Carregando preview">
+          <Skeleton width="100%" height={96} radius={8} />
+        </SkeletonRegion>
       )}
     </div>
   )
@@ -205,6 +209,7 @@ export function SkinsGalleryView({
   const clearOperationKey = targetWidget ? `clear:${targetWidget.id}` : null
   const clearFeedback = clearOperationKey ? feedbackByOperationKey[clearOperationKey] : undefined
   const skinnableWidgets = deviceWidgets.filter(isSkinnableWidget)
+  const showTargetChips = skinnableWidgets.length > 0 && Boolean(onSelectTarget)
 
   return (
     <div className="studio-skins nexus-scroll">
@@ -222,7 +227,8 @@ export function SkinsGalleryView({
       <section className="studio-skins__target" aria-label="Alvo da skin">
         <div className="studio-skins__target-summary">
           <span>Aplicar em</span>
-          <strong>{targetIsSkinnable && targetWidget ? targetLabel : 'Nenhum widget'}</strong>
+          {/* Com os chips à vista o nome do alvo já está marcado neles; repetir aqui só truncava. */}
+          {!showTargetChips && <strong>{targetIsSkinnable && targetWidget ? targetLabel : 'Nenhum widget'}</strong>}
           <small>
             {targetIsSkinnable && targetWidget
               ? `${TYPE_LABEL[targetWidget.type as SkinMeta['widget_type']]} · instância ${targetWidget.id.slice(0, 8)}`
@@ -234,23 +240,23 @@ export function SkinsGalleryView({
                   ? 'Nenhum widget com skin no dispositivo. Adicione Mídia, Monitor ou Deck no catálogo.'
                   : 'Selecione a instância abaixo ou no device.'}
           </small>
-          {skinnableWidgets.length > 0 && onSelectTarget && (
-            <div className="studio-skins__target-select">
-              <label htmlFor="skin-target-select" className="widget-studio__visually-hidden">
-                Escolher widget alvo
-              </label>
-              <select
-                id="skin-target-select"
-                value={targetWidget?.id ?? ''}
-                onChange={event => onSelectTarget(event.target.value || null)}
-              >
-                <option value="">Nenhum widget selecionado</option>
-                {skinnableWidgets.map(widget => (
-                  <option key={widget.id} value={widget.id}>
-                    {widgetLabel(widget)} · {TYPE_LABEL[widget.type as SkinMeta['widget_type']]}
-                  </option>
-                ))}
-              </select>
+          {/* Todos os widgets que aceitam skin, à vista: trocar de alvo é um toque, sem abrir
+              lista. (O <select> nativo abria a paleta do SO, fora do tema.) */}
+          {showTargetChips && (
+            <div className="studio-skins__targets" role="radiogroup" aria-label="Escolher widget alvo">
+              {skinnableWidgets.map(widget => (
+                <button
+                  key={widget.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={targetWidget?.id === widget.id}
+                  className="studio-skins__target-chip"
+                  onClick={() => onSelectTarget?.(widget.id)}
+                >
+                  {widgetLabel(widget)}
+                  <small>{TYPE_LABEL[widget.type as SkinMeta['widget_type']]}</small>
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -293,9 +299,7 @@ export function SkinsGalleryView({
             </button>
           )}
         </div>
-        {clearFeedback && (
-          <p className="studio-card__feedback" data-kind={clearFeedback.kind}>{clearFeedback.message}</p>
-        )}
+        {clearFeedback && <Notice kind={clearFeedback.kind} compact>{clearFeedback.message}</Notice>}
       </section>
 
       {state.refreshError && (
@@ -306,7 +310,18 @@ export function SkinsGalleryView({
       )}
 
       {state.phase === 'loading' ? (
-        <div className="studio-skins__state" role="status">Carregando skins…</div>
+        <SkeletonRegion label="Carregando skins">
+          <div className="studio-card-grid studio-card-grid--skins">
+            {[0, 1, 2].map(index => (
+              <div key={index} className="studio-card skin-card" style={{ padding: 10, gap: 10, display: 'flex', flexDirection: 'column' }}>
+                <Skeleton width="100%" height={96} radius={8} />
+                <Skeleton width="58%" height={14} />
+                <Skeleton width="38%" height={11} />
+                <Skeleton width="100%" height={34} radius={10} />
+              </div>
+            ))}
+          </div>
+        </SkeletonRegion>
       ) : state.phase === 'error' ? (
         <div className="studio-skins__state" role="alert">
           <strong>Não foi possível carregar a biblioteca.</strong>
@@ -400,15 +415,11 @@ export function SkinsGalleryView({
                     </button>
                   </div>
                   {deleteConfirmSkinId === skin.id && (
-                    <p className="skin-card__delete-note">
+                    <Notice kind="warning" compact>
                       Remove da biblioteca. Instâncias onde ela já foi aplicada não mudam.
-                    </p>
+                    </Notice>
                   )}
-                  {feedback && (
-                    <p className="studio-card__feedback" data-kind={feedback.kind}>
-                      {feedback.message}
-                    </p>
-                  )}
+                  {feedback && <Notice kind={feedback.kind} compact>{feedback.message}</Notice>}
                 </div>
               </article>
             )

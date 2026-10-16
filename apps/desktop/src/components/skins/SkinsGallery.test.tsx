@@ -13,16 +13,20 @@ const mediaSkin: SkinMeta = {
 
 function renderSkinView({
   targetWidget = null,
+  deviceWidgets,
   filter = 'all',
   skins = [],
   phase = 'ready',
   refreshError = null,
+  onSelectTarget,
 }: {
   targetWidget?: Widget | null
+  deviceWidgets?: Widget[]
   filter?: SkinFilterKey
   skins?: SkinMeta[]
   phase?: 'loading' | 'ready' | 'error'
   refreshError?: string | null
+  onSelectTarget?: SkinsGalleryViewProps['onSelectTarget']
 } = {}) {
   const props: SkinsGalleryViewProps = {
     state: {
@@ -35,7 +39,8 @@ function renderSkinView({
       activeRequestId: 1,
       loaded: phase === 'ready',
     },
-    deviceWidgets: targetWidget ? [targetWidget] : [],
+    deviceWidgets: deviceWidgets ?? (targetWidget ? [targetWidget] : []),
+    onSelectTarget,
     targetWidget,
     filter,
     busyOperationKeys: new Set(),
@@ -102,6 +107,27 @@ describe('SkinsGalleryView', () => {
     expect(markup).toContain(deckSkin.name)
     expect(markup).toContain('Tipo incompatível')
     expect(markup).toContain('Aplicar em Mídia')
+  })
+
+  it('lets the user pick the target from visible chips instead of a native select', () => {
+    const media = { id: 'media-1', type: 'media_player', label: 'Mídia' } as Widget
+    const deck = { id: 'deck-1', type: 'button_grid', label: 'Casa', buttons: [], columns: 2 } as Widget
+    const timer = { id: 'timer-1', type: 'timer', label: 'Foco' } as Widget
+    const markup = renderSkinView({
+      targetWidget: deck,
+      deviceWidgets: [media, deck, timer],
+      skins: [deckSkin],
+      onSelectTarget: vi.fn(),
+    })
+
+    expect(markup).not.toContain('<select')
+    expect(markup).toContain('role="radiogroup"')
+    expect(markup).toContain('aria-label="Escolher widget alvo"')
+    // Só widgets que aceitam skin viram alvo (o timer fica de fora), e o escolhido vem marcado.
+    expect((markup.match(/role="radio"/g) ?? [])).toHaveLength(2)
+    expect(markup).toMatch(/aria-checked="true"[^>]*>Casa/)
+    expect(markup).toMatch(/aria-checked="false"[^>]*>Mídia/)
+    expect(markup).not.toContain('Foco')
   })
 
   it('renders initial and preserved-data failures distinctly', () => {

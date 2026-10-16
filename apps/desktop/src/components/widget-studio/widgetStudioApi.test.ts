@@ -6,6 +6,7 @@ import {
   requestWidgetConfig,
   requestWidgetMove,
   requestWidgetResize,
+  requestWidgetResizePreview,
 } from './widgetStudioApi'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -75,6 +76,48 @@ describe('widget studio API', () => {
   it('surfaces library HTTP failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
     await expect(requestSkinLibrary()).rejects.toThrow('Não foi possível carregar as skins.')
+  })
+
+  describe('resize preview', () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { 'Content-Type': 'application/json' },
+    })
+
+    it('asks the Core to simulate the size and returns the resulting widgets', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(json({
+        status: 'ok',
+        layout: { columns: 4, widgets: [{ id: 'w1', type: 'clock', size: 'wide', use_24h: true, show_seconds: false, show_date: true }] },
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const preview = await requestWidgetResizePreview('w1', 'wide')
+
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/widget/resize/preview'), expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ widget_id: 'w1', size: 'wide' }),
+      }))
+      expect(preview).toMatchObject({ status: 'ok' })
+      expect(preview.status === 'ok' && preview.widgets).toHaveLength(1)
+    })
+
+    it('treats "does not fit" as a result, not as a failure', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ status: 'error', message: 'Não cabe na grade.' })))
+
+      await expect(requestWidgetResizePreview('w1', 'banner')).resolves.toEqual({
+        status: 'blocked', message: 'Não cabe na grade.',
+      })
+    })
+
+    it('throws on transport failures so callers do not mistake them for "does not fit"', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+      await expect(requestWidgetResizePreview('w1', 'wide')).rejects.toThrow('Não foi possível simular o tamanho.')
+
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
+      await expect(requestWidgetResizePreview('w1', 'wide')).rejects.toThrow('Não foi possível simular o tamanho.')
+
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ status: 'ok' })))
+      await expect(requestWidgetResizePreview('w1', 'wide')).rejects.toThrow('Não foi possível simular o tamanho.')
+    })
   })
 
   it('rejects a malformed successful resize response', async () => {

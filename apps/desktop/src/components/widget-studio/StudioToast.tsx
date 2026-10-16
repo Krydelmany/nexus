@@ -1,4 +1,6 @@
-export type ToastKind = 'info' | 'success' | 'error'
+import { NoticeIcon, type NoticeKind } from '../shared/Notice'
+
+export type ToastKind = Extract<NoticeKind, 'info' | 'success' | 'error'>
 
 export interface ToastMessage {
   key: number
@@ -23,6 +25,7 @@ export function StudioToast({
 
   return (
     <div className="studio-toast" data-kind={message.kind} role="status" aria-live="polite">
+      <NoticeIcon kind={message.kind} />
       <span className="studio-toast__text">{message.text}</span>
       <button
         type="button"

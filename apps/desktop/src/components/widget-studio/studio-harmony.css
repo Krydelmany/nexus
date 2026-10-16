@@ -277,9 +277,16 @@ button.studio-lib__preview:focus-visible { outline: 2px solid var(--studio-actio
 
 .widget-detail__size:focus-visible { outline: 2px solid var(--studio-action-text); outline-offset: 2px; }
 
+/* Tamanho que o Core recusa (não cabe): visível, mas claramente fora da escolha. */
+.widget-detail__size[data-blocked] { cursor: not-allowed; }
+.widget-detail__size[data-blocked]:hover { background: color-mix(in srgb, var(--studio-text) 5%, transparent); transform: none; }
+.widget-detail__size[data-blocked] .widget-detail__label { color: var(--studio-muted); }
+.widget-detail__size[data-blocked] .widget-detail__label span { color: var(--studio-warning); }
+
+/* A altura vem da miniatura (a grade 780×430 em escala comum), não de um valor fixo:
+   é isso que faz 1×1 e 4×3 parecerem o que são. */
 .widget-detail__preview {
   display: block;
-  height: 92px;
   overflow: hidden;
   border-radius: 8px;
   background: var(--studio-device-canvas);
@@ -389,9 +396,8 @@ button.studio-lib__preview:focus-visible { outline: 2px solid var(--studio-actio
     transform var(--nexus-motion-fast) var(--nexus-ease);
 }
 
-.widget-studio .widget-inspector__remove svg { transition: transform 220ms var(--nexus-ease); }
+/* A tampa da lixeira (shared/confirm-button.css) é quem anima o ícone. */
 .widget-studio .widget-inspector__remove:hover:not(:disabled) { background: color-mix(in srgb, var(--studio-danger) 20%, transparent); }
-.widget-studio .widget-inspector__remove:hover:not(:disabled) svg { transform: rotate(-8deg) scale(1.08); }
 .widget-studio .widget-inspector__remove:active:not(:disabled) { transform: scale(0.98); }
 .widget-studio .widget-inspector__remove:disabled { opacity: 0.5; cursor: not-allowed; }
 .widget-studio .widget-inspector__remove:focus-visible { outline: 2px solid var(--studio-danger); outline-offset: 2px; }
@@ -402,30 +408,26 @@ button.studio-lib__preview:focus-visible { outline: 2px solid var(--studio-actio
   animation: studio-armed 520ms var(--nexus-ease) both;
 }
 
-.widget-inspector__remove-note {
-  margin: 0;
-  color: var(--studio-danger);
-  font-size: calc(12.5px * var(--ui-scale, 1));
-  line-height: 1.45;
-  text-align: center;
-  animation: studio-note-in 220ms var(--nexus-ease) both;
-}
-
 @keyframes studio-armed {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--studio-danger) 55%, transparent); transform: scale(0.97); }
   60% { box-shadow: 0 0 0 10px transparent; transform: scale(1.01); }
   100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); }
 }
 
-@keyframes studio-note-in {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 /* Barra de ações do palco: uma linha só (Desfazer · Refazer ··· Abrir no celular · Limpar painel) */
 .widget-studio__stage-toolbar { flex-wrap: nowrap; gap: 6px; }
 .widget-studio__stage-toolbar .studio-button { padding: 0 12px; flex: 0 0 auto; }
 .widget-studio__stage-toolbar .device-qr { flex: 0 0 auto; }
+.widget-studio__stage-action { display: inline-flex; flex: 0 0 auto; }
+
+/* Toggle da biblioteca: rótulo fixo (a largura não muda no clique); o estado vai no
+   ícone — coluna preenchida = aberta — e no tom de destaque do botão. */
+.studio-library-toggle .studio-library-toggle__pane { opacity: 0; transition: opacity var(--nexus-motion-normal) var(--nexus-ease); }
+.studio-library-toggle[aria-expanded='true'] .studio-library-toggle__pane { opacity: 0.4; }
+.widget-studio .studio-library-toggle[aria-expanded='true'] { color: var(--studio-action-text); background: var(--studio-accent-soft); }
+.widget-studio .studio-library-toggle[aria-expanded='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--studio-accent-soft) 70%, var(--studio-neutral-hover));
+}
 
 .widget-studio .widget-inspector__actions button { flex: 0 1 auto; white-space: nowrap; }
 
@@ -532,8 +534,7 @@ button.studio-lib__preview:focus-visible { outline: 2px solid var(--studio-actio
   .widget-detail > *,
   .widget-detail__size,
   .studio-footprint[aria-pressed='true'],
-  .widget-inspector__remove[data-armed],
-  .widget-inspector__remove-note { animation: none !important; }
+  .widget-inspector__remove[data-armed] { animation: none !important; }
   .studio-lib__item:hover,
   .widget-detail__size:hover { transform: none; }
 }

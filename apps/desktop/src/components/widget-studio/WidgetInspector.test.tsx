@@ -46,7 +46,7 @@ describe('WidgetInspectorView', () => {
     expect(markup).toContain('role="radiogroup" aria-label="Aparência do widget"')
     expect(markup).toContain('>Nativa<')
     expect(markup).toContain('aria-checked="false"')
-    expect(markup).toContain('Gerenciar skins')
+    expect(markup).toContain('Ver todas as skins')
     expect(markup).not.toContain('Voltar à nativa')
     expect(markup).toContain('Salvar na biblioteca')
     expect(markup).toContain('Nome da skin')
@@ -67,7 +67,7 @@ describe('WidgetInspectorView', () => {
     expect(markup).toContain('Pequeno')
     expect(markup).toContain('Médio')
     expect(markup).not.toContain('Aparência do widget')
-    expect(markup).not.toContain('Gerenciar skins')
+    expect(markup).not.toContain('Ver todas as skins')
     expect(markup).not.toContain('Salvar na biblioteca')
   })
 

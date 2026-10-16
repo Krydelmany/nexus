@@ -21,3 +21,42 @@
 
 /* As células ficam acima da guia da grade (que é absoluta). */
 .device-miniature__cell { position: relative; z-index: 1; }
+
+/* Um tamanho dentro da grade inteira do device, em escala comum (WidgetSizeMiniature).
+   A camada tem os px reais da grade 780×430 e é reduzida por transform; as células
+   vazias dão a medida, o widget ocupa só o próprio footprint. */
+.size-miniature { position: relative; overflow: hidden; }
+
+.size-miniature__layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  transform-origin: top left;
+}
+
+.size-miniature__cell {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary, #ececef) 7%, transparent);
+}
+
+.size-miniature__widget {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+/* Tamanho que o Core recusa: o footprint fica listrado em vez de mostrar um widget que não existiria. */
+.size-miniature[data-blocked] .size-miniature__widget {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.size-miniature[data-blocked] .size-miniature__widget::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--text-primary, #ececef) 22%, transparent) 14px 18px);
+}

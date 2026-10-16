@@ -55,7 +55,9 @@ describe('WidgetStudio shell', () => {
 
     // O ⋯ saiu: biblioteca, presença e QR ficam no topo; o resto foi para baixo do palco.
     expect(markup).toContain('aria-controls="studio-library"')
-    expect(markup).toContain('Ocultar biblioteca')
+    // Rótulo fixo: o estado vai em aria-expanded, para o botão não mudar de largura no clique.
+    expect(markup).toContain('aria-expanded="true"')
+    expect(markup).not.toContain('Ocultar biblioteca</button>')
     expect(markup).not.toContain('aria-label="Mais ações"')
     // Sem dispositivo: aviso calmo em texto, sem selo/ponto de status.
     expect(markup).toContain('Dispositivo não conectado')
@@ -99,7 +101,7 @@ describe('WidgetStudio shell', () => {
     const markup = renderStudio()
 
     // Biblioteca + desfazer/refazer carregam um ícone decorativo antes do rótulo.
-    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Ocultar biblioteca<\/button>/)
+    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Biblioteca<\/button>/)
     expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Desfazer<\/button>/)
     expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Refazer<\/button>/)
   })
@@ -131,7 +133,7 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('Mídia principal')
     expect(markup).toContain('Grande 2×2')
     // O acesso às skins vive no inspetor; a biblioteca abre a partir dele.
-    expect(markup).toContain('Gerenciar skins')
+    expect(markup).toContain('Ver todas as skins')
     expect(markup).not.toContain('Os controles desta instância aparecem aqui.')
   })
 
