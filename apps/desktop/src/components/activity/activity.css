@@ -1,0 +1,191 @@
+/* Atividade — linha do tempo por dia. O esqueleto da página é shared/page.css. */
+.activity__notice { margin-top: 20px; }
+
+.activity__controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+}
+
+/* Filtros: uma pílula segmentada, com a contagem de cada um. */
+.activity-filters {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  border-radius: var(--nexus-radius-control);
+  background: var(--nx-fill);
+}
+
+.activity-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: calc(32px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--nexus-radius-control) - 3px);
+  background: transparent;
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+
+.activity-filter:hover { color: var(--nx-ink); }
+.activity-filter:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+.activity-filter[aria-checked='true'] { background: var(--nx-soft); color: var(--nx-accent-text); font-weight: 600; }
+
+.activity-filter__count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nx-ink) 9%, transparent);
+  color: var(--nx-ink-3);
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-filter[aria-checked='true'] .activity-filter__count { background: transparent; color: inherit; }
+.activity-filter[data-tone='alert'] .activity-filter__count { background: color-mix(in srgb, var(--nx-warning) 22%, transparent); color: var(--nx-warning); }
+
+.activity-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(38px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border-radius: var(--nexus-radius-control);
+  background: var(--nx-fill);
+  color: var(--nx-ink-3);
+  transition: box-shadow var(--nexus-motion-fast);
+}
+
+.activity-search:focus-within { box-shadow: inset 0 0 0 1.5px var(--nx-accent-text); }
+
+.activity-search input {
+  width: 160px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--nx-ink);
+  font: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+}
+
+.activity-search input::placeholder { color: var(--nx-ink-3); }
+
+/* Dias e linha do tempo ---------------------------------------------------- */
+.activity-days { display: flex; flex-direction: column; gap: 28px; margin-top: 28px; }
+
+.activity-day__label {
+  margin: 0 0 10px;
+  color: var(--nx-ink-3);
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.activity-day__skeleton-label { margin-bottom: 14px; }
+
+.activity-list { margin: 0; padding: 0; list-style: none; }
+
+.activity-item {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 0 0 18px;
+  animation: activity-item-in 300ms var(--nexus-ease) both;
+}
+
+/* O fio que liga um evento ao seguinte. */
+.activity-item::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 34px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--nx-line);
+}
+
+.activity-item:last-child { padding-bottom: 0; }
+.activity-item:last-child::before { display: none; }
+
+.activity-item__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--nx-fill);
+  color: var(--nx-ink-2);
+}
+
+.activity-item[data-category='assistant'] .activity-item__icon { background: var(--nx-soft); color: var(--nx-accent-text); }
+.activity-item[data-severity='warning'] .activity-item__icon { background: color-mix(in srgb, var(--nx-warning) 16%, transparent); color: var(--nx-warning); }
+.activity-item[data-severity='error'] .activity-item__icon { background: color-mix(in srgb, var(--nx-danger) 16%, transparent); color: var(--nx-danger); }
+
+.activity-item__body { flex: 1; min-width: 0; padding-top: 5px; }
+
+.activity-item__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.activity-item__head strong { font-size: calc(14px * var(--ui-scale, 1)); font-weight: 600; color: var(--nx-ink); }
+.activity-item__head time { flex: none; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); font-variant-numeric: tabular-nums; }
+
+.activity-item__detail {
+  margin: 3px 0 0;
+  color: var(--nx-ink-2);
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.activity-item__meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.activity-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--nx-fill);
+  color: var(--nx-ink-2);
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-weight: 500;
+}
+
+.activity-chip[data-actor='assistant'] { background: var(--nx-soft); color: var(--nx-accent-text); }
+.activity-chip--quiet { background: transparent; box-shadow: inset 0 0 0 1px var(--nx-line); color: var(--nx-ink-3); }
+
+.activity__more { align-self: center; }
+
+/* Vazio / erro ---------------------------------------------------------------- */
+.activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 44px 24px;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--nx-fill);
+  text-align: center;
+}
+
+.activity-empty strong { font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; }
+.activity-empty span { max-width: 46ch; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
+.activity-empty .nx-btn { margin-top: 8px; }
+
+@keyframes activity-item-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-item { animation: none; }
+}

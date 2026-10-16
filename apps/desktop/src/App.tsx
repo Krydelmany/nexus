@@ -4,6 +4,7 @@ import { ThemeProvider, useTheme } from './contexts/ThemeContext'
 import { ChatPanel } from './components/chat/ChatPanel'
 import { Sidebar } from './components/layout/Sidebar'
 import { RightPanel } from './components/layout/RightPanel'
+import { DialogSkeleton, PageSkeleton } from './components/shared/LoadingShells'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
 
@@ -24,55 +25,9 @@ const SettingsPanel = lazy(() => import('./components/settings/SettingsPanel').t
 const SupportPanel = lazy(() => import('./components/support/SupportPanel').then(module => ({
   default: module.SupportPanel,
 })))
-const LogsPanel = lazy(() => import('./components/activity/LogsPanel').then(module => ({
-  default: module.LogsPanel,
+const ActivityPanel = lazy(() => import('./components/activity/ActivityPanel').then(module => ({
+  default: module.ActivityPanel,
 })))
-
-function PageLoading() {
-  const { T } = useTheme()
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        flex: 1,
-        display: 'grid',
-        placeItems: 'center',
-        color: T.t3,
-        fontFamily: T.sans,
-        fontSize: 'calc(13px * var(--ui-scale, 1))',
-      }}
-    >
-      Carregando…
-    </div>
-  )
-}
-
-function ModalLoading() {
-  const { T } = useTheme()
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 50,
-        display: 'grid',
-        placeItems: 'center',
-        color: T.t2,
-        background: 'rgba(0, 0, 0, 0.35)',
-        backdropFilter: 'blur(8px)',
-        fontFamily: T.sans,
-        fontSize: 'calc(13px * var(--ui-scale, 1))',
-      }}
-    >
-      Carregando perfil…
-    </div>
-  )
-}
 
 function ThemedApp() {
   const { T, themeKey } = useTheme()
@@ -109,13 +64,11 @@ function ThemedApp() {
     clearAllWidgets,
     approveAction,
     clearChatHistory,
-    clearOperationLog,
     handleRegenerate,
     updateWidgetConfig,
     thinkingStep,
     streamingContent,
     streamingMessageId,
-    operationLog,
     userProfile,
   } = useDesktopController()
 
@@ -226,7 +179,7 @@ function ThemedApp() {
         </div>
 
         {activePage !== 'dashboard' && (
-          <Suspense fallback={<PageLoading />}>
+          <Suspense fallback={<PageSkeleton />}>
             <div key={activePage} style={{ display: 'flex', flex: 1, minWidth: 0, animation: 'pageIn 220ms var(--nexus-ease) both' }}>
             {activePage === 'plugins' ? (
               <PluginsPanel />
@@ -240,9 +193,13 @@ function ThemedApp() {
                 onShowPreviewGridChange={setShowPreviewGrid}
               />
             ) : activePage === 'support' ? (
-              <SupportPanel connected={connected} />
+              <SupportPanel
+                connected={connected}
+                deviceConnected={deviceConnected}
+                profileName={userProfile.activeProfile?.name ?? null}
+              />
             ) : activePage === 'logs' ? (
-              <LogsPanel entries={operationLog} onClear={clearOperationLog} />
+              <ActivityPanel connected={connected} />
             ) : activePage === 'widgets' ? (
               <WidgetStudio
                 connected={connected}
@@ -271,7 +228,7 @@ function ThemedApp() {
       </div>
 
       {profileModalOpen && (
-        <Suspense fallback={<ModalLoading />}>
+        <Suspense fallback={<DialogSkeleton label="Abrindo o perfil" />}>
           <UserProfileModal
             open
             onClose={() => setProfileModalOpen(false)}

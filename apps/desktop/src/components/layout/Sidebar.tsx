@@ -87,7 +87,7 @@ const FOOTER_ITEMS: NavItem[] = [
     ),
   },
   {
-    label: 'Logs',
+    label: 'Atividade',
     page: 'logs',
     icon: (
       <>
