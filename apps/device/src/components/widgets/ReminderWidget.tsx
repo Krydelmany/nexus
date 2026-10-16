@@ -55,7 +55,8 @@ export function ReminderWidget({
         fontSize: S(form.single ? 12 : 15),
         letterSpacing: '0.01em',
         background: done ? 'transparent' : accent,
-        color: done ? 'var(--text-tertiary)' : '#0c0c0e',
+        // Laranja (atrasado) pede texto escuro; o azul do acento usa o token do modo.
+        color: done ? 'var(--text-tertiary)' : due ? '#0c0c0e' : 'var(--on-accent, #0c0c0e)',
         border: done ? '1px solid var(--border)' : 'none',
         boxShadow: done ? 'none' : `0 4px 16px color-mix(in srgb, ${accent} 26%, transparent)`,
         flexShrink: 0,

@@ -15,7 +15,19 @@ describe('DeviceIdlePanel', () => {
 
     expect(html).toContain('21:47')
     expect(html).toContain('setembro')
-    expect(html).toContain('Conectado ao Nexus Core')
+    // Conectado é o normal: a tela ociosa não anuncia isso.
+    expect(html).not.toContain('Conectado ao Nexus Core')
+  })
+
+  it('greets the active profile by first name and by time of day', () => {
+    vi.stubEnv('VITE_DESKTOP_URL', '')
+
+    expect(renderToStaticMarkup(<DeviceIdlePanel connection="connected" name="Giovani" now={NOW} />))
+      .toContain('Boa noite, Giovani')
+    expect(renderToStaticMarkup(<DeviceIdlePanel connection="connected" now={NOW} />))
+      .toContain('>Boa noite<')
+    expect(renderToStaticMarkup(<DeviceIdlePanel connection="connected" name="Giovani" now={new Date(2026, 8, 17, 8, 5)} />))
+      .toContain('Bom dia, Giovani')
   })
 
   it('renders the desktop QR when VITE_DESKTOP_URL is set', () => {

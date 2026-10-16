@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { SystemMonitorWidget as SystemMonitorData, WidgetSize } from 'shared-types'
 import { SIZE_HEIGHT, calcWidgetWidth, widgetTitle } from 'shared-types'
-import { buildSkinSrcDoc } from '../../utils/skinUtils'
+import { SkinFrame } from './SkinFrame'
 import { BarMeter, CalibrationRail, LiveDot, Nameplate, WidgetEmpty } from './InstrumentParts'
 import { S, P, getWidgetForm } from './widgetForm'
 
@@ -306,48 +306,35 @@ function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2, theme }: 
   const colSpan = effectiveCols ?? 2
   const w = calcWidgetWidth(colSpan, layoutColumns)
 
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const [ready, setReady] = useState(false)
-
-  const sendSysmonState = () => {
-    const ram_pct = widget.ram_total_mb > 0
-      ? (widget.ram_used_mb / widget.ram_total_mb) * 100
-      : 0
-    iframeRef.current?.contentWindow?.postMessage({
-      type: 'nexus_sysmon',
-      data: {
-        cpu_percent: widget.cpu_percent,
-        ram_used_mb: widget.ram_used_mb,
-        ram_total_mb: widget.ram_total_mb,
-        ram_pct,
-        net_sent_mb: widget.net_sent_mb ?? null,
-        net_recv_mb: widget.net_recv_mb ?? null,
-        disk_used_gb: widget.disk_used_gb ?? null,
-        disk_total_gb: widget.disk_total_gb ?? null,
-        display_fields: widget.display_fields ?? ['cpu', 'ram', 'net', 'disk', 'sparkline'],
-        ts: Date.now(),
-      }
-    }, '*')
-  }
-
-  useEffect(() => {
-    if (ready) sendSysmonState()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, widget.cpu_percent, widget.ram_used_mb, widget.net_sent_mb, widget.disk_used_gb])
-
   return (
-    <div style={{ width: '100%', height: h, borderRadius: 26, overflow: 'hidden', flexShrink: 0 }}>
-      <iframe
-        ref={iframeRef}
-        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h, theme)}
-        onLoad={() => { setReady(true); sendSysmonState() }}
-        sandbox="allow-scripts"
-        width={w}
-        height={h}
-        style={{ border: 'none', display: 'block' }}
-        title={widget.label ?? 'System Monitor Skin'}
-      />
-    </div>
+    <SkinFrame
+      html={widget._skin_html!}
+      width={w}
+      height={h}
+      theme={theme}
+      title={widget.label ?? 'System Monitor Skin'}
+      sendKey={`${widget.cpu_percent}|${widget.ram_used_mb}|${widget.net_sent_mb}|${widget.disk_used_gb}`}
+      getMessage={() => {
+        const ram_pct = widget.ram_total_mb > 0
+          ? (widget.ram_used_mb / widget.ram_total_mb) * 100
+          : 0
+        return {
+          type: 'nexus_sysmon',
+          data: {
+            cpu_percent: widget.cpu_percent,
+            ram_used_mb: widget.ram_used_mb,
+            ram_total_mb: widget.ram_total_mb,
+            ram_pct,
+            net_sent_mb: widget.net_sent_mb ?? null,
+            net_recv_mb: widget.net_recv_mb ?? null,
+            disk_used_gb: widget.disk_used_gb ?? null,
+            disk_total_gb: widget.disk_total_gb ?? null,
+            display_fields: widget.display_fields ?? ['cpu', 'ram', 'net', 'disk', 'sparkline'],
+            ts: Date.now(),
+          },
+        }
+      }}
+    />
   )
 }
 

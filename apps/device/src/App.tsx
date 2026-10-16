@@ -35,6 +35,8 @@ export default function App() {
     activeProfile,
     feedback,
     pendingWidget,
+    activity,
+    display,
     handleAction,
     updateWidgetConfig,
     saveHtmlWidgetState,
@@ -92,6 +94,8 @@ export default function App() {
         activeProfile={activeProfile}
         feedback={feedback}
         pendingWidget={pendingWidget}
+        activity={activity}
+        display={display}
         onAction={handleAction}
         onConfigEdit={setConfigWidget}
         onHtmlStateSave={saveHtmlWidgetState}

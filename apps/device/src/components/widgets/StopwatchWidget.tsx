@@ -82,7 +82,7 @@ export function StopwatchWidget({
         background: primary
           ? widget.running ? 'var(--timer-orange)' : 'var(--accent)'
           : 'var(--surface-2)',
-        color: primary ? '#0c0c0e' : 'var(--text-secondary)',
+        color: primary ? 'var(--on-accent, #0c0c0e)' : 'var(--text-secondary)',
         fontFamily: 'var(--font-sans)',
         fontWeight: 700,
         fontSize: S(form.single ? 11 : 12.5),

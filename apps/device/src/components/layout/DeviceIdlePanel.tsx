@@ -1,7 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { useClock } from '../../hooks/useClock'
-import { formatClock, formatFullDate } from '../../utils/clock'
-import { CONNECTION_COLOR, CONNECTION_IDLE_TEXT } from '../../utils/connectionState'
+import { formatClock, formatFullDate, greetingFor } from '../../utils/clock'
+import { CONNECTION_IDLE_TEXT } from '../../utils/connectionState'
 import type { ConnectionState } from '../../hooks/useDeviceController'
 
 /**
@@ -26,9 +26,12 @@ const parseUrlList = (...sources: (string | undefined)[]): string[] => {
 
 export function DeviceIdlePanel({
   connection,
+  name,
   now,
 }: {
   connection: ConnectionState
+  // Primeiro nome do perfil ativo (saudação).
+  name?: string | null
   // Injeção do relógio só para testes determinísticos (renderToStaticMarkup).
   now?: Date
 }) {
@@ -54,6 +57,9 @@ export function DeviceIdlePanel({
       >
         {/* Relógio — hero da tela ociosa */}
         <div className="flex flex-col items-center" style={{ gap: 2 }}>
+          <span style={{ fontFamily: 'var(--font-sans)', fontSize: 16, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
+            {greetingFor(clock, name)}
+          </span>
           <span
             style={{
               fontFamily: 'var(--font-mono)',
@@ -119,33 +125,16 @@ export function DeviceIdlePanel({
           </p>
         )}
 
-        {/* Marca + estado da conexão */}
-        <div className="flex items-center" style={{ gap: 10 }}>
-          <span className="flex items-center" style={{ gap: 6 }}>
-            <span
-              className={connection === 'reconnecting' ? 'indicator-breathe' : undefined}
-              style={{
-                display: 'inline-block',
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: CONNECTION_COLOR[connection],
-                flexShrink: 0,
-              }}
-            />
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 10,
-                letterSpacing: '0.06em',
-                color: 'var(--text-disabled)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {CONNECTION_IDLE_TEXT[connection]}
-            </span>
+        {/* Conectado é o normal e não precisa de aviso; só fala quando falta o Core. */}
+        {connection !== 'connected' && (
+          <span
+            role="status"
+            className={connection === 'reconnecting' ? 'indicator-breathe' : undefined}
+            style={{ fontFamily: 'var(--font-sans)', fontSize: 12, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}
+          >
+            {CONNECTION_IDLE_TEXT[connection]}
           </span>
-        </div>
+        )}
       </div>
     </div>
   )

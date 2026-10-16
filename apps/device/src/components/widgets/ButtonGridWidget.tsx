@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
 import type { ButtonGridWidget as ButtonGridWidgetData, ActionPayload, WidgetSize } from 'shared-types'
 import { ButtonCard } from './ButtonCard'
 import { WidgetEmpty } from './InstrumentParts'
 import { getWidgetForm } from './widgetForm'
 import { SIZE_HEIGHT, calcWidgetWidth } from 'shared-types'
-import { buildSkinSrcDoc } from '../../utils/skinUtils'
+import { SkinFrame } from './SkinFrame'
 
 /**
  * ButtonGridWidget — deck estilo Stream Deck de botões NATIVOS funcionais.
@@ -130,46 +129,30 @@ function DeckSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
   const h = SIZE_HEIGHT[size]
   const colSpan = effectiveCols ?? 2
   const w = calcWidgetWidth(colSpan, layoutColumns)
-
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const [ready, setReady] = useState(false)
   const buttons = widget.buttons ?? []
-  const buttonsKey = JSON.stringify(buttons)
-
-  const sendButtons = () => {
-    iframeRef.current?.contentWindow?.postMessage({
-      type: 'nexus_buttons',
-      data: {
-        buttons: buttons.map(b => ({
-          label: b.label,
-          icon: b.icon,
-          icon_b64: b.icon_b64,
-          sublabel: b.sublabel,
-          accent: b.accent,
-          command: b.action.command,
-          args: b.action.args ?? {},
-        })),
-      },
-    }, '*')
-  }
-
-  useEffect(() => {
-    if (ready) sendButtons()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, buttonsKey])
 
   return (
-    <div style={{ width: '100%', height: h, borderRadius: 26, overflow: 'hidden', flexShrink: 0 }}>
-      <iframe
-        ref={iframeRef}
-        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h, theme)}
-        onLoad={() => { setReady(true); sendButtons() }}
-        sandbox="allow-scripts"
-        width={w}
-        height={h}
-        style={{ border: 'none', display: 'block' }}
-        title={widget.label ?? 'Deck Skin'}
-      />
-    </div>
+    <SkinFrame
+      html={widget._skin_html!}
+      width={w}
+      height={h}
+      theme={theme}
+      title={widget.label ?? 'Deck Skin'}
+      sendKey={JSON.stringify(buttons)}
+      getMessage={() => ({
+        type: 'nexus_buttons',
+        data: {
+          buttons: buttons.map(b => ({
+            label: b.label,
+            icon: b.icon,
+            icon_b64: b.icon_b64,
+            sublabel: b.sublabel,
+            accent: b.accent,
+            command: b.action.command,
+            args: b.action.args ?? {},
+          })),
+        },
+      })}
+    />
   )
 }

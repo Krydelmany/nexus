@@ -5,6 +5,8 @@ import {
   getEffectiveWidgetCols,
   getWidgetLayoutMetrics,
 } from 'shared-types'
+import { DEVICE_THEME_TOKENS } from 'shared-types'
+import { keepsDarkSurface } from '../../utils/deviceDisplay'
 import { ButtonWidget } from './ButtonWidget'
 import { ButtonGridWidget } from './ButtonGridWidget'
 import { ReminderWidget } from './ReminderWidget'
@@ -47,6 +49,8 @@ export function WidgetRenderer({
   enterIndex,
   exitIndex,
   theme,
+  activityRing,
+  mode = 'dark',
 }: {
   widget: Widget
   onAction: (action: ActionPayload) => void
@@ -57,6 +61,9 @@ export function WidgetRenderer({
   // Animação de saída ("limpar tudo") — mutuamente exclusivo com enterIndex
   exitIndex?: number
   theme?: Record<string, string>
+  // Este widget é o alvo de uma operação em andamento (skin sendo aplicada): anel de luz.
+  activityRing?: 'working' | 'done' | 'error'
+  mode?: 'light' | 'dark'
 }) {
   const gridStyle = getWidgetGridStyle(widget, layoutColumns)
   const metrics = getWidgetLayoutMetrics(widget, layoutColumns, theme)
@@ -160,6 +167,8 @@ export function WidgetRenderer({
     <div
       className={animClass}
       style={{
+        // No modo claro, quem pinta a própria imagem ou roda em iframe continua escuro.
+        ...(mode === 'light' && keepsDarkSurface(widget) ? DEVICE_THEME_TOKENS : {}),
         ...gridStyle,
         ...(widget._style ?? {}),
         // A escala solicitada pelo perfil continua disponível para a informação
@@ -168,12 +177,14 @@ export function WidgetRenderer({
         '--primary-ui-scale': String(metrics.primaryScale),
         '--ui-scale': String(metrics.contentScale),
         height: '100%',
+        position: 'relative',
         animationDelay: animDelay,
       } as React.CSSProperties}
       data-widget-size={metrics.size}
       data-profile-scaled={metrics.isScaled ? 'true' : 'false'}
     >
       {renderWidget()}
+      {activityRing && <span className="widget-ring" data-phase={activityRing} aria-hidden="true" />}
     </div>
   )
 }

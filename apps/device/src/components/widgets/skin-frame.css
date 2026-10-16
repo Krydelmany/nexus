@@ -1,0 +1,22 @@
+/* Skin em camadas: a nova aparece em fade por cima da antiga (sem corte seco). */
+.skin-frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.skin-frame__layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border: 0;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.skin-frame__layer[data-shown] { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-frame__layer { transition: none; }
+}
