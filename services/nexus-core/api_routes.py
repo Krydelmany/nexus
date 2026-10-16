@@ -791,6 +791,28 @@ def register_api_routes(app: FastAPI, sio, ctx):
                                  operation='resize_widget')
     return {'status': 'ok', 'layout': updated_layout}
 
+  @app.post('/api/widget/resize/preview')
+  async def preview_widget_resize(req: ResizeWidgetRequest):
+    """Simula o redimensionamento sem persistir nem transmitir nada.
+
+    O resize real recompacta a grade e recusa o que não cabe; só rodar a mesma
+    operação mostra o resultado verdadeiro. A simulação é síncrona (sem await
+    entre ler o layout e copiá-lo), então não precisa de `layout_lock`: um hover
+    na UI não disputa a trava com ticks e escritas.
+    """
+    if req.size not in SIZE_DIMENSIONS:
+      return {'status': 'error', 'message': f"Tamanho inválido: '{req.size}'."}
+
+    layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
+    result = apply_layout_operation(
+      'reorder_widget',
+      {'widget_id': req.widget_id, 'size': req.size},
+      layout,
+    )
+    if result['status'] == 'error':
+      return result
+    return {'status': 'ok', 'layout': result['resulting_layout']['layout']}
+
   @app.post('/api/widget/move')
   async def move_widget(req: MoveWidgetRequest):
     """Move um widget sem compactar os demais widgets da grade."""
