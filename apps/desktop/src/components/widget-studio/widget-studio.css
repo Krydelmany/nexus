@@ -101,8 +101,46 @@
   animation: studio-panel-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
 }
 
-.widget-studio__desk[data-library='collapsed'] {
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+/* Biblioteca recolhível, animada. O slot é o item da grade e corta a rail (cortina):
+   a rail mantém a largura fixa por dentro, então nada reflui enquanto a coluna
+   encolhe. O espaço entre colunas (16px) vive no próprio slot e no inspetor, porque
+   um gap fixo deixaria 16px sobrando quando a coluna chega a zero. Só acima de
+   1280px — abaixo disso a biblioteca é uma sobreposição (ver a media query no fim). */
+@media (min-width: 1280px) {
+  .widget-studio__desk {
+    --studio-library-width: clamp(260px, 22vw, 300px);
+    grid-template-columns: calc(var(--studio-library-width) + 16px) minmax(0, 1fr) minmax(316px, 356px);
+    gap: 0;
+    transition: grid-template-columns 320ms var(--nexus-ease);
+  }
+
+  .widget-studio__desk[data-library='collapsed'] {
+    grid-template-columns: 0px minmax(0, 1fr) minmax(316px, 356px);
+  }
+
+  .widget-studio__inspector-rail { margin-left: 16px; }
+}
+
+.widget-studio__library-slot {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding-right: 16px;
+  overflow: hidden;
+}
+
+.widget-studio__library-slot > .widget-studio__library {
+  flex: 0 0 var(--studio-library-width, 300px);
+  width: var(--studio-library-width, 300px);
+  transition: opacity 220ms ease, visibility 0s linear 0s;
+}
+
+.widget-studio__library[data-open='false'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 180ms ease, visibility 0s linear 320ms;
 }
 
 .widget-studio__library,
@@ -115,8 +153,6 @@
   border-radius: var(--studio-radius-lg, 16px);
   background: var(--studio-surface);
 }
-
-.widget-studio__library[hidden] { display: none; }
 
 /* ── Coluna do palco: bancada + ações ────────────────────────────────────
    As ações (Desfazer · Refazer · Limpar) ficam sob o palco, na mesma ordem
@@ -153,7 +189,8 @@
   border: 1px solid var(--studio-border-strong);
   border-radius: 999px;
   color: var(--studio-text);
-  background: var(--studio-surface-raised);
+  /* Opaco: o toast flutua sobre o palco; as superfícies do tema são translúcidas. */
+  background: color-mix(in srgb, var(--studio-text) 8%, var(--nx-panel, var(--studio-bg)));
   box-shadow: var(--studio-shadow);
   font-size: calc(12px * var(--ui-scale, 1));
   animation: studio-toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -161,8 +198,10 @@
 
 .studio-toast__text { max-width: 62ch; }
 
-.studio-toast[data-kind='success'] { border-color: color-mix(in srgb, var(--studio-success) 45%, var(--studio-border)); }
-.studio-toast[data-kind='error'] { border-color: color-mix(in srgb, var(--studio-danger) 55%, var(--studio-border)); }
+/* O tom vem do ícone (o mesmo dos avisos em linha), não da cor da borda. */
+.studio-toast { --nx-notice-tone: var(--studio-action-text); }
+.studio-toast[data-kind='success'] { --nx-notice-tone: var(--studio-success); }
+.studio-toast[data-kind='error'] { --nx-notice-tone: var(--studio-danger); }
 
 .studio-toast__close {
   min-height: 26px;
@@ -335,12 +374,12 @@
   color: var(--studio-muted);
 }
 
-.widget-studio .widget-inspector__sizes, .widget-studio .widget-inspector__actions, .widget-studio .studio-skins__filters, .widget-studio .studio-skins__target-actions, .widget-studio .skin-card__actions {
+.widget-studio .widget-inspector__sizes, .widget-studio .widget-inspector__actions, .widget-studio .skin-card__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.widget-studio .widget-inspector__sizes button[aria-pressed='true'], .widget-studio .studio-skins__filters button[aria-pressed='true'] {
+.widget-studio .widget-inspector__sizes button[aria-pressed='true'] {
   border-color: var(--studio-border-strong);
   color: var(--studio-action-text);
   background: var(--studio-action-surface);
@@ -364,18 +403,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.widget-studio .studio-card__feedback {
-  min-height: 16px;
-  margin: 0;
-  color: var(--studio-muted);
-  font-size: calc(11px * var(--ui-scale, 1));
-  line-height: 1.3;
-}
-
-.widget-studio .studio-card__feedback[data-kind='success'] { color: var(--studio-success); }
-.widget-studio .studio-card__feedback[data-kind='error'] { color: var(--studio-danger); }
-.widget-studio .studio-card__feedback[data-kind='empty'] { visibility: hidden; }
 
 /* ── Palco: a bancada ───────────────────────────────────────────────────── */
 .device-workspace {
@@ -468,47 +495,6 @@
 }
 
 /* Régua de status do device (espelho dos 30px reais). */
-.studio-statusbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 30px;
-  padding: 0 12px;
-  color: var(--studio-text);
-  background: color-mix(in srgb, var(--studio-bg) 88%, transparent);
-  border-bottom: 1px solid var(--studio-border);
-  font-size: 11px;
-}
-
-.studio-statusbar__brand {
-  font: 700 10px var(--studio-mono);
-  letter-spacing: 0.16em;
-}
-
-.studio-statusbar__profile { color: var(--studio-muted); }
-
-.studio-statusbar__spacer { flex: 1; }
-
-.studio-statusbar__meta {
-  color: var(--studio-text-faint, var(--studio-muted));
-  font: 500 9px var(--studio-mono);
-  letter-spacing: 0.04em;
-}
-
-.studio-statusbar__time {
-  font: 600 12px var(--studio-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.studio-statusbar__connection {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--studio-danger);
-}
-
-.studio-statusbar__connection[data-connected='true'] { background: var(--studio-success); }
-
 /* O palco com cabeçalho empilha status bar + grade dentro da mesma escala. */
 .device-miniature__scale-layer[data-header='true'] { display: flex; flex-direction: column; }
 .device-miniature__grid-layer { flex: 0 0 auto; }
@@ -694,52 +680,6 @@
   gap: 0;
 }
 
-.widget-studio__inspector-skins {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--studio-border);
-}
-
-.widget-studio__inspector-skins-toggle {
-  width: 100%;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1px solid var(--studio-border);
-  border-radius: 8px;
-  color: var(--studio-text);
-  background: var(--studio-neutral-surface);
-  font: 650 calc(12px * var(--ui-scale, 1)) var(--studio-body);
-  cursor: pointer;
-}
-
-.widget-studio__inspector-skins-toggle span:last-child {
-  color: var(--studio-muted);
-  font: 600 calc(14px * var(--ui-scale, 1)) var(--studio-mono);
-}
-
-.widget-studio__inspector-skins .studio-skins {
-  padding-top: 12px;
-  gap: 14px;
-  overflow: visible;
-}
-
-.widget-studio__inspector-skins .studio-card-grid--skins {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.widget-studio__inspector-skins .skin-card {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.widget-studio__inspector-skins .skin-card__detail-trigger {
-  min-height: 0;
-  border-right: 0;
-  border-bottom: 1px solid var(--studio-border);
-}
-
 .widget-studio .widget-studio__inspector-placeholder span {
   font: 600 calc(11px * var(--ui-scale, 1)) var(--studio-mono);
   letter-spacing: 0.06em;
@@ -758,6 +698,50 @@
 .widget-studio__library {
   padding: 12px 14px 12px 12px;
   scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Abas da biblioteca: Widgets (catálogo) × Skins. Uma superfície só, o
+   indicador desliza — a ação secundária fica igual nas duas abas. */
+.widget-studio__library-tabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-md, 12px);
+  background: var(--studio-surface-raised);
+}
+
+.widget-studio__library-tab {
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--studio-radius-sm, 8px);
+  color: var(--studio-muted);
+  background: transparent;
+  font: 650 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.widget-studio__library-tab:hover { color: var(--studio-text); }
+
+.widget-studio__library-tab[aria-selected='true'] {
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
+  border-color: var(--studio-border-strong);
+}
+
+.widget-studio__library > [role='tabpanel'] {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Scroll discreto: aparece só quando o mouse está sobre a rail. */
@@ -992,6 +976,19 @@
 .studio-lib__feedback[data-kind='error'] { color: var(--studio-danger); }
 .studio-lib__feedback[data-kind='empty'] { display: none; }
 
+.studio-lib__remove-note {
+  margin: 0;
+  color: var(--studio-danger);
+  font-size: calc(10px * var(--ui-scale, 1));
+  line-height: 1.35;
+}
+
+/* Segundo clique (confirmação): o botão de remover assume o tom de perigo cheio. */
+.widget-studio .studio-button--danger[data-armed] {
+  border-color: var(--studio-danger);
+  background: color-mix(in srgb, var(--studio-danger) 14%, var(--studio-neutral-surface));
+}
+
 /* ── Picker de pegada (grade 4×4) ──────────────────────────────────────── */
 .studio-footprints {
   display: flex;
@@ -1146,15 +1143,12 @@
 .widget-studio .widget-inspector__sizes button,
 .widget-studio .widget-inspector__actions button { flex: 1; }
 
-.widget-studio .widget-inspector__appearance,
-.widget-studio .widget-inspector__saved-skin {
+.widget-studio .widget-inspector__appearance {
   margin: 0;
   color: var(--studio-muted);
   font-size: calc(12px * var(--ui-scale, 1));
   line-height: 1.4;
 }
-
-.widget-studio .widget-inspector__saved-skin { color: var(--studio-success); }
 
 .widget-studio .widget-inspector__save {
   display: grid;
@@ -1164,8 +1158,7 @@
 
 .widget-studio .widget-inspector__save label { grid-column: 1 / -1; }
 
-.widget-studio .widget-inspector__save label,
-.widget-studio .widget-inspector__feedback {
+.widget-studio .widget-inspector__save label {
   color: var(--studio-muted);
   font-size: calc(12px * var(--ui-scale, 1));
 }
@@ -1180,15 +1173,6 @@
   background: var(--studio-surface-raised);
   font: 500 calc(12px * var(--ui-scale, 1)) var(--studio-body);
 }
-
-.widget-studio .widget-inspector__feedback {
-  margin: 0;
-  color: var(--studio-muted);
-  line-height: 1.4;
-}
-
-.widget-studio .widget-inspector__feedback[data-phase='success'] { color: var(--studio-success); }
-.widget-studio .widget-inspector__feedback[data-phase='error'] { color: var(--studio-danger); }
 
 .widget-studio .widget-inspector__danger button {
   width: 100%;
@@ -1319,15 +1303,59 @@
   font: 500 calc(10px * var(--ui-scale, 1)) var(--studio-mono);
 }
 
+/* Alvo + filtros num único cartão. O resumo informa; o segmentado filtra; o
+   "Restaurar nativo" é a única ação e fica discreto. A coluna respeita o
+   `auto-fit` para empilhar no rail estreito sem esmagar o texto. */
 .widget-studio .studio-skins__target {
   padding: 14px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 16px;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 12px;
   border: 1px solid var(--studio-border);
   border-radius: 8px;
   background: var(--studio-surface);
+}
+
+.widget-studio .studio-skins__target-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* Segmentado: sem borda por botão e sem contagem — o chip ativo é o único com
+   superfície própria. Como o rail é estreito, as opções quebram em 2 linhas em
+   vez de comprimir (minmax de 82px garante o rótulo inteiro). */
+.widget-studio .studio-skins__filters {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm, 8px);
+  background: var(--studio-surface-raised);
+}
+
+.widget-studio .studio-skins__filters button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--studio-muted);
+  background: transparent;
+  font: 650 calc(11px * var(--ui-scale, 1)) var(--studio-body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.widget-studio .studio-skins__filters button:hover { color: var(--studio-text); }
+
+.widget-studio .studio-skins__filters button[aria-pressed='true'] {
+  color: var(--studio-action-text);
+  background: var(--studio-action-surface);
 }
 
 .widget-studio .studio-skins__target-summary {
@@ -1351,29 +1379,51 @@
   white-space: nowrap;
 }
 
-.widget-studio .studio-skins__target-summary small,
-.widget-studio .studio-skins__target-select {
+.widget-studio .studio-skins__target-summary small {
   grid-column: 1 / -1;
   color: var(--studio-muted);
   font-size: calc(12px * var(--ui-scale, 1));
   line-height: 1.35;
 }
 
-.widget-studio .studio-skins__target-select select {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 38px;
-  padding: 7px 9px;
-  border: 1px solid var(--studio-border);
-  border-radius: 5px;
-  color: var(--studio-text);
-  background: var(--studio-surface-raised);
-  font: 500 calc(12px * var(--ui-scale, 1)) var(--studio-body);
+/* Alvos: um chip por widget que aceita skin. */
+.widget-studio .studio-skins__targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
+
+.widget-studio .studio-skins__target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(32px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--nexus-radius-control);
+  color: var(--studio-text);
+  background: var(--studio-neutral-surface);
+  font: 500 calc(13px * var(--ui-scale, 1)) / 1 var(--studio-body);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.widget-studio .studio-skins__target-chip small { color: var(--studio-muted); font-size: calc(11px * var(--ui-scale, 1)); }
+.widget-studio .studio-skins__target-chip:hover { background: var(--studio-neutral-hover); }
+.widget-studio .studio-skins__target-chip:active { transform: scale(0.97); }
+.widget-studio .studio-skins__target-chip:focus-visible { outline: 2px solid var(--studio-action-text); outline-offset: 2px; }
+
+.widget-studio .studio-skins__target-chip[aria-checked='true'] {
+  color: var(--studio-action-text);
+  background: var(--studio-accent-soft);
+  font-weight: 600;
+}
+
+.widget-studio .studio-skins__target-chip[aria-checked='true'] small { color: inherit; opacity: 0.75; }
 
 .widget-studio .studio-skins__target > .studio-card__feedback { grid-column: 1 / -1; }
 
-.widget-studio .studio-skins__filters button,
 .widget-studio .studio-skins__notice button {
   min-height: 38px;
   padding: 7px 10px;
@@ -1414,23 +1464,28 @@
   font: 600 calc(16px * var(--ui-scale, 1)) var(--studio-display);
 }
 
-.widget-studio .studio-card-grid--skins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Na rail a lista é uma coluna única: o preview fica no topo (altura própria)
+   e a informação embaixo. Largura menor que o preview natural (380px) escala
+   o iframe, então o card nunca fica mais largo que a rail. */
+.widget-studio .studio-card-grid--skins { grid-template-columns: minmax(0, 1fr); }
 
 .widget-studio .skin-card {
   display: grid;
-  grid-template-columns: 138px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  /* Fora da viewport o card (e o iframe de preview) não é renderizado. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
   animation: studio-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: var(--studio-card-delay, 0ms);
 }
 
 .widget-studio .skin-card__detail-trigger {
-  min-height: 136px;
-  padding: 10px;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  padding: 8px;
+  display: block;
   overflow: hidden;
   border: 0;
-  border-right: 1px solid var(--studio-border);
+  border-bottom: 1px solid var(--studio-border);
   color: var(--studio-muted);
   background: var(--studio-device-canvas);
   cursor: pointer;
@@ -1451,7 +1506,7 @@
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .widget-studio .skin-card__title-row {
@@ -1472,122 +1527,55 @@
 }
 
 .widget-studio .skin-card__title-row span,
-.widget-studio .skin-card__meta,
-.widget-studio .skin-card__delete-note {
+.widget-studio .skin-card__meta {
   color: var(--studio-muted);
   font: 500 calc(11px * var(--ui-scale, 1)) var(--studio-mono);
   letter-spacing: 0.02em;
 }
 
-.widget-studio .skin-card__meta,
-.widget-studio .skin-card__delete-note { margin: 0; line-height: 1.35; }
-.widget-studio .skin-card__actions { margin-top: auto; }
-.widget-studio .skin-card__actions .studio-button:first-child { flex: 1; }
+.widget-studio .skin-card__meta { margin: 0; line-height: 1.35; }
 
-/* Dialogs */
-.html-config-modal__backdrop,
-.widget-studio .skin-detail-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  padding: 16px;
-  display: grid;
-  place-items: center;
-  background: rgb(0 0 0 / 66%);
-}
+/* Uma ação primária por card. A destrutiva vive num rodapé separado por uma
+   borda sutil, então não compete com "Aplicar" nem fica a um clique dela. */
+.widget-studio .skin-card__actions { margin-top: 2px; }
+.widget-studio .skin-card__actions .studio-button { width: 100%; }
 
-.html-config-modal,
-.widget-studio .skin-detail-dialog {
-  box-sizing: border-box;
-  width: min(460px, 100%);
-  max-height: min(620px, 90vh);
-  padding: 16px;
+.widget-studio .skin-card__footer {
+  margin-top: 2px;
+  padding-top: 8px;
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow-y: auto;
-  border: 1px solid var(--studio-border-strong, var(--border-v));
-  border-radius: 10px;
-  color: var(--studio-text, var(--text-primary));
-  background: var(--studio-surface, var(--surface-1));
-  box-shadow: var(--studio-shadow);
-  font-family: var(--studio-body, var(--font-sans));
+  justify-content: flex-end;
+  border-top: 1px solid var(--studio-border);
 }
 
-.html-config-modal__header,
-.widget-studio .skin-detail__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.html-config-modal__header span,
-.widget-studio .skin-detail__header span,
-.widget-studio .skin-detail__description h3 {
-  color: var(--studio-muted, var(--text-secondary));
-  font: 600 10px var(--studio-body, var(--font-sans));
-}
-
-.html-config-modal__header h2,
-.widget-studio .skin-detail__header h2 {
-  margin: 3px 0 0;
-  color: var(--studio-text, var(--text-primary));
-  font: 600 18px var(--studio-display, var(--font-sans));
-}
-
-.html-config-modal__header button,
-.widget-studio .skin-detail__header button {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--studio-border, var(--border));
-  border-radius: 5px;
-  color: var(--studio-muted, var(--text-secondary));
+.widget-studio .skin-card__delete {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--studio-text-faint, var(--studio-muted));
   background: transparent;
-  font-size: 18px;
+  font: 600 calc(11px * var(--ui-scale, 1)) var(--studio-body);
   cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
 }
 
-.html-config-modal__fields { display: grid; gap: 12px; }
-.html-config-modal__field { display: grid; gap: 5px; }
-
-.html-config-modal__field > label,
-.html-config-modal__toggle span {
-  color: var(--studio-muted, var(--text-secondary));
-  font-size: 12px;
+.widget-studio .skin-card__delete:hover:not(:disabled) {
+  color: var(--studio-danger);
+  border-color: color-mix(in srgb, var(--studio-danger) 40%, var(--studio-border));
 }
 
-.html-config-modal__field > input,
-.html-config-modal__range input[type='range'] {
-  width: 100%;
-  box-sizing: border-box;
+/* Segundo clique (confirmação): o link assume a cor de perigo. */
+.widget-studio .skin-card__delete[data-armed] {
+  color: var(--studio-danger);
+  border-color: color-mix(in srgb, var(--studio-danger) 55%, var(--studio-border));
+  background: color-mix(in srgb, var(--studio-danger) 10%, transparent);
 }
 
-.html-config-modal__field > input {
-  min-height: 34px;
-  padding: 6px 8px;
-  border: 1px solid var(--studio-border, var(--border));
-  border-radius: 5px;
-  color: var(--studio-text, var(--text-primary));
-  background: var(--studio-surface-raised, var(--surface-2));
-  font: 500 12px var(--studio-body, var(--font-sans));
+.widget-studio .skin-card__delete:disabled {
+  color: var(--studio-text-faint, var(--studio-muted));
+  cursor: not-allowed;
+  opacity: 0.6;
 }
-
-.html-config-modal__range { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
-.html-config-modal__range input { accent-color: var(--studio-action, var(--accent)); }
-.html-config-modal__range output { color: var(--studio-muted, var(--text-secondary)); font: 600 11px var(--studio-mono, monospace); text-align: right; }
-.html-config-modal__toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
-.html-config-modal__toggle input { accent-color: var(--studio-action, var(--accent)); }
-.html-config-modal__feedback { margin: 0; color: var(--studio-danger, #ff453a); font-size: 12px; line-height: 1.4; }
-.html-config-modal__actions { display: flex; justify-content: flex-end; gap: 6px; }
-
-.widget-studio .skin-detail-dialog { width: min(840px, 100%); }
-.widget-studio .skin-detail__preview { width: 100%; overflow: hidden; border: 1px solid var(--studio-border); border-radius: 6px; background: var(--studio-device-canvas); }
-.widget-studio .skin-detail__preview iframe { display: block; width: 100%; height: 100%; border: 0; }
-.widget-studio .skin-detail__loading { margin: 0; padding: 28px; color: var(--studio-muted); text-align: center; }
-.widget-studio .skin-detail__description h3 { margin: 0 0 6px; }
-.widget-studio .skin-detail__description p { margin: 0; color: var(--studio-muted); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; white-space: pre-wrap; }
 
 @keyframes studio-sync-pulse {
   0% { outline: 0 solid color-mix(in srgb, var(--studio-success) 45%, transparent); }
@@ -1601,12 +1589,21 @@
     grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
   }
 
-  .widget-studio__library {
+  .widget-studio__library-slot { display: contents; }
+
+  .widget-studio__library,
+  .widget-studio__library-slot > .widget-studio__library {
     position: absolute;
     z-index: 70;
     inset: 12px auto 12px 12px;
     width: min(320px, 82vw);
     box-shadow: var(--studio-shadow);
+    transition: opacity 220ms ease, transform 280ms var(--nexus-ease), visibility 0s linear 0s;
+  }
+
+  .widget-studio__library[data-open='false'] {
+    transform: translateX(-16px);
+    transition: opacity 180ms ease, transform 280ms var(--nexus-ease), visibility 0s linear 280ms;
   }
 }
 
@@ -1639,9 +1636,6 @@
 .device-workspace__stage { padding: 14px 0; }
   .device-workspace__ruler { gap: 7px; padding-inline: 8px; }
   .device-workspace__ruler strong { display: none; }
-  .widget-studio .studio-skins__target { grid-template-columns: 1fr; }
-  .widget-studio .studio-skins__target-actions { width: 100%; }
-  .widget-studio .studio-skins__target-actions .studio-button { flex: 1; }
   .widget-studio .widget-inspector__section { gap: 6px; }
   .widget-studio .widget-inspector__section h2 { margin-top: 0; }
 }

@@ -11,6 +11,7 @@ import {
 import {
   awaitSocketConfirmedLayout,
   awaitSocketConfirmedResize,
+  CLEAR_CONFIRM_WINDOW_MS,
   createLayoutConfirmationManager,
   createResizeConfirmationManager,
 } from '../components/widget-studio/widgetStudioState'
@@ -61,8 +62,6 @@ export function useDesktopController() {
     handleSend,
     handleStop,
     clearChatHistory,
-    clearOperationLog,
-    operationLog,
     settlePendingAction,
     addMessage,
     addOperation,
@@ -264,36 +263,38 @@ export function useDesktopController() {
     }
   }
 
-  // WidgetStudio confirma na própria UI (menu "Limpar painel" → "Confirmar
-  // limpeza") e chama com confirmed:true para executar direto. RightPanel usa
-  // o confirm interno do controller (primeira chamada arma, segunda executa).
+  // O painel lateral não tem confirmação própria: o 1º clique arma aqui.
+  // O estúdio confirma na própria UI e passa confirmed:true para o 2º clique
+  // executar de imediato — sem empilhar duas confirmações (o que exigia três
+  // cliques e ainda mandava "Painel limpo." no clique do meio).
   const clearAllWidgets = async (options?: { confirmed?: boolean }): Promise<ClearAllWidgetsResult> => {
-    if (!options?.confirmed && !clearConfirm) {
-      setClearConfirm(true)
-      setTimeout(() => setClearConfirm(false), 3000)
-      return { status: 'armed' }
-    }
-    setClearConfirm(false)
-    const emptyLayout = { version: '1.0', layout: { columns: currentColumns, widgets: [] } }
-    try {
-      const res = await fetch(`${SERVER_URL}/api/update_config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(emptyLayout)
-      })
-      if (res.ok) {
-        setDeviceWidgets([])
-        addOperation({
-          operation: 'remove_widget',
-          summary: 'Layout limpo',
-          timestamp: new Date().toISOString(),
-        })
-        return { status: 'cleared' }
+    if (!options?.confirmed) {
+      if (!clearConfirm) {
+        setClearConfirm(true)
+        setTimeout(() => setClearConfirm(false), CLEAR_CONFIRM_WINDOW_MS)
+        return { status: 'armed' }
       }
-    } catch (e) {
-      console.error('Clear all failed', e)
+      setClearConfirm(false)
     }
-    return { status: 'error', message: 'Não foi possível limpar o painel.' }
+    try {
+      await requestStudioMutation('/api/update_config', {
+        version: '1.0',
+        layout: { columns: currentColumns, widgets: [] },
+      })
+      setDeviceWidgets([])
+      addOperation({
+        operation: 'remove_widget',
+        summary: 'Layout limpo',
+        timestamp: new Date().toISOString(),
+      })
+      return { status: 'cleared' }
+    } catch (error) {
+      console.error('Clear all failed', error)
+      return {
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Não foi possível limpar o painel.',
+      }
+    }
   }
 
   const updateWidgetConfig = async (widgetId: string, config: Record<string, string | number | boolean>) => {
@@ -421,8 +422,6 @@ export function useDesktopController() {
     thinkingStep,
     streamingContent,
     streamingMessageId,
-    operationLog,
     userProfile,
-    clearOperationLog,
   }
 }

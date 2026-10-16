@@ -1,0 +1,151 @@
+/* ============================================================================
+   Diálogo — uma casca para o app inteiro (shared/Dialog.tsx)
+
+   O painel é OPACO (--nx-panel). Os tokens de superfície do tema (s1…s5) são
+   translúcidos de propósito; usá-los como fundo de diálogo deixava o app aparecer
+   através dele, sem blur — o "vidro estranho" que os modais tinham. Aqui o vidro
+   fica só no fundo (escurecido e desfocado), nunca no painel.
+   ============================================================================ */
+
+.nx-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overscroll-behavior: contain;
+  animation: nx-dialog-backdrop-in 200ms ease-out both;
+}
+
+.nx-dialog-backdrop[data-placement='end'] {
+  padding: 0;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.nx-dialog {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--nx-dialog-width, 480px);
+  max-height: min(88vh, 900px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--nx-panel, var(--nx-surface));
+  color: var(--nx-ink);
+  font-family: var(--nx-font, inherit);
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--nx-line);
+  outline: none;
+  transition: max-width 360ms var(--nexus-ease);
+  animation: nx-dialog-in 300ms var(--nexus-ease) both;
+}
+
+/* Painel lateral: encosta à direita e ocupa a altura toda. */
+.nx-dialog[data-placement='end'] {
+  max-width: min(var(--nx-dialog-width, 470px), 92vw);
+  max-height: none;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: -18px 0 54px rgba(0, 0, 0, 0.3), -1px 0 0 var(--nx-line);
+  animation: nx-dialog-slide-in 260ms var(--nexus-ease) both;
+}
+
+/* ── Partes ──────────────────────────────────────────────────────────────── */
+.nx-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 4px 24px;
+  flex-shrink: 0;
+}
+
+.nx-dialog__heading { min-width: 0; }
+
+.nx-dialog__eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--nx-ink-3);
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 500;
+}
+
+.nx-dialog__title {
+  margin: 0;
+  font-size: calc(18px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.nx-dialog__close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+
+.nx-dialog__close:hover:not(:disabled) { background: var(--nx-fill); color: var(--nx-ink); }
+.nx-dialog__close:disabled { opacity: 0.5; cursor: not-allowed; }
+.nx-dialog__close:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+.nx-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 24px 8px;
+}
+
+.nx-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 14px 24px 20px;
+}
+
+.nx-dialog__text {
+  margin: 0;
+  color: var(--nx-ink-2);
+  font-size: calc(14px * var(--ui-scale, 1));
+  line-height: 1.55;
+}
+
+/* ── Movimento ───────────────────────────────────────────────────────────── */
+@keyframes nx-dialog-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes nx-dialog-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nx-dialog-slide-in {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 520px) {
+  .nx-dialog-backdrop[data-placement='center'] { padding: 12px; }
+  .nx-dialog__footer { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-dialog-backdrop,
+  .nx-dialog { animation: none; transition: none; }
+}

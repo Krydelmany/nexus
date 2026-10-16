@@ -1,7 +1,222 @@
+import { useEffect, useState } from 'react'
+import type { DeviceAppearance, DeviceBackground, DeviceSettingsPayload } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
 import { THEMES } from '../../themes'
 import type { ThemeKey } from '../../themes'
 import { LlmProviderSettings } from './LlmProviderSettings'
+import { requestDeviceSettings, updateDeviceSettings, type DeviceSettingsPatch } from './deviceSettingsApi'
+import './settings.css'
+
+const THEME_ORDER: ThemeKey[] = ['dark-ios', 'light-ios', 'dark-mono', 'light-mono']
+
+const THEME_COPY: Record<ThemeKey, { title: string; detail: string }> = {
+  'dark-ios': { title: 'Escuro', detail: 'Grafite com o azul da marca' },
+  'light-ios': { title: 'Claro', detail: 'Claro com o azul da marca' },
+  'dark-mono': { title: 'Mono escuro', detail: 'Escuro, sem cor de destaque' },
+  'light-mono': { title: 'Mono claro', detail: 'Claro, sem cor de destaque' },
+}
+
+const BACKGROUND_OPTIONS: Array<{ value: DeviceBackground; label: string }> = [
+  { value: 'plain', label: 'Liso' },
+  { value: 'aurora', label: 'Aurora' },
+  { value: 'dots', label: 'Pontos' },
+]
+
+const APPEARANCE_OPTIONS: Array<{ value: DeviceAppearance; label: string }> = [
+  { value: 'follow', label: 'Igual ao desktop' },
+  { value: 'light', label: 'Claro' },
+  { value: 'dark', label: 'Escuro' },
+]
+
+function Switch({ checked, label, disabled, onChange }: {
+  checked: boolean
+  label: string
+  disabled?: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className="settings-switch"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="settings-switch__thumb" />
+    </button>
+  )
+}
+
+/** Miniatura do tema: fundo, barra lateral e um botão no acento do próprio tema. */
+function ThemePreview({ themeKey }: { themeKey: ThemeKey }) {
+  const theme = THEMES[themeKey]
+  const light = themeKey.startsWith('light')
+  return (
+    <span className="settings-theme__preview" style={{ background: theme.bg }} aria-hidden="true">
+      <span className="settings-theme__sidebar" style={{ background: light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)' }}>
+        <i style={{ background: theme.violetG }} />
+        <i style={{ background: light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)' }} />
+        <i style={{ background: light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)' }} />
+      </span>
+      <span className="settings-theme__content">
+        <i style={{ background: light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.14)', width: '70%' }} />
+        <i style={{ background: light ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.08)', width: '48%' }} />
+        <b style={{ background: theme.violet }} />
+      </span>
+    </span>
+  )
+}
+
+// Em "Igual ao desktop", o modo é o do tema que está aberto agora (o Core pode estar
+// um passo atrás até receber o aviso do desktop).
+function modeLabel(settings: DeviceSettingsPayload, desktopMode: 'light' | 'dark'): string {
+  const current = settings.appearance === 'follow' ? desktopMode : settings.mode
+  const mode = current === 'light' ? 'claro' : 'escuro'
+  return settings.appearance === 'follow' ? `Agora em modo ${mode}, acompanhando o desktop.` : `Sempre em modo ${mode}.`
+}
+
+type DeviceState =
+  | { phase: 'loading' }
+  | { phase: 'offline' }
+  | { phase: 'ready'; settings: DeviceSettingsPayload; saving: boolean; error: string | null }
+
+function DeviceSection({ showPreviewGrid, onShowPreviewGridChange }: {
+  showPreviewGrid: boolean
+  onShowPreviewGridChange: (enabled: boolean) => void
+}) {
+  const [state, setState] = useState<DeviceState>({ phase: 'loading' })
+  const { themeKey } = useTheme()
+  const desktopMode = themeKey.startsWith('dark') ? 'dark' : 'light'
+
+  useEffect(() => {
+    const controller = new AbortController()
+    requestDeviceSettings(controller.signal)
+      .then(settings => setState({ phase: 'ready', settings, saving: false, error: null }))
+      .catch(() => { if (!controller.signal.aborted) setState({ phase: 'offline' }) })
+    return () => controller.abort()
+  }, [])
+
+  const change = async (patch: DeviceSettingsPatch) => {
+    if (state.phase !== 'ready') return
+    const previous = state.settings
+    // Otimista: a tela responde na hora; se o Core recusar, volta e explica.
+    const optimistic = { ...previous, ...patch }
+    if (patch.appearance && patch.appearance !== 'follow') optimistic.mode = patch.appearance
+    if (patch.appearance === 'follow') optimistic.mode = previous.desktop_mode
+    setState({ phase: 'ready', settings: optimistic, saving: true, error: null })
+    try {
+      const settings = await updateDeviceSettings(patch)
+      setState({ phase: 'ready', settings, saving: false, error: null })
+    } catch (error) {
+      setState({ phase: 'ready', settings: previous, saving: false, error: error instanceof Error ? error.message : 'Não foi possível salvar.' })
+    }
+  }
+
+  const ready = state.phase === 'ready'
+  const settings = ready ? state.settings : null
+
+  return (
+    <section className="settings-section" aria-labelledby="settings-device">
+      <h2 id="settings-device" className="settings-section__title">Dispositivo</h2>
+      <p className="settings-section__lead">Como a tela de toque se apresenta.</p>
+
+      <div className="settings-group">
+        <div className="settings-row settings-row--stack">
+          <div className="settings-row__text">
+            <span className="settings-row__label" id="device-appearance">Fundo e cores</span>
+            <span className="settings-row__hint">
+              {settings ? modeLabel(settings, desktopMode) : 'Claro, escuro ou igual ao desktop.'}
+              {' '}No claro, Mídia, Clima e skins mantêm as próprias cores.
+            </span>
+          </div>
+          <div className="settings-seg" role="radiogroup" aria-labelledby="device-appearance">
+            {APPEARANCE_OPTIONS.map(option => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={settings?.appearance === option.value}
+                disabled={!ready}
+                className="settings-seg__option"
+                onClick={() => { if (settings?.appearance !== option.value) void change({ appearance: option.value }) }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-row settings-row--stack">
+          <div className="settings-row__text">
+            <span className="settings-row__label" id="device-background">Estilo do fundo</span>
+            <span className="settings-row__hint">Vale para o modo claro e o escuro.</span>
+          </div>
+          <div className="settings-seg" role="radiogroup" aria-labelledby="device-background">
+            {BACKGROUND_OPTIONS.map(option => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={settings?.background === option.value}
+                disabled={!ready}
+                className="settings-seg__option"
+                onClick={() => { if (settings?.background !== option.value) void change({ background: option.value }) }}
+              >
+                <span className={`settings-bg-swatch settings-bg-swatch--${option.value}`} aria-hidden="true" />
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row__text">
+            <span className="settings-row__label">Escurecer à noite</span>
+            <span className="settings-row__hint">Das 22h às 6h a tela fica mais escura, para não incomodar num quarto escuro.</span>
+          </div>
+          <Switch
+            checked={settings?.night_dim ?? false}
+            label="Escurecer o dispositivo à noite"
+            disabled={!ready}
+            onChange={nightDim => void change({ night_dim: nightDim })}
+          />
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row__text">
+            <span className="settings-row__label">Luz de atividade</span>
+            <span className="settings-row__hint">Uma luz suave nas bordas enquanto o Nexus trabalha.</span>
+          </div>
+          <Switch
+            checked={settings?.aura ?? true}
+            label="Luz de atividade no dispositivo"
+            disabled={!ready}
+            onChange={aura => void change({ aura })}
+          />
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row__text">
+            <span className="settings-row__label">Grade na prévia</span>
+            <span className="settings-row__hint">Mostra as células do layout na miniatura da barra lateral.</span>
+          </div>
+          <Switch
+            checked={showPreviewGrid}
+            label="Mostrar grade na prévia do dispositivo"
+            onChange={onShowPreviewGridChange}
+          />
+        </div>
+      </div>
+
+      {state.phase === 'offline' && (
+        <p className="settings-note">Conecte o Nexus Core para mudar as opções do dispositivo.</p>
+      )}
+      {ready && state.error && <p className="settings-note settings-note--error" role="alert">{state.error}</p>}
+    </section>
+  )
+}
 
 export function SettingsPanel({
   showPreviewGrid,
@@ -10,92 +225,39 @@ export function SettingsPanel({
   showPreviewGrid: boolean
   onShowPreviewGridChange: (enabled: boolean) => void
 }) {
-  const { T, themeKey, setThemeKey } = useTheme()
+  const { themeKey, setThemeKey } = useTheme()
 
   return (
-    <main className="nscroll" style={{ flex: 1, overflowY: 'auto', padding: '48px clamp(28px, 7vw, 96px)' }}>
-      <div style={{ maxWidth: 680 }}>
-        <div style={{ fontFamily: T.sans, fontSize: 'calc(28px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1, letterSpacing: '-0.02em' }}>
-          Configurações
-        </div>
-        <p style={{ margin: '8px 0 32px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', color: T.t2, lineHeight: 1.5 }}>
-          Ajuste como o Nexus aparece e se comporta neste computador.
-        </p>
+    <main className="settings-page nscroll">
+      <div className="settings-page__inner">
+        <header className="settings-header">
+          <h1>Configurações</h1>
+          <p>Ajuste como o Nexus aparece aqui e no dispositivo.</p>
+        </header>
 
-        <section>
-          <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-            Prévia do dispositivo
-          </h2>
-          <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 12, padding: '16px 18px', display: 'flex', alignItems: 'center', gap: 18 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 500, color: T.t1 }}>
-                Mostrar grade na prévia
-              </div>
-              <div style={{ marginTop: 3, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, lineHeight: 1.4 }}>
-                Exibe as células do layout na miniatura do dispositivo, na barra lateral.
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showPreviewGrid}
-              aria-label="Mostrar grade na prévia do dispositivo"
-              onClick={() => onShowPreviewGridChange(!showPreviewGrid)}
-              style={{
-                width: 46, height: 26, padding: 3, flexShrink: 0, borderRadius: 999,
-                background: showPreviewGrid ? T.violet : T.s4,
-                border: `1px solid ${showPreviewGrid ? T.borderV : T.border}`,
-                cursor: 'pointer', transition: 'all 0.2s',
-              }}
-            >
-              <span style={{
-                display: 'block', width: 18, height: 18, borderRadius: '50%', background: '#fff',
-                transform: showPreviewGrid ? 'translateX(20px)' : 'translateX(0)',
-                transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)', boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
-              }} />
-            </button>
+        <section className="settings-section" aria-labelledby="settings-appearance">
+          <h2 id="settings-appearance" className="settings-section__title">Aparência deste computador</h2>
+          <div className="settings-themes" role="radiogroup" aria-labelledby="settings-appearance">
+            {THEME_ORDER.map(key => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={key === themeKey}
+                className="settings-theme"
+                onClick={() => setThemeKey(key)}
+              >
+                <ThemePreview themeKey={key} />
+                <span className="settings-theme__name">{THEME_COPY[key].title}</span>
+                <span className="settings-theme__detail">{THEME_COPY[key].detail}</span>
+              </button>
+            ))}
           </div>
         </section>
+
+        <DeviceSection showPreviewGrid={showPreviewGrid} onShowPreviewGridChange={onShowPreviewGridChange} />
 
         <LlmProviderSettings />
-
-        <section style={{ marginTop: 32 }}>
-          <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-            Aparência desktop
-          </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-            {(Object.keys(THEMES) as ThemeKey[]).map(key => {
-              const theme = THEMES[key]
-              const selected = key === themeKey
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setThemeKey(key)}
-                  aria-pressed={selected}
-                  style={{
-                    padding: 14, borderRadius: 11, textAlign: 'left', cursor: 'pointer',
-                    background: selected ? T.violetG : T.s2,
-                    border: `1px solid ${selected ? T.borderV : T.border}`,
-                    color: T.t1, fontFamily: T.sans,
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                    <span style={{ width: 18, height: 18, borderRadius: '50%', background: key.startsWith('dark') ? '#242423' : '#FAF9F5', border: `2px solid ${theme.violet2}`, boxShadow: selected ? `0 0 10px ${theme.violet2}` : 'none' }} />
-                    <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600 }}>{theme.name}</span>
-                  </span>
-                  <span style={{ display: 'block', marginTop: 7, color: T.t2, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>
-                    {key.startsWith('dark') ? 'Modo escuro' : 'Modo claro'} · {key.includes('ios') ? 'Nexus' : 'Mono'}
-                  </span>
-                </button> 
-              )  
-            })}
-          </div>
-            <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-            Aparência device
-            </h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}></div>
-        </section>
       </div>
     </main>
   )

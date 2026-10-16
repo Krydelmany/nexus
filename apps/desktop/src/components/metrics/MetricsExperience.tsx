@@ -4,7 +4,10 @@ import { useTheme } from '../../contexts/ThemeContext'
 import { MetricsHelpDialog } from './MetricsHelpDialog'
 import { MetricsTechnicalDetails } from './MetricsDetails'
 import { formatPercent, formatTime, pluralize } from './metricsFormatters'
+import { formatCount, healthSummary } from './metricsSummary'
 import type { MetricsData, MetricsState } from './metricsTypes'
+import './metrics.css'
+import './metrics-clarity.css'
 
 interface MetricsExperienceProps {
   state: MetricsState
@@ -64,17 +67,25 @@ function Header({
   lastRefresh?: Date | null
 }) {
   const period = data.period
+  const health = healthSummary(data)
   return (
-    <header className="metrics-header metrics-enter">
-      <div>
-        <span className="metrics-eyebrow">Observabilidade · últimos 2.000 eventos</span>
-        <h1>O que o Nexus observou</h1>
-        <p>Uma leitura da operação recente, da decisão até o runtime.</p>
+    <header className="metrics-top metrics-enter">
+      <div className="metrics-top__copy">
+        <h1>Como o Nexus está funcionando</h1>
+        <p className="metrics-status" data-tone={health.tone}>
+          <span className="metrics-status__icon" aria-hidden="true">
+            {health.tone === 'good' ? (
+              <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            ) : (
+              <svg viewBox="0 0 24 24"><path d="M12 7v6M12 17h.01" /></svg>
+            )}
+          </span>
+          <span><strong>{health.title}.</strong> {health.detail}</span>
+        </p>
         {period && (
-          <p className="metrics-sample">
-            <strong>{pluralize(period.event_count, 'evento observado', 'eventos observados')}</strong>
-            <span aria-hidden="true">·</span>
-            <span>{formatTime(period.first)} → {formatTime(period.last)}</span>
+          <p className="metrics-basis">
+            Baseado em <strong>{formatCount(period.event_count)} {period.event_count === 1 ? 'evento observado' : 'eventos observados'}</strong>,
+            de {formatTime(period.first)} até {formatTime(period.last)}.
           </p>
         )}
       </div>
@@ -84,108 +95,127 @@ function Header({
         )}
         <button
           type="button"
-          className="metrics-secondary-button"
+          className="nx-btn metrics-refresh"
           onClick={onRefresh}
           disabled={refreshing}
+          data-refreshing={refreshing || undefined}
         >
           <RefreshIcon />
-          {refreshing ? 'Atualizando…' : 'Atualizar agora'}
+          {refreshing ? 'Atualizando…' : 'Atualizar'}
         </button>
       </div>
     </header>
   )
 }
 
-function EvidenceStrip({ data }: { data: MetricsData }) {
+function CardIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="metrics-card__icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24">{children}</svg>
+    </span>
+  )
+}
+
+function unit(count: number, singular: string, plural: string): string {
+  return count === 1 ? singular : plural
+}
+
+function SummaryCards({ data }: { data: MetricsData }) {
   const llm = data.llm
-  const validCalls = Math.max((llm?.total ?? 0) - (llm?.errors ?? 0), 0)
+  const aiTotal = llm?.total ?? 0
+  const aiErrors = llm?.errors ?? 0
+  const validCalls = Math.max(aiTotal - aiErrors, 0)
   const cohort = llm?.cohorts?.[0]
   const layoutChanges = data.layout?.total ?? 0
   const widgetCount = data.layout?.current_widget_count ?? null
+  const deviceActions = data.fast_path?.total ?? 0
+  const apiTotal = data.api_health?.total ?? 0
   const apiFailures = (data.api_health?.by_domain ?? []).reduce((total, domain) => total + domain.fail, 0)
 
   return (
-    <section className="metrics-operation metrics-enter" aria-labelledby="operation-title">
-      <div className="metrics-section-heading">
-        <div>
-          <span className="metrics-eyebrow">Evidências ponta a ponta</span>
-          <h2 id="operation-title">Operação recente</h2>
-        </div>
-        <p>Camadas observadas na mesma janela; não representam uma única transação.</p>
-      </div>
+    <section className="metrics-summary metrics-enter" aria-labelledby="summary-title">
+      <h2 id="summary-title" className="metrics-section-title">Resumo da atividade</h2>
 
-      <div className="metrics-evidence-strip">
-        <article className="metrics-evidence-card metrics-evidence-info">
-          <div className="metrics-evidence-index">01</div>
-          <div className="metrics-evidence-copy">
-            <span>Orquestração por IA</span>
-            <strong>{pluralize(llm?.total ?? 0, 'chamada', 'chamadas')}</strong>
-            <p>
-              {pluralize(llm?.errors ?? 0, 'erro', 'erros')}
-              {cohort ? ` · ${cohort.model} · prompt v${cohort.prompt_version}` : ' · modelo não observado'}
-            </p>
-          </div>
+      <div className="metrics-cards">
+        <article className="metrics-card" data-tone={aiErrors > 0 ? 'attention' : undefined}>
+          <header>
+            <CardIcon><path d="M12 3c.7 5.2 3.9 8.4 9 9-5.1.6-8.3 3.8-9 9-.7-5.2-3.9-8.4-9-9 5.1-.6 8.3-3.8 9-9Z" /></CardIcon>
+            <h3>Pedidos à IA</h3>
+          </header>
+          <p className="metrics-card__value"><strong>{formatCount(aiTotal)}</strong><span>{unit(aiTotal, 'pedido', 'pedidos')}</span></p>
+          <p className="metrics-card__note">
+            {aiErrors > 0 ? pluralize(aiErrors, 'falhou', 'falharam') : 'Nenhum falhou'}
+            {cohort ? ` · modelo ${cohort.model}` : ''}
+          </p>
         </article>
 
-        <article className="metrics-evidence-card">
-          <div className="metrics-evidence-index">02</div>
-          <div className="metrics-evidence-copy">
-            <span>Decisão e governança</span>
-            <strong>{formatPercent(llm?.auto_approve_rate ?? 0)} em {pluralize(validCalls, 'chamada', 'chamadas')}</strong>
-            <p>autoaprovadas entre chamadas válidas</p>
-            <RiskDots distribution={llm?.risk_distribution} />
-          </div>
+        <article className="metrics-card">
+          <header>
+            <CardIcon><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" /><path d="M9 12l2 2 4-4" /></CardIcon>
+            <h3>Aprovação automática</h3>
+          </header>
+          <p className="metrics-card__value"><strong>{formatPercent(llm?.auto_approve_rate ?? 0)}</strong><span>aprovadas</span></p>
+          <p className="metrics-card__note">Sem pedir confirmação, entre {pluralize(validCalls, 'pedido válido', 'pedidos válidos')}</p>
+          <RiskSummary distribution={llm?.risk_distribution} />
         </article>
 
-        <article className="metrics-evidence-card">
-          <div className="metrics-evidence-index">03</div>
-          <div className="metrics-evidence-copy">
-            <span>Aplicação</span>
-            <strong>{pluralize(layoutChanges, 'alteração', 'alterações')}</strong>
-            <p>{widgetCount === null ? 'estado atual indisponível' : `${pluralize(widgetCount, 'widget', 'widgets')} agora`}</p>
-          </div>
+        <article className="metrics-card">
+          <header>
+            <CardIcon><rect x="3" y="4" width="8" height="16" rx="2" /><rect x="13" y="4" width="8" height="7" rx="2" /><rect x="13" y="13" width="8" height="7" rx="2" /></CardIcon>
+            <h3>Mudanças no painel</h3>
+          </header>
+          <p className="metrics-card__value"><strong>{formatCount(layoutChanges)}</strong><span>{unit(layoutChanges, 'alteração', 'alterações')}</span></p>
+          <p className="metrics-card__note">
+            {widgetCount === null ? 'Contagem atual indisponível' : `${pluralize(widgetCount, 'widget', 'widgets')} no painel agora`}
+          </p>
         </article>
 
-        <article className={`metrics-evidence-card ${apiFailures > 0 ? 'metrics-evidence-warning' : 'metrics-evidence-success'}`}>
-          <div className="metrics-evidence-index">04</div>
-          <div className="metrics-evidence-copy">
-            <span>Operação</span>
-            <strong>{pluralize(data.fast_path?.total ?? 0, 'ação no device', 'ações no device')}</strong>
-            <p>
-              {pluralize(data.tick?.total ?? 0, 'ciclo', 'ciclos')} · {pluralize(data.api_health?.total ?? 0, 'consulta externa', 'consultas externas')}
-            </p>
-          </div>
+        <article className="metrics-card" data-tone={apiFailures > 0 ? 'attention' : undefined}>
+          <header>
+            <CardIcon><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></CardIcon>
+            <h3>Atividade do dispositivo</h3>
+          </header>
+          <p className="metrics-card__value"><strong>{formatCount(deviceActions)}</strong><span>{unit(deviceActions, 'ação', 'ações')}</span></p>
+          <p className="metrics-card__note">
+            {pluralize(apiTotal, 'consulta externa', 'consultas externas')}
+            {apiFailures > 0 ? ` · ${pluralize(apiFailures, 'falhou', 'falharam')}` : ''}
+          </p>
         </article>
       </div>
     </section>
   )
 }
 
-function RiskDots({ distribution }: { distribution?: NonNullable<MetricsData['llm']>['risk_distribution'] }) {
+function RiskSummary({ distribution }: { distribution?: NonNullable<MetricsData['llm']>['risk_distribution'] }) {
   const total = RISK_LEVELS.reduce((sum, level) => sum + (distribution?.[level.key] ?? 0), 0)
+  if (total === 0) return null
+  const parts = RISK_LEVELS.filter(level => (distribution?.[level.key] ?? 0) > 0)
   return (
-    <div className="metrics-risk-dots" aria-label={`Risco classificado em ${pluralize(total, 'ação', 'ações')}`}>
-      <span className="metrics-risk-total">{pluralize(total, 'ação classificada', 'ações classificadas')}:</span>
-      {RISK_LEVELS.map(level => {
-        const value = distribution?.[level.key] ?? 0
-        return (
-          <span key={level.key} className={`metrics-risk-dot metrics-tone-${level.tone}`} title={`${level.label}: ${value}`}>
-            <i aria-hidden="true" />
-            {value}
-          </span>
-        )
-      })}
+    <div className="metrics-risk" aria-label={`Risco classificado em ${pluralize(total, 'ação', 'ações')}`}>
+      <div className="metrics-risk__bar">
+        {parts.map(level => (
+          <span
+            key={level.key}
+            className={`metrics-tone-${level.tone}`}
+            style={{ flexGrow: distribution?.[level.key] ?? 0 }}
+            title={`Risco ${level.label.toLowerCase()}: ${distribution?.[level.key] ?? 0}`}
+          />
+        ))}
+      </div>
+      <p>
+        {pluralize(total, 'ação avaliada', 'ações avaliadas')}:{' '}
+        {parts.map(level => `${distribution?.[level.key]} de risco ${level.label.toLowerCase()}`).join(', ')}
+      </p>
     </div>
   )
 }
 
 function StateHeader() {
   return (
-    <header className="metrics-header metrics-enter">
-      <div>
-        <span className="metrics-eyebrow">Observabilidade · últimos 2.000 eventos</span>
-        <h1>O que o Nexus observou</h1>
-        <p>Uma leitura da operação recente, da decisão até o runtime.</p>
+    <header className="metrics-top metrics-enter">
+      <div className="metrics-top__copy">
+        <h1>Como o Nexus está funcionando</h1>
+        <p className="metrics-basis">Um resumo do que o Nexus fez recentemente.</p>
       </div>
     </header>
   )
@@ -198,7 +228,7 @@ function EmptyState() {
       <section className="metrics-state-card metrics-enter">
         <span className="metrics-state-mark" aria-hidden="true">○</span>
         <h2>Ainda não há eventos</h2>
-        <p>Use o Nexus normalmente. As evidências desta janela aparecerão aqui automaticamente.</p>
+        <p>Use o Nexus normalmente. O resumo da atividade aparece aqui automaticamente.</p>
       </section>
     </>
   )
@@ -212,7 +242,7 @@ function InitialError({ onRetry }: { onRetry: () => void }) {
         <span className="metrics-state-mark" aria-hidden="true">!</span>
         <h2>Não foi possível carregar as métricas</h2>
         <p>Verifique se o Nexus Core está disponível e tente novamente.</p>
-        <button type="button" className="metrics-primary-button" onClick={onRetry}>Tentar novamente</button>
+        <button type="button" className="metrics-primary-button nx-btn nx-btn--primary" onClick={onRetry}>Tentar novamente</button>
       </section>
     </>
   )
@@ -228,13 +258,8 @@ function MetricsSkeleton() {
         <span className="metrics-skeleton-line metrics-skeleton-copy" />
       </header>
       <section className="metrics-skeleton-operation">
-        <div className="metrics-section-heading">
-          <div>
-            <span className="metrics-eyebrow">Evidências ponta a ponta</span>
-            <h2>Operação recente</h2>
-          </div>
-        </div>
-        <div className="metrics-evidence-strip">
+        <h2 className="metrics-section-title">Resumo da atividade</h2>
+        <div className="metrics-cards">
           {Array.from({ length: 4 }, (_, index) => (
             <div className="metrics-skeleton-card" data-skeleton-evidence="true" key={index}>
               <span className="metrics-skeleton-line metrics-skeleton-label" />
@@ -287,10 +312,10 @@ export function MetricsExperience({
               <div className="metrics-refresh-warning" role="status">
                 <span aria-hidden="true">!</span>
                 <p><strong>Atualização indisponível.</strong> Dados anteriores preservados.</p>
-                <button type="button" onClick={onRefresh}>Tentar novamente</button>
+                <button type="button" className="nx-btn nx-btn--soft" onClick={onRefresh}>Tentar novamente</button>
               </div>
             )}
-            <EvidenceStrip data={state.data} />
+            <SummaryCards data={state.data} />
             <MetricsTechnicalDetails data={state.data} />
           </>
         )}

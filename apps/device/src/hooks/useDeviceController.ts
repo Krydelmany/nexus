@@ -12,6 +12,13 @@ import {
   mergePendingHtmlWidgetStates,
 } from '../utils/htmlWidgetState'
 import { BACKEND_URL } from '../utils/backendUrl'
+import {
+  IDLE_ACTIVITY,
+  createActivityController,
+  isDeviceActivityPayload,
+  type ActivityView,
+} from '../utils/activityController'
+import { DEFAULT_DISPLAY, displayFromPayload, isDeviceSettingsPayload, type DeviceDisplay } from '../utils/deviceDisplay'
 
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
@@ -49,6 +56,10 @@ export function useDeviceController() {
   // segundos entre geocoding e API); sem isto o device fica "mudo" até o widget chegar.
   const [pendingWidget, setPendingWidget] = useState<{ namespace: string } | null>(null)
   const pendingTimerRef = useRef<number>(0)
+  // Aura: o backend avisa quando o assistente está pensando ou uma skin está sendo aplicada.
+  const [activity, setActivity] = useState<ActivityView>(IDLE_ACTIVITY)
+  // Modo claro/escuro e luz de atividade, escolhidos nas Configurações do desktop.
+  const [display, setDisplay] = useState<DeviceDisplay>(DEFAULT_DISPLAY)
   const pendingHtmlStatesRef = useRef<Map<string, HtmlWidgetState>>(new Map())
   const htmlStateTimersRef = useRef<Map<string, number>>(new Map())
 
@@ -105,6 +116,7 @@ export function useDeviceController() {
       auth: { token: NEXUS_TOKEN },
     })
     socketRef.current = s
+    const activityController = createActivityController({ onChange: setActivity })
 
     // "Offline" cobre o boot (antes da primeira conexão); "reconectando" só é
     // honesto depois de já ter conectado uma vez.
@@ -181,18 +193,31 @@ export function useDeviceController() {
 
     s.on('widget_pending_clear', clearPending)
 
+    s.on('device_settings', (payload: unknown) => {
+      if (isDeviceSettingsPayload(payload)) setDisplay(displayFromPayload(payload))
+    })
+
+    s.on('device_activity', (payload: unknown) => {
+      if (isDeviceActivityPayload(payload)) activityController.apply(payload)
+    })
+
     // Resultado de ações GLOBAIS (abrir app, webhook, macro, trocar perfil) —
     // toast transitório: sem isto, apertar o botão não mostra nada na tela.
     s.on('action_feedback', (data: { command: string; status: 'success' | 'error'; message: string }) => {
-      if (!data?.message) return
+      // Sucesso não precisa de aviso: o widget já mostra o que mudou. Só erro aparece.
+      if (!data?.message || data.status !== 'error') return
       setFeedback({ ...data, ts: Date.now() })
       clearTimeout(feedbackTimerRef.current)
       feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 2600)
     })
 
-    s.on('disconnect', () => setConnection(s.active && hasConnected ? 'reconnecting' : 'offline'))
+    s.on('disconnect', () => {
+      activityController.reset() // sem backend não há o que sinalizar
+      setConnection(s.active && hasConnected ? 'reconnecting' : 'offline')
+    })
 
     return () => {
+      activityController.dispose()
       clearTimeout(feedbackTimerRef.current)
       clearTimeout(pendingTimerRef.current)
       flushPendingHtmlStates(s)
@@ -268,6 +293,8 @@ export function useDeviceController() {
     activeProfile,
     feedback,
     pendingWidget,
+    activity,
+    display,
     handleAction,
     updateWidgetConfig,
     saveHtmlWidgetState,

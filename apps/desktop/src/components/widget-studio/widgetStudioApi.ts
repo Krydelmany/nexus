@@ -267,6 +267,39 @@ export function requestWidgetResize(widgetId: string, size: WidgetSize) {
   )
 }
 
+export type ResizePreview =
+  | { status: 'ok'; widgets: Widget[] }
+  | { status: 'blocked'; message: string }
+
+/**
+ * Pergunta ao Core como o painel ficaria com aquele tamanho (compactação e limites da
+ * grade incluídos), sem aplicar nada. "Não cabe" é um resultado esperado e volta como
+ * `blocked`; só falha de transporte ou resposta inválida lança.
+ */
+export async function requestWidgetResizePreview(widgetId: string, size: WidgetSize): Promise<ResizePreview> {
+  const fallbackMessage = 'Não foi possível simular o tamanho.'
+  let response: Response
+  try {
+    response = await fetch(`${SERVER_URL}/api/widget/resize/preview`, jsonPost({ widget_id: widgetId, size }))
+  } catch {
+    throw new Error(fallbackMessage)
+  }
+  if (!response.ok) throw new Error(fallbackMessage)
+
+  let data: unknown
+  try {
+    data = await response.json()
+  } catch {
+    throw new Error(fallbackMessage)
+  }
+
+  if (isRecord(data) && data.status === 'error' && typeof data.message === 'string') {
+    return { status: 'blocked', message: data.message }
+  }
+  if (!isStudioLayoutResponse(data)) throw new Error(fallbackMessage)
+  return { status: 'ok', widgets: data.layout.widgets }
+}
+
 export function requestWidgetMove(widgetId: string, gridColumn: number, gridRow: number) {
   return requestJson(
     '/api/widget/move',

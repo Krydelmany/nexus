@@ -58,19 +58,25 @@ export function DeviceConfigModal({ widget, onSave, onClose }: Props) {
       }}>
         {schema.map(field => (
           <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 500 }}>
+            <label
+              htmlFor={field.type === 'text' || field.type === 'number' ? `config-field-${field.key}` : undefined}
+              style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 500 }}
+            >
               {field.label}
             </label>
 
             {field.type === 'text' && (
               <input
+                id={`config-field-${field.key}`}
+                name={field.key}
                 type="text"
+                autoComplete="off"
                 value={String(values[field.key] ?? '')}
                 onChange={e => set(field.key, e.target.value)}
                 style={{
                   background: 'var(--surface-2)', border: '1px solid var(--border)',
                   borderRadius: 10, padding: '0 14px', color: 'var(--text-primary)',
-                  fontSize: 15, outline: 'none', height: 48, width: '100%',
+                  fontSize: 15, height: 48, width: '100%',
                   boxSizing: 'border-box',
                 }}
               />
@@ -78,7 +84,10 @@ export function DeviceConfigModal({ widget, onSave, onClose }: Props) {
 
             {field.type === 'number' && (
               <input
+                id={`config-field-${field.key}`}
+                name={field.key}
                 type="number"
+                inputMode="numeric"
                 value={Number(values[field.key] ?? 0)}
                 min={field.min}
                 max={field.max}
@@ -86,7 +95,7 @@ export function DeviceConfigModal({ widget, onSave, onClose }: Props) {
                 style={{
                   background: 'var(--surface-2)', border: '1px solid var(--border)',
                   borderRadius: 10, padding: '0 14px', color: 'var(--text-primary)',
-                  fontFamily: 'var(--font-mono)', fontSize: 15, outline: 'none',
+                  fontFamily: 'var(--font-mono)', fontSize: 15,
                   height: 48, width: '100%', boxSizing: 'border-box',
                 }}
               />

@@ -385,6 +385,7 @@ _OPERATIONAL_EVENT_TYPES = frozenset({
     "layout_change",
     "layout_transaction_rollback",
     "llm_call",
+    "llm_circuit_skip",
     "llm_retry",
     "llm_selection_recovery",
     "macro_run",

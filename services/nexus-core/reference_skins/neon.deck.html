@@ -1,0 +1,43 @@
+<!-- nexus-skin
+name: Neon
+widget_type: button_grid
+description: Botões escuros com contorno de neon, uma cor por botão e brilho ao tocar.
+-->
+<style>
+  .n { position: absolute; inset: 0; padding: min(4vh, 12px); background: radial-gradient(120% 120% at 50% 0%, #17102a 0%, #09070f 60%, #06050a 100%); font-family: var(--font-sans, system-ui, sans-serif); }
+  .g { display: grid; width: 100%; height: 100%; gap: min(3vh, 10px); grid-auto-rows: minmax(0, 1fr); }
+  .b { all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 0;
+       border-radius: min(7vh, 18px); color: #fff; background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.015));
+       border: 1.5px solid var(--h); box-shadow: 0 0 14px -2px var(--h), inset 0 0 18px -8px var(--h); transition: transform 120ms, box-shadow 200ms, background 200ms;
+       animation: in 420ms cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--i) * 55ms); }
+  .b:hover { box-shadow: 0 0 22px 0 var(--h), inset 0 0 22px -6px var(--h); } .b:active { transform: scale(.93); background: color-mix(in srgb, var(--h) 22%, transparent); }
+  .ic { font-size: var(--is); line-height: 1; filter: drop-shadow(0 0 8px var(--h)); display: grid; place-items: center; height: var(--is); } .ic img { height: 100%; width: auto; object-fit: contain; }
+  .lb { font-size: var(--fs); font-weight: 600; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 10px var(--h); }
+  .sl { font-size: calc(var(--fs) * .8); opacity: .6; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { height: 100%; display: grid; place-items: center; color: rgba(255,255,255,.5); font-size: 13px; }
+  @keyframes in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+</style>
+<div class="n"><div class="g" id="g"><div class="empty">Carregando botões…</div></div></div>
+<script>
+  var HUES = ['#22d3ee', '#e879f9', '#a3e635', '#fbbf24', '#60a5fa', '#fb7185'], g = document.getElementById('g');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render(list) {
+    if (!list.length) { g.innerHTML = '<div class="empty">Nenhum botão no deck</div>'; return; }
+    var W = window.innerWidth, H = window.innerHeight, n = list.length;
+    var cols = 1, best = 1e9;
+    for (var c = 1; c <= n; c++) { var r = Math.ceil(n / c), a = (W / c) / (H / r), sc = Math.abs(Math.log(a / 1.1)) + (r * c - n) * 0.25; if (sc < best) { best = sc; cols = c; } }
+    var rows = Math.ceil(n / cols), cw = W / cols, ch = H / rows, m = Math.min(cw, ch);
+    g.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+    g.style.setProperty('--is', Math.round(Math.max(18, Math.min(m * .42, 56))) + 'px'); g.style.setProperty('--fs', Math.round(Math.max(10, Math.min(m * .15, 15))) + 'px');
+    g.innerHTML = list.map(function (b, i) {
+      var h = /^#|^rgb|^hsl/.test(b.accent || '') ? b.accent : HUES[i % HUES.length];
+      var icon = b.icon_b64 ? '<img alt="" src="data:image/png;base64,' + b.icon_b64 + '">' : esc(b.icon || '•');
+      return '<button class="b" data-i="' + i + '" style="--h:' + h + ';--i:' + i + '"><span class="ic">' + icon + '</span><span class="lb">' + esc(b.label) + '</span>' + (b.sublabel && ch > 90 ? '<span class="sl">' + esc(b.sublabel) + '</span>' : '') + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(g.querySelectorAll('.b'), function (el) { el.onclick = function () { var b = list[+el.getAttribute('data-i')]; window.parent.postMessage({ command: b.command, args: b.args || {} }, '*'); }; });
+  }
+  var cur = [];
+  window.addEventListener('message', function (e) { if (e.data && e.data.type === 'nexus_buttons') { got = true; cur = (e.data.data && e.data.data.buttons) || []; render(cur); } });
+  var got = false;
+  window.addEventListener('resize', function () { if (got) render(cur); });
+</script>

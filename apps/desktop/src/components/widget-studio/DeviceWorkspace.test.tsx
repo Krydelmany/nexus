@@ -17,7 +17,7 @@ it('points an empty device at the library rail', () => {
   expect(markup).toContain('800 × 480')
   expect(markup).toContain('Grade 4×4')
   // Sem widget selecionado o palco não vira alvo de teclado.
-  expect(markup).not.toContain('use as setas para mover')
+  expect(markup).not.toContain('Use as setas para mover')
 })
 
 it('turns the stage into a keyboard surface when a widget is selected', () => {
@@ -42,6 +42,6 @@ it('turns the stage into a keyboard surface when a widget is selected', () => {
     />,
   )
 
-  expect(markup).toContain('use as setas para mover')
-  expect(markup).toContain('C1–2 · L1–1 · 2×1')
+  expect(markup).toContain('Use as setas para mover')
+  expect(markup).toContain('Colunas 1–2 · linhas 1')
 })

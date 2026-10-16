@@ -4,6 +4,8 @@ import type { WidgetData, UserProfileSocketPayload } from '../types/desktop'
 import type { ConfigUpdatePayload } from 'shared-types'
 
 import { SERVER_URL, NEXUS_TOKEN } from '../config'
+import { ACTIVITY_EVENT } from './useActivityFeed'
+import { DEVICE_SETTINGS_EVENT } from './useDeviceAppearance'
 
 export function useSocketConnection(
   onLayoutUpdate: (update: { widgets: WidgetData[], columns: number }) => void,
@@ -63,6 +65,16 @@ export function useSocketConnection(
           columns: data.layout.columns ?? 2,
         })
       }
+    })
+
+    // Aparência escolhida para o device: as prévias (palco, painel) acompanham.
+    s.on('device_settings', (data: unknown) => {
+      window.dispatchEvent(new CustomEvent(DEVICE_SETTINGS_EVENT, { detail: data }))
+    })
+
+    // Diário de atividade: um evento novo do Core vai direto para a tela, se ela estiver aberta.
+    s.on('activity_event', (data: unknown) => {
+      window.dispatchEvent(new CustomEvent(ACTIVITY_EVENT, { detail: data }))
     })
 
     s.on('user_profile_changed', (data: UserProfileSocketPayload) => {

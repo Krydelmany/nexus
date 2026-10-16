@@ -1,0 +1,110 @@
+/* ============================================================================
+   Limpar / excluir com confirmação — uma animação para o app inteiro.
+
+   Lixeira: a tampa levanta no hover e fica aberta enquanto o botão está armado.
+   Armado: vermelho suave com anel, e um pop curto (o mesmo "Limpar todos os
+   widgets" do painel direito, agora compartilhado). Só a forma muda por variante:
+     block   — largura total (Assistente → painel direito)
+     pill    — pílula flutuante sobre o chat
+     toolbar — barra de ações do Estúdio
+   ============================================================================ */
+
+.nx-confirm {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  color: var(--nx-ink-2);
+  font-family: var(--nx-font, inherit);
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    box-shadow var(--nexus-motion-fast), transform var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.nx-confirm:hover:not(:disabled) { color: var(--nx-ink); }
+.nx-confirm:active:not(:disabled) { transform: scale(0.97); }
+.nx-confirm:disabled { color: var(--nx-ink-3); cursor: not-allowed; }
+.nx-confirm:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+/* ── Formas ──────────────────────────────────────────────────────────────── */
+.nx-confirm--block {
+  width: 100%;
+  height: calc(40px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nx-line);
+}
+
+.nx-confirm--block:hover:not(:disabled) { background: var(--nx-fill); }
+
+.nx-confirm--pill {
+  pointer-events: auto;
+  height: 36px;
+  padding: 0 16px 0 13px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nx-surface) 78%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px var(--nx-line), 0 6px 18px color-mix(in srgb, #000 16%, transparent);
+}
+
+.nx-confirm--pill:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-surface) 60%, var(--nx-fill)); }
+
+.nx-confirm--toolbar {
+  gap: 7px;
+  min-height: calc(36px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border-radius: var(--nexus-radius-control);
+  color: var(--studio-text, var(--nx-ink));
+  background: var(--studio-neutral-surface, var(--nx-fill));
+}
+
+.nx-confirm--toolbar:hover:not(:disabled) { background: var(--studio-neutral-hover, var(--nx-fill-hover)); }
+.nx-confirm--toolbar:disabled { opacity: 0.48; }
+
+@media (pointer: coarse) {
+  .nx-confirm--toolbar { min-height: 44px; }
+}
+
+/* ── Lixeira ─────────────────────────────────────────────────────────────── */
+.nx-trash { flex-shrink: 0; overflow: visible; }
+.nx-trash__lid { transform-origin: 70% 100%; transition: transform 260ms var(--nexus-ease); }
+
+.nx-trash-host:hover:not(:disabled) .nx-trash__lid { transform: rotate(-12deg) translateY(-1px); }
+.nx-trash-host[data-armed] .nx-trash__lid { transform: rotate(-18deg) translateY(-1.5px); }
+
+/* ── Armado ──────────────────────────────────────────────────────────────── */
+.nx-confirm[data-armed],
+.nx-confirm[data-armed]:hover:not(:disabled) {
+  color: var(--nx-danger);
+  background: color-mix(in srgb, var(--nx-danger) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-danger) 45%, transparent);
+  animation: nx-confirm-armed 420ms var(--nexus-ease) backwards;
+}
+
+/* A pílula flutua sobre conteúdo: o fundo precisa continuar opaco o bastante. */
+.nx-confirm--pill[data-armed],
+.nx-confirm--pill[data-armed]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nx-danger) 14%, var(--nx-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-danger) 45%, transparent),
+    0 6px 18px color-mix(in srgb, var(--nx-danger) 18%, transparent);
+}
+
+@keyframes nx-confirm-armed {
+  0% { transform: scale(0.96); }
+  60% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-confirm[data-armed] { animation: none; }
+  .nx-trash__lid { transition: none; }
+}

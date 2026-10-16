@@ -140,6 +140,12 @@ validação / sandbox / operação existente
 
 `NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
 
+### Prazos, fallback e circuito dos providers
+
+Cada turno do orquestrador tem prazos: `NEXUS_LLM_EVENT_TIMEOUT_S` limita a espera por qualquer evento do stream (inclusive o primeiro token) e `NEXUS_LLM_TURN_BUDGET_S` limita todas as tentativas de um turno contra um mesmo provider. As tentativas seguem com espera crescente (1s, 2s, 4s) e trocam para o modelo de reserva do provider.
+
+Quando o provider ativo falha de vez, `NEXUS_LLM_FALLBACK_PROVIDER` assume o turno. `llm_health.py` guarda as falhas seguidas de cada provider: com `NEXUS_LLM_CIRCUIT_THRESHOLD` falhas o circuito abre, o `llm.py` vai direto ao provider de reserva (evento `llm_circuit_skip`, aviso no diário de Atividade) e, passado `NEXUS_LLM_CIRCUIT_COOLDOWN_S`, uma chamada de teste decide se o provider volta. O circuito só roteia: sem fallback configurado o provider ativo continua sendo tentado, e se o reserva falhar o ativo é tentado mesmo assim. Só falhas do provider (exceção, timeout, chave, cota) contam; vazamento de tool call e bloqueios de segurança são problema do modelo e não abrem o circuito. Trocar de provider ou de modelo na tela de Configurações zera o circuito. As chamadas sem tools (geração e refino de HTML) usam o mesmo fallback e o mesmo circuito; quando a falha é de conta (créditos, chave, cota) o chat mostra essa causa em vez de "tente de novo".
+
 ### Seleção de tools e roteamento semântico opcional
 
 `tool_selection.select_tool_schemas()` é um roteador conservador de regex: ele não decide a ação, apenas remove schemas claramente irrelevantes e preserva todas as tools quando não reconhece a intenção.
@@ -393,7 +399,11 @@ O device é responsável por:
 - enviar interações via Socket.IO;
 - apresentar feedback de ações.
 
-`useDeviceController.ts` concentra conexão/estado/dispatch do device. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
+`useDeviceController.ts` concentra conexão/estado/dispatch do device.
+
+**Aparência do device.** A escolha mora no Core (`device_settings_store.py`, `GET/PUT /api/device/settings`), porque o device é outro aparelho. "Igual ao desktop" usa o último modo que o desktop informou ao trocar de tema. No modo claro, `DEVICE_THEME_TOKENS_LIGHT` é aplicado no wrapper do `DeviceScreen`; Mídia, Clima, widgets HTML e skins continuam escuros (pintam a própria imagem ou têm cores próprias). O tema do perfil (acessibilidade) vem por cima dos dois modos.
+
+**Aura de atividade.** O backend emite `device_activity` (`device_activity.py`) ao começar e terminar o chat do assistente, a aplicação/remoção de skin e o desfazer/refazer de layout. O payload não leva conteúdo: `{id, phase: start|end|error, kind, target_widget_id}`. No device, `utils/activityController.ts` transforma esses eventos numa visão simples (`idle`, `working`, `done`, `error`): só acende depois de 250 ms (operações curtas não piscam), funde atividades simultâneas (skin > layout > chat), se despede por 900 ms e tem prazo de segurança de 20 s caso o `end` se perca. Quando o `kind` é `skin`, o `target_widget_id` recebe também um anel de luz na borda (`.widget-ring`). A troca de skin é um fade cruzado de 400 ms (`SkinFrame.tsx`, `utils/skinLayers.ts`): a skin nova carrega escondida, recebe o estado do widget e só então aparece por cima da antiga, em vez de recarregar o iframe num corte seco. `ActivityAura.tsx` desenha uma luz nas bordas da tela usando só `transform`/`opacity` e fica parada com "reduzir movimento" ou se o aparelho não sustentar a animação. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
 
 O device também consome `user_profile_changed` (emitido ao registrar e a cada troca de perfil) para
 mostrar o perfil ativo na régua superior — `DeviceStatusBar.tsx` — junto de conexão
@@ -448,6 +458,8 @@ Os eventos centrais são definidos em `socket_handlers.py` e nos pontos de broad
 | `action_feedback` | Resultado de uma ação global |
 | `widget_pending` | Sinalizar operação assíncrona em andamento |
 | `widget_pending_clear` | Limpar o estado pendente |
+| `device_settings` | Aparência do device escolhida no desktop (`follow`/`light`/`dark`, já resolvida em `mode`) e luz de atividade |
+| `device_activity` | Início/fim de uma operação em andamento (`chat`, `skin`, `layout`); o device acende a aura de tela cheia |
 | `user_profile_changed` | Propagar troca de perfil |
 
 Para payloads exatos, consulte o código e os tipos compartilhados.

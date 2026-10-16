@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import type { UserProfile } from '../../types/desktop'
+import { profileFirstName } from '../../utils/profileName'
 
 interface ProfileBadgeProps {
   activeProfile: UserProfile | null
@@ -20,7 +21,7 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
       <path d="M6.5 19c.8-2.5 2.8-4 5.5-4s4.7 1.5 5.5 4" />
     </svg>
   )
-  const name = activeProfile?.name ?? 'Sem perfil'
+  const name = profileFirstName(activeProfile) || 'Sem perfil'
   const profileLabel = activeProfile ? 'Perfil ativo' : 'Configurar perfil'
 
   return (
@@ -29,7 +30,7 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      aria-label={activeProfile ? `Abrir perfil de ${activeProfile.name}` : 'Configurar perfil de usuário'}
+      aria-label={activeProfile ? `Abrir perfil de ${name}` : 'Configurar perfil de usuário'}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -45,7 +46,7 @@ export function ProfileBadge({ activeProfile, collapsed, onClick, className }: P
         textAlign: 'left',
         transition: 'background var(--nexus-motion-fast), border-color var(--nexus-motion-fast)',
       }}
-      title={activeProfile ? `Perfil ativo: ${activeProfile.name}` : 'Configurar perfil de usuário'}
+      title={activeProfile ? `Perfil ativo: ${name}` : 'Configurar perfil de usuário'}
     >
       <span style={{
         display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -74,8 +74,8 @@ describe('widget studio visual contract', () => {
     // remove os comentários antes de procurar os seletores.
     const liveCss = studioCss.replace(/\/\*[\s\S]*?\*\//g, '')
     for (const selector of [
-      '.studio-card__feedback',
-      ".studio-card__feedback[data-kind='success']",
+      '.studio-skins__target-chip',
+      ".studio-skins__target-chip[aria-checked='true']",
       '.widget-inspector__sizes',
       '.widget-inspector__actions',
       '.studio-skins__filters',

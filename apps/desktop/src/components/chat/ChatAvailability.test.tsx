@@ -21,7 +21,7 @@ describe('chat availability', () => {
     const markup = panel()
     expect(markup).toContain('Nexus Core')
     expect(markup).toContain('automaticamente')
-    expect(markup).not.toContain('Carregando modelo...')
+    expect(markup).not.toContain('Carregando modelo…')
     expect(markup).toContain('Modelo indisponível')
   })
 
@@ -30,7 +30,7 @@ describe('chat availability', () => {
     const send = markup.match(/<button[^>]*aria-label="Enviar mensagem"[^>]*>/)?.[0]
     expect(send).toBeDefined()
     expect(send).toContain('disabled=""')
-    expect(send).toContain('cursor:not-allowed')
+    expect(send).toContain('class="chat-send"')
   })
 
   it('offers native quick additions beside the composer before there is history', () => {

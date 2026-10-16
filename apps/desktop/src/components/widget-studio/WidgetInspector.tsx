@@ -7,13 +7,18 @@ import {
   type SkinSaveFeedbackKind,
 } from '../../utils/skinSaveState'
 import {
+  requestApplySkin,
   requestClearSkin,
   requestSaveSkin,
   requestSkinStatus,
 } from './widgetStudioApi'
 import { DEFAULT_WIDGET_SIZE } from 'shared-types'
 import { formatWidgetSize, supportedSizesForWidget, WIDGET_TYPE_LABELS } from './widgetCatalog'
+import { Notice } from '../shared/Notice'
+import { TrashIcon } from '../shared/TrashIcon'
 import { SizeFootprintPicker } from './SizeFootprintPicker'
+import { SkinPicker, type SkinPreview } from './SkinPicker'
+import type { SizePlans } from './useSizePlans'
 import {
   createInstanceGuard,
   createRemoveConfirmationFlow,
@@ -40,6 +45,10 @@ export interface WidgetInspectorViewProps {
   skinName: string
   savingSkin?: boolean
   skinSaveFeedbackKind: SkinSaveFeedbackKind | null
+  columns?: number
+  /** Muda quando a biblioteca de skins muda (salvar/excluir): o seletor recarrega. */
+  skinReloadToken?: number
+  onApplySkin?: (skinId: string) => void
   onSkinNameChange: (name: string) => void
   onResize: (size: WidgetSize) => void
   onOpenSkins: () => void
@@ -47,6 +56,11 @@ export interface WidgetInspectorViewProps {
   onRestore: () => void
   onSave: () => void
   onRemove: () => void
+  onPreviewSkin?: (preview: SkinPreview | null) => void
+  /** Simulação do Core por tamanho (o que não cabe fica indisponível). */
+  sizePlans?: SizePlans
+  /** Mostra no palco o painel com o tamanho sob o ponteiro (null = parar). */
+  onPreviewSize?: (size: WidgetSize | null) => void
 }
 
 function widgetSkinHtml(widget: Widget): string | undefined {
@@ -61,17 +75,10 @@ function widgetSkinHtml(widget: Widget): string | undefined {
 }
 
 function operationFeedback(operation: InspectorOperation, skinSaveFeedbackKind: SkinSaveFeedbackKind | null) {
-  if (!operation.message) return null
+  // Sucesso não precisa de frase: o palco já mostra a mudança.
+  if (!operation.message || operation.phase === 'success') return null
   if (skinSaveFeedbackKind && !shouldShowSkinSaveFeedback(skinSaveFeedbackKind)) return null
-  return (
-    <p
-      className="widget-inspector__feedback"
-      data-phase={operation.phase}
-      role={operation.phase === 'error' ? 'alert' : 'status'}
-    >
-      {operation.message}
-    </p>
-  )
+  return <Notice kind={operation.phase === 'error' ? 'error' : 'info'} compact>{operation.message}</Notice>
 }
 
 export function WidgetInspectorView({
@@ -83,6 +90,9 @@ export function WidgetInspectorView({
   skinName,
   savingSkin = false,
   skinSaveFeedbackKind,
+  columns = 2,
+  skinReloadToken = 0,
+  onApplySkin,
   onSkinNameChange,
   onResize,
   onOpenSkins,
@@ -90,6 +100,9 @@ export function WidgetInspectorView({
   onRestore,
   onSave,
   onRemove,
+  onPreviewSkin,
+  sizePlans,
+  onPreviewSize,
 }: WidgetInspectorViewProps) {
   const pending = operation.phase === 'pending'
   const skinnable = isSkinnableWidget(widget)
@@ -107,7 +120,9 @@ export function WidgetInspectorView({
     <div className="widget-inspector" data-widget-id={widget.id}>
       <header className="widget-inspector__header">
         <strong>{widget.label ?? WIDGET_TYPE_LABELS[widget.type]}</strong>
-        <span>{WIDGET_TYPE_LABELS[widget.type]}</span>
+        {widget.label && widget.label !== WIDGET_TYPE_LABELS[widget.type] && (
+          <span>{WIDGET_TYPE_LABELS[widget.type]}</span>
+        )}
       </header>
 
       <section className="widget-inspector__section" aria-labelledby={`widget-size-${widget.id}`}>
@@ -121,44 +136,47 @@ export function WidgetInspectorView({
           }}
           disabled={pending}
           label={`Tamanho de ${widget.label ?? WIDGET_TYPE_LABELS[widget.type]}`}
+          plans={sizePlans}
+          onPreview={onPreviewSize}
         />
-        <p className="widget-inspector__hint">
-          {`${supportedSizes.length} presets da grade para este widget.`}
-        </p>
       </section>
 
       {configurableHtml && onEditConfig && (
         <section className="widget-inspector__section" aria-labelledby={`widget-content-${widget.id}`}>
           <h2 id={`widget-content-${widget.id}`}>Conteúdo</h2>
-          <p className="widget-inspector__hint">Texto e opções exibidos por este widget.</p>
           <div className="widget-inspector__actions">
             <button type="button" onClick={() => onEditConfig(widget)}>Editar conteúdo</button>
           </div>
         </section>
       )}
 
+      {skinnable && (
       <section className="widget-inspector__section" aria-labelledby={`widget-appearance-${widget.id}`}>
         <h2 id={`widget-appearance-${widget.id}`}>Aparência</h2>
-        {!skinnable ? (
-          <p className="widget-inspector__appearance">Este widget usa a aparência nativa.</p>
-        ) : (
+        {skinnable && (
           <>
             <p className="widget-inspector__appearance">
-              {activeSkinHtml ? `Skin ativa${savedSkin ? `: ${savedSkin.name}` : ''}` : 'Aparência nativa'}
-              {skinStatus.phase === 'loading' ? ' · consultando biblioteca…' : ''}
+              {!activeSkinHtml
+                ? 'Aparência nativa.'
+                : savedSkin
+                  ? `Skin ${savedSkin.name}.`
+                  : skinStatus.phase === 'loading'
+                    ? 'Conferindo a biblioteca…'
+                    : 'Skin personalizada, ainda não salva.'}
             </p>
-            {skinStatus.phase === 'error' && (
-              <p className="widget-inspector__feedback" data-phase="error" role="alert">
-                {skinStatus.message}
-              </p>
-            )}
+            {skinStatus.phase === 'error' && <Notice kind="error" compact>{skinStatus.message}</Notice>}
+            <SkinPicker
+              key={`${widget.type}-${skinReloadToken}`}
+              widget={widget}
+              columns={columns}
+              activeSkinId={savedSkin?.id ?? null}
+              disabled={pending}
+              onApply={skinId => onApplySkin?.(skinId)}
+              onRestore={onRestore}
+              onPreview={onPreviewSkin}
+            />
             <div className="widget-inspector__actions">
-              <button type="button" onClick={onOpenSkins}>Escolher skin</button>
-              {activeSkinHtml && (
-                <button type="button" disabled={pending} onClick={onRestore}>
-                  Voltar à nativa
-                </button>
-              )}
+              <button type="button" onClick={onOpenSkins}>Ver todas as skins</button>
             </div>
             {canNameSkin && (
               <div className="widget-inspector__save">
@@ -181,27 +199,29 @@ export function WidgetInspectorView({
                 </button>
               </div>
             )}
-            {savedSkin && (
-              <p className="widget-inspector__saved-skin">{savePresentation.label}</p>
-            )}
+            {savedSkin && <Notice kind="success" compact>{`Salva como "${savedSkin.name}"`}</Notice>}
           </>
         )}
       </section>
+      )}
 
       {operationFeedback(operation, skinSaveFeedbackKind)}
 
-      <section className="widget-inspector__section widget-inspector__instance" aria-labelledby={`widget-instance-${widget.id}`}>
-        <h2 id={`widget-instance-${widget.id}`}>Instância</h2>
-        <p className="widget-inspector__hint">Identificador usado pelo backend e pelo histórico.</p>
-        <code className="widget-inspector__id">{widget.id}</code>
-      </section>
-
-      <section className="widget-inspector__section widget-inspector__danger" aria-labelledby={`widget-remove-${widget.id}`}>
-        <h2 id={`widget-remove-${widget.id}`}>Zona de perigo</h2>
-        <button type="button" disabled={pending} onClick={onRemove}>
-          {removeConfirm ? 'Confirmar remoção' : 'Remover do device'}
+      <footer className="widget-inspector__footer">
+        <button
+          type="button"
+          className="widget-inspector__remove nx-trash-host"
+          data-armed={removeConfirm || undefined}
+          disabled={pending}
+          onClick={onRemove}
+        >
+          <TrashIcon size={16} />
+          {removeConfirm ? 'Confirmar remoção' : 'Remover do dispositivo'}
         </button>
-      </section>
+        {removeConfirm && (
+          <Notice kind="warning" compact>Toque de novo para remover. Isso não pode ser desfeito.</Notice>
+        )}
+      </footer>
     </div>
   )
 }
@@ -212,9 +232,15 @@ export interface WidgetInspectorProps {
   onRemove: (widgetId: string, label?: string) => Promise<QuickActionResult>
   onEditConfig?: (widget: HtmlWidget) => void
   clearSkin?: (widgetId: string) => Promise<QuickActionResult>
+  applySkin?: (skinId: string, widgetId: string) => Promise<QuickActionResult>
+  columns?: number
+  skinReloadToken?: number
   onOpenSkins: () => void
   onSkinLibraryChanged: () => void
   onMutationConfirmed: (widgetId: string) => void
+  onPreviewSkin?: (preview: SkinPreview | null) => void
+  sizePlans?: SizePlans
+  onPreviewSize?: (size: WidgetSize | null) => void
 }
 
 const IDLE_OPERATION: InspectorOperation = { phase: 'idle', message: null }
@@ -225,9 +251,15 @@ export function WidgetInspector({
   onRemove,
   onEditConfig,
   clearSkin,
+  applySkin,
+  columns,
+  skinReloadToken,
   onOpenSkins,
   onSkinLibraryChanged,
   onMutationConfirmed,
+  onPreviewSkin,
+  sizePlans,
+  onPreviewSize,
 }: WidgetInspectorProps) {
   const [skinQuery, setSkinQuery] = useState<{ html: string; status: SkinStatus } | null>(null)
   const [operation, setOperation] = useState<InspectorOperation>(IDLE_OPERATION)
@@ -336,6 +368,26 @@ export function WidgetInspector({
     })
   }
 
+  const handleApplySkin = async (skinId: string) => {
+    if (operation.phase === 'pending') return
+    setSkinSaveFeedbackKind(null)
+    setOperation({ phase: 'pending', message: 'Aplicando aparência…' })
+    const isCurrent = instanceGuardRef.current?.capture() ?? (() => false)
+    await runGuardedQuickActionMutation({
+      widgetId: widget.id,
+      request: async () => {
+        if (applySkin) return applySkin(skinId, widget.id)
+        await requestApplySkin(skinId, widget.id)
+        return { status: 'success' as const }
+      },
+      successMessage: 'Aparência aplicada.',
+      fallbackMessage: 'Não foi possível aplicar a skin.',
+      onConfirmed: onMutationConfirmed,
+      isCurrent,
+      onOperation: setOperation,
+    })
+  }
+
   const handleSave = async () => {
     const trimmedName = skinName.trim()
     if (operation.phase === 'pending' || !activeSkinHtml || !trimmedName) return
@@ -389,6 +441,9 @@ export function WidgetInspector({
       skinName={skinName}
       savingSkin={savingSkin}
       skinSaveFeedbackKind={skinSaveFeedbackKind}
+      columns={columns}
+      skinReloadToken={skinReloadToken}
+      onApplySkin={skinId => { void handleApplySkin(skinId) }}
       onSkinNameChange={setSkinName}
       onResize={size => { void handleResize(size) }}
       onOpenSkins={onOpenSkins}
@@ -396,6 +451,9 @@ export function WidgetInspector({
       onRestore={() => { void handleRestore() }}
       onSave={() => { void handleSave() }}
       onRemove={() => { void handleRemove() }}
+      onPreviewSkin={onPreviewSkin}
+      sizePlans={sizePlans}
+      onPreviewSize={onPreviewSize}
     />
   )
 }

@@ -10,9 +10,12 @@ import { NEXUS_LOGO_CORE, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from 'shared-
 export function NexusLogo({
   size = 72,
   color = 'var(--text-primary)',
+  thinking = false,
 }: {
   size?: number
   color?: string
+  /** As fitas giram devagar: o Nexus está trabalhando (mesmo gesto do desktop). */
+  thinking?: boolean
 }) {
   return (
     <svg
@@ -25,7 +28,9 @@ export function NexusLogo({
       focusable="false"
       style={{ display: 'block', color, flexShrink: 0 }}
     >
-      {NEXUS_LOGO_RIBBONS.map((path, index) => <path key={index} d={path} />)}
+      <g className={thinking ? 'nexus-logo__ribbons nexus-logo__ribbons--orbit' : 'nexus-logo__ribbons'}>
+        {NEXUS_LOGO_RIBBONS.map((path, index) => <path key={index} d={path} />)}
+      </g>
       <rect {...NEXUS_LOGO_CORE} />
     </svg>
   )

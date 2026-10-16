@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import type { Widget } from 'shared-types'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { WidgetStudio } from './WidgetStudio'
 
 const baseProps = {
   connected: true,
-  deviceWidgets: [],
+  deviceWidgets: [] as Widget[],
   currentColumns: 4,
   uiScale: 1,
   isGenerating: false,
@@ -27,13 +28,26 @@ describe('WidgetStudio shell', () => {
     const markup = renderStudio()
 
     expect(markup).toContain('Estúdio de Widgets')
-    // As três colunas da mesa, sem abas: o palco fica sempre visível.
-    expect(markup).toContain('aria-label="Biblioteca de widgets"')
+    // As três colunas da mesa, com o palco sempre visível.
+    expect(markup).toContain('aria-label="Biblioteca do estúdio"')
     expect(markup).toContain('aria-label="Palco do device"')
     expect(markup).toContain('aria-label="Inspetor do widget"')
     expect(markup).toContain('class="widget-studio__desk"')
-    expect(markup).not.toContain('role="tablist"')
-    expect(markup).not.toContain('role="tabpanel"')
+  })
+
+  it('switches between the widget catalog and the skin library in the left rail', () => {
+    const markup = renderStudio()
+
+    // A rail esquerda é uma única biblioteca com duas abas.
+    expect(markup).toContain('role="tablist"')
+    expect(markup).toContain('role="tabpanel"')
+    expect(markup).toContain('aria-label="Seção da biblioteca"')
+    expect(markup).toContain('>Widgets</button>')
+    expect(markup).toContain('>Skins</button>')
+
+    // Widgets é a aba inicial: o catálogo aparece, a biblioteca de skins não.
+    expect(markup).toContain('aria-labelledby="studio-library-title"')
+    expect(markup).not.toContain('aria-label="Alvo da skin"')
   })
 
   it('keeps history and device status in the top bar', () => {
@@ -41,9 +55,19 @@ describe('WidgetStudio shell', () => {
 
     // O ⋯ saiu: biblioteca, presença e QR ficam no topo; o resto foi para baixo do palco.
     expect(markup).toContain('aria-controls="studio-library"')
-    expect(markup).toContain('Ocultar biblioteca')
+    // Rótulo fixo: o estado vai em aria-expanded, para o botão não mudar de largura no clique.
+    expect(markup).toContain('aria-expanded="true"')
+    expect(markup).not.toContain('Ocultar biblioteca</button>')
     expect(markup).not.toContain('aria-label="Mais ações"')
-    expect(markup).toContain('Device offline')
+    // Sem dispositivo: aviso calmo em texto, sem selo/ponto de status.
+    expect(markup).toContain('Dispositivo não conectado')
+  })
+
+  it('shows no device badge when the device is connected', () => {
+    const markup = renderStudio({ deviceConnected: true })
+
+    expect(markup).not.toContain('Dispositivo não conectado')
+    expect(markup).not.toContain('widget-studio__presence')
   })
 
   it('mirrors the assistant: undo, redo and clear live below the stage', () => {
@@ -56,11 +80,28 @@ describe('WidgetStudio shell', () => {
     expect(markup).toContain('>Limpar painel</button>')
   })
 
+  it('keeps every stage action in one toolbar above the stage, with clear after the phone QR', () => {
+    const markup = renderStudio()
+
+    const toolbar = markup.indexOf('widget-studio__stage-toolbar')
+    const stage = markup.indexOf('id="studio-device-stage"')
+    const qr = markup.indexOf('Abrir no celular')
+    const clear = markup.indexOf('Limpar painel')
+
+    expect(toolbar).toBeGreaterThan(-1)
+    expect(markup.indexOf('Desfazer')).toBeGreaterThan(toolbar)
+    expect(qr).toBeGreaterThan(markup.indexOf('Refazer'))
+    expect(clear).toBeGreaterThan(qr)
+    expect(clear).toBeLessThan(stage)
+    expect(markup).not.toContain('widget-studio__stage-footer')
+    expect(markup).not.toContain('Sincronizado')
+  })
+
   it('gives the top bar actions recognizable icons instead of bare text pills', () => {
     const markup = renderStudio()
 
     // Biblioteca + desfazer/refazer carregam um ícone decorativo antes do rótulo.
-    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Ocultar biblioteca<\/button>/)
+    expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Biblioteca<\/button>/)
     expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Desfazer<\/button>/)
     expect(markup).toMatch(/<button[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Refazer<\/button>/)
   })
@@ -91,7 +132,8 @@ describe('WidgetStudio shell', () => {
 
     expect(markup).toContain('Mídia principal')
     expect(markup).toContain('Grande 2×2')
-    expect(markup).toContain('Skins compatíveis')
+    // O acesso às skins vive no inspetor; a biblioteca abre a partir dele.
+    expect(markup).toContain('Ver todas as skins')
     expect(markup).not.toContain('Os controles desta instância aparecem aqui.')
   })
 
@@ -129,6 +171,6 @@ describe('WidgetStudio shell', () => {
 
     // O palco entra já com o primeiro widget selecionado e a régua na posição dele.
     expect(markup).toContain('Relógio selecionado')
-    expect(markup).toContain('C1–2 · L1–1 · 2×1')
+    expect(markup).toContain('Colunas 1–2 · linhas 1')
   })
 })

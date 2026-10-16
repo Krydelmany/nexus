@@ -15,13 +15,18 @@ import {
 } from '@dnd-kit/core'
 import type { HtmlWidget, Widget, WidgetSize } from 'shared-types'
 import {
+  DEVICE_THEME_TOKENS,
+  DEVICE_THEME_TOKENS_LIGHT,
   GRID_GEOMETRY,
   SIZE_HEIGHT,
   WIDGET_SIZE_DIMENSIONS,
   DEFAULT_WIDGET_SIZE,
   calcWidgetWidth,
+  keepsDarkSurface,
 } from 'shared-types'
 import { DeviceWidget } from './DeviceWidget'
+import { useDeviceAppearance, type DeviceAppearance } from '../../hooks/useDeviceAppearance'
+import './device-miniature.css'
 import { DEVICE_CSS_VARS_STYLE } from '../../utils/deviceTokens'
 import { WIDGET_SIZE_LABELS, WIDGET_TYPE_LABELS } from '../widget-studio/widgetCatalog'
 import {
@@ -40,7 +45,7 @@ import {
  * deixa de bater com o ghost. Só o eixo muda; o resto do arrasto é do dnd-kit.
  */
 const centerOnPointer: Modifier = ({ transform, activeNodeRect, activatorEvent }) => {
-  if (!activeNodeRect || !('clientX' in activatorEvent)) return transform
+  if (!activeNodeRect || !activatorEvent || !('clientX' in activatorEvent)) return transform
   const pointerX = (activatorEvent as PointerEvent).clientX
   const pointerY = (activatorEvent as PointerEvent).clientY
   const centerX = activeNodeRect.left + activeNodeRect.width / 2
@@ -114,6 +119,7 @@ function gridPlacement(widget: Widget, layoutCols: number): React.CSSProperties 
 
 export interface DeviceMiniatureGridProps {
   widgets: Widget[]
+  mode?: DeviceAppearance['mode']
   columns: number
   uiScale: number
   selectedWidgetId?: string | null
@@ -126,6 +132,7 @@ export interface DeviceMiniatureGridProps {
 
 type WidgetCellProps = {
   widget: Widget
+  mode: DeviceAppearance['mode']
   columns: number
   uiScale: number
   selected: boolean
@@ -133,6 +140,12 @@ type WidgetCellProps = {
   /** Recebe o ID do widget (não o objeto) — o estado do estúdio guarda ids. */
   onSelectWidget?: (widgetId: string) => void
   onEditConfig?: (widget: HtmlWidget) => void
+}
+
+// Como no WidgetRenderer do device: no modo claro, mídia, clima, HTML e skins
+// continuam com os tokens escuros (pintam a própria imagem).
+function cellTokens(widget: Widget, mode: DeviceAppearance['mode']): React.CSSProperties {
+  return mode === 'light' && keepsDarkSurface(widget) ? DEVICE_THEME_TOKENS as React.CSSProperties : {}
 }
 
 function selectionLabel(widget: Widget): string {
@@ -164,14 +177,14 @@ function WidgetCellContent({ widget, columns, uiScale, selected, onSelectWidget,
 }
 
 function PlainWidgetCell(props: WidgetCellProps) {
-  const { widget, columns, selected, confirmed } = props
+  const { widget, columns, selected, confirmed, mode } = props
   return (
     <div
       className="device-miniature__cell"
       data-widget-id={widget.id}
       data-selected={selected}
       data-confirmed={confirmed}
-      style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0 }}
+      style={{ ...cellTokens(widget, mode), ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0 }}
     >
       <WidgetCellContent {...props} />
     </div>
@@ -183,7 +196,7 @@ function PlainWidgetCell(props: WidgetCellProps) {
 // onDragStart previne o drag nativo do navegador (imagem/texto) que cancelaria
 // o gesto do dnd-kit.
 function DraggableWidgetCell(props: WidgetCellProps) {
-  const { widget, columns, selected, confirmed } = props
+  const { widget, columns, selected, confirmed, mode } = props
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: widget.id })
 
   return (
@@ -197,7 +210,7 @@ function DraggableWidgetCell(props: WidgetCellProps) {
       data-confirmed={confirmed}
       data-draggable="true"
       data-dragging={isDragging}
-      style={{ ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0, touchAction: 'none' }}
+      style={{ ...cellTokens(widget, mode), ...gridPlacement(widget, columns), minWidth: 0, minHeight: 0, touchAction: 'none' }}
     >
       <WidgetCellContent {...props} />
     </div>
@@ -206,6 +219,7 @@ function DraggableWidgetCell(props: WidgetCellProps) {
 
 export function DeviceMiniatureGrid({
   widgets,
+  mode = 'dark',
   columns,
   uiScale,
   selectedWidgetId,
@@ -217,6 +231,7 @@ export function DeviceMiniatureGrid({
   return widgets.map(widget => {
     const cellProps: WidgetCellProps = {
       widget,
+      mode,
       columns,
       uiScale,
       selected: widget.id === selectedWidgetId,
@@ -256,6 +271,7 @@ export function DeviceMiniature({
   onEditConfig,
   onMoveWidget,
   header,
+  showGrid = false,
 }: {
   widgets: Widget[]
   columns: number
@@ -267,7 +283,11 @@ export function DeviceMiniature({
   onMoveWidget?: (widgetId: string, column: number, row: number) => void
   /** Régua de status do device (espelho fiel dos 30px reais). */
   header?: ReactNode
+  /** Desenha as células vazias da grade por baixo dos widgets. */
+  showGrid?: boolean
 }) {
+  // Modo claro/escuro e estilo de fundo escolhidos para o device (Configurações).
+  const appearance = useDeviceAppearance()
   // Com cabeçalho o palco tem a altura real (800×480); sem ele, só a grade.
   const stageHeight = header ? GRID_GEOMETRY.STAGE_HEIGHT : STAGE_H
   const { ref, scale } = useFitScale(STAGE_W, stageHeight, 'width')
@@ -291,7 +311,7 @@ export function DeviceMiniature({
     event: DragStartEvent | DragMoveEvent | DragEndEvent,
   ): CellAnchor | null => {
     const node = gridRef.current
-    const point = pointerFromDrag(event.activatorEvent, event.delta)
+    const point = pointerFromDrag(event.activatorEvent, 'delta' in event ? event.delta : { x: 0, y: 0 })
     if (!node || !point) return null
     return anchorFromPoint(point, node.getBoundingClientRect(), cols)
   }
@@ -411,8 +431,14 @@ export function DeviceMiniature({
             className="device-miniature__scale-layer"
             data-dragging={draggingId ? 'true' : undefined}
             data-header={header ? 'true' : undefined}
+            data-mode={appearance.mode}
+            data-background={appearance.background}
             style={{
               ...DEVICE_CSS_VARS_STYLE,
+              ...(appearance.mode === 'light' ? DEVICE_THEME_TOKENS_LIGHT as React.CSSProperties : {}),
+              // Mesma tela do DeviceScreen: cor de fundo do tema + estilo do fundo (CSS).
+              backgroundColor: 'var(--bg)',
+              colorScheme: appearance.mode,
               width: STAGE_W,
               height: stageHeight,
               transform: `scale(${scale})`,
@@ -426,8 +452,14 @@ export function DeviceMiniature({
               className="device-miniature__grid-layer"
               style={gridLayerStyle}
             >
+              {showGrid && (
+                <div className="device-miniature__grid-guide" aria-hidden="true" style={{ ...gridLayerStyle, position: 'absolute', inset: 0 }}>
+                  {Array.from({ length: cols * GRID_GEOMETRY.ROWS }, (_, index) => <span key={index} />)}
+                </div>
+              )}
               <DeviceMiniatureGrid
                 widgets={widgets}
+                mode={appearance.mode}
                 columns={cols}
                 uiScale={uiScale}
                 selectedWidgetId={selectedWidgetId}
@@ -471,6 +503,66 @@ export function DeviceMiniature({
         document.body,
       )}
     </DndContext>
+  )
+}
+
+/**
+ * Um tamanho de widget DENTRO da grade do device, em escala comum.
+ *
+ * `WidgetMiniature` escala cada widget para encher o próprio quadrado, então 1×1 e
+ * 4×3 ficavam iguais e o tamanho real se perdia. Aqui todo quadrado desenha a grade
+ * inteira (4 colunas × 4 linhas, a do device) na mesma escala, com o widget ocupando
+ * só o seu footprint: o tamanho se lê pela proporção ocupada, não pelo conteúdo.
+ */
+export function WidgetSizeMiniature({ widget, size, columns = 4, blocked = false }: {
+  widget: Widget
+  size: WidgetSize
+  columns?: number
+  /** O Core recusou este tamanho (não cabe): o footprint aparece riscado. */
+  blocked?: boolean
+}) {
+  const { cols, rows } = WIDGET_SIZE_DIMENSIONS[size] ?? { cols: 1, rows: 1 }
+  const span = Math.min(cols, columns)
+  const rowSpan = Math.min(rows, GRID_GEOMETRY.ROWS)
+  const { ref, scale } = useFitScale(GRID_GEOMETRY.TOTAL_WIDTH, GRID_GEOMETRY.GRID_HEIGHT, 'width')
+  const previewWidget = { ...widget, size } as Widget
+
+  return (
+    <div
+      ref={ref}
+      className="size-miniature"
+      data-blocked={blocked || undefined}
+      style={{ width: '100%', height: Math.round(GRID_GEOMETRY.GRID_HEIGHT * scale) }}
+    >
+      {scale > 0 && (
+        <div
+          className="size-miniature__layer"
+          style={{
+            ...DEVICE_CSS_VARS_STYLE,
+            width: GRID_GEOMETRY.TOTAL_WIDTH,
+            height: GRID_GEOMETRY.GRID_HEIGHT,
+            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
+            gap: GRID_GEOMETRY.GAP,
+            transform: `scale(${scale})`,
+          }}
+        >
+          {Array.from({ length: columns * GRID_GEOMETRY.ROWS }, (_, index) => (
+            <span
+              key={index}
+              className="size-miniature__cell"
+              style={{ gridColumn: (index % columns) + 1, gridRow: Math.floor(index / columns) + 1 }}
+            />
+          ))}
+          <div
+            className="size-miniature__widget"
+            style={{ gridColumn: `1 / span ${span}`, gridRow: `1 / span ${rowSpan}` }}
+          >
+            <DeviceWidget widget={previewWidget} currentColumns={columns} />
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 

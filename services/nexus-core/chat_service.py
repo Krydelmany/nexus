@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass, field
 
 import json
+import activity_log
 from llm import get_action_from_history, get_available_tool_names, stream_llm_response
 from layout_ops import apply_layout_operation, change_weather_city, check_duplicate_in, auto_position_widget, GridFullError
 from layout_grid import (
@@ -992,6 +993,17 @@ def _record_llm_call(
         tool_count=len(tools_sent or []),
         tools_sent=tools_sent or [],
     )
+    # Diário de atividade: o pedido, o que foi feito e se precisou de aprovação.
+    activity_log.record_assistant_turn(
+        prompt=_latest_user_prompt(history),
+        changes=[op['summary'] for op in ops_log if op.get('summary') and op.get('status') == 'ok'],
+        auto_approve=auto_approve,
+        risk_level=risk_level,
+        duration_ms=t_total_ms,
+        provider=provider,
+        model=model,
+        fallback_used=fallback_used or fallback_provider_used,
+    )
 
 
 # Tool calls cujos args carregam um BRIEFING que o estágio 2 converte em HTML.
@@ -1825,7 +1837,7 @@ async def _execute_function_calls(
                     result.generation_models.add(str(generation_telemetry['model']))
                 result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
                 if not html:
-                    result.text_additions.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
+                    result.text_additions.append(generation_telemetry.get('failure_message') or 'Não consegui regenerar o widget agora. Tente de novo em instantes.')
                     result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de HTML falhou'))
                     if args.get('widget_id') in adaptive_resize_targets:
                         failed_adaptive_updates.add(args['widget_id'])
@@ -1867,7 +1879,10 @@ async def _execute_function_calls(
                         result.generation_models.add(str(generation_telemetry['model']))
                     result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
                     if not html:
-                        result.text_additions.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
+                        result.text_additions.append(
+                            generation_telemetry.get('failure_message')
+                            or 'Não consegui desenhar o tema agora. Tente de novo em instantes.'
+                        )
                         result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de skin falhou'))
                         continue
                     html_event = {
@@ -2023,7 +2038,7 @@ async def _execute_function_calls(
                 result.generation_models.add(str(generation_telemetry['model']))
             result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
             if not html:
-                result.text_additions.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
+                result.text_additions.append(generation_telemetry.get('failure_message') or 'Não consegui desenhar o widget agora. Tente de novo em instantes.')
                 result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error='geração de HTML falhou'))
                 continue
             args = {
@@ -2361,6 +2376,7 @@ async def process_chat_request(
             tool_count=len(action_data.get('tools_sent') or []),
             tools_sent=action_data.get('tools_sent') or [],
         )
+        activity_log.record_assistant_failure(prompt=latest_user_prompt, message=error_msg)
         return {'error': error_msg}
 
     remaining_required: set[str] = set()
@@ -2749,6 +2765,7 @@ async def stream_chat_request(
         error_msg = action_data.get("message", "Erro na resposta do LLM") if action_data else "Sem resposta"
         log_event('llm_call', t_total_ms=int((time.perf_counter() - t_start) * 1000),
                   error=error_msg, user_profile_id=user_profile_id)
+        activity_log.record_assistant_failure(prompt=_latest_user_prompt(history), message=error_msg)
         yield _sse("error", {"content": error_msg})
         return
 

@@ -4,10 +4,24 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/nexus.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111113" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap"
+    />
     <title>Nexus</title>
+    <style>
+      /* Crítico: o CSS do app chega via JS. Sem isto o skip link aparece cru no canto
+         durante o F5, até o index.css carregar (a regra completa vive lá). */
+      .skip-link { position: fixed; top: 10px; left: 10px; transform: translateY(calc(-100% - 40px)); }
+      .skip-link:focus { transform: none; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <a class="skip-link" href="#app-content">Pular para o conteúdo</a>
+    <div id="root" tabindex="-1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,39 @@
+/* Aviso em linha (shared/Notice.tsx) e a base visual do toast do Estúdio. */
+.nx-notice {
+  --nx-notice-tone: var(--nx-accent-text);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: var(--nx-ink-2);
+  background: color-mix(in srgb, var(--nx-notice-tone) 11%, transparent);
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1.45;
+  animation: nx-notice-in 220ms var(--nexus-ease) both;
+}
+
+.nx-notice[data-kind='success'] { --nx-notice-tone: var(--nx-success); }
+.nx-notice[data-kind='warning'] { --nx-notice-tone: var(--nx-warning); }
+.nx-notice[data-kind='error'] { --nx-notice-tone: var(--nx-danger); }
+
+.nx-notice[data-compact] {
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+
+.nx-notice__icon { flex: none; margin-top: 1px; color: var(--nx-notice-tone); }
+.nx-notice[data-compact] .nx-notice__icon { margin-top: 2px; }
+.nx-notice__text { min-width: 0; overflow-wrap: anywhere; }
+.nx-notice__text strong { color: var(--nx-ink); font-weight: 600; }
+
+@keyframes nx-notice-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-notice { animation: none; }
+}

@@ -30,4 +30,18 @@ describe('EmptyStateGreeting', () => {
     expect(markup).not.toContain('nexus-logo__ribbons--orbit')
     expect(markup).not.toContain('msgInSpring')
   })
+
+  it('greets without a name when there is no profile', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-09-01T21:00:00'))
+
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <EmptyStateGreeting name="" onQuickAction={vi.fn()} />
+      </ThemeProvider>,
+    )
+
+    expect(markup).toContain('Boa noite.')
+    expect(markup).not.toContain('Boa noite,')
+  })
 })

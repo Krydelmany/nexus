@@ -124,6 +124,8 @@ export function ButtonCard({
             <img
               src={iconB64}
               alt=""
+              width={chipSize}
+              height={chipSize}
               draggable={false}
               onError={() => setFailedSrc(iconB64 ?? null)}
               style={{

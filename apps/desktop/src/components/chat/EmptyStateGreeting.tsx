@@ -24,19 +24,19 @@ type Period = { label: string; greeting: (name: string) => string }
 const PERIODS: Array<{ from: number; to: number } & Period> = [
   {
     from: 0, to: 6, label: 'MADRUGADA',
-    greeting: name => `Boa madrugada, ${name}.`,
+    greeting: name => name ? `Boa madrugada, ${name}.` : 'Boa madrugada.',
   },
   {
     from: 6, to: 12, label: 'MANHÃ',
-    greeting: name => `Bom dia, ${name}.`,
+    greeting: name => name ? `Bom dia, ${name}.` : 'Bom dia.',
   },
   {
     from: 12, to: 18, label: 'TARDE',
-    greeting: name => `Boa tarde, ${name}.`,
+    greeting: name => name ? `Boa tarde, ${name}.` : 'Boa tarde.',
   },
   {
     from: 18, to: 24, label: 'NOITE',
-    greeting: name => `Boa noite, ${name}.`,
+    greeting: name => name ? `Boa noite, ${name}.` : 'Boa noite.',
   },
 ]
 
@@ -67,8 +67,6 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
 
   const greeting = period.greeting(name)
 
-  const clock = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-
   return (
     <div className="empty-state-greeting" style={{
       flex: 1,
@@ -79,32 +77,18 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
       paddingBottom: 24,
     }}>
 
-      {/* Eyebrow — relógio real, o dado que dirige a tela */}
-      <div style={{
-        fontFamily: T.sans,
-        fontSize: 'calc(12px * var(--ui-scale, 1))',
-        color: T.t3,
-        letterSpacing: '0.22em',
-        marginBottom: 16,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-      }}>
-
-        {clock} · {period.label}
-      </div>
-
       {/* Marca + frase */}
-      <div style={{
+      <div className="chat-greeting__brand" style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 20,
+        gap: 14,
         minHeight: 64,
         marginBottom: 8,
         width: 'min(100%, 680px)',
         justifyContent: 'center',
       }}>
-        <NexusLogo size={48} label="Nexus" />
+        {/* Discreto: a marca acompanha a saudação sem disputar com ela. */}
+        <span className="chat-greeting__mark"><NexusLogo size={34} label="Nexus" /></span>
         <h1
           style={{
             fontFamily: T.sans,
@@ -122,7 +106,7 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
         </h1>
       </div>
 
-      <p style={{
+      <p className="chat-greeting__lead" style={{
         margin: '0 0 24px',
         color: T.t2,
         fontFamily: T.sans,
@@ -133,7 +117,7 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
         Comece por uma ação rápida ou descreva o que deseja no dispositivo.
       </p>
 
-      <div aria-label="Ações rápidas" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+      <div aria-label="Ações rápidas" className="chat-greeting__actions">
         {QUICK_ACTIONS.map(({ label, action }) => {
           const isLoading = loadingAction === label
           const isUnavailable = disabled || loadingAction !== null
@@ -149,29 +133,7 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
               setLoadingAction(label)
               void onQuickAction(action, label).finally(() => setLoadingAction(null))
             }}
-            style={{
-              borderRadius: 999,
-              border: `1px solid ${T.border}`,
-              background: 'transparent',
-              color: isUnavailable ? T.t3 : T.t2,
-              padding: '8px 13px',
-              fontFamily: T.sans,
-              fontSize: 'calc(13px * var(--ui-scale, 1))',
-              cursor: isUnavailable ? 'not-allowed' : 'pointer',
-              transition: 'color 0.16s ease, border-color 0.16s ease, background 0.16s ease',
-            }}
-            onMouseEnter={event => {
-              if (!isUnavailable) {
-                event.currentTarget.style.color = T.t1
-                event.currentTarget.style.borderColor = T.borderV
-                event.currentTarget.style.background = T.s2
-              }
-            }}
-            onMouseLeave={event => {
-              event.currentTarget.style.color = isUnavailable ? T.t3 : T.t2
-              event.currentTarget.style.borderColor = T.border
-              event.currentTarget.style.background = 'transparent'
-            }}
+            className="chat-quick"
           >
             {isLoading && <span className="quick-action-spinner" aria-hidden="true" />}
             {isLoading && action.namespace === 'weather' ? 'Buscando clima…' : label}

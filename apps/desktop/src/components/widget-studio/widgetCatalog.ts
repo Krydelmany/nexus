@@ -22,7 +22,7 @@ export interface WidgetCatalogItem {
 }
 
 export const CATALOG_GROUP_META: Record<WidgetCatalogGroup, { label: string; hint: string }> = {
-  essentials: { label: 'Essenciais', hint: 'Tempo e sistema — base do dia a dia' },
+  essentials: { label: 'Essenciais', hint: 'Tempo e sistema, a base do dia a dia' },
   data: { label: 'Ambiente & Dados', hint: 'Clima e indicadores ao vivo' },
   controls: { label: 'Controles', hint: 'Ações e atalhos no device' },
 }
@@ -76,7 +76,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'media',
     name: 'Controle de Mídia',
-    description: 'Player com capa, controles e volume — sincroniza com o que toca no PC (SMTC).',
+    description: 'Player com capa, controles e volume. Sincroniza com o que toca no PC.',
     keywords: ['música', 'musica', 'som', 'áudio', 'audio', 'tocar', 'pausar', 'spotify', 'volume', 'player'],
     quickAction: { namespace: 'media', action: 'create', args: {} },
     sizes: ['small', 'medium', 'large', 'banner', 'portrait', 'hero'],
@@ -99,7 +99,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'timer',
     name: 'Timer',
-    description: 'Contagem regressiva com anel de progresso — toque no card inicia/pausa.',
+    description: 'Contagem regressiva com anel de progresso. Toque no card para iniciar ou pausar.',
     keywords: ['tempo', 'contagem', 'regressiva', 'cozinha', 'alarme', 'cronometrar'],
     quickAction: { namespace: 'timer', action: 'create', args: { duration: 1500, label: 'Timer 25 min' } },
     sizes: ['small', 'medium', 'large', 'wide', 'big', 'hero'],
@@ -114,7 +114,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'pomodoro',
     name: 'Pomodoro',
-    description: 'Ciclos de foco e pausa com fases e sessões — a técnica completa, não um timer.',
+    description: 'Ciclos de foco e pausa com fases e sessões. A técnica completa, não só um timer.',
     keywords: ['foco', 'concentração', 'concentracao', 'estudo', 'trabalho', 'produtividade', 'pausa', 'sessão', 'sessao', 'técnica', 'tecnica'],
     quickAction: { namespace: 'pomodoro', action: 'create', args: {} },
     sizes: ['small', 'medium', 'large', 'big', 'banner', 'hero'],
@@ -165,7 +165,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'clock',
     name: 'Relógio',
-    description: 'Hora e data nativas, com segundos e fuso opcional — atualiza sozinho no device.',
+    description: 'Hora e data nativas, com segundos e fuso opcional. Atualiza sozinho no dispositivo.',
     keywords: ['hora', 'horário', 'horario', 'data', 'dia', 'segundos', 'despertador'],
     quickAction: { namespace: 'clock', action: 'create', args: { use_24h: true, show_date: true } },
     sizes: ['small', 'medium', 'large', 'wide', 'screen'],
@@ -180,7 +180,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'stopwatch',
     name: 'Cronômetro',
-    description: 'Conta o tempo para cima com voltas, pausa e zerar — toque no card inicia.',
+    description: 'Conta o tempo para cima com voltas, pausa e zerar. Toque no card para iniciar.',
     keywords: ['tempo', 'voltas', 'corrida', 'esporte', 'pausar', 'zerar', 'iniciar'],
     quickAction: { namespace: 'stopwatch', action: 'create', args: { label: 'Cronômetro' } },
     sizes: ['small', 'medium', 'large', 'hero'],
@@ -241,7 +241,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'reminder',
     name: 'Lembrete Diário',
-    description: 'Lembrete recorrente nativo — destaca na hora, persiste e reseta à meia-noite.',
+    description: 'Lembrete recorrente nativo. Destaca na hora, persiste e reseta à meia-noite.',
     keywords: ['aviso', 'alerta', 'beber água', 'beber agua', 'rotina', 'compromisso', 'recado', 'anotação', 'anotacao', 'alarme'],
     quickAction: { namespace: 'reminder', action: 'create', args: { title: 'Beber água', time: '15:00' } },
     sizes: ['small', 'medium', 'large', 'tall', 'column', 'portrait'],
@@ -256,7 +256,7 @@ export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [
   {
     key: 'deck',
     name: 'Deck de Botões',
-    description: 'Grade estilo Stream Deck com comandos reais — o exemplo combina mídia e perfis. Todos os decks do device aparecem aqui.',
+    description: 'Grade estilo Stream Deck com comandos reais. O exemplo combina mídia e perfis. Todos os decks do dispositivo aparecem aqui.',
     keywords: ['atalhos', 'botões', 'botoes', 'comandos', 'streamdeck', 'stream deck', 'programas', 'apps', 'mídia', 'midia', 'perfis'],
     quickAction: { namespace: 'controls', action: 'deck_create', args: { label: 'Modo Foco', columns: 3, buttons: [
       { label: 'Pausar mídia', command: 'media.play_pause', icon: '⏸️' },

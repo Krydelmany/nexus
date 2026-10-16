@@ -4,7 +4,7 @@ import { TouchSlider } from './TouchSlider'
 import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
 import { MEDIA_IDLE_TITLE, SIZE_HEIGHT, calcWidgetWidth, DEFAULT_WIDGET_SIZE } from 'shared-types'
-import { buildSkinSrcDoc } from '../../utils/skinUtils'
+import { SkinFrame } from './SkinFrame'
 import { S, P, getWidgetForm } from './widgetForm'
 
 // ---------------------------------------------------------------------------
@@ -22,44 +22,29 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
   const colSpan = effectiveCols ?? 2
   const w = calcWidgetWidth(colSpan, layoutColumns)
 
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const [ready, setReady] = useState(false)
-
-  const sendMediaState = () => {
-    iframeRef.current?.contentWindow?.postMessage({
-      type: 'nexus_media',
-      data: {
-        title: widget.title,
-        artist: widget.artist,
-        album: widget.album,
-        playing: widget.playing,
-        position_s: widget.position_s,
-        duration_s: widget.duration_s,
-        volume: widget.volume,
-        thumbnail_b64: widget.thumbnail_b64 ?? null,
-        ts: Date.now(),
-      }
-    }, '*')
-  }
-
-  useEffect(() => {
-    if (ready) sendMediaState()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, widget.title, widget.artist, widget.playing, widget.position_s, widget.volume])
-
   return (
-    <div style={{ width: '100%', height: h, borderRadius: 26, overflow: 'hidden', flexShrink: 0 }}>
-      <iframe
-        ref={iframeRef}
-        srcDoc={buildSkinSrcDoc(widget._skin_html!, w, h, theme)}
-        onLoad={() => { setReady(true); sendMediaState() }}
-        sandbox="allow-scripts"
-        width={w}
-        height={h}
-        style={{ border: 'none', display: 'block' }}
-        title={widget.label ?? 'Media Skin'}
-      />
-    </div>
+    <SkinFrame
+      html={widget._skin_html!}
+      width={w}
+      height={h}
+      theme={theme}
+      title={widget.label ?? 'Media Skin'}
+      sendKey={`${widget.title}|${widget.artist}|${widget.playing}|${widget.position_s}|${widget.volume}`}
+      getMessage={() => ({
+        type: 'nexus_media',
+        data: {
+          title: widget.title,
+          artist: widget.artist,
+          album: widget.album,
+          playing: widget.playing,
+          position_s: widget.position_s,
+          duration_s: widget.duration_s,
+          volume: widget.volume,
+          thumbnail_b64: widget.thumbnail_b64 ?? null,
+          ts: Date.now(),
+        },
+      })}
+    />
   )
 }
 
@@ -183,7 +168,14 @@ function Artwork({ thumb, size, radius = 14, fit = 'cover' }: {
       }}
     >
       {thumb ? (
-        <img src={`data:image/jpeg;base64,${thumb}`} alt="" className="w-full h-full" style={{ objectFit: fit }} />
+        <img
+          src={`data:image/jpeg;base64,${thumb}`}
+          alt=""
+          className="w-full h-full"
+          width={typeof size === 'number' ? size : 300}
+          height={typeof size === 'number' ? size : 300}
+          style={{ objectFit: fit }}
+        />
       ) : (
         <>
           <div className="absolute inset-0" style={{
@@ -247,6 +239,8 @@ function MediaPlayerNative({
             src={`data:image/jpeg;base64,${displayThumb}`}
             alt=""
             className="absolute inset-0 w-full h-full"
+            width={300}
+            height={300}
             style={{ objectFit: 'cover', opacity: 0.5, transform: 'scale(1.08)' }}
           />
         ) : null}
@@ -335,6 +329,8 @@ function MediaPlayerNative({
                 src={`data:image/jpeg;base64,${exitingThumb}`}
                 alt=""
                 className="absolute inset-0 w-full h-full object-cover"
+                width={artSize}
+                height={artSize}
                 style={{ animation: 'thumbFadeOut 0.25s ease-out forwards', zIndex: 2, borderRadius: artRadius }}
               />
             )}

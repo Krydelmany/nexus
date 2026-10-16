@@ -87,21 +87,21 @@ function createMarkdownComponents(T: Theme, animateText: boolean): Components {
   )
 
   return {
-    p: ({ children }) => <p style={{ margin: '0 0 16px', lineHeight: 1.7, color: T.t1 }}>{content(children)}</p>,
+    p: ({ children }) => <p style={{ margin: '0 0 12px', lineHeight: 1.65, color: T.t1 }}>{content(children)}</p>,
     strong: ({ children }) => <strong style={{ color: T.t1, fontWeight: 600 }}>{content(children)}</strong>,
     ul: ({ className, children }) => (
       <ul
         className={className}
         style={{
-          margin: '0 0 14px',
-          paddingLeft: className?.includes('contains-task-list') ? 0 : 24,
+          margin: '0 0 12px',
+          paddingLeft: className?.includes('contains-task-list') ? 0 : 20,
           listStyleType: className?.includes('contains-task-list') ? 'none' : 'disc',
         }}
       >
         {children}
       </ul>
     ),
-    ol: ({ children }) => <ol style={{ margin: '0 0 14px', paddingLeft: 24, listStyleType: 'decimal' }}>{children}</ol>,
+    ol: ({ children }) => <ol style={{ margin: '0 0 12px', paddingLeft: 20, listStyleType: 'decimal' }}>{children}</ol>,
     li: ({ node, className, children, ...props }) => {
       void node
       const isTask = className?.includes('task-list-item') ?? false
@@ -170,13 +170,14 @@ function createMarkdownComponents(T: Theme, animateText: boolean): Components {
       )
     },
     pre: ({ children }) => <>{children}</>,
-    h1: ({ children }) => <h1 style={{ fontWeight: 700, fontSize: 'calc(22px * var(--ui-scale, 1))', color: T.t1, margin: '24px 0 12px', letterSpacing: '-0.02em', borderBottom: `1px solid ${T.border}`, paddingBottom: 6 }}>{content(children)}</h1>,
-    h2: ({ children }) => <h2 style={{ fontWeight: 600, fontSize: 'calc(18px * var(--ui-scale, 1))', color: T.t1, margin: '20px 0 10px', letterSpacing: '-0.01em' }}>{content(children)}</h2>,
-    h3: ({ children }) => <h3 style={{ fontWeight: 600, fontSize: 'calc(15px * var(--ui-scale, 1))', color: T.t1, margin: '16px 0 8px' }}>{content(children)}</h3>,
+    h1: ({ children }) => <h1 style={{ fontWeight: 650, fontSize: 'calc(19px * var(--ui-scale, 1))', color: T.t1, margin: '20px 0 8px', letterSpacing: '-0.02em' }}>{content(children)}</h1>,
+    h2: ({ children }) => <h2 style={{ fontWeight: 600, fontSize: 'calc(16.5px * var(--ui-scale, 1))', color: T.t1, margin: '18px 0 8px', letterSpacing: '-0.01em' }}>{content(children)}</h2>,
+    h3: ({ children }) => <h3 style={{ fontWeight: 600, fontSize: 'calc(14.5px * var(--ui-scale, 1))', color: T.t1, margin: '16px 0 6px' }}>{content(children)}</h3>,
     h4: ({ children }) => <h4 style={{ fontWeight: 600, fontSize: 'calc(14px * var(--ui-scale, 1))', color: T.t2, margin: '16px 0 8px' }}>{content(children)}</h4>,
     h5: ({ children }) => <h5 style={{ fontWeight: 600, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t2, margin: '14px 0 6px' }}>{content(children)}</h5>,
     h6: ({ children }) => <h6 style={{ fontWeight: 600, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{content(children)}</h6>,
-    hr: () => <div style={{ height: 1, background: `linear-gradient(90deg, ${T.t4}, transparent)`, margin: '24px 0', opacity: 0.4 }} />,
+    // `---` vira uma pausa no texto, não uma linha — num chat, traços cortam a leitura.
+    hr: () => <div role="separator" style={{ height: 8 }} />,
     blockquote: ({ children }) => <blockquote style={{ borderLeft: `3px solid ${T.border}`, margin: '0 0 16px', padding: '2px 0 2px 16px', color: T.t2, fontStyle: 'italic' }}>{content(children)}</blockquote>,
     a: ({ children, href }) => <a href={href} style={{ color: 'var(--accent, #3b82f6)', textDecoration: 'none', fontWeight: 500 }} onMouseEnter={event => { event.currentTarget.style.textDecoration = 'underline' }} onMouseLeave={event => { event.currentTarget.style.textDecoration = 'none' }}>{content(children)}</a>,
     table: ({ children }) => <div style={{ overflowX: 'auto', margin: '16px 0' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'calc(13px * var(--ui-scale, 1))', border: `1px solid ${T.border}` }}>{children}</table></div>,

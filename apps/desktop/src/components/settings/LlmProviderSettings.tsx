@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 import {
   changeProvider,
   loadProviders,
@@ -62,27 +63,27 @@ export function LlmProviderSettings() {
   }, [settings?.current, switching])
 
   return (
-    <section style={{ marginTop: 32 }}>
-      <h2 style={{ margin: '0 0 10px', fontFamily: T.sans, fontSize: 'calc(14px * var(--ui-scale, 1))', fontWeight: 600, color: T.t1 }}>
-        Modelo de IA
-      </h2>
+    <section className="settings-section" aria-labelledby="settings-model">
+      <h2 id="settings-model" className="settings-section__title">Modelo de IA</h2>
+      <p className="settings-section__lead">Quem responde no chat do Assistente.</p>
 
       {loadState === 'error' ? (
-        <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 12, padding: '16px 18px' }}>
-          <div style={{ fontFamily: T.sans, fontSize: 'calc(13px * var(--ui-scale, 1))', color: T.t2 }}>
+        <div className="settings-group settings-row settings-row--stack">
+          <div className="settings-row__hint" style={{ flex: 1 }}>
             {message ?? 'Não foi possível carregar os providers.'}
           </div>
           <button
             type="button"
             onClick={() => { setLoadState('loading'); setRetryKey(key => key + 1) }}
-            style={{ marginTop: 10, padding: '7px 12px', borderRadius: 9, background: T.s3, border: `1px solid ${T.border}`, color: T.t1, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', cursor: 'pointer' }}
+            className="nx-btn nx-btn--soft"
+            style={{ marginTop: 12 }}
           >
             Tentar novamente
           </button>
         </div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+          <div className="settings-choices">
             {(settings?.providers ?? []).map(provider => {
               const selected = provider.id === settings?.current
               const busy = switching === provider.id
@@ -95,23 +96,14 @@ export function LlmProviderSettings() {
                   disabled={disabled}
                   aria-pressed={selected}
                   title={provider.available ? provider.label : 'Configure a API key no .env do Core'}
-                  style={{
-                    padding: 14, borderRadius: 11, textAlign: 'left',
-                    cursor: disabled ? 'not-allowed' : 'pointer',
-                    background: selected ? T.violetG : T.s2,
-                    border: `1px solid ${selected ? T.borderV : T.border}`,
-                    color: disabled ? T.t3 : T.t1, fontFamily: T.sans,
-                    opacity: provider.available ? 1 : 0.6,
-                  }}
+                  className="settings-choice"
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 600 }}>
-                      {provider.label}
-                    </span>
-                    {selected && <span aria-hidden="true" style={{ color: T.violet2 }}>✓</span>}
+                  <span className="settings-choice__name">
+                    {provider.label}
+                    {selected && <span aria-hidden="true" className="settings-choice__check">✓</span>}
                   </span>
-                  <span style={{ display: 'block', marginTop: 7, color: T.t2, fontSize: 'calc(11px * var(--ui-scale, 1))' }}>
-                    {busy ? 'Trocando...'
+                  <span className="settings-choice__detail">
+                    {busy ? 'Trocando…'
                       : provider.available ? `Padrão: ${provider.defaultModel}`
                         : 'API key ausente no Core'}
                   </span>
@@ -121,9 +113,11 @@ export function LlmProviderSettings() {
           </div>
 
           {loadState === 'loading' && !settings && (
-            <div style={{ marginTop: 10, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
-              Carregando providers...
-            </div>
+            <SkeletonRegion label="Carregando provedores">
+              <div className="settings-choices">
+                {[0, 1].map(index => <Skeleton key={index} height={64} radius={12} />)}
+              </div>
+            </SkeletonRegion>
           )}
 
           {settings && (

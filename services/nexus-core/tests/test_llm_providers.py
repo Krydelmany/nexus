@@ -345,7 +345,7 @@ def test_get_provider_gemini_uses_gemini_key(monkeypatch):
 def test_list_selectable_providers_reports_availability(monkeypatch):
     import llm
 
-    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setattr(llm, "GEMINI_API_KEY", "g")
     for var in ("OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY", "ZEN_API_KEY"):
         monkeypatch.delenv(var, raising=False)
 
@@ -457,7 +457,7 @@ def test_apply_persisted_settings_restores_provider_and_model(monkeypatch):
 def test_apply_persisted_settings_ignores_unavailable_provider(monkeypatch):
     import llm
 
-    for var in ("OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY", "ZEN_API_KEY"):
+    for var in ("OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY", "ZEN_API_KEY", "NEXUS_LLM_API_KEY"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(llm, "load_settings", lambda: {"provider": "opencode_go"})
     monkeypatch.setattr(llm, "_PROVIDER_NAME", "gemini")

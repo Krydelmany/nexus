@@ -1,31 +1,28 @@
 import { GRID_GEOMETRY } from 'shared-types'
 import { NexusLogo } from '../shared/NexusLogo'
 import { useClock } from '../../hooks/useClock'
-import { formatClock } from '../../utils/clock'
+import { formatClock, formatShortDate } from '../../utils/clock'
 import { CONNECTION_COLOR, CONNECTION_LABEL } from '../../utils/connectionState'
 import type { ActiveProfile, ConnectionState } from '../../hooks/useDeviceController'
+import './topbar.css'
 
 /**
- * Régua SUPERIOR (30px) do device — o único chrome persistente da tela.
+ * Barra superior (30px) do device — o único chrome persistente da tela.
  *
- * No topo porque lê como barra de status: enquadra o conteúdo e libera a borda
- * inferior, que é onde o dedo toca. O estado de conexão é a PRÓPRIA MARCA do
- * Nexus em tom monocromático — o ponto verde destoava da identidade do painel;
- * reconectar é a única exceção semântica (âmbar, respirando).
+ * Sem fundo nem linha: ela se apoia no próprio fundo da tela, como a barra de
+ * status de um celular. À esquerda, de quem é o painel (marca + perfil); à
+ * direita, quando (data curta + relógio).
  *
- * Telemetria de layout (`4w · 4×4`) saiu da vista: é ruído de desenvolvedor.
- * Com `?debug` na URL ela volta, discreta, para inspeção no Pi.
+ * A marca do Nexus é o estado: conectado é o normal e não tem rótulo (o texto fica
+ * para leitores de tela); só "Reconectando"/"Offline" aparecem. Enquanto o Nexus
+ * trabalha, as fitas da marca giram (mesmo gesto do desktop).
  *
- * O relógio vive no próprio componente (useClock) para não re-renderizar o grid.
+ * Telemetria de layout (`4w · 4×4`) só com `?debug` na URL.
  */
 
 // Fallback para payloads legados sem first_name: "Maria, 75 anos" → "Maria".
 function profileFirstName(name: string): string {
   return name.split(',')[0].trim() || name
-}
-
-function Divider() {
-  return <span style={{ width: 1, height: 12, background: 'var(--border)', flexShrink: 0 }} />
 }
 
 export function DeviceStatusBar({
@@ -36,6 +33,7 @@ export function DeviceStatusBar({
   rows,
   now,
   debug,
+  busy = false,
 }: {
   connection: ConnectionState
   profile?: ActiveProfile
@@ -46,114 +44,51 @@ export function DeviceStatusBar({
   now?: Date
   // Telemetria de layout: default lê ?debug da URL; testes injetam direto.
   debug?: boolean
+  // O Nexus está trabalhando (assistente pensando, skin sendo aplicada): a marca gira.
+  busy?: boolean
 }) {
   const live = useClock()
-  const clock = formatClock(now ?? live)
-  const stateColor = CONNECTION_COLOR[connection]
-  const reconnecting = connection === 'reconnecting'
+  const time = now ?? live
+  const connected = connection === 'connected'
   const showDebug = debug ?? (
     typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).has('debug')
   )
+  const firstName = profile ? (profile.first_name || profileFirstName(profile.name)) : null
 
   return (
-    <div
-      className="flex items-center shrink-0"
-      style={{
-        height: GRID_GEOMETRY.STATUS_BAR_HEIGHT,
-        padding: '0 14px',
-        gap: 10,
-        borderBottom: '1px solid var(--border)',
-        background: 'var(--surface-1)',
-        fontFamily: 'var(--font-mono)',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Marca = estado da conexão (monocromático; âmbar só reconectando) */}
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+    <div className="device-topbar" data-connection={connection} style={{ height: GRID_GEOMETRY.STATUS_BAR_HEIGHT }}>
+      <span className="device-topbar__brand">
         <span
-          className={reconnecting ? 'indicator-breathe' : undefined}
-          style={{
-            display: 'flex',
-            color: stateColor,
-            opacity: connection === 'offline' ? 0.55 : 1,
-          }}
+          className={connection === 'reconnecting' ? 'device-topbar__mark indicator-breathe' : 'device-topbar__mark'}
+          style={{ color: connected ? 'var(--text-secondary)' : CONNECTION_COLOR[connection] }}
         >
-          <NexusLogo size={12} color="currentColor" />
+          <NexusLogo size={13} color="currentColor" thinking={busy} />
         </span>
-        <span
-          style={{
-            fontSize: 10,
-            letterSpacing: '0.06em',
-            whiteSpace: 'nowrap',
-            color: connection === 'connected' ? 'var(--text-tertiary)' : stateColor,
-          }}
-        >
-          {CONNECTION_LABEL[connection]}
-        </span>
+        {connected ? (
+          <span className="device-topbar__sr">Nexus Core conectado</span>
+        ) : (
+          <span className="device-topbar__state" style={{ color: CONNECTION_COLOR[connection] }}>
+            {CONNECTION_LABEL[connection]}
+          </span>
+        )}
+
+        {/* Perfil ativo — de quem é este painel (o backend emite user_profile_changed) */}
+        {profile && firstName && (
+          <span className="device-topbar__profile" key={profile.name} title={profile.name}>
+            <span className="device-topbar__name">{firstName}</span>
+          </span>
+        )}
       </span>
 
-      {/* Perfil ativo — de quem é este painel (o backend emite user_profile_changed) */}
-      {profile && (
-        <>
-          <Divider />
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <span style={{ fontSize: 9, letterSpacing: '0.14em', color: 'var(--text-disabled)' }}>
-              PERFIL
-            </span>
-            <span
-              key={profile.name}
-              title={profile.name}
-              style={{
-                fontFamily: 'var(--font-sans)',
-                fontSize: 11,
-                fontWeight: 500,
-                color: 'var(--text-secondary)',
-                maxWidth: 130,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                // key={profile.name} reanima a troca de perfil (novo nome entra)
-                animation: 'profileSwap var(--motion-base, 240ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both',
-              }}
-            >
-              {profile.first_name || profileFirstName(profile.name)}
-            </span>
-          </span>
-        </>
-      )}
+      <span className="device-topbar__spacer" />
 
-      <span style={{ flex: 1, minWidth: 0 }} />
-
-      {/* Telemetria de layout — só com ?debug (ruído na vista normal) */}
       {showDebug && (
-        <>
-          <span
-            style={{
-              fontSize: 9.5,
-              letterSpacing: '0.04em',
-              color: 'var(--text-disabled)',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {widgetCount}w · {columns}×{rows}
-          </span>
-          <Divider />
-        </>
+        <span className="device-topbar__debug">{widgetCount}w · {columns}×{rows}</span>
       )}
 
-      <span
-        style={{
-          fontSize: 13,
-          fontWeight: 500,
-          color: 'var(--text-primary)',
-          fontVariantNumeric: 'tabular-nums',
-          letterSpacing: '0.02em',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {clock}
-      </span>
+      <span className="device-topbar__date">{formatShortDate(time)}</span>
+      <span className="device-topbar__clock">{formatClock(time)}</span>
     </div>
   )
 }

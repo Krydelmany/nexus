@@ -1,0 +1,76 @@
+<!-- nexus-skin
+name: Radar
+widget_type: system_monitor
+description: Dois anéis de progresso para CPU e memória, com histórico em gráfico e consumo de rede e disco.
+-->
+<style>
+  .r { position: absolute; inset: 0; display: flex; align-items: center; gap: min(4vh, 20px); padding: min(5vh, 20px) min(5vh, 24px); overflow: hidden;
+       color: #e6f1f7; font-family: var(--font-sans, system-ui, sans-serif);
+       background: radial-gradient(110% 130% at 100% 0%, #0f2230 0%, #0a1118 55%, #070b10 100%); }
+  .r::before { content: ""; position: absolute; inset: 0; opacity: .5; pointer-events: none;
+       background-image: linear-gradient(rgba(120,200,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(120,200,255,.06) 1px, transparent 1px); background-size: 22px 22px; }
+  .rings { position: relative; display: flex; gap: min(4vh, 18px); flex: 0 0 auto; }
+  .ring { position: relative; height: min(76vh, 30vw); aspect-ratio: 1; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+  .ring circle { fill: none; stroke-width: 7; stroke-linecap: round; }
+  .ring .track { stroke: rgba(255,255,255,.09); }
+  .ring .val { transition: stroke-dashoffset 700ms cubic-bezier(.22,1,.36,1); filter: drop-shadow(0 0 6px currentColor); }
+  .ring .c { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .ring b { font-size: min(14vh, 34px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .ring b small { font-size: .5em; font-weight: 500; opacity: .7; }
+  .ring span { font-size: min(4.4vh, 12px); letter-spacing: .14em; opacity: .65; margin-top: 3px; }
+  .cpu { color: #22d3ee; } .ram { color: #c084fc; }
+  .side { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: min(2.4vh, 10px); }
+  .spark { height: min(26vh, 64px); width: 100%; }
+  .spark path.a { fill: url(#g); stroke: none; } .spark path.l { fill: none; stroke: #22d3ee; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 4px #22d3ee); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: min(4.6vh, 13px); font-variant-numeric: tabular-nums; }
+  .chips div { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; } .chips em { font-style: normal; opacity: .55; font-size: .85em; }
+  .disk { height: 5px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; } .disk i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #22d3ee, #60a5fa); border-radius: 5px; transition: width 700ms; }
+  .lbl { font-size: min(4vh, 11px); opacity: .6; display: flex; justify-content: space-between; margin-bottom: 4px; }
+  @media (max-height: 140px) { .spark, .lbl { display: none; } .ring { height: min(80vh, 24vw); } .chips { font-size: 11px; } }
+  @media (max-width: 520px) and (min-height: 141px) {
+    .r { flex-direction: column; justify-content: center; align-items: stretch; gap: 10px; }
+    .rings { justify-content: center; } .ring { height: min(54vh, 30vw); }
+    .side { flex: 0 0 auto; } .spark { display: none !important; }
+    .chips { justify-content: center; } .lbl { margin-bottom: 3px; }
+  }
+  @media (max-width: 520px) and (max-height: 240px) and (min-height: 141px) { #diskBox { display: none !important; } }
+</style>
+<div class="r">
+  <div class="rings">
+    <div class="ring cpu"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="val" id="cpuC" cx="50" cy="50" r="42" stroke="currentColor"/></svg>
+      <div class="c"><b id="cpu">0<small>%</small></b><span>CPU</span></div></div>
+    <div class="ring ram"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="val" id="ramC" cx="50" cy="50" r="42" stroke="currentColor"/></svg>
+      <div class="c"><b id="ram">0<small>%</small></b><span>MEMÓRIA</span></div></div>
+  </div>
+  <div class="side">
+    <svg class="spark" id="spark" viewBox="0 0 200 50" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee" stop-opacity=".35"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><path class="a" id="sa"/><path class="l" id="sl"/></svg>
+    <div class="chips" id="chips"></div>
+    <div id="diskBox"><div class="lbl"><span>Disco</span><span id="diskT"></span></div><div class="disk"><i id="diskBar"></i></div></div>
+  </div>
+</div>
+<script>
+  var C = 2 * Math.PI * 42, hist = [], $ = function (id) { return document.getElementById(id); };
+  function ring(id, pct) { var el = $(id); el.setAttribute('stroke-dasharray', C); el.setAttribute('stroke-dashoffset', C * (1 - Math.max(0, Math.min(100, pct)) / 100)); }
+  function chip(k, v) { return '<div><em>' + k + '</em>' + v + '</div>'; }
+  function spark() {
+    if (hist.length < 2) return; var n = hist.length, pts = hist.map(function (v, i) { return [i / (n - 1) * 200, 48 - Math.max(0, Math.min(100, v)) / 100 * 44]; });
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    $('sl').setAttribute('d', d); $('sa').setAttribute('d', d + ' L200 50 L0 50 Z');
+  }
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'nexus_sysmon') return; var d = e.data.data || {};
+    var f = d.display_fields || ['cpu', 'ram', 'net', 'disk', 'sparkline'];
+    var cpu = d.cpu_percent || 0, ram = d.ram_pct || 0;
+    ring('cpuC', cpu); ring('ramC', ram);
+    $('cpu').innerHTML = Math.round(cpu) + '<small>%</small>'; $('ram').innerHTML = Math.round(ram) + '<small>%</small>';
+    hist.push(cpu); if (hist.length > 40) hist.shift(); spark(); $('spark').style.display = f.indexOf('sparkline') < 0 ? 'none' : '';
+    var h = '';
+    if (d.ram_total_mb) h += chip('RAM', (d.ram_used_mb / 1024).toFixed(1) + ' / ' + (d.ram_total_mb / 1024).toFixed(0) + ' GB');
+    if (f.indexOf('net') >= 0 && d.net_sent_mb != null) h += chip('↑', d.net_sent_mb + ' MB') + chip('↓', d.net_recv_mb + ' MB');
+    $('chips').innerHTML = h;
+    var hasDisk = f.indexOf('disk') >= 0 && d.disk_total_gb; $('diskBox').style.display = hasDisk ? '' : 'none';
+    if (hasDisk) { $('diskT').textContent = d.disk_used_gb + ' / ' + d.disk_total_gb + ' GB'; $('diskBar').style.width = (d.disk_used_gb / d.disk_total_gb * 100) + '%'; }
+  });
+  ring('cpuC', 0); ring('ramC', 0);
+</script>

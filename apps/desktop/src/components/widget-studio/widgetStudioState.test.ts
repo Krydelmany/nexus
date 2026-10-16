@@ -3,11 +3,13 @@ import type { Widget } from 'shared-types'
 import {
   awaitSocketConfirmedResize,
   awaitSocketConfirmedLayout,
+  confirmationStep,
   createLayoutConfirmationManager,
   createResizeConfirmationManager,
   filterSkins,
   isSkinnableWidget,
   layoutConfirmsWidgetSize,
+  layoutRevision,
   reconcileSelectedWidgetId,
   resolveSkinsTarget,
   type SkinMeta,
@@ -131,5 +133,37 @@ describe('resolveSkinsTarget', () => {
 
   it('falls back to no target when the override no longer exists', () => {
     expect(resolveSkinsTarget('gone', monitor, widgets)).toBeNull()
+  })
+})
+
+describe('destructive confirmation', () => {
+  // Regressão: "Limpar painel" exigia três cliques — o estúdio armava no 1º
+  // clique e o hook armava no 2º, então só o 3º limpava (e o 2º anunciava
+  // "Painel limpo." sem nada acontecer). O passo tem que ser: armar → executar.
+  it('arms on the first click and runs only on the second', () => {
+    expect(confirmationStep(false)).toEqual({ armed: true, run: false })
+    expect(confirmationStep(true)).toEqual({ armed: false, run: true })
+  })
+})
+
+describe('layoutRevision', () => {
+  const clock = (gridColumn: number): Widget => ({
+    id: 'clock-1',
+    type: 'clock',
+    label: 'Relógio',
+    size: 'medium',
+    use_24h: true,
+    show_seconds: false,
+    show_date: true,
+    gridColumn,
+    gridRow: 0,
+  })
+
+  it('changes when a widget moves even though the widget count stays the same', () => {
+    // Um move mantém a contagem de widgets — por isso a assinatura, e não a
+    // contagem, é o gatilho de recarga do histórico (senão o "Desfazer" fica preso).
+    expect([clock(0)].length).toBe([clock(1)].length)
+    expect(layoutRevision([clock(0)])).not.toBe(layoutRevision([clock(1)]))
+    expect(layoutRevision([clock(0)])).toBe(layoutRevision([clock(0)]))
   })
 })

@@ -1,0 +1,47 @@
+/* Conteúdo do diálogo de detalhe da skin. A casca (fundo, foco, animação) é shared/Dialog. */
+.skin-detail__content {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+/* A skin é desenhada sobre o fundo escuro do device: a moldura fica escura nos dois temas. */
+.skin-detail__preview {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0c0c0e;
+  box-shadow: inset 0 0 0 1px var(--nx-line);
+}
+
+.skin-detail__preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+.skin-detail__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 28px;
+  color: var(--nx-ink-3);
+  font-size: calc(13px * var(--ui-scale, 1));
+  text-align: center;
+}
+
+.skin-detail__loading p { margin: 0; }
+
+.skin-detail__description h3 {
+  margin: 0 0 6px;
+  color: var(--nx-ink-2);
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 600;
+}
+
+.skin-detail__description p {
+  margin: 0;
+  color: var(--nx-ink-2);
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+}

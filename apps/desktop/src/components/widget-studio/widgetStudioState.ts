@@ -1,6 +1,8 @@
 import type { Widget, WidgetSize } from 'shared-types'
 
 export type StudioTab = 'device' | 'catalog'
+/** Abas da rail esquerda do estúdio: catálogo de widgets ou biblioteca de skins. */
+export type StudioLibraryTab = 'widgets' | 'skins'
 export type SkinWidgetType = 'media_player' | 'system_monitor' | 'button_grid'
 export type SkinFilterKey = 'all' | 'compatible' | SkinWidgetType
 
@@ -9,6 +11,7 @@ export interface StoredSkinMeta {
   name: string
   widget_type: SkinWidgetType
   created_at: string
+  updated_at?: string
   description?: string
 }
 
@@ -50,6 +53,36 @@ export function filterSkins(skins: SkinMeta[], target: Widget | null, filter: Sk
 
 export function layoutConfirmsWidgetSize(widgets: Widget[], widgetId: string, size: WidgetSize): boolean {
   return widgets.some(widget => widget.id === widgetId && widget.size === size)
+}
+
+/** Janela em que o segundo clique confirma uma ação destrutiva (ex.: limpar painel). */
+export const CLEAR_CONFIRM_WINDOW_MS = 3000
+
+export interface ConfirmationStep {
+  /** Estado da confirmação depois deste clique. */
+  armed: boolean
+  /** true = executar a ação agora; false = só armar (primeiro clique). */
+  run: boolean
+}
+
+/**
+ * Confirmação em dois passos para ações destrutivas: o primeiro clique arma, o
+ * segundo executa. Dono único por UI — antes o estúdio E o hook armavam, então a
+ * limpeza só acontecia no terceiro clique (e o estúdio mandava um sucesso falso
+ * no clique do meio).
+ */
+export function confirmationStep(armed: boolean): ConfirmationStep {
+  return armed ? { armed: false, run: true } : { armed: true, run: false }
+}
+
+/**
+ * Assinatura do layout usada para saber quando reconsultar o histórico no backend.
+ * Muda em QUALQUER alteração (mover, redimensionar, skin), não só quando a
+ * contagem de widgets muda — usar a contagem deixava o botão "Desfazer" preso
+ * em zero depois de um move.
+ */
+export function layoutRevision(widgets: Widget[]): string {
+  return JSON.stringify(widgets)
 }
 
 export type PendingLayoutConfirmation = {

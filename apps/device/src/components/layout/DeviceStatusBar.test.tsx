@@ -10,7 +10,10 @@ describe('DeviceStatusBar', () => {
       <DeviceStatusBar connection="connected" widgetCount={3} columns={2} rows={4} now={NOW} />,
     )
 
-    expect(html).toContain('Nexus Core')
+    // Conectado: só a marca (o texto fica para leitores de tela), sem rótulo visível.
+    expect(html).toContain('Nexus Core conectado')
+    expect(html).not.toContain('>Nexus Core<')
+    expect(html).not.toContain('PERFIL')
     expect(html).toContain('21:47')
     // Telemetria de layout saiu da vista normal (ruído de desenvolvedor)
     expect(html).not.toContain('3w')
@@ -41,6 +44,7 @@ describe('DeviceStatusBar', () => {
     expect(html).toContain('Reconectando')
     // A régua mostra só o primeiro nome; o nome completo fica no title (tooltip)
     expect(html).toContain('>Maria</span>')
+    expect(html).not.toContain('device-topbar__avatar') // o nome já basta, sem selo com a inicial
     expect(html).toContain('title="Maria, 75 anos"')
   })
 
@@ -50,5 +54,15 @@ describe('DeviceStatusBar', () => {
     )
 
     expect(html).toContain('Offline')
+  })
+
+  it('shows a short date next to the clock and no heavy chrome', () => {
+    const html = renderToStaticMarkup(
+      <DeviceStatusBar connection="connected" widgetCount={0} columns={2} rows={4} now={NOW} />,
+    )
+
+    expect(html).toContain('qui, 17 set')
+    expect(html).toContain('class="device-topbar"')
+    expect(html).not.toContain('border-bottom')
   })
 })

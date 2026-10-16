@@ -4,6 +4,23 @@ export interface ConfigUpdatePayload {
     layout: DeviceLayout;
     expected_layout_signature?: string;
 }
+export type DeviceActivityKind = 'chat' | 'skin' | 'layout';
+export interface DeviceActivityPayload {
+    id: string;
+    phase: 'start' | 'end' | 'error';
+    kind: DeviceActivityKind;
+    target_widget_id: string | null;
+}
+export type DeviceAppearance = 'follow' | 'light' | 'dark';
+export type DeviceBackground = 'plain' | 'aurora' | 'dots';
+export interface DeviceSettingsPayload {
+    appearance: DeviceAppearance;
+    desktop_mode: 'light' | 'dark';
+    aura: boolean;
+    background: DeviceBackground;
+    night_dim: boolean;
+    mode: 'light' | 'dark';
+}
 export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
@@ -239,5 +256,9 @@ export interface DeviceLayout {
 }
 export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins';
 export declare const DEVICE_THEME_TOKENS: Record<string, string>;
+export declare const DEVICE_THEME_TOKENS_LIGHT: Record<string, string>;
 export declare const DEVICE_THEME_CSS: string;
 export declare function applyDeviceThemeTokens(target: HTMLElement): void;
+export declare const SKIN_CSS_VARS: string;
+export declare function buildSkinSrcDoc(html: string, w: number, h: number, theme?: Record<string, string>): string;
+export declare function keepsDarkSurface(widget: Widget): boolean;

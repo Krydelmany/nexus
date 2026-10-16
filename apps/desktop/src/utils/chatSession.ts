@@ -49,3 +49,17 @@ export function formatChatMessageTime(
     ...(timeZone ? { timeZone } : {}),
   }).format(date)
 }
+
+/** "há 5 min", "há 2 h", "ontem", "há 3 dias" — idade de uma conversa restaurada. */
+export function formatSessionAge(timestamp: string | undefined, now: Date = new Date()): string | null {
+  if (!timestamp) return null
+  const then = new Date(timestamp)
+  if (Number.isNaN(then.getTime())) return null
+  const minutes = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 60_000))
+  if (minutes < 1) return 'agora há pouco'
+  if (minutes < 60) return `há ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `há ${hours} h`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? 'ontem' : `há ${days} dias`
+}

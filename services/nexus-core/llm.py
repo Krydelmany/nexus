@@ -3,6 +3,7 @@ import re
 import sys
 import time
 import asyncio
+import activity_log
 from logger import get_logger, setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
@@ -10,8 +11,9 @@ from metrics import log_event
 from tool_selection import full_grid_creation_blocked, select_tool_schemas
 from typesafe_router import judge_turn
 from telemetry_pricing import usage_from_metadata
-from llm_providers import LLMProvider, LLMResponse, ToolSpec, get_provider
-from llm_providers.config import normalize_provider_name
+from llm_health import provider_health
+from llm_providers import LLMProvider, LLMProviderError, LLMResponse, ToolSpec, get_provider
+from llm_providers.config import normalize_provider_name, resolve_api_key
 from llm_settings_store import load_settings, save_settings
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
@@ -189,6 +191,7 @@ def set_current_model(model_id: str) -> bool:
     if registry and model_id not in registry:
         return False
     _current_model = model_id
+    provider_health.reset(_PROVIDER_NAME)  # trocar de modelo é um novo começo para o circuito
     _persist_settings()
     return True
 
@@ -198,16 +201,14 @@ SELECTABLE_PROVIDERS: tuple[str, ...] = ('gemini', 'opencode_go')
 
 
 def _provider_available(provider_name: str) -> bool:
-    """Se o provider tem API key configurada no ambiente do Core."""
+    """Se o provider tem API key configurada no ambiente do Core.
+
+    Usa a mesma resolução de chave de `get_provider` (llm_providers.config), para a
+    tela nunca marcar como indisponível um provider que o Core conseguiria criar.
+    """
     if provider_name == 'gemini':
-        return bool(GEMINI_API_KEY or os.getenv('NEXUS_LLM_API_KEY'))
-    if provider_name == 'opencode_go':
-        return bool(
-            os.getenv('OPENCODE_GO_API_KEY')
-            or os.getenv('OPENCODE_ZEN_API_KEY')
-            or os.getenv('ZEN_API_KEY')
-        )
-    return bool(os.getenv('NEXUS_LLM_API_KEY'))
+        return bool(GEMINI_API_KEY or resolve_api_key(provider_name))
+    return bool(resolve_api_key(provider_name))
 
 
 def list_selectable_providers() -> list[dict]:
@@ -224,10 +225,11 @@ def list_selectable_providers() -> list[dict]:
 
 
 def set_active_provider(provider_id: str) -> bool:
-    """Troca o provider ativo em runtime (vale até reiniciar o Core).
+    """Troca o provider ativo em runtime e persiste a escolha (llm_settings.json).
 
-    Não persiste em disco: no boot o provider volta a ser o de NEXUS_LLM_PROVIDER.
-    Só ativa se o provider tiver API key; ao trocar, o modelo volta ao default dele.
+    No boot, `apply_persisted_settings` a restaura; NEXUS_LLM_PERSIST=0 desliga isso e
+    o provider volta a ser o de NEXUS_LLM_PROVIDER. Só ativa se o provider tiver API
+    key; ao trocar, o modelo volta ao default dele e o circuito dele é zerado.
     """
     global _PROVIDER_NAME, _provider, _current_model
     name = normalize_provider_name(provider_id, default='')
@@ -249,6 +251,7 @@ def set_active_provider(provider_id: str) -> bool:
     _PROVIDER_NAME = name
     _provider = new_provider
     _current_model = _PROVIDER_DEFAULT_MODEL.get(name) or _DEFAULT_MODEL
+    provider_health.reset(name)
     logger.info("Provider ativo alterado para '%s' (modelo %s).", name, _current_model)
     _persist_settings()
     return True
@@ -443,18 +446,133 @@ def _strip_code_fence(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+# --- Saúde e failover entre providers -----------------------------------------
+
+def _note_outcome(provider_name: str, *, ok: bool) -> None:
+    """Alimenta o circuito do provider; ao abri-lo, avisa o log e o diário de atividade."""
+    if ok:
+        provider_health.record_success(provider_name)
+        return
+    if not provider_health.record_failure(provider_name):
+        return
+    label = PROVIDER_LABELS.get(provider_name, provider_name)
+    has_fallback = _fallback_provider_name() is not None
+    logger.warning(
+        "Circuito do provider '%s' aberto após %s falhas seguidas (%s).",
+        provider_name, provider_health.threshold,
+        "fallback assume" if has_fallback else "sem fallback configurado",
+    )
+    detail = f"{label} falhou {provider_health.threshold} vezes seguidas."
+    if has_fallback:
+        detail += f" O provedor de reserva assume por {int(provider_health.cooldown_s)}s."
+    activity_log.record(
+        'provider_unstable', 'Provedor de IA instável',
+        category='system', severity='warning', detail=detail,
+    )
+
+
+def _plan_failover(stage: str) -> tuple[LLMProvider | None, bool]:
+    """(provider de reserva, pular_primário).
+
+    O primário só é pulado com o circuito aberto E um fallback disponível; sem
+    alternativa ele continua sendo tentado. O fallback só é instanciado com o
+    circuito aberto, então o caminho feliz não paga por isso.
+    """
+    if not provider_health.is_open(_PROVIDER_NAME):
+        return None, False
+    fallback = get_fallback_provider()
+    if fallback is None:
+        return None, False
+    logger.warning(
+        "Provider '%s' com circuito aberto; indo direto ao fallback '%s' (%s).",
+        _PROVIDER_NAME, get_fallback_provider_name(), stage,
+    )
+    log_event(
+        'llm_circuit_skip',
+        stage=stage,
+        provider=_PROVIDER_NAME,
+        fallback_provider=get_fallback_provider_name() or fallback.name,
+    )
+    return fallback, True
+
+
+def _note_attempt(provider_name: str, result: dict) -> None:
+    """Resultado de `_run_action_attempt` → circuito. Só conta falha do provider
+    (exceção/timeout) ou sucesso; vazamento de tool call, bloqueio de segurança e
+    afins são problema do modelo/pedido, não do provider, e não mexem no circuito."""
+    if result.get('provider_error'):
+        _note_outcome(provider_name, ok=False)
+    elif result.get('status') != 'error':
+        _note_outcome(provider_name, ok=True)
+
+
+async def _generate_plain(
+    *, model: str, system: str, messages: list[dict], temperature: float, timeout: float,
+) -> tuple[LLMResponse, str]:
+    """Chamada sem tools (geração/refino de HTML) com o mesmo failover do orquestrador.
+
+    Tenta o provider ativo e, se falhar, o de reserva (ordem invertida com o circuito
+    aberto). Devolve (resposta, modelo usado); quando nada funciona levanta a exceção
+    do provider ativo (ou a última, se ele nem chegou a ser tentado).
+    """
+    async def attempt(provider: LLMProvider, call_model: str) -> LLMResponse:
+        return await asyncio.wait_for(
+            provider.generate(
+                model=call_model, system=system, messages=messages, temperature=temperature,
+            ),
+            timeout=timeout,
+        )
+
+    fallback, skip_primary = _plan_failover('text')
+    primary_exc: Exception | None = None
+    last_exc: Exception | None = None
+
+    if not skip_primary:
+        try:
+            response = await attempt(get_llm_provider(), model)
+        except Exception as exc:
+            primary_exc = exc
+            _note_outcome(_PROVIDER_NAME, ok=False)
+        else:
+            _note_outcome(_PROVIDER_NAME, ok=True)
+            return response, model
+        fallback = get_fallback_provider()
+
+    if fallback is not None:
+        fb_name = get_fallback_provider_name() or fallback.name
+        fb_model = _fallback_provider_model() or _provider_default_model(fb_name)
+        try:
+            return await attempt(fallback, fb_model), fb_model
+        except Exception as exc:
+            last_exc = exc
+
+    if skip_primary:  # o primário foi pulado e o reserva falhou: tenta o primário mesmo assim
+        try:
+            response = await attempt(get_llm_provider(), model)
+        except Exception as exc:
+            primary_exc = exc
+            _note_outcome(_PROVIDER_NAME, ok=False)
+        else:
+            _note_outcome(_PROVIDER_NAME, ok=True)
+            return response, model
+
+    raise primary_exc or last_exc or LLMProviderError("Nenhum provider de LLM disponível.")
+
+
 async def refine_html_widget(
     html: str, warnings: list[str], timeout: float = 60.0,
 ) -> tuple[str | None, dict]:
     """
-    Pede ao LLM (provider ativo) para corrigir um HTML cujo linter (html_lint) acusou problemas.
-    Uma única passada, sem tools. Retorna HTML e telemetria da tentativa; em
-    falha o HTML é ``None`` e o chamador mantém o original. Não levanta exceção.
+    Pede ao LLM (provider ativo, com o failover de `_generate_plain`) para corrigir um
+    HTML cujo linter (html_lint) acusou problemas. Usa o mesmo modelo do gerador
+    (`_html_generation_model`). Uma única passada, sem tools. Retorna HTML e
+    telemetria da tentativa; em falha o HTML é ``None`` e o chamador mantém o
+    original. Não levanta exceção.
     """
     from prompts.html_guide import HTML_PROMPT_VERSION
 
     telemetry = {
-        "model": _current_model,
+        "model": _html_generation_model(),
         "prompt_version": HTML_PROMPT_VERSION,
         "duration_ms": 0,
         "tokens": usage_from_metadata(None),
@@ -466,13 +584,11 @@ async def refine_html_widget(
     prompt = f"PROBLEMAS APONTADOS PELO LINTER:\n{issues}\n\nHTML A CORRIGIR:\n{html}"
     t0 = time.perf_counter()
     try:
-        resp = await asyncio.wait_for(
-            get_llm_provider().generate(
-                model=_current_model,
-                system=_HTML_REFINE_RULES,
-                messages=[{'role': 'user', 'content': prompt}],
-                temperature=0.2,
-            ),
+        resp, telemetry["model"] = await _generate_plain(
+            model=telemetry["model"],
+            system=_HTML_REFINE_RULES,
+            messages=[{'role': 'user', 'content': prompt}],
+            temperature=0.2,
             timeout=timeout,
         )
     except Exception as exc:
@@ -550,13 +666,11 @@ async def generate_widget_html(
 
     t0 = time.perf_counter()
     try:
-        resp = await asyncio.wait_for(
-            get_llm_provider().generate(
-                model=telemetry['model'],
-                system=system,
-                messages=[{'role': 'user', 'content': request}],
-                temperature=_HTML_GEN_TEMPERATURE,
-            ),
+        resp, telemetry['model'] = await _generate_plain(
+            model=telemetry['model'],
+            system=system,
+            messages=[{'role': 'user', 'content': request}],
+            temperature=_HTML_GEN_TEMPERATURE,
             timeout=_HTML_GEN_TIMEOUT,
         )
     except Exception as exc:
@@ -565,6 +679,11 @@ async def generate_widget_html(
             'generate_widget_html falhou (%s): %s — %s',
             telemetry['model'], type(exc).__name__, str(exc)[:150],
         )
+        # Falha da CONTA (créditos/chave/cota): o chamador mostra isto no lugar do
+        # genérico "tente de novo em instantes", que aqui seria enganoso.
+        failure = _provider_failure(exc) if not isinstance(exc, asyncio.TimeoutError) else None
+        if failure is not None:
+            telemetry['failure_reason'], telemetry['failure_message'] = failure
         return None, telemetry
 
     telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
@@ -950,6 +1069,82 @@ def get_available_tool_names() -> set[str]:
 
 
 _MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
+
+
+def _seconds_from_env(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, ''))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Prazos. Sem eles, um provider que trava segura o turno (o streaming não tinha
+# nenhum) e um provider fora do ar demora minutos até o fallback entrar.
+_LLM_TIMEOUT = 90.0  # por tentativa, sem streaming — com o flash GA é folga (o pro-preview levava 90s+)
+# Teto de TODAS as tentativas de um turno contra UM provider (e de cada stream).
+_TURN_BUDGET_S = _seconds_from_env('NEXUS_LLM_TURN_BUDGET_S', 150.0)
+# Máximo de espera por qualquer evento do stream (inclui o primeiro token).
+_EVENT_TIMEOUT_S = _seconds_from_env('NEXUS_LLM_EVENT_TIMEOUT_S', 45.0)
+_RETRY_BACKOFF_BASE_S = 1.0
+_RETRY_BACKOFF_MAX_S = 4.0
+_MIN_ATTEMPT_WINDOW_S = 1.0  # menos que isto de orçamento restante não vale uma nova tentativa
+
+
+def _retry_delay(attempt: int) -> float:
+    """Espera antes da próxima tentativa após falha do provider: 1s, 2s, 4s (teto)."""
+    return min(_RETRY_BACKOFF_MAX_S, _RETRY_BACKOFF_BASE_S * (2 ** attempt))
+
+
+async def _with_stream_deadlines(events, *, event_timeout: float, total_timeout: float):
+    """Itera `events` limitando a espera por cada evento e a duração total do stream.
+
+    Estoura `asyncio.TimeoutError` — o mesmo sinal que o tratamento de falhas do
+    streaming já classifica como TIMEOUT.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + total_timeout
+    iterator = events.__aiter__()
+    try:
+        while True:
+            limit = min(event_timeout, deadline - loop.time())
+            if limit <= 0:
+                raise asyncio.TimeoutError()
+            try:
+                event = await asyncio.wait_for(iterator.__anext__(), timeout=limit)
+            except StopAsyncIteration:
+                return
+            yield event
+    finally:
+        aclose = getattr(iterator, 'aclose', None)
+        if aclose is not None:
+            await aclose()
+
+_BILLING_MARKERS = ('402', 'payment required', 'credits are depleted', 'insufficient_quota', 'insufficient balance', 'billing')
+_AUTH_MARKERS = ('401', 'unauthorized', 'api key not valid', 'invalid api key', 'api_key_invalid', 'permission_denied')
+_RATE_LIMIT_MARKERS = ('429', 'resource_exhausted', 'rate limit', 'too many requests')
+
+
+def _provider_failure(exc: BaseException) -> tuple[str, str] | None:
+    """Falhas da CONTA do provider (créditos, chave, cota): nenhuma nova tentativa
+    ou troca de modelo resolve. Devolve (reason, mensagem ao usuário) ou None."""
+    text = str(exc).lower()
+    if any(marker in text for marker in _BILLING_MARKERS):
+        return 'BILLING', (
+            "Os créditos do provedor de IA acabaram, então não consigo responder agora. "
+            "Recarregue os créditos ou troque o provedor em Configurações → Modelo de IA."
+        )
+    if any(marker in text for marker in _AUTH_MARKERS):
+        return 'AUTH', (
+            "O provedor de IA recusou a chave de acesso. "
+            "Confira a chave ou troque o provedor em Configurações → Modelo de IA."
+        )
+    if any(marker in text for marker in _RATE_LIMIT_MARKERS):
+        return 'RATE_LIMIT', (
+            "Atingi o limite de uso do provedor de IA por agora. "
+            "Espere um minuto e tente de novo, ou troque o provedor em Configurações → Modelo de IA."
+        )
+    return None
 _ORCHESTRATION_TEMPERATURE = 0.0
 
 # Alguns backends do OpenCode Go rejeitam requisições com muitas tools
@@ -1068,11 +1263,16 @@ async def _run_action_attempt(
     text_response = None
     terminal_error: str | None = None
 
-    _LLM_TIMEOUT = 90.0  # segundos — com o flash GA, 90s é folga (o pro-preview é que levava 90s+)
-
     fallback_model = _fallback_model_for(provider_name)  # pode ser None: sem fallback de modelo
     model = initial_model
     retry_count = 0
+    provider_error = False  # a falha terminal veio do provider (exceção/timeout), não do modelo
+
+    t_budget_start = time.monotonic()  # relógio próprio: t_llm_ms usa perf_counter
+
+    def _turn_time_left() -> float:
+        return _TURN_BUDGET_S - (time.monotonic() - t_budget_start)
+
     for attempt in range(_MAX_RETRIES + 1):
         try:
             # Provider async para não bloquear o event loop do Socket.IO durante a chamada.
@@ -1089,7 +1289,7 @@ async def _run_action_attempt(
                     ),
                     tool_choice=tool_choice,
                 ),
-                timeout=_LLM_TIMEOUT,
+                timeout=max(_MIN_ATTEMPT_WINDOW_S, min(_LLM_TIMEOUT, _turn_time_left())),
             )
         except Exception as exc:
             is_timeout = isinstance(exc, asyncio.TimeoutError) or 'timeout' in str(exc).lower()
@@ -1098,12 +1298,19 @@ async def _run_action_attempt(
                 f"Tentativa {attempt + 1}/{_MAX_RETRIES + 1} falhou no modelo '{model}': "
                 f"{reason} — {str(exc)[:150]}"
             )
-            if attempt < _MAX_RETRIES:
+            account_failure = None if is_timeout else _provider_failure(exc)
+            if account_failure is not None:
+                terminal_error, text_response = account_failure
+                provider_error = True
+                response = None
+                break
+            if attempt < _MAX_RETRIES and _turn_time_left() > _MIN_ATTEMPT_WINDOW_S:
                 # Fallback automático: se o modelo ativo falhou/travou, cai para o GA rápido.
                 if fallback_model and model != fallback_model:
                     logger.info("Fallback de modelo: '%s' -> '%s'", model, fallback_model)
                     model = fallback_model
                 retry_count += 1
+                delay = _retry_delay(attempt)
                 log_event(
                     'llm_retry',
                     attempt=attempt + 1,
@@ -1112,9 +1319,9 @@ async def _run_action_attempt(
                     initial_model=initial_model,
                     model=model,
                     fallback_used=model != initial_model,
-                    delay_s=1,
+                    delay_s=delay,
                 )
-                await asyncio.sleep(1)
+                await asyncio.sleep(delay)
                 continue
             # Mensagem ao usuário SEM internals (modelo/config/exceção) — detalhes já
             # estão no log/telemetria acima.
@@ -1123,6 +1330,7 @@ async def _run_action_attempt(
                 else "Não consegui concluir agora — tive um problema ao gerar a resposta. Tente de novo em instantes."
             )
             terminal_error = reason
+            provider_error = True
             response = None
             break
 
@@ -1242,6 +1450,8 @@ async def _run_action_attempt(
     if terminal_error:
         result["message"] = text_response
         result["error_reason"] = terminal_error
+        if provider_error:
+            result["provider_error"] = True
     return result
 
 
@@ -1265,14 +1475,27 @@ async def get_action_from_history(
     if forced_tool_names is None:
         typesafe_signals = await judge_turn(history, current_layout)
 
-    result = await _run_action_attempt(
-        get_llm_provider(), _PROVIDER_NAME, _current_model,
-        history, current_layout, user_profile,
-        required_tool_names, forced_tool_names, orchestration_context,
-        typesafe_signals,
-    )
-    result.setdefault('provider', _PROVIDER_NAME)
-    result['fallback_provider_used'] = False
+    async def run_primary(**extra) -> dict:
+        outcome = await _run_action_attempt(
+            get_llm_provider(), _PROVIDER_NAME, _current_model,
+            history, current_layout, user_profile,
+            required_tool_names, forced_tool_names, orchestration_context,
+            typesafe_signals, **extra,
+        )
+        outcome.setdefault('provider', _PROVIDER_NAME)
+        outcome['fallback_provider_used'] = False
+        _note_attempt(_PROVIDER_NAME, outcome)
+        return outcome
+
+    # Circuito aberto + fallback disponível: não paga o timeout do primário de novo.
+    fallback_provider, skip_primary = _plan_failover('action')
+    if skip_primary:
+        result = {
+            'status': 'error', 'error_reason': 'CIRCUIT_OPEN', 't_llm_ms': 0,
+            'retry_count': 0, 'initial_model': _current_model,
+        }
+    else:
+        result = await run_primary()
 
     # O seletor pode ter escondido exatamente a tool que o modelo precisava
     # (ex.: "grandão" sem palavra de geometria reconhecida). Em vez de derrubar o
@@ -1284,15 +1507,7 @@ async def get_action_from_history(
             'llm_selection_recovery',
             tools_sent=result.get('tools_sent'),
         )
-        recovered = await _run_action_attempt(
-            get_llm_provider(), _PROVIDER_NAME, _current_model,
-            history, current_layout, user_profile,
-            required_tool_names, forced_tool_names, orchestration_context,
-            typesafe_signals,
-            use_full_selection=True,
-        )
-        recovered.setdefault('provider', _PROVIDER_NAME)
-        recovered['fallback_provider_used'] = False
+        recovered = await run_primary(use_full_selection=True)
         recovered['t_llm_ms'] = int(result.get('t_llm_ms') or 0) + int(recovered.get('t_llm_ms') or 0)
         recovered['retry_count'] = int(result.get('retry_count') or 0) + 1 + int(recovered.get('retry_count') or 0)
         recovered['selection_recovered'] = True
@@ -1303,7 +1518,7 @@ async def get_action_from_history(
     if result.get('status') != 'error':
         return result
 
-    fallback_provider = get_fallback_provider()
+    fallback_provider = fallback_provider or get_fallback_provider()
     if fallback_provider is None:
         return result
 
@@ -1332,6 +1547,13 @@ async def get_action_from_history(
         logger.error(
             f"Fallback provider '{fb_name}' também falhou: {fb_result.get('error_reason')}"
         )
+        if skip_primary:
+            # O primário foi pulado e o reserva falhou: tenta o primário mesmo assim
+            # (o circuito pode estar velho) e devolve o erro DELE, o provider escolhido.
+            last = await run_primary()
+            last['t_llm_ms'] = int(fb_result.get('t_llm_ms') or 0) + int(last.get('t_llm_ms') or 0)
+            last['retry_count'] = int(fb_result.get('retry_count') or 0) + int(last.get('retry_count') or 0)
+            return last
     return fb_result
 
 
@@ -1415,8 +1637,8 @@ async def _stream_with_provider(
     model = initial_model  # pode cair para fallback_model em falha/leak
     retry_count = 0
 
-    def _stream_error_chunk(content: str, reason: str) -> dict:
-        return {
+    def _stream_error_chunk(content: str, reason: str, *, provider_error: bool = False) -> dict:
+        chunk = {
             "type": "error",
             "content": content,
             "error_reason": reason,
@@ -1427,6 +1649,9 @@ async def _stream_with_provider(
             "retry_count": retry_count,
             "tools_sent": selected_tool_names,
         }
+        if provider_error:  # falha do provider (exceção/timeout) — alimenta o circuito
+            chunk["provider_error"] = True
+        return chunk
 
     for attempt in range(_MAX_STREAM_ATTEMPTS):
         accumulated_text = ""
@@ -1442,16 +1667,20 @@ async def _stream_with_provider(
         received_output = False
         stream_exception: Exception | None = None
         try:
-            async for event in provider.stream(
-                model=model,
-                system=full_system_prompt,
-                messages=history,
-                tools=provider_tools,
-                temperature=(
-                    _ORCHESTRATION_TEMPERATURE
-                    if required_tool_names or forced_names else 0.3
+            async for event in _with_stream_deadlines(
+                provider.stream(
+                    model=model,
+                    system=full_system_prompt,
+                    messages=history,
+                    tools=provider_tools,
+                    temperature=(
+                        _ORCHESTRATION_TEMPERATURE
+                        if required_tool_names or forced_names else 0.3
+                    ),
+                    tool_choice=tool_choice,
                 ),
-                tool_choice=tool_choice,
+                event_timeout=_EVENT_TIMEOUT_S,
+                total_timeout=_TURN_BUDGET_S,
             ):
                 if event['type'] == 'complete':
                     final_response = event['response']
@@ -1531,6 +1760,12 @@ async def _stream_with_provider(
             _stream_logger.exception('erro durante o streaming')
 
         if stream_exception is not None:
+            account_failure = None if received_output else _provider_failure(stream_exception)
+            if account_failure is not None:
+                reason, message = account_failure
+                _stream_logger.warning("falha da conta do provider no modelo '%s': %s — sem novas tentativas", model, reason)
+                yield _stream_error_chunk(message, reason, provider_error=True)
+                return
             if not received_output and attempt < _MAX_STREAM_ATTEMPTS - 1:
                 # Falha antes de qualquer saída (equivale ao antigo "falha ao iniciar"):
                 # tenta de novo, caindo para o fallback de modelo.
@@ -1563,16 +1798,19 @@ async def _stream_with_provider(
                     yield _stream_error_chunk(
                         "Isso demorou mais que o normal. Pode tentar de novo?",
                         'TIMEOUT',
+                        provider_error=True,
                     )
                 elif "503" in err_str or "high demand" in err_str or "UNAVAILABLE" in err_str:
                     yield _stream_error_chunk(
                         "Estou com alta demanda neste momento. Aguarde alguns segundos e tente novamente.",
                         type(stream_exception).__name__,
+                        provider_error=True,
                     )
                 else:
                     yield _stream_error_chunk(
                         "Tive um problema inesperado ao gerar a resposta. Tente novamente.",
                         type(stream_exception).__name__,
+                        provider_error=True,
                     )
                 return
 
@@ -1584,6 +1822,7 @@ async def _stream_with_provider(
             yield _stream_error_chunk(
                 "Tive um problema no meio da resposta. Pode tentar de novo?",
                 type(stream_exception).__name__,
+                provider_error=True,
             )
             return
 
@@ -1661,23 +1900,40 @@ async def stream_llm_response(
     if forced_tool_names is None:
         typesafe_signals = await judge_turn(history, current_layout)
 
+    def primary_stream():
+        return _stream_with_provider(
+            get_llm_provider(), _PROVIDER_NAME, _current_model,
+            history, current_layout, user_profile,
+            required_tool_names, forced_tool_names, orchestration_context,
+            typesafe_signals,
+        )
+
+    # Circuito aberto + fallback disponível: não paga o timeout do primário de novo.
+    fallback_provider, skip_primary = _plan_failover('stream')
     emitted = False
     primary_error: dict | None = None
-    async for event in _stream_with_provider(
-        get_llm_provider(), _PROVIDER_NAME, _current_model,
-        history, current_layout, user_profile,
-        required_tool_names, forced_tool_names, orchestration_context,
-        typesafe_signals,
-    ):
-        if event['type'] == 'error':
-            primary_error = event
-            break
-        emitted = True
-        yield event
-        if event['type'] == 'complete':
-            return
+    if skip_primary:
+        primary_error = {
+            'type': 'error', 'content': '', 'error_reason': 'CIRCUIT_OPEN',
+            'initial_model': _current_model,
+        }
+    else:
+        async for event in primary_stream():
+            if event['type'] == 'error':
+                primary_error = event
+                break
+            emitted = True
+            yield event
+            if event['type'] == 'complete':
+                _note_outcome(_PROVIDER_NAME, ok=True)
+                return
+        if primary_error is not None and primary_error.get('provider_error'):
+            _note_outcome(_PROVIDER_NAME, ok=False)
 
-    fallback_provider = None if emitted else get_fallback_provider()
+    if emitted:
+        fallback_provider = None
+    elif fallback_provider is None:
+        fallback_provider = get_fallback_provider()
     if primary_error is None or fallback_provider is None:
         if primary_error is not None:
             yield primary_error
@@ -1690,6 +1946,7 @@ async def stream_llm_response(
         f"tentando fallback '{fb_name}'."
     )
     fb_error: dict | None = None
+    fb_emitted = False
     async for event in _stream_with_provider(
         fallback_provider, fb_name, fb_model,
         history, current_layout, user_profile,
@@ -1706,9 +1963,26 @@ async def stream_llm_response(
             result['fallback_used'] = True
             result['fallback_provider_used'] = True
             event['result'] = result
+        fb_emitted = True
         yield event
         if event['type'] == 'complete':
             return
 
     _stream_logger.error(f"fallback provider '{fb_name}' também falhou: {(fb_error or {}).get('error_reason')}")
+    if skip_primary and not fb_emitted:
+        # O primário foi pulado e o reserva falhou antes de emitir qualquer coisa: tenta
+        # o primário mesmo assim (o circuito pode estar velho) e entrega o erro DELE.
+        last_error: dict | None = None
+        async for event in primary_stream():
+            if event['type'] == 'error':
+                last_error = event
+                break
+            yield event
+            if event['type'] == 'complete':
+                _note_outcome(_PROVIDER_NAME, ok=True)
+                return
+        if last_error is not None and last_error.get('provider_error'):
+            _note_outcome(_PROVIDER_NAME, ok=False)
+        yield last_error or fb_error or primary_error
+        return
     yield fb_error or primary_error

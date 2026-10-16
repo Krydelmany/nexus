@@ -1,0 +1,25 @@
+/* Estilos de fundo da tela (somam uma imagem ao --bg, nos dois modos). */
+[data-background='aurora'] {
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 58%),
+    radial-gradient(110% 90% at 100% 100%, color-mix(in srgb, var(--stat-cyan) 16%, transparent), transparent 62%);
+}
+
+[data-background='dots'] {
+  background-image: radial-gradient(color-mix(in srgb, var(--text-primary) 10%, transparent) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+  background-position: 9px 9px;
+}
+
+/* Escurecer à noite: uma camada única, só opacidade (barato no Pi). */
+.night-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  background: #000;
+  opacity: 0;
+  transition: opacity 2s ease;
+}
+
+.night-dim[data-active] { opacity: 0.4; }

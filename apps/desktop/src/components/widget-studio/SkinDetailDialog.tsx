@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { buildSkinSrcDoc, sampleMessage } from '../../utils/skinPreview'
+import { Dialog, DialogBody, DialogHeader } from '../shared/Dialog'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 import { WIDGET_TYPE_LABELS } from './widgetCatalog'
 import type { SkinMeta } from './widgetStudioState'
+import './skin-detail.css'
 
 interface SkinDetailDialogProps {
   open: boolean
@@ -58,98 +61,41 @@ export function SkinDetailDialog({
   onClose,
   returnFocusRef,
 }: SkinDetailDialogProps) {
-  const dialogRef = useRef<HTMLElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
-
-  const closeAndRestoreFocus = useCallback(() => {
-    onClose()
-    requestAnimationFrame(() => returnFocusRef.current?.focus())
-  }, [onClose, returnFocusRef])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeAndRestoreFocus()
-        return
-      }
-      if (event.key !== 'Tab') return
-
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      )
-      if (!focusable || focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus())
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-      cancelAnimationFrame(frame)
-    }
-  }, [closeAndRestoreFocus, open])
-
   if (!open || !skin) return null
 
   return (
-    <div
-      className="skin-detail-backdrop"
-      onMouseDown={event => {
-        if (event.currentTarget === event.target) closeAndRestoreFocus()
-      }}
-    >
-      <aside
-        ref={dialogRef}
-        className="skin-detail-dialog nexus-scroll"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="skin-detail-title"
-      >
-        <header className="skin-detail__header">
-          <div>
-            <span>{WIDGET_TYPE_LABELS[skin.widget_type]}</span>
-            <h2 id="skin-detail-title">{skin.name}</h2>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label="Fechar detalhes"
-            onClick={closeAndRestoreFocus}
-          >
-            ×
-          </button>
-        </header>
+    <Dialog width={840} labelledBy="skin-detail-title" returnFocusRef={returnFocusRef} onClose={onClose}>
+      <DialogHeader
+        titleId="skin-detail-title"
+        eyebrow={WIDGET_TYPE_LABELS[skin.widget_type]}
+        title={skin.name}
+        onClose={onClose}
+        closeLabel="Fechar detalhes"
+      />
+      <DialogBody>
+        <div className="skin-detail__content">
+          {html ? (
+            <SkinDetailPreview html={html} widgetType={skin.widget_type} />
+          ) : error ? (
+            <div className="skin-detail__loading" role="alert">
+              <p>{error}</p>
+              <button type="button" className="nx-btn" onClick={onRetry}>Tentar novamente</button>
+            </div>
+          ) : (
+            <SkeletonRegion label="Carregando preview">
+              <Skeleton width="100%" height="100%" radius={14} style={{ aspectRatio: '760 / 280' }} />
+            </SkeletonRegion>
+          )}
 
-        {html ? (
-          <SkinDetailPreview html={html} widgetType={skin.widget_type} />
-        ) : error ? (
-          <div className="skin-detail__loading" role="alert">
-            <p>{error}</p>
-            <button type="button" className="studio-button studio-button--quiet" onClick={onRetry}>Tentar novamente</button>
-          </div>
-        ) : (
-          <p className="skin-detail__loading" role="status">Carregando preview…</p>
-        )}
-
-        <section className="skin-detail__description">
-          <h3>Prompt da criação</h3>
-          <p>
-            {skin.description
-              ?? 'Sem prompt registrado para esta skin. Skins antigas podem não ter essa informação.'}
-          </p>
-        </section>
-      </aside>
-    </div>
+          <section className="skin-detail__description">
+            <h3>Prompt da criação</h3>
+            <p>
+              {skin.description
+                ?? 'Sem prompt registrado para esta skin. Skins antigas podem não ter essa informação.'}
+            </p>
+          </section>
+        </div>
+      </DialogBody>
+    </Dialog>
   )
 }

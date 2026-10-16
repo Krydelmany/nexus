@@ -13,16 +13,20 @@ const mediaSkin: SkinMeta = {
 
 function renderSkinView({
   targetWidget = null,
+  deviceWidgets,
   filter = 'all',
   skins = [],
   phase = 'ready',
   refreshError = null,
+  onSelectTarget,
 }: {
   targetWidget?: Widget | null
+  deviceWidgets?: Widget[]
   filter?: SkinFilterKey
   skins?: SkinMeta[]
   phase?: 'loading' | 'ready' | 'error'
   refreshError?: string | null
+  onSelectTarget?: SkinsGalleryViewProps['onSelectTarget']
 } = {}) {
   const props: SkinsGalleryViewProps = {
     state: {
@@ -35,7 +39,8 @@ function renderSkinView({
       activeRequestId: 1,
       loaded: phase === 'ready',
     },
-    deviceWidgets: targetWidget ? [targetWidget] : [],
+    deviceWidgets: deviceWidgets ?? (targetWidget ? [targetWidget] : []),
+    onSelectTarget,
     targetWidget,
     filter,
     busyOperationKeys: new Set(),
@@ -77,12 +82,19 @@ describe('SkinsGalleryView', () => {
     expect(markup).toContain('Selecione um widget para aplicar')
   })
 
-  it('renders explicit type filters without a selected target', () => {
+  it('renders a single type segmented control without counts and without a target', () => {
     const markup = renderSkinView({ targetWidget: null, skins: [deckSkin, mediaSkin] })
 
-    expect(markup).toContain('Mídia (1)')
-    expect(markup).toContain('Deck (1)')
-    expect(markup).toContain('Monitor (0)')
+    // Sem alvo: "Compatíveis" não faz sentido e some — ficam Todas + os tipos.
+    expect(markup).toContain('aria-label="Filtrar skins"')
+    expect(markup).toContain('>Todas</button>')
+    expect(markup).toContain('>Mídia</button>')
+    expect(markup).toContain('>Monitor</button>')
+    expect(markup).toContain('>Deck</button>')
+    expect(markup).not.toContain('Compatíveis')
+    // Sem contagem nos chips: o número vive na grade de cards.
+    expect(markup).not.toContain('Mídia (1)')
+    expect(markup).not.toContain('Monitor (0)')
   })
 
   it('keeps incompatible skins visible but unavailable in the full library', () => {
@@ -95,6 +107,27 @@ describe('SkinsGalleryView', () => {
     expect(markup).toContain(deckSkin.name)
     expect(markup).toContain('Tipo incompatível')
     expect(markup).toContain('Aplicar em Mídia')
+  })
+
+  it('lets the user pick the target from visible chips instead of a native select', () => {
+    const media = { id: 'media-1', type: 'media_player', label: 'Mídia' } as Widget
+    const deck = { id: 'deck-1', type: 'button_grid', label: 'Casa', buttons: [], columns: 2 } as Widget
+    const timer = { id: 'timer-1', type: 'timer', label: 'Foco' } as Widget
+    const markup = renderSkinView({
+      targetWidget: deck,
+      deviceWidgets: [media, deck, timer],
+      skins: [deckSkin],
+      onSelectTarget: vi.fn(),
+    })
+
+    expect(markup).not.toContain('<select')
+    expect(markup).toContain('role="radiogroup"')
+    expect(markup).toContain('aria-label="Escolher widget alvo"')
+    // Só widgets que aceitam skin viram alvo (o timer fica de fora), e o escolhido vem marcado.
+    expect((markup.match(/role="radio"/g) ?? [])).toHaveLength(2)
+    expect(markup).toMatch(/aria-checked="true"[^>]*>Casa/)
+    expect(markup).toMatch(/aria-checked="false"[^>]*>Mídia/)
+    expect(markup).not.toContain('Foco')
   })
 
   it('renders initial and preserved-data failures distinctly', () => {

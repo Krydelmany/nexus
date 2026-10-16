@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { CatalogPackage, PluginCatalog, PluginDeploymentState, PluginVersionState } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
+import { Skeleton, SkeletonRegion, SkeletonText } from '../shared/Skeleton'
 import { newestVersionFirst, requestPluginCatalog } from './pluginCatalogApi'
 import './plugins.css'
 
@@ -41,7 +42,7 @@ function Review({ version }: { version: CatalogPackage['versions'][number] }) {
     <div><strong>Capacidades solicitadas</strong><ul>{review.capabilities.map(capability => <li key={capability.requirement_id}><code>{capability.capability}</code> / <code>{capability.operation}</code></li>)}</ul></div>
     <div><strong>Bindings de provider</strong><ul>{review.providers.map(provider => <li key={provider.requirement_id}><code>{provider.requirement_id}</code>: <code>{provider.provider_binding_id}</code> (API {provider.provider_api_version})</li>)}</ul></div>
     <div><strong>Política física</strong><p>Limiar: {policy.comparison} {policy.temperature_threshold} {policy.temperature_unit}; frescor: {policy.freshness_ttl_ms} ms; leitura: até {policy.read_timeout_ms} ms. Estado seguro: LED desligado ({policy.safe_state_requirement_id}/{policy.safe_state_operation} = {String(policy.safe_state_on)}), até {policy.safe_state_timeout_ms} ms.</p></div>
-    <div><strong>Evidência</strong><p>{evidence.status === 'passed' ? 'Passou' : 'Falhou'} — condição {evidence.condition}, política {evidence.policy_origin}.</p>
+    <div><strong>Evidência</strong><p>{evidence.status === 'passed' ? 'Passou' : 'Falhou'}: condição {evidence.condition}, política {evidence.policy_origin}.</p>
       <dl className="plugin-review-hashes"><div><dt>Pacote</dt><dd><code>{evidence.package_sha256}</code></dd></div><div><dt>Backend</dt><dd><code>{evidence.backend_sha256}</code></dd></div><div><dt>PluginSpec</dt><dd><code>{evidence.pluginspec_sha256}</code></dd></div><div><dt>Binding</dt><dd><code>{evidence.provider_binding_sha256}</code></dd></div><div><dt>Suite</dt><dd><code>{evidence.suite_sha256}</code></dd></div><div><dt>Artefato</dt><dd><code>{evidence.artifact_sha256}</code></dd></div></dl></div>
     {version.assessment?.verification_codes.length ? <div><strong>Códigos de verificação</strong><ul>{version.assessment.verification_codes.map((code, index) => <li key={`${index}-${code}`}><code>{code}</code></li>)}</ul></div> : null}
   </section>
@@ -119,9 +120,17 @@ export function PluginsPanel() {
   return <main className="plugins-panel" style={{ '--plugin-border': T.borderV, '--plugin-surface': T.s1,
     '--plugin-selected': T.s3, '--plugin-muted': T.t2, color: T.t1, fontFamily: T.sans } as CSSProperties}>
     <header className="plugins-header"><div><h1>Plugins</h1><p>Pacotes, avaliações e seleções registradas no Nexus.</p></div>
-      <button type="button" onClick={() => void refresh()}>{loading ? 'Atualizar novamente' : 'Atualizar'}</button></header>
+      <button type="button" className="nx-btn nx-btn--soft" onClick={() => void refresh()}>{loading ? 'Atualizar novamente' : 'Atualizar'}</button></header>
     <p className="plugins-query">{updatedAt ? <>Última consulta bem-sucedida: <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString('pt-BR')}</time></> : 'Nenhuma consulta concluída.'}</p>
-    {loading && <p role="status">Consultando catálogo…</p>}
+    {loading && !catalog && (
+      <SkeletonRegion label="Consultando catálogo">
+        <div className="plugins-columns">
+          <div className="plugins-list">{[0, 1, 2].map(index => <Skeleton key={index} height={52} radius={10} />)}</div>
+          <div className="plugin-execution"><Skeleton width="40%" height={20} /><SkeletonText lines={3} /></div>
+        </div>
+      </SkeletonRegion>
+    )}
+    {loading && catalog && <p role="status">Atualizando o catálogo…</p>}
     {error && <div className="plugins-warning" role="alert">{catalog && <strong>Dados desatualizados. </strong>}{error}</div>}
     {catalog?.packages.length === 0 && <div className="plugin-execution"><h2>Nenhum pacote registrado</h2><p>Os pacotes preparados pela CLI aparecerão aqui após atualizar.</p></div>}
     {catalog && catalog.packages.length > 0 && <div className="plugins-columns">

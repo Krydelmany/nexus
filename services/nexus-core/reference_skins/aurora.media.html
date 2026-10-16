@@ -1,0 +1,82 @@
+<!-- nexus-skin
+name: Aurora
+widget_type: media_player
+description: Fundo de aurora em movimento que se tinge com a capa do álbum, com equalizador animado.
+-->
+<style>
+  .au { position: absolute; inset: 0; overflow: hidden; color: #fff; font-family: var(--font-sans, system-ui, sans-serif); background: #0a0b10; }
+  .bg { position: absolute; inset: -30%; filter: blur(46px) saturate(1.5); opacity: .95; }
+  .blob { position: absolute; width: 60%; aspect-ratio: 1; border-radius: 50%; mix-blend-mode: screen; }
+  .b1 { left: 4%; top: 6%; background: radial-gradient(circle, #5b6cff, transparent 70%); animation: f1 11s ease-in-out infinite alternate; }
+  .b2 { right: 2%; top: 20%; background: radial-gradient(circle, #ff5ec4, transparent 70%); animation: f2 13s ease-in-out infinite alternate; }
+  .b3 { left: 28%; bottom: 0; background: radial-gradient(circle, #22d3ee, transparent 70%); animation: f3 15s ease-in-out infinite alternate; }
+  .cover-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(34px) saturate(1.8) brightness(.8); opacity: 0; transition: opacity 900ms; }
+  .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,9,14,.1), rgba(8,9,14,.55)); }
+  .row { position: absolute; inset: 0; display: flex; align-items: center; gap: clamp(6px, 4vh, 22px); padding: clamp(8px, 5vh, 24px) clamp(8px, 5.5vh, 28px); }
+  .art { flex: 0 0 auto; height: min(78vh, 42vw); aspect-ratio: 1; border-radius: clamp(8px, 5vh, 20px); overflow: hidden; position: relative;
+         background: linear-gradient(135deg, rgba(255,255,255,.28), rgba(255,255,255,.06)); box-shadow: 0 14px 34px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.25);
+         display: grid; place-items: center; font-size: clamp(33px, 14vh, 54px); font-weight: 700; color: rgba(255,255,255,.8); }
+  .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: clamp(6px, 1.8vh, 9px); }
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .t { font-size: clamp(20px, 9vh, 32px); font-weight: 700; line-height: 1.08; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 14px rgba(0,0,0,.35); }
+  .a { font-size: clamp(11px, 5.4vh, 17px); color: rgba(255,255,255,.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eq { display: flex; align-items: flex-end; gap: 3px; height: clamp(16px, 7vh, 22px); flex: 0 0 auto; }
+  .eq i { width: 4px; border-radius: 2px; background: #fff; height: 25%; animation: eq 900ms ease-in-out infinite alternate; animation-play-state: paused; opacity: .9; }
+  .playing .eq i { animation-play-state: running; }
+  .eq i:nth-child(2) { animation-delay: -300ms; animation-duration: 760ms; } .eq i:nth-child(3) { animation-delay: -600ms; animation-duration: 1000ms; }
+  .eq i:nth-child(4) { animation-delay: -150ms; animation-duration: 840ms; } .eq i:nth-child(5) { animation-delay: -450ms; animation-duration: 680ms; }
+  .bar { height: 5px; border-radius: 5px; background: rgba(255,255,255,.22); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 5px; box-shadow: 0 0 12px rgba(255,255,255,.7); }
+  .times { display: flex; justify-content: space-between; font-size: clamp(9px, 3.8vh, 11px); color: rgba(255,255,255,.65); font-variant-numeric: tabular-nums; margin-top: -2px; }
+  .ctl { display: flex; align-items: center; gap: clamp(6px, 3vh, 14px); }
+  .ctl button { all: unset; cursor: pointer; display: grid; place-items: center; width: clamp(26px, 9vh, 34px); aspect-ratio: 1; border-radius: 50%; color: #fff; transition: transform 120ms, background 160ms; }
+  .ctl button:hover { background: rgba(255,255,255,.16); } .ctl button:active { transform: scale(.86); }
+  .ctl .pp { width: clamp(34px, 12.5vh, 46px); background: #fff; color: #14151f; box-shadow: 0 8px 22px rgba(0,0,0,.35); }
+  .ctl .pp:hover { background: #fff; transform: scale(1.06); }
+  .ctl svg { width: 52%; height: 52%; fill: currentColor; }
+  @media (max-height: 140px) { .eq, .times, .art { display: none; } }
+  @keyframes eq { from { height: 18%; } to { height: 100%; } }
+  @keyframes f1 { to { transform: translate(14%, 10%) scale(1.15); } } @keyframes f2 { to { transform: translate(-16%, 6%) scale(.9); } } @keyframes f3 { to { transform: translate(10%, -14%) scale(1.2); } }
+</style>
+<div class="au" id="root">
+  <div class="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <div class="cover-bg" id="cbg"></div><div class="shade"></div>
+  <div class="row">
+    <div class="art"><span id="ini">♪</span><img id="cover" alt=""></div>
+    <div class="meta">
+      <div class="top"><div style="min-width:0"><div class="t" id="t">Nada tocando</div><div class="a" id="a">Abra um player no computador</div></div>
+        <div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="times"><span id="p">0:00</span><span id="d">0:00</span></div>
+      <div class="ctl">
+        <button id="prev" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+        <button id="pp" class="pp" aria-label="Tocar ou pausar"><svg id="ppi" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+        <button id="next" aria-label="Próxima"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  var S = { pos: 0, ts: Date.now(), playing: false, title: '', artist: '', dur: 0, thumb: null };
+  var $ = function (id) { return document.getElementById(id); };
+  function fmt(s) { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function now() { return S.playing ? Math.min(S.dur || 1e9, S.pos + (Date.now() - S.ts) / 1000) : S.pos; }
+  function render() {
+    $('t').textContent = S.title || 'Nada tocando'; $('a').textContent = S.artist || 'Abra um player no computador'; $('d').textContent = fmt(S.dur);
+    $('root').classList.toggle('playing', !!S.playing);
+    $('ppi').innerHTML = S.playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+    var img = $('cover'), ini = $('ini'), cbg = $('cbg');
+    if (S.thumb) { var u = 'data:image/jpeg;base64,' + S.thumb; img.src = u; img.style.display = 'block'; ini.style.display = 'none'; cbg.style.backgroundImage = 'url(' + u + ')'; cbg.style.opacity = '.85'; }
+    else { img.style.display = 'none'; ini.style.display = ''; ini.textContent = (S.title || '♪').trim().charAt(0).toUpperCase(); cbg.style.opacity = '0'; }
+  }
+  function tick() { var p = now(); $('p').textContent = fmt(p); $('bar').style.width = (S.dur ? Math.min(100, p / S.dur * 100) : 0) + '%'; }
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'nexus_media') return; var d = e.data.data || {};
+    S = { pos: d.position_s || 0, ts: d.ts || Date.now(), playing: !!d.playing, title: d.title || '', artist: d.artist || '', dur: d.duration_s || 0, thumb: d.thumbnail_b64 || null };
+    render(); tick();
+  });
+  function cmd(c) { window.parent.postMessage({ command: c, args: {} }, '*'); }
+  $('pp').onclick = function () { cmd('media.play_pause'); }; $('prev').onclick = function () { cmd('media.previous'); }; $('next').onclick = function () { cmd('media.next'); };
+  render(); setInterval(tick, 250);
+</script>

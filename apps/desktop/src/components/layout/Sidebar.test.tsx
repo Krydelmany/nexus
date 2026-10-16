@@ -32,33 +32,56 @@ describe('Sidebar widget navigation', () => {
     expect(inactiveMarkup).toMatch(/<button[^>]*aria-label="Abrir configurações"(?![^>]*aria-current)/)
   })
 
-  it('renders solid glyphs for Assistente, Widgets and Plugins', () => {
+  it('draws every nav icon as outline, with only the Nexus core diamond filled', () => {
     const markup = renderToStaticMarkup(
       <ThemeProvider>
         <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} />
       </ThemeProvider>,
     )
 
-    expect(markup).toContain('M7 4h10a4 4 0 0 1 4 4v5')
-    expect(markup).toContain('M12 8l2.5 2.5L12 13')
-    expect(markup).toContain('fill-rule="evenodd"')
-    expect(markup).toContain('M17.5 14v7M14 17.5h7')
-    expect(markup).toContain('fill="currentColor"')
+    const navIcons = markup.match(/<svg class="nexus-sidebar__icon"[\s\S]*?<\/svg>/g) ?? []
+    expect(navIcons.length).toBeGreaterThanOrEqual(7)
+    for (const icon of navIcons) expect(icon).toContain('stroke-width="1.75"')
+    expect(markup.match(/fill="currentColor" stroke="none"/g)).toHaveLength(1)
+    // Assistente is the four-point spark.
+    expect(markup).toContain('M12 2.8c.7 5.2 3.9 8.4 9.2 9.2')
   })
 
-  it('shows the NEXUS wordmark without the graphic logo mark', () => {
-    const markup = renderToStaticMarkup(
+  it('shows only the lowercase nexus wordmark (no symbol) and no connection badge', () => {
+    const offline = renderToStaticMarkup(
       <ThemeProvider>
         <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} />
       </ThemeProvider>,
     )
+    const online = renderToStaticMarkup(
+      <ThemeProvider>
+        <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} connected />
+      </ThemeProvider>,
+    )
 
-    expect(markup).not.toContain('viewBox="0 0 256 256"')
-    expect(markup).toContain('viewBox="0 0 514 84"')
-    expect(markup).toContain('aria-label="Nexus"')
-    expect(markup).toContain('>DESKTOP</div>')
-    // The NEXUS text logo stays monochrome even in the default Escuro theme.
-    expect(markup).toContain('color:#FFFFFF')
-    expect(markup).not.toContain('url(#')
+    // Logotipo "nexus" com o x (cruzamento das fitas) em destaque — sem o lettering técnico NEXUS.
+    expect(offline).not.toContain('viewBox="0 0 514 84"')
+    expect(offline).toContain('role="img" aria-label="Nexus"')
+    expect(offline).toContain('ne<span class="nexus-wordmark__x">x</span>us')
+    expect(offline).not.toContain('>DESKTOP<')
+    // O símbolo já aparece no chat, no device e nas prévias: a navbar fica só com o logotipo.
+    expect(offline).not.toContain('viewBox="0 0 256 256"')
+    // A conexão vive no próprio logotipo (CSS) e no texto para leitores de tela — sem bolinha nem rótulo.
+    expect(offline).not.toContain('mark-dot')
+    expect(online).not.toContain('mark-dot')
+    expect(offline).toContain('nexus-sidebar--offline')
+    expect(online).toContain('nexus-sidebar--online')
+    expect(offline).toContain('Reconectando ao Nexus Core')
+    expect(online).toContain('Nexus conectado')
+  })
+
+  it('keeps the navbar mark still while the assistant works (the chat already shows the orbit)', () => {
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} connected />
+      </ThemeProvider>,
+    )
+
+    expect(markup).not.toContain('nexus-logo__ribbons--orbit')
   })
 })

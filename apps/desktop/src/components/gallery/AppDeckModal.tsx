@@ -9,6 +9,8 @@ import {
   type AppIcon,
 } from '../../utils/appIcon'
 import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
+import { Dialog } from '../shared/Dialog'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 
 /**
  * AppDeckModal — monta um deck de programas (Tier 2) a partir do catálogo real
@@ -166,69 +168,17 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
   const inputStyle = {
     background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8,
-    padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, outline: 'none', width: '100%',
+    // Sem outline inline: estilo inline ganha de qualquer regra de folha e mataria o
+    // :focus-visible global de index.css. O anel é desenhado pela regra global.
+    padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, width: '100%',
   } as const
 
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const busyRef = useRef(busy)
-
-  useEffect(() => {
-    busyRef.current = busy
-  }, [busy])
-
-  // Mesmo contrato dos outros diálogos: foco inicial, Tab preso, Escape fecha
-  // e o foco volta para quem abriu.
-  useEffect(() => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (!busyRef.current) onClose()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', handleKeyDown)
-      requestAnimationFrame(() => returnFocusRef.current?.focus())
-    }
-  }, [onClose])
-
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 50, display: 'flex',
-        alignItems: 'center', justifyContent: 'center',
-        background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-      }}
-      onClick={onClose}
-    >
+    // Gerando o deck segura Esc e clique fora.
+    <Dialog width={440} labelledBy="app-deck-title" locked={busy} onClose={onClose}>
       <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="app-deck-title"
-        onClick={e => e.stopPropagation()}
         style={{
-          width: 440, maxHeight: '82vh', display: 'flex', flexDirection: 'column', gap: 12,
-          background: T.bg, border: `1px solid ${T.borderV}`, borderRadius: 14, padding: 18,
-          animation: 'msgInSpring 320ms cubic-bezier(0.16,1,0.3,1) both',
+          flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, padding: 18,
         }}
       >
         {/* Header */}
@@ -249,21 +199,31 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           </button>
         </div>
         <p style={{ margin: 0, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, lineHeight: 1.45 }}>
-          Escolha até {MAX_APPS} programas instalados — cada botão usa o ícone real do app e abre direto do device.
+          Escolha até {MAX_APPS} programas instalados. Cada botão usa o ícone real do app e abre direto do dispositivo.
         </p>
 
         {/* Nome + tamanho */}
         <div style={{ display: 'flex', gap: 10 }}>
           <div style={{ flex: 1 }}>
-            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
-            <input value={deckLabel} onChange={e => setDeckLabel(e.target.value)} maxLength={24} style={inputStyle} />
+            <label htmlFor="app-deck-name" style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Nome do deck</label>
+            <input
+              id="app-deck-name"
+              name="deck_name"
+              autoComplete="off"
+              value={deckLabel}
+              onChange={e => setDeckLabel(e.target.value)}
+              maxLength={24}
+              style={inputStyle}
+            />
           </div>
           <div>
-            <label style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</label>
-            <div style={{ display: 'flex', gap: 5 }}>
+            <span id="app-deck-size-label" style={{ fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, display: 'block', marginBottom: 4 }}>Tamanho</span>
+            <div role="group" aria-labelledby="app-deck-size-label" style={{ display: 'flex', gap: 5 }}>
               {(['large', 'screen'] as WidgetSize[]).map(s => (
                 <button
                   key={s}
+                  type="button"
+                  aria-pressed={size === s}
                   onClick={() => { sizeTouched.current = true; setSize(s) }}
                   style={{
                     fontSize: 'calc(10px * var(--ui-scale, 1))', fontFamily: T.sans, padding: '7px 10px', borderRadius: 8,
@@ -282,6 +242,9 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
 
         {/* Busca */}
         <input
+          aria-label="Buscar programa"
+          name="deck_search"
+          autoComplete="off"
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="Buscar programa…"
@@ -294,7 +257,14 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           gap: 2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 6, background: T.s1,
         }}>
           {catalog.phase === 'loading' && (
-            <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, padding: 10 }}>Carregando catálogo de apps…</span>
+            <SkeletonRegion label="Carregando catálogo de apps">
+              {[72, 54, 64, 48, 60].map((width, index) => (
+                <div key={index} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px' }}>
+                  <Skeleton width={20} height={20} radius={5} />
+                  <Skeleton width={`${width}%`} height={12} />
+                </div>
+              ))}
+            </SkeletonRegion>
           )}
           {catalog.phase === 'error' && (
             <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -352,7 +322,7 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
         {error && <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: ERROR_RED }}>✗ {error}</span>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 'calc(10.5px * var(--ui-scale, 1))', color: T.t3, flex: 1 }}>
-            {selected.length}/{MAX_APPS} selecionados{selected.length > 4 ? ' — decks com 5+ botões ficam melhores em screen' : ''}
+            {selected.length}/{MAX_APPS} selecionados{selected.length > 4 ? ': decks com 5+ botões ficam melhores em tela cheia' : ''}
           </span>
           <button
             onClick={handleAdd}
@@ -369,6 +339,6 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

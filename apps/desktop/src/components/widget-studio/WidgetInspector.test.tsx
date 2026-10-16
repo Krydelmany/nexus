@@ -42,8 +42,12 @@ describe('WidgetInspectorView', () => {
 
     expect(markup).toContain('Mídia')
     expect(markup).toContain('Grande 2×2')
-    expect(markup).toContain('Escolher skin')
-    expect(markup).toContain('Voltar à nativa')
+    // Aparência vive no inspetor: "Nativa" + skins como opções, e um atalho para gerenciar.
+    expect(markup).toContain('role="radiogroup" aria-label="Aparência do widget"')
+    expect(markup).toContain('>Nativa<')
+    expect(markup).toContain('aria-checked="false"')
+    expect(markup).toContain('Ver todas as skins')
+    expect(markup).not.toContain('Voltar à nativa')
     expect(markup).toContain('Salvar na biblioteca')
     expect(markup).toContain('Nome da skin')
     expect(markup).not.toContain('Pequeno 1×1')
@@ -58,10 +62,12 @@ describe('WidgetInspectorView', () => {
       },
     )
 
-    expect(markup).toContain('Este widget usa a aparência nativa')
+    expect(markup).not.toContain('Aparência')
+    expect(markup).not.toContain('Instância')
     expect(markup).toContain('Pequeno')
     expect(markup).toContain('Médio')
-    expect(markup).not.toContain('Escolher skin')
+    expect(markup).not.toContain('Aparência do widget')
+    expect(markup).not.toContain('Ver todas as skins')
     expect(markup).not.toContain('Salvar na biblioteca')
   })
 
@@ -161,4 +167,17 @@ it('expires destructive confirmation after three seconds', () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+describe('WidgetInspectorView skin picker', () => {
+  it('marks Nativa as selected when the widget has no skin', () => {
+    const markup = renderInspector({
+      id: 'media-2',
+      type: 'media_player',
+      label: 'Mídia',
+      size: 'large',
+    } as Widget)
+
+    expect(markup).toMatch(/role="radio" aria-checked="true"[^>]*>(?:(?!<\/button>)[\s\S])*>Nativa</)
+  })
 })

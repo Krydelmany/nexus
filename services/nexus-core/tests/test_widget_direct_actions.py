@@ -109,6 +109,74 @@ def test_resize_widget_rejects_unknown_widget(monkeypatch):
     assert 'não encontrado' in result['message']
 
 
+def _crowded_layout():
+    """Coluna cheia: `hero` ocupa 3 linhas e sobra 1 linha livre para o `small`."""
+    return {
+        'columns': 4,
+        'rows': 4,
+        'widgets': [
+            {'id': 'hero-1', 'type': 'timer', 'size': 'hero', 'gridColumn': 0, 'gridRow': 0},
+            {'id': 'small-1', 'type': 'timer', 'size': 'small', 'gridColumn': 0, 'gridRow': 3},
+        ],
+    }
+
+
+def test_resize_preview_endpoint_exists():
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    assert '/api/widget/resize/preview' in {getattr(route, 'path', None) for route in app.routes}
+
+
+def test_resize_preview_returns_resulting_layout_without_applying_it(monkeypatch):
+    async def should_not_apply(*args, **kwargs):
+        raise AssertionError('a preview must never persist or broadcast the layout')
+
+    monkeypatch.setattr(api_routes, '_apply_layout_locked', should_not_apply)
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_crowded_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/resize/preview')(
+        api_routes.ResizeWidgetRequest(widget_id='small-1', size='medium')
+    ))
+
+    assert result['status'] == 'ok'
+    resized = next(w for w in result['layout']['widgets'] if w['id'] == 'small-1')
+    assert resized['size'] == 'medium'
+    # O layout vivo continua intacto: a prévia trabalha numa cópia.
+    live = next(w for w in ctx.current_layout['widgets'] if w['id'] == 'small-1')
+    assert live['size'] == 'small'
+
+
+def test_resize_preview_reports_sizes_that_do_not_fit():
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_crowded_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+
+    result = asyncio.run(_endpoint(app, '/api/widget/resize/preview')(
+        api_routes.ResizeWidgetRequest(widget_id='small-1', size='banner')
+    ))
+
+    assert result['status'] == 'error'
+    assert 'cabe' in result['message']
+
+
+def test_resize_preview_rejects_invalid_size_and_unknown_widget():
+    app = FastAPI()
+    ctx = SimpleNamespace(current_layout=_crowded_layout(), layout_lock=asyncio.Lock())
+    api_routes.register_api_routes(app, object(), ctx)
+    endpoint = _endpoint(app, '/api/widget/resize/preview')
+
+    invalid = asyncio.run(endpoint(api_routes.ResizeWidgetRequest(widget_id='small-1', size='gigantic')))
+    missing = asyncio.run(endpoint(api_routes.ResizeWidgetRequest(widget_id='nope', size='small')))
+
+    assert invalid == {'status': 'error', 'message': "Tamanho inválido: 'gigantic'."}
+    assert missing['status'] == 'error'
+    assert 'não encontrado' in missing['message']
+
+
 def test_apply_saved_skin_rejects_cross_type_skin_before_applying(monkeypatch):
     async def should_not_apply(*args, **kwargs):
         raise AssertionError('layout must not be applied')

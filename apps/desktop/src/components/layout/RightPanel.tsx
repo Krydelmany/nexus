@@ -1,32 +1,24 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import type { WidgetType, HtmlWidget } from 'shared-types'
+import { GRID_GEOMETRY } from 'shared-types'
 import { DeviceMiniature } from '../widgets/DeviceMiniature'
 import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
-import type { PendingWidget, WidgetData } from '../../types/desktop'
+import { ConfirmButton } from '../shared/ConfirmButton'
+import type { PendingWidget, UserProfile, WidgetData } from '../../types/desktop'
 import { SERVER_URL } from '../../config'
 import { widgetRect } from '../../utils/gridPreview'
 import { runCoreMutation } from './coreMutationGuard'
+import { SkinSaveSection } from './SkinSaveSection'
+import { StudioStatusBar } from '../widget-studio/StudioStatusBar'
+import { useDeviceAppearance } from '../../hooks/useDeviceAppearance'
+import './right-panel.css'
 
 
 function pad(n: number) {
   return String(Math.floor(n)).padStart(2, '0')
-}
-
-const PANEL_OPEN_KEY = 'nexus_rightpanel_open_v1'
-const HISTORY_OPEN_KEY = 'nexus_rightpanel_history_open_v1'
-
-// Preferência de recolhido/expandido das seções (smart defaults): persiste
-// entre sessões para o painel "saber" como o usuário gosta.
-function loadPanelFlag(key: string, fallback: boolean): boolean {
-  try {
-    const saved = localStorage.getItem(key)
-    if (saved === '1') return true
-    if (saved === '0') return false
-  } catch { /* localStorage indisponível — usa o padrão */ }
-  return fallback
 }
 
 // SVG icons for each widget type (12×12 viewBox)
@@ -144,6 +136,19 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
   return <>{p[type]}</>
 }
 
+const PANEL_OPEN_KEY = 'nexus_rightpanel_open_v1'
+const HISTORY_OPEN_KEY = 'nexus_rightpanel_history_open_v1'
+
+// Preferência de recolhido/expandido das seções (smart defaults): persiste
+// entre sessões para o painel "saber" como o usuário gosta.
+function loadPanelFlag(key: string, fallback: boolean): boolean {
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved === '1') return true
+    if (saved === '0') return false
+  } catch { /* localStorage indisponível — usa o padrão */ }
+  return fallback
+}
 
 function useNow() {
   const [t, setT] = useState(new Date())
@@ -266,13 +271,14 @@ type RightPanelProps = {
   deviceWidgets: WidgetData[]
   currentColumns: number
   uiScale: number
-  clearAllWidgets: () => Promise<void>
+  clearAllWidgets: (options?: { confirmed?: boolean }) => Promise<unknown>
   clearConfirm: boolean
   connected: boolean
   deviceConnected: boolean
   onRegenerate: (feedback: string) => void
   updateWidgetConfig: (widgetId: string, config: Record<string, string | number | boolean>) => Promise<void>
   showPreviewGrid: boolean
+  activeProfile?: UserProfile | null
 }
 
 const MIN_WIDTH = 290
@@ -291,9 +297,11 @@ export function RightPanel({
   onRegenerate,
   updateWidgetConfig,
   showPreviewGrid,
+  activeProfile,
 }: RightPanelProps) {
   const { T } = useTheme()
   const now = useNow()
+  const deviceAppearance = useDeviceAppearance()
   const [panelWidth, setPanelWidth] = useState(MIN_WIDTH)
   const [dragging, setDragging] = useState(false)
   const [log, setLog] = useState<LogEntry[]>([])
@@ -341,26 +349,10 @@ export function RightPanel({
   const offlineActionDescription = 'Ações de layout ficam disponíveis quando o Nexus Core estiver conectado.'
   const offlineActionsId = 'right-panel-offline-actions'
   const emptyPreview = (
-    <div style={{
-      minHeight: 142,
-      height: '100%',
-      padding: '20px 10px',
-      boxSizing: 'border-box',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-      fontFamily: T.sans,
-      textAlign: 'center',
-    }}>
-      <NexusLogo size={32} color="#d4d4d8" />
-      <span style={{ fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, color: '#e4e4e7' }}>
-        Seu dispositivo começa aqui
-      </span>
-      <span style={{ fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.5, color: '#a1a1aa' }}>
-        Peça um widget no chat
-      </span>
+    <div className="rp-empty">
+      <NexusLogo size={30} color="currentColor" />
+      <span className="rp-empty__title">Seu dispositivo começa aqui</span>
+      <span className="rp-empty__hint">Peça um widget no chat</span>
     </div>
   )
 
@@ -544,7 +536,7 @@ export function RightPanel({
 
       {/* Main panel column */}
       <div
-        className="nscroll"
+        className="rp-panel nscroll"
         style={{
           width: panelWidth,
           background: T.s1,
@@ -556,129 +548,76 @@ export function RightPanel({
           userSelect: dragging ? 'none' : undefined,
         }}
       >
-        {/* DISPOSITIVO header */}
-        <div style={{ padding: '18px 16px 16px', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <button
-                onClick={toggleExpand}
-                title={isExpanded ? 'Estreitar painel' : 'Alargar painel'}
-                aria-label={isExpanded ? 'Estreitar visualização do dispositivo' : 'Alargar visualização do dispositivo'}
-                aria-expanded={isExpanded}
-                style={{
-                  width: 30, height: 30, borderRadius: 10,
-                  background: T.s3,
-                  border: `1px solid ${T.border}`,
-                  color: T.t2,
-                  cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  transition: 'all 0.2s',
-                }}
-              >
-                <svg
-                  width="14" height="14" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-                  style={{
-                    transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.3s cubic-bezier(0.32,0.72,0,1)',
-                  }}
-                >
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-              </button>
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em' }}>
-                DISPOSITIVO
-              </span>
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
-                {deviceWidgets.length} widget{deviceWidgets.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
-                onClick={() => persistPanelFlag(PANEL_OPEN_KEY, false, setPanelOpen)}
-                title="Recolher painel lateral"
-                aria-label="Recolher painel lateral"
-                aria-expanded={true}
-                style={{
-                  width: 30, height: 30, borderRadius: 10,
-                  background: T.s3,
-                  border: `1px solid ${T.border}`,
-                  color: T.t2,
-                  cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  transition: 'all 0.2s',
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {/* Panel-dock metaphor (lucide panel-right-close): a frame beats a bare chevron next to the width toggle. */}
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <path d="M15 3v18" />
-                  <path d="m8 9 3 3-3 3" />
-                </svg>
-              </button>
-            </div>
+        <div className="rp-section rp-device">
+          <div className="rp-head">
+            <h2 className="rp-title">
+              Dispositivo
+              <span className="rp-count">{deviceWidgets.length} widget{deviceWidgets.length === 1 ? '' : 's'}</span>
+            </h2>
+            <button
+              type="button"
+              className="rp-icon-btn rp-icon-btn--widen"
+              onClick={toggleExpand}
+              title={isExpanded ? 'Estreitar painel' : 'Alargar painel'}
+              aria-label={isExpanded ? 'Estreitar visualização do dispositivo' : 'Alargar visualização do dispositivo'}
+              aria-expanded={isExpanded}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {isExpanded
+                  ? <><path className="rp-arrow rp-arrow--in-a" d="M4 14h6v6M10 14l-6 6" /><path className="rp-arrow rp-arrow--in-b" d="M20 10h-6V4M14 10l6-6" /></>
+                  : <><path className="rp-arrow rp-arrow--out-a" d="M15 3h6v6M21 3l-7 7" /><path className="rp-arrow rp-arrow--out-b" d="M9 21H3v-6M3 21l7-7" /></>}
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="rp-icon-btn rp-icon-btn--dock"
+              onClick={() => persistPanelFlag(PANEL_OPEN_KEY, false, setPanelOpen)}
+              title="Recolher painel lateral"
+              aria-label="Recolher painel lateral"
+              aria-expanded={true}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {/* Panel-dock metaphor (lucide panel-right-close): a frame beats a bare chevron next to the width toggle. */}
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="M15 3v18" />
+                <path className="rp-dock-chevron" d="m8 9 3 3-3 3" />
+              </svg>
+            </button>
           </div>
 
-          <div role="status" aria-live="polite" style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '6px 14px',
-            marginBottom: 16,
-            fontFamily: T.sans,
-            fontSize: 'calc(11px * var(--ui-scale, 1))',
-            lineHeight: 1.5,
-            color: T.t2,
-          }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: connected ? T.t3 : T.rose }} />
+          <div role="status" aria-live="polite" className="rp-status">
+            <span className="rp-status__item" data-state={connected ? 'ok' : 'down'}>
+              <span className="rp-status__dot" aria-hidden="true" />
               {connected ? 'Servidor conectado' : 'Servidor offline'}
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: connected && deviceConnected ? T.green : T.t3 }} />
+            <span className="rp-status__item" data-state={!connected ? 'unknown' : deviceConnected ? 'live' : 'down'}>
+              <span className="rp-status__dot" aria-hidden="true" />
               {deviceStatus}
             </span>
           </div>
           {!connected && (
-            <p id={offlineActionsId} style={{ margin: '-6px 0 14px', color: T.t2, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.5 }}>
-              {offlineActionDescription}
-            </p>
+            <p id={offlineActionsId} className="rp-note">{offlineActionDescription}</p>
           )}
 
-          {/* Device preview */}
+          {/* Prévia do dispositivo: estreito = minimapa nas proporções reais; largo = miniatura fiel. */}
           {isExpanded ? (
-            <div>
-              <div style={{
-                background: '#111116',
-                borderRadius: 12,
-                padding: 8,
-                border: '1px solid rgba(255,255,255,0.18)',
-                position: 'relative',
-              }}>
-                {/* Miniatura proporcional do palco 800×450 (DeviceMiniature) —
-                    os espelhos renderizam nos px reais do device e o scale
-                    reduz tudo; 4 linhas sempre visíveis, sem scroll. */}
-                {deviceWidgets.length === 0 ? (
-                  <div style={{
-                    borderRadius: 12,
-                    background: '#09090d',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    aspectRatio: '800 / 450',
-                    display: 'flex', flexDirection: 'column', justifyContent: 'center',
-                  }}>
-                    {emptyPreview}
-                  </div>
-                ) : (
-                  <DeviceMiniature
-                    widgets={deviceWidgets}
-                    columns={currentColumns}
-                    uiScale={uiScale}
-                    onEditConfig={connected ? handleEditConfig : undefined}
-                  />
-                )}
-              </div>
+            <div className="rp-preview rp-preview--wide">
+              {deviceWidgets.length === 0 ? (
+                <div className="rp-screen rp-screen--empty" data-mode={deviceAppearance.mode}>{emptyPreview}</div>
+              ) : (
+                <DeviceMiniature
+                  widgets={deviceWidgets}
+                  columns={currentColumns}
+                  uiScale={uiScale}
+                  onEditConfig={connected ? handleEditConfig : undefined}
+                  showGrid={showPreviewGrid}
+                  header={<StudioStatusBar connected={connected && deviceConnected} profile={activeProfile} />}
+                />
+              )}
             </div>
           ) : (
             <div
+              className="rp-preview rp-preview--compact"
               onClick={toggleExpand}
               onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -686,84 +625,69 @@ export function RightPanel({
                   toggleExpand()
                 }
               }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.32)' }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)' }}
               role="button"
               tabIndex={0}
               aria-label="Expandir visualização do dispositivo"
               title="Expandir visualização do dispositivo"
-              style={{
-                background: '#111116',
-                borderRadius: 12,
-                padding: 6,
-                border: `1px solid rgba(255,255,255,0.18)`,
-                cursor: 'pointer',
-                position: 'relative',
-                transition: 'border-color 0.2s ease',
-              }}
             >
-              <div style={{
-                borderRadius: 10, background: '#09090d',
-                border: '1px solid rgba(255,255,255,0.1)',
-                padding: 6, minHeight: 154, maxHeight: 220, overflowY: 'auto', overflowX: 'hidden',
-                transition: 'all 0.3s cubic-bezier(0.32, 0.72, 0, 1)'
-              }}
-                className="nscroll"
-              >
+              <div className="rp-screen" data-mode={deviceAppearance.mode} data-empty={deviceWidgets.length === 0 || undefined}>
                 {deviceWidgets.length === 0 ? (
                   emptyPreview
                 ) : (() => {
-                  // Minimapa abstrato: mesma lógica espacial do GridPreviewVisual do chat
-                  // (widgetRect + colunas reais do device) — cada bloco na posição/tamanho
-                  // REAIS do widget, não um dump em 2 colunas fixas.
+                  // Minimapa: cada bloco na posição e no tamanho REAIS do widget, sobre
+                  // a proporção da tela do device (800×450 de grade, 4 linhas) — assim
+                  // um card 2×2 continua quadrado-ish como no aparelho. Para ver o
+                  // visual de verdade (skins, fundo), o painel largo mostra a miniatura.
                   const cols = Math.max(2, currentColumns)
                   const rects = deviceWidgets.map(widgetRect)
-                  const CELL = 32
+                  const gridStyle: React.CSSProperties = {
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${GRID_GEOMETRY.ROWS}, minmax(0, 1fr))`,
+                    gap: 4,
+                    padding: 4,
+                  }
                   return (
                     <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                      gridAutoRows: `${CELL}px`,
-                      gap: 4,
-                      padding: 3,
-                      borderRadius: 5,
-                      backgroundImage: showPreviewGrid ? `linear-gradient(to right, rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.1) 1px, transparent 1px)` : undefined,
-                      backgroundSize: showPreviewGrid ? `calc(100% / ${cols}) ${CELL + 4}px` : undefined,
-                      backgroundPosition: showPreviewGrid ? '3px 3px' : undefined,
+                      position: 'relative',
+                      aspectRatio: `${GRID_GEOMETRY.STAGE_WIDTH} / ${GRID_GEOMETRY.STAGE_HEIGHT - GRID_GEOMETRY.STATUS_BAR_HEIGHT}`,
                     }}>
-                      {deviceWidgets.map((w, i) => {
-                        const accent = '#c9c9ce'
-                        const r = rects[i]
-                        return (
-                          <div key={w.id ?? i} style={{
-                            gridColumn: `${r.x + 1} / span ${Math.min(r.w, cols)}`,
-                            gridRow: `${r.y + 1} / span ${r.h}`,
-                            background: `${accent}18`,
-                            border: `1px solid ${accent}30`,
-                            borderRadius: 6,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            overflow: 'hidden',
-                          }}>
-                            <WidgetTypeIcon type={w.type} color={accent} />
-                          </div>
-                        )
-                      })}
+                      {showPreviewGrid && (
+                        <div aria-hidden="true" className="rp-minimap__guide" style={{ ...gridStyle, position: 'absolute', inset: 0 }}>
+                          {Array.from({ length: cols * GRID_GEOMETRY.ROWS }, (_, index) => (
+                            <span key={index} style={{ borderRadius: 5, border: '1px dashed currentColor' }} />
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ ...gridStyle, position: 'absolute', inset: 0 }}>
+                        {deviceWidgets.map((w, i) => {
+                          const r = rects[i]
+                          return (
+                            <div
+                              key={w.id ?? i}
+                              className="rp-minimap__block"
+                              data-minimap-widget={w.type}
+                              style={{
+                                '--rp-i': i,
+                                gridColumn: `${Math.min(r.x, cols - 1) + 1} / span ${Math.max(1, Math.min(r.w, cols - Math.min(r.x, cols - 1)))}`,
+                                gridRow: `${r.y + 1} / span ${r.h}`,
+                              } as React.CSSProperties}
+                            >
+                              <WidgetTypeIcon type={w.type} color="currentColor" />
+                            </div>
+                          )
+                        })}
+                      </div>
                     </div>
                   )
                 })()}
               </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.12)',
-                color: '#d4d4d8', fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 500, lineHeight: 1.5,
-              }}>
+              <div className="rp-preview__footer">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7" />
                 </svg>
-                Ver dispositivo em tamanho completo
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                Ver em tamanho completo
+                <svg className="rp-preview__chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M9 18l6-6-6-6" />
                 </svg>
               </div>
@@ -771,22 +695,15 @@ export function RightPanel({
           )}
 
           {(historyCount > 0 || redoCount > 0) && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
+            <div className="rp-actions">
               <button
+                type="button"
+                className="rp-action rp-action--undo"
                 onClick={handleUndo}
                 disabled={!connected || historyCount === 0 || undoLoading}
+                aria-busy={undoLoading || undefined}
                 aria-describedby={!connected ? offlineActionsId : undefined}
                 title={!connected ? offlineActionDescription : historyCount > 0 ? `Desfazer (${historyCount} passo${historyCount !== 1 ? 's' : ''} disponível${historyCount !== 1 ? 'is' : ''})` : 'Sem histórico para desfazer'}
-                style={{
-                  minHeight: 40, padding: '8px 10px', borderRadius: 10,
-                  background: connected && historyCount > 0 ? T.s3 : T.s2,
-                  border: `1px solid ${T.border}`,
-                  color: connected && historyCount > 0 ? T.t1 : T.t3,
-                  cursor: connected && historyCount > 0 ? 'pointer' : 'not-allowed',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
-                  transition: 'all 0.2s', opacity: undoLoading ? 0.5 : 1,
-                }}
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m9 14-5-5 5-5" />
@@ -795,20 +712,13 @@ export function RightPanel({
                 Desfazer
               </button>
               <button
+                type="button"
+                className="rp-action rp-action--redo"
                 onClick={handleRedo}
                 disabled={!connected || redoCount === 0 || redoLoading}
+                aria-busy={redoLoading || undefined}
                 aria-describedby={!connected ? offlineActionsId : undefined}
                 title={!connected ? offlineActionDescription : redoCount > 0 ? `Refazer (${redoCount} passo${redoCount !== 1 ? 's' : ''} disponível${redoCount !== 1 ? 'is' : ''})` : 'Sem operação para refazer'}
-                style={{
-                  minHeight: 40, padding: '8px 10px', borderRadius: 10,
-                  background: connected && redoCount > 0 ? T.s3 : T.s2,
-                  border: `1px solid ${T.border}`,
-                  color: connected && redoCount > 0 ? T.t1 : T.t3,
-                  cursor: connected && redoCount > 0 ? 'pointer' : 'not-allowed',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600,
-                  transition: 'all 0.2s', opacity: redoLoading ? 0.5 : 1,
-                }}
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m15 14 5-5-5-5" />
@@ -820,153 +730,100 @@ export function RightPanel({
           )}
 
           {deviceWidgets.length > 0 && (
-            <div style={{ display: 'flex', marginTop: 10 }}>
-              <button
-                onClick={handleClear}
-                disabled={!connected}
-                aria-describedby={!connected ? offlineActionsId : undefined}
-                title={!connected ? offlineActionDescription : undefined}
-                style={{
-                  width: '100%', padding: '10px 14px', borderRadius: 10,
-                  background: clearConfirm ? 'rgba(239,68,68,0.16)' : T.s2,
-                  border: `1px solid ${clearConfirm ? 'rgba(239,68,68,0.48)' : T.border}`,
-                  color: clearConfirm ? T.rose : T.t2,
-                  fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, cursor: connected ? 'pointer' : 'not-allowed',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                  transition: 'all 0.2s',
-                }}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 6h18" />
-                  <path d="M8 6V4h8v2M19 6l-1 14H6L5 6" />
-                </svg>
-                {clearConfirm ? 'Confirmar limpeza' : 'Limpar todos os widgets'}
-              </button>
-            </div>
+            <ConfirmButton
+              variant="block"
+              className="rp-clear"
+              armed={clearConfirm}
+              idleLabel="Limpar todos os widgets"
+              armedLabel="Confirmar limpeza"
+              onClick={handleClear}
+              disabled={!connected}
+              aria-describedby={!connected ? offlineActionsId : undefined}
+              title={!connected ? offlineActionDescription : undefined}
+            />
           )}
         </div>
 
-        {/* Divider */}
-        <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
-
         {/* Dynamic widgets need a code review; ordinary approvals stay in the chat. */}
         {pendingActions.some(action => action.isDynamic) && (
-          <div style={{ padding: '12px 16px', flexShrink: 0 }}>
-            <div style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em', marginBottom: 8 }}>
-              REVISÃO DE CÓDIGO
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div className="rp-section">
+            <h3 className="rp-subtitle">Revisão de código</h3>
+            <div className="rp-reviews">
               {pendingActions.filter(action => action.isDynamic).map(p => (
-                <div key={p.id} style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 12, padding: '10px 12px' }}>
-                  <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, marginBottom: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {p.actionName}
-                  </div>
+                <div key={p.id} className="rp-review">
+                  <div className="rp-review__name">{p.actionName}</div>
                   <button
+                    type="button"
+                    className="nx-btn nx-btn--soft"
                     onClick={() => handleOpenReview(p.id)}
                     disabled={!connected}
                     aria-describedby={!connected ? offlineActionsId : undefined}
                     title={!connected ? offlineActionDescription : undefined}
-                    style={{ width: '100%', padding: '9px', borderRadius: 10, background: connected ? T.s3 : T.s2, border: `1px solid ${T.border}`, color: connected ? T.t1 : T.t3, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, cursor: connected ? 'pointer' : 'not-allowed' }}
-                  >
-                    Revisar código
-                  </button>
+                  >Revisar código</button>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {pendingActions.some(action => action.isDynamic) && (
-          <div style={{ height: 1, background: `linear-gradient(90deg, transparent, ${T.border}, transparent)`, margin: '0 16px', flexShrink: 0 }} />
-        )}
+        <SkinSaveSection widgets={deviceWidgets} />
 
-        {/* HISTÓRICO — recolhido por padrão; Desfazer/Refazer continuam no bloco do dispositivo */}
-        <div style={{ padding: '12px 16px 20px', flexShrink: 0 }}>
+        {/* Histórico — recolhido por padrão; Desfazer/Refazer continuam no bloco do dispositivo */}
+        <div className="rp-section rp-history">
           <button
+            type="button"
+            className="rp-history__toggle"
             onClick={() => persistPanelFlag(HISTORY_OPEN_KEY, !historyOpen, setHistoryOpen)}
             title={historyOpen ? 'Recolher histórico' : 'Expandir histórico'}
             aria-label={historyOpen ? 'Recolher histórico' : 'Expandir histórico'}
             aria-expanded={historyOpen}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: 0,
-              marginBottom: historyOpen ? 10 : 0,
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              textAlign: 'left',
-            }}
           >
-            <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 600, color: T.t2, letterSpacing: '0.08em' }}>HISTÓRICO</span>
-            {log.length > 0 && (
-              <span style={{ fontFamily: T.sans, fontSize: 'calc(10px * var(--ui-scale, 1))', color: T.t3, background: T.s3, borderRadius: 999, padding: '1px 7px' }}>{log.length}</span>
-            )}
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={T.t3} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: historyOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>
+            <span className="rp-subtitle">Histórico</span>
+            {log.length > 0 && <span className="rp-count">{log.length}</span>}
+            <svg className="rp-history__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
           {historyOpen && (log.length === 0 ? (
-            <div style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', lineHeight: 1.5, color: T.t3 }}>Nenhuma ação registrada</div>
+            <div className="rp-history__empty">Nenhuma ação registrada</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <ol className="rp-history__list">
               {log.map((l, i) => (
-                <div key={i} style={{
-                  display: 'flex', alignItems: 'center', gap: 8,
-                  padding: '6px 0',
-                  borderBottom: `1px solid ${T.border}`,
-                }}>
-                  <span style={{ width: 4, height: 4, borderRadius: '50%', background: l.accent, flexShrink: 0 }} />
-                  <span style={{ fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t2, flex: 1, lineHeight: 1.5 }}>{l.text}</span>
-                  <span style={{ fontFamily: T.sans, fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, flexShrink: 0 }}>{l.time}</span>
-                </div>
+                <li key={`${l.time}-${l.text}-${i}`} className="rp-history__item" style={{ '--rp-accent': l.accent } as React.CSSProperties}>
+                  <span className="rp-history__dot" aria-hidden="true" />
+                  <span className="rp-history__text">{l.text}</span>
+                  <span className="rp-history__time">{l.time}</span>
+                </li>
               ))}
-            </div>
+            </ol>
           ))}
         </div>
       </div>
       </>
       ) : (
-      <div style={{
-        width: 44,
-        flexShrink: 0,
-        background: T.s1,
-        borderLeft: `1px solid ${T.border}`,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        paddingTop: 18,
-        gap: 10,
-      }}>
+      <div className="rp-rail" style={{ background: T.s1 }}>
         <button
+          type="button"
+          className="rp-icon-btn rp-icon-btn--dock"
           onClick={() => persistPanelFlag(PANEL_OPEN_KEY, true, setPanelOpen)}
           title="Expandir painel lateral"
           aria-label="Expandir painel lateral"
           aria-expanded={false}
-          style={{
-            width: 30, height: 30, borderRadius: 10,
-            background: T.s3,
-            border: `1px solid ${T.border}`,
-            color: T.t2,
-            cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             {/* Panel-dock open (lucide panel-right-open). */}
             <rect x="3" y="3" width="18" height="18" rx="2" />
             <path d="M15 3v18" />
-            <path d="m10 15-3-3 3-3" />
+            <path className="rp-dock-chevron rp-dock-chevron--open" d="m10 15-3-3 3-3" />
           </svg>
         </button>
         {panelAttention && (
           <span
             role="status"
+            className="rp-rail__alert"
+            data-kind={dynamicPendingCount > 0 ? 'review' : 'offline'}
             title={panelAttention}
             aria-label={panelAttention}
-            style={{ width: 8, height: 8, borderRadius: '50%', background: connected && !deviceConnected ? T.rose : T.green }}
           />
         )}
       </div>

@@ -7,6 +7,24 @@ export function formatClock(date: Date): string {
   return `${hours}:${minutes}`
 }
 
+const WEEKDAY_SHORT = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' })
+const MONTH_SHORT = new Intl.DateTimeFormat('pt-BR', { month: 'short' })
+
+// "qua, 15 out" — data curta da barra superior (sem os pontos de abreviação).
+export function formatShortDate(date: Date): string {
+  const weekday = WEEKDAY_SHORT.format(date).replace('.', '')
+  const month = MONTH_SHORT.format(date).replace('.', '')
+  return `${weekday}, ${date.getDate()} ${month}`
+}
+
+// "Boa noite, Giovani" — saudação do painel de espera. Sem nome, só o período.
+export function greetingFor(date: Date, name?: string | null): string {
+  const hour = date.getHours()
+  const period = hour < 6 ? 'Boa madrugada' : hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
+  const first = name?.trim()
+  return first ? `${period}, ${first}` : period
+}
+
 const FULL_DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
   weekday: 'long',
   day: 'numeric',
