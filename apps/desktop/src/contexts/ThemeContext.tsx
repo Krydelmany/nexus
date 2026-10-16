@@ -52,6 +52,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.setProperty('--nx-warning', T.amber)
     root.setProperty('--nx-danger', T.rose)
     root.setProperty('--nx-surface', T.bg)
+    // Painéis flutuantes (diálogos) precisam de fundo OPACO: as superfícies do tema são translúcidas.
+    root.setProperty('--nx-panel', themeKey.startsWith('dark') ? '#1C1C1E' : '#FFFFFF')
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeKey.startsWith('dark') ? '#111113' : '#ffffff')
   }, [T, themeKey])
 

@@ -504,6 +504,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .chat-clear--armed, .chat-clear--armed::after { animation: none; }
 }
+/* Ação destrutiva (confirmar exclusão): o mesmo vermelho suave do botão "armado". */
+.nx-btn--danger.nx-btn { background: color-mix(in srgb, var(--nx-danger) 16%, transparent); color: var(--nx-danger); }
+.nx-btn--danger.nx-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-danger) 26%, transparent); }
 
 /* Sidebar nav hover */
 .nav-btn {

@@ -1,0 +1,37 @@
+/* Carregamento: blocos no formato do conteúdo, com um brilho que passa devagar. */
+.nx-skeleton {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--nx-ink) 7%, transparent) 30%,
+    color-mix(in srgb, var(--nx-ink) 13%, transparent) 44%,
+    color-mix(in srgb, var(--nx-ink) 7%, transparent) 58%
+  );
+  background-size: 220% 100%;
+  animation: nx-skeleton-shimmer 1.8s ease-in-out infinite;
+}
+
+.nx-skeleton-text { display: flex; flex-direction: column; gap: 8px; }
+.nx-skeleton-region { display: contents; }
+
+/* Para leitores de tela apenas. */
+.nx-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes nx-skeleton-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+/* Sem movimento, o bloco fica parado: ainda diz "carregando" sem piscar. */
+@media (prefers-reduced-motion: reduce) {
+  .nx-skeleton { animation: none; background: color-mix(in srgb, var(--nx-ink) 9%, transparent); }
+}
