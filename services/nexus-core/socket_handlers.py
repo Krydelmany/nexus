@@ -1,5 +1,6 @@
 import asyncio
 import time
+import activity_log
 from metrics import log_event
 from user_profile_store import get_active_profile
 from profile_theme import with_profile_theme
@@ -37,6 +38,7 @@ def register_socket_handlers(sio, ctx):
       ctx.logger.info('Client registered as [%s]. SID: %s', client_type, sid)
       if client_type == 'device':
         device_sids.add(sid)
+        activity_log.record('device_connected', 'Dispositivo conectado', category='device', actor='device')
         await emit_device_presence()
       await sio.emit('hello', {'msg': f'Bem vindo ao Nexus, {client_type}!'}, to=sid)
 
@@ -175,6 +177,16 @@ def register_socket_handlers(sio, ctx):
         )
         ctx.logger.info(f'Plugin {namespace}.{action} -> status={result.get("status", "unknown")}')
 
+        # Diário: ações de sistema (abrir app, webhook, macro, perfil) são o que a pessoa
+        # quer poder conferir depois; mídia/timer já mostram o resultado no próprio widget.
+        if result and result.get('status') == 'error':
+          activity_log.record('device_action_failed', 'Ação do dispositivo falhou', category='device',
+                              actor='device', severity='warning',
+                              detail=f"{command}: {result.get('message') or 'sem detalhe'}")
+        elif namespace in _FEEDBACK_SUCCESS_NAMESPACES:
+          activity_log.record('device_action', 'Ação executada pelo dispositivo', category='device',
+                              actor='device', detail=result.get('message') or command)
+
         if result and result.get('status') == 'widget_update':
           updated_widget = result.get('widget')
           if updated_widget:
@@ -183,7 +195,8 @@ def register_socket_handlers(sio, ctx):
                 for i, w in enumerate(ctx.current_layout['widgets']):
                   if w['id'] == updated_widget['id']:
                     ctx.current_layout['widgets'][i] = updated_widget
-                    save_layout(ctx.current_layout, summary=f"Botão atualizou widget {updated_widget['id']}", operation="button_press")
+                    with activity_log.acting_as('device'):
+                      save_layout(ctx.current_layout, summary=f"Botão atualizou widget {updated_widget['id']}", operation="button_press")
                     themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
                     await sio.emit('config_update', {'layout': themed})
                     break
@@ -207,6 +220,8 @@ def register_socket_handlers(sio, ctx):
                   t_response_ms=int((time.perf_counter() - t_start) * 1000))
       except Exception as e:
         ctx.logger.error(f'Plugin Execution Failed: {str(e)}')
+        activity_log.record('device_action_failed', 'Ação do dispositivo falhou', category='device',
+                            actor='device', severity='warning', detail=f'{command}: {e}')
         await sio.emit('action_feedback', {
           'command': command,
           'status': 'error',
@@ -227,4 +242,6 @@ def register_socket_handlers(sio, ctx):
       ctx.logger.info('Client disconnected [%s]. SID: %s', role, sid)
     if sid in device_sids:
       device_sids.discard(sid)
+      activity_log.record('device_disconnected', 'Dispositivo desconectado', category='device',
+                          actor='device', severity='warning')
       await emit_device_presence()

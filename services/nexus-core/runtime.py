@@ -4,6 +4,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
+import activity_log
 from layout_store import load_layout, save_layout
 from user_profile_store import load_profile_state, get_active_profile
 from metrics import log_event, start_writer as start_metrics_writer, stop_writer as stop_metrics_writer
@@ -334,11 +335,16 @@ def create_lifespan(sio, ctx):
         f"LLM: provider={get_active_provider_name()} model={get_current_model()}"
     )
 
+    # Diário de atividade: envio ao vivo para os clientes e marca de início do Core
+    activity_log.configure_broadcast(sio)
+    activity_log.record('core_started', 'Nexus Core iniciado', category='system', actor='system')
+
     ctx.logger.info('Starting background tick loop...')
     tick_task = asyncio.create_task(tick_loop(ctx, sio))
     try:
       yield
     finally:
+      activity_log.configure_broadcast(None)
       tick_task.cancel()
       await asyncio.gather(tick_task, return_exceptions=True)
       metrics_drained = await stop_metrics_writer(metrics_task)

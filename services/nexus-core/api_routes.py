@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from package_lifecycle.catalog import read_catalog
 from package_lifecycle.repository import PackageRepository, DEFAULT_ROOT
 
+import activity_log
 import app_icons
 from app_discovery import list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
@@ -90,6 +91,15 @@ async def _apply_layout(
       expected_layout_signature=expected_layout_signature,
     )
 
+
+
+# Campos de `PUT /api/device/settings` que são escolha da pessoa (e como aparecem no diário).
+_DEVICE_SETTING_LABELS = {
+  'appearance': 'modo claro/escuro',
+  'aura': 'luz de atividade',
+  'background': 'fundo',
+  'night_dim': 'escurecer à noite',
+}
 
 
 class DeviceSettingsRequest(BaseModel):
@@ -225,6 +235,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
     if not ok:
       return {'status': 'error', 'message': f"Modelo '{req.model_id}' não disponível."}
     catalogue = get_model_catalogue()
+    activity_log.record('model_changed', 'Modelo de IA alterado', category='system',
+                        detail=catalogue['current_label'])
     return {
       'status': 'ok',
       'current_model': req.model_id,
@@ -255,6 +267,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
         ),
       }
     catalogue = get_model_catalogue()
+    activity_log.record('provider_changed', 'Provedor de IA alterado', category='system',
+                        detail=catalogue['provider_label'])
     return {
       'status': 'ok',
       'provider': catalogue['provider'],
@@ -314,6 +328,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
       await _broadcast_profile_state()
     active = get_active_profile(ctx.user_profile_state)
     log_event('user_profile_switched', user_profile_id=req.id, name=active.get('name') if active else None)
+    activity_log.record('profile_switched', 'Perfil alterado', category='system',
+                        detail=active.get('name') if active else None)
     return {
       'status': 'ok',
       'state': ctx.user_profile_state,
@@ -341,6 +357,24 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.get('/api/metrics')
   async def get_metrics(tail: int = 2000):
     return read_metrics(tail=tail, current_layout=ctx.current_layout)
+
+  # ── Atividade (diário em linguagem humana) ──────────────────────────────────
+
+  @app.get('/api/activity')
+  async def get_activity(
+    limit: int = 100,
+    before: str | None = None,
+    category: str | None = None,
+    problems: bool = False,
+  ):
+    """Eventos do mais novo para o mais antigo; `before` pagina para trás."""
+    return activity_log.list_events(limit=limit, before=before, category=category, problems_only=problems)
+
+  @app.delete('/api/activity')
+  async def delete_activity():
+    """Apaga o diário de atividade."""
+    activity_log.clear()
+    return {'status': 'ok'}
 
   @app.post('/api/widget-decisions/{proposal_id}')
   async def post_widget_decision(proposal_id: str, req: WidgetDecisionRequest):
@@ -386,19 +420,25 @@ def register_api_routes(app: FastAPI, sio, ctx):
     )
 
     if req.decision == 'rejected':
+      activity_log.record('assistant_rejected', 'Você recusou a proposta do assistente',
+                          category='assistant', actor='user')
       response = {'status': 'ok', 'proposal_id': proposal_id, 'decision': 'rejected'}
       await complete_widget_decision(ctx, proposal_id, response=response, http_status=200)
       return response
 
+    activity_log.record('assistant_approved', 'Você aprovou a proposta do assistente',
+                        category='assistant', actor='user')
     try:
-      applied = await _apply_layout(
-        ctx,
-        sio,
-        record['layout'],
-        summary='Proposta aprovada pelo usuário',
-        operation=record['requested_operations'][-1] if record['requested_operations'] else 'manual_approval',
-        expected_layout_signature=record['expected_layout_signature'],
-      )
+      # A mudança em si foi ideia do assistente; quem aprovou já ficou registrado acima.
+      with activity_log.acting_as('assistant'):
+        applied = await _apply_layout(
+          ctx,
+          sio,
+          record['layout'],
+          summary='Proposta aprovada pelo usuário',
+          operation=record['requested_operations'][-1] if record['requested_operations'] else 'manual_approval',
+          expected_layout_signature=record['expected_layout_signature'],
+        )
     except Exception as exc:
       ctx.logger.exception('Falha ao aplicar proposta aprovada %s', proposal_id)
       log_event(
@@ -529,6 +569,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
       settings = update_device_settings(patch)
     except ValueError as error:
       return {'status': 'error', 'message': str(error)}
+    # O desktop reporta o próprio modo a cada abertura (`desktop_mode`): não é uma escolha da pessoa.
+    changed = [_DEVICE_SETTING_LABELS[key] for key in patch if key in _DEVICE_SETTING_LABELS]
+    if changed:
+      activity_log.record('device_settings', 'Aparência do dispositivo alterada', category='device',
+                          detail=', '.join(changed))
     payload = device_settings_payload(settings)
     await sio.emit('device_settings', payload)
     return {'status': 'ok', **payload}
@@ -585,15 +630,18 @@ def register_api_routes(app: FastAPI, sio, ctx):
         'skin': entry,
         'message': f"Esta skin já está salva como '{entry['name']}'.",
       }
+    activity_log.record('skin_saved', 'Skin salva na biblioteca', category='panel', detail=entry['name'])
     return {'status': 'ok', 'skin': entry, 'message': f"Skin '{entry['name']}' adicionada à biblioteca."}
 
   @app.delete('/api/skins/{skin_id}')
   async def remove_skin(skin_id: str):
     """Remove uma skin da biblioteca."""
-    from skins_store import delete_skin
+    from skins_store import delete_skin, get_skin
+    name = (get_skin(skin_id) or {}).get('name')
     deleted = delete_skin(skin_id)
     if not deleted:
       return {'status': 'error', 'message': 'Skin não encontrada.'}
+    activity_log.record('skin_deleted', 'Skin excluída da biblioteca', category='panel', detail=name)
     return {'status': 'ok'}
 
   @app.post('/api/skins/{skin_id}/apply')
@@ -699,7 +747,8 @@ def register_api_routes(app: FastAPI, sio, ctx):
       ctx.current_layout = working
       updated_layout = ctx.current_layout
 
-    await _apply_layout(ctx, sio, updated_layout)
+    names = ', '.join(str(w.get('label') or w.get('type') or 'widget') for w in new_widgets)
+    await _apply_layout(ctx, sio, updated_layout, summary=f'Widget adicionado: {names}', operation='add_widget')
 
     return {'status': 'success', 'layout': ctx.current_layout}
 

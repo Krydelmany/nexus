@@ -17,6 +17,7 @@ import os
 import shutil
 from datetime import datetime
 from typing import Optional, Dict, Any
+import activity_log
 from logger import setup_logger
 
 logger = setup_logger()
@@ -254,6 +255,8 @@ def save_layout(layout: Dict[str, Any], summary: str = '', operation: str = '', 
         
         widgets_count = len(layout.get('widgets', []))
         logger.info('Layout salvo com sucesso (%s widgets)', widgets_count)
+        # Diário de atividade: só mudanças nomeadas (checkpoints do runtime não têm operação).
+        activity_log.record_layout_change(operation, summary)
         return True
         
     except Exception as e:
