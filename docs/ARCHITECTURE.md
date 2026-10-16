@@ -140,6 +140,12 @@ validação / sandbox / operação existente
 
 `NEXUS_HTML_MODEL` pode selecionar um modelo específico para o segundo estágio; na ausência de configuração válida, o modelo ativo é usado.
 
+### Prazos, fallback e circuito dos providers
+
+Cada turno do orquestrador tem prazos: `NEXUS_LLM_EVENT_TIMEOUT_S` limita a espera por qualquer evento do stream (inclusive o primeiro token) e `NEXUS_LLM_TURN_BUDGET_S` limita todas as tentativas de um turno contra um mesmo provider. As tentativas seguem com espera crescente (1s, 2s, 4s) e trocam para o modelo de reserva do provider.
+
+Quando o provider ativo falha de vez, `NEXUS_LLM_FALLBACK_PROVIDER` assume o turno. `llm_health.py` guarda as falhas seguidas de cada provider: com `NEXUS_LLM_CIRCUIT_THRESHOLD` falhas o circuito abre, o `llm.py` vai direto ao provider de reserva (evento `llm_circuit_skip`, aviso no diário de Atividade) e, passado `NEXUS_LLM_CIRCUIT_COOLDOWN_S`, uma chamada de teste decide se o provider volta. O circuito só roteia: sem fallback configurado o provider ativo continua sendo tentado, e se o reserva falhar o ativo é tentado mesmo assim. Só falhas do provider (exceção, timeout, chave, cota) contam; vazamento de tool call e bloqueios de segurança são problema do modelo e não abrem o circuito. Trocar de provider ou de modelo na tela de Configurações zera o circuito. As chamadas sem tools (geração e refino de HTML) usam o mesmo fallback e o mesmo circuito; quando a falha é de conta (créditos, chave, cota) o chat mostra essa causa em vez de "tente de novo".
+
 ### Seleção de tools e roteamento semântico opcional
 
 `tool_selection.select_tool_schemas()` é um roteador conservador de regex: ele não decide a ação, apenas remove schemas claramente irrelevantes e preserva todas as tools quando não reconhece a intenção.

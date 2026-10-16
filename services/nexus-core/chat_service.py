@@ -1837,7 +1837,7 @@ async def _execute_function_calls(
                     result.generation_models.add(str(generation_telemetry['model']))
                 result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
                 if not html:
-                    result.text_additions.append('Não consegui regenerar o widget agora. Tente de novo em instantes.')
+                    result.text_additions.append(generation_telemetry.get('failure_message') or 'Não consegui regenerar o widget agora. Tente de novo em instantes.')
                     result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de HTML falhou'))
                     if args.get('widget_id') in adaptive_resize_targets:
                         failed_adaptive_updates.add(args['widget_id'])
@@ -1879,7 +1879,10 @@ async def _execute_function_calls(
                         result.generation_models.add(str(generation_telemetry['model']))
                     result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
                     if not html:
-                        result.text_additions.append('Não consegui desenhar o tema agora. Tente de novo em instantes.')
+                        result.text_additions.append(
+                            generation_telemetry.get('failure_message')
+                            or 'Não consegui desenhar o tema agora. Tente de novo em instantes.'
+                        )
                         result.ops_log.append(_ops_log_entry(action, args, 'error', error='geração de skin falhou'))
                         continue
                     html_event = {
@@ -2035,7 +2038,7 @@ async def _execute_function_calls(
                 result.generation_models.add(str(generation_telemetry['model']))
             result.t_generation_ms += int((time.perf_counter() - _generation_start) * 1000)
             if not html:
-                result.text_additions.append('Não consegui desenhar o widget agora. Tente de novo em instantes.')
+                result.text_additions.append(generation_telemetry.get('failure_message') or 'Não consegui desenhar o widget agora. Tente de novo em instantes.')
                 result.ops_log.append(_ops_log_entry(f'{namespace}.{action}', args, 'error', error='geração de HTML falhou'))
                 continue
             args = {
