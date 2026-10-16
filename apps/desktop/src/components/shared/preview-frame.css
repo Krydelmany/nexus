@@ -1,0 +1,42 @@
+/* Prévia em iframe: o documento novo carrega por cima, invisível, e entra com fade. */
+.preview-frame {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.preview-frame__doc {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* O documento do widget não declara color-scheme (igual ao do device). Se o iframe herdasse
+     o `dark` do app, o navegador pintaria um fundo BRANCO opaco atrás do conteúdo. */
+  color-scheme: normal;
+  opacity: 0;
+  transition: opacity 220ms var(--nexus-ease, ease-out);
+}
+
+.preview-frame__doc[data-loaded='true'] { opacity: 1; }
+
+/* Antes do primeiro carregamento: um bloco neutro que respira, em vez de vazio ou branco. */
+.preview-frame[data-loading='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--text-tertiary, #8e8e93) 16%, transparent);
+  animation: preview-frame-breathe 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes preview-frame-breathe {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-frame__doc { transition: none; }
+  .preview-frame[data-loading='true']::before { animation: none; }
+}

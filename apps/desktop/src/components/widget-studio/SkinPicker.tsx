@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_WIDGET_SIZE, SIZE_HEIGHT, calcWidgetWidth, getEffectiveWidgetCols } from 'shared-types'
 import type { Widget, WidgetSize } from 'shared-types'
 import { buildSkinSrcDoc, messageForWidget } from '../../utils/skinPreview'
+import { PreviewFrame } from '../shared/PreviewFrame'
+import type { PreviewFrameHandle } from '../shared/PreviewFrame'
 import { WidgetMiniature } from '../widgets/DeviceMiniature'
 import { requestSkinDetail, requestSkinLibrary } from './widgetStudioApi'
 import type { SkinMeta } from './widgetStudioState'
@@ -39,7 +41,7 @@ function widgetFrame(widget: Widget, columns: number) {
 
 function SkinThumb({ html, widget, w, h }: { html: string; widget: Widget; w: number; h: number }) {
   const wrapRef = useRef<HTMLSpanElement>(null)
-  const frameRef = useRef<HTMLIFrameElement>(null)
+  const frameRef = useRef<PreviewFrameHandle>(null)
   const [scale, setScale] = useState(0)
 
   useEffect(() => {
@@ -50,21 +52,21 @@ function SkinThumb({ html, widget, w, h }: { html: string; widget: Widget; w: nu
     return () => observer.disconnect()
   }, [w])
 
-  const send = () => frameRef.current?.contentWindow?.postMessage(messageForWidget(widget, 0), '*')
+  const message = messageForWidget(widget, 0)
   // O preview acompanha o estado do widget (faixa, CPU, botões) sem recarregar o iframe.
-  useEffect(send)
+  useEffect(() => {
+    frameRef.current?.post(message)
+  })
 
   return (
     <span ref={wrapRef} className="skin-picker__thumb" style={{ aspectRatio: `${w} / ${h}` }} aria-hidden="true">
-      <iframe
+      <PreviewFrame
         ref={frameRef}
         title="Prévia da skin"
-        sandbox="allow-scripts"
-        tabIndex={-1}
         width={w}
         height={h}
         srcDoc={buildSkinSrcDoc(html, w, h)}
-        onLoad={send}
+        onFrameLoad={frameWindow => frameWindow.postMessage(message, '*')}
         style={{ transform: `scale(${scale})`, visibility: scale > 0 ? 'visible' : 'hidden' }}
       />
     </span>

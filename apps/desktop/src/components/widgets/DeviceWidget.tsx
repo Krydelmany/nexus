@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 import { SkinSurface } from './SkinSurface'
+import { PreviewFrame } from '../shared/PreviewFrame'
+import type { PreviewFrameHandle } from '../shared/PreviewFrame'
 import { skinHtmlOf } from '../../utils/skinPreview'
 
 /**
@@ -943,34 +945,43 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
   const h = SIZE_HEIGHT[size] ?? 120
 
   const containerRef = useRef<HTMLDivElement>(null)
-  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const frameRef = useRef<PreviewFrameHandle>(null)
   const [scale, setScale] = useState(1)
-  const [ready, setReady] = useState(false)
 
-  useEffect(() => {
+  // Mede antes da primeira pintura: sem isso o quadro nasce em tamanho real e só depois encolhe.
+  useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const ro = new ResizeObserver(() => {
+    const measure = () => {
       const cw = el.clientWidth, ch = el.clientHeight
       if (cw > 0 && ch > 0) setScale(Math.min(cw / w, ch / h))
-    })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [w, h])
 
+  const widgetRef = useRef(widget)
   useEffect(() => {
-    if (ready && widget._config) {
-      iframeRef.current?.contentWindow?.postMessage({ type: 'nexus_config', config: widget._config }, '*')
-    }
-  }, [ready, widget._config])
+    widgetRef.current = widget
+  })
+
+  // Um documento novo (HTML refeito, tamanho trocado) recebe config e estado assim que carrega,
+  // ainda escondido; depois, mudanças seguem para o documento visível sem recarregá-lo.
+  const syncDocument = (frameWindow: Window) => {
+    const current = widgetRef.current
+    if (current._config) frameWindow.postMessage({ type: 'nexus_config', config: current._config }, '*')
+    frameWindow.postMessage({ type: 'nexus_state_restore', state: current._state ?? {} }, '*')
+  }
 
   useEffect(() => {
-    if (ready) {
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: 'nexus_state_restore', state: widget._state ?? {} }, '*'
-      )
-    }
-  }, [ready, widget._state])
+    if (widget._config) frameRef.current?.post({ type: 'nexus_config', config: widget._config })
+  }, [widget._config])
+
+  useEffect(() => {
+    frameRef.current?.post({ type: 'nexus_state_restore', state: widget._state ?? {} })
+  }, [widget._state])
 
   return (
     <div className="widget-card" style={CARD}>
@@ -988,15 +999,14 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
         </button>
       )}
       <div ref={containerRef} style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <iframe
-          ref={iframeRef}
+        <PreviewFrame
+          ref={frameRef}
           srcDoc={buildHtmlPreviewSrcDoc(widget.html, w, h)}
-          onLoad={() => setReady(true)}
-          sandbox="allow-scripts"
+          title={widget.label ?? 'HTML Widget'}
           width={w}
           height={h}
-          title={widget.label ?? 'HTML Widget'}
-          style={{ border: 'none', display: 'block', flexShrink: 0, transform: `scale(${scale})`, transformOrigin: 'center', pointerEvents: 'none' }}
+          onFrameLoad={syncDocument}
+          style={{ transform: `scale(${scale})`, transformOrigin: 'center', pointerEvents: 'none' }}
         />
       </div>
     </div>
