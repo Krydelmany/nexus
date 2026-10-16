@@ -393,7 +393,11 @@ O device é responsável por:
 - enviar interações via Socket.IO;
 - apresentar feedback de ações.
 
-`useDeviceController.ts` concentra conexão/estado/dispatch do device. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
+`useDeviceController.ts` concentra conexão/estado/dispatch do device.
+
+**Aparência do device.** A escolha mora no Core (`device_settings_store.py`, `GET/PUT /api/device/settings`), porque o device é outro aparelho. "Igual ao desktop" usa o último modo que o desktop informou ao trocar de tema. No modo claro, `DEVICE_THEME_TOKENS_LIGHT` é aplicado no wrapper do `DeviceScreen`; Mídia, Clima, widgets HTML e skins continuam escuros (pintam a própria imagem ou têm cores próprias). O tema do perfil (acessibilidade) vem por cima dos dois modos.
+
+**Aura de atividade.** O backend emite `device_activity` (`device_activity.py`) ao começar e terminar o chat do assistente, a aplicação/remoção de skin e o desfazer/refazer de layout. O payload não leva conteúdo: `{id, phase: start|end|error, kind, target_widget_id}`. No device, `utils/activityController.ts` transforma esses eventos numa visão simples (`idle`, `working`, `done`, `error`): só acende depois de 250 ms (operações curtas não piscam), funde atividades simultâneas (skin > layout > chat), se despede por 900 ms e tem prazo de segurança de 20 s caso o `end` se perca. Quando o `kind` é `skin`, o `target_widget_id` recebe também um anel de luz na borda (`.widget-ring`). A troca de skin é um fade cruzado de 400 ms (`SkinFrame.tsx`, `utils/skinLayers.ts`): a skin nova carrega escondida, recebe o estado do widget e só então aparece por cima da antiga, em vez de recarregar o iframe num corte seco. `ActivityAura.tsx` desenha uma luz nas bordas da tela usando só `transform`/`opacity` e fica parada com "reduzir movimento" ou se o aparelho não sustentar a animação. `DeviceStage.tsx` mantém a geometria física e o comportamento de scale-to-fit em desenvolvimento.
 
 O device também consome `user_profile_changed` (emitido ao registrar e a cada troca de perfil) para
 mostrar o perfil ativo na régua superior — `DeviceStatusBar.tsx` — junto de conexão
@@ -448,6 +452,8 @@ Os eventos centrais são definidos em `socket_handlers.py` e nos pontos de broad
 | `action_feedback` | Resultado de uma ação global |
 | `widget_pending` | Sinalizar operação assíncrona em andamento |
 | `widget_pending_clear` | Limpar o estado pendente |
+| `device_settings` | Aparência do device escolhida no desktop (`follow`/`light`/`dark`, já resolvida em `mode`) e luz de atividade |
+| `device_activity` | Início/fim de uma operação em andamento (`chat`, `skin`, `layout`); o device acende a aura de tela cheia |
 | `user_profile_changed` | Propagar troca de perfil |
 
 Para payloads exatos, consulte o código e os tipos compartilhados.
