@@ -950,6 +950,32 @@ def get_available_tool_names() -> set[str]:
 
 
 _MAX_RETRIES = 2  # tentativas extras após primeira falha sem output
+
+_BILLING_MARKERS = ('402', 'payment required', 'credits are depleted', 'insufficient_quota', 'insufficient balance', 'billing')
+_AUTH_MARKERS = ('401', 'unauthorized', 'api key not valid', 'invalid api key', 'api_key_invalid', 'permission_denied')
+_RATE_LIMIT_MARKERS = ('429', 'resource_exhausted', 'rate limit', 'too many requests')
+
+
+def _provider_failure(exc: BaseException) -> tuple[str, str] | None:
+    """Falhas da CONTA do provider (créditos, chave, cota): nenhuma nova tentativa
+    ou troca de modelo resolve. Devolve (reason, mensagem ao usuário) ou None."""
+    text = str(exc).lower()
+    if any(marker in text for marker in _BILLING_MARKERS):
+        return 'BILLING', (
+            "Os créditos do provedor de IA acabaram, então não consigo responder agora. "
+            "Recarregue os créditos ou troque o provedor em Configurações → Modelo de IA."
+        )
+    if any(marker in text for marker in _AUTH_MARKERS):
+        return 'AUTH', (
+            "O provedor de IA recusou a chave de acesso. "
+            "Confira a chave ou troque o provedor em Configurações → Modelo de IA."
+        )
+    if any(marker in text for marker in _RATE_LIMIT_MARKERS):
+        return 'RATE_LIMIT', (
+            "Atingi o limite de uso do provedor de IA por agora. "
+            "Espere um minuto e tente de novo, ou troque o provedor em Configurações → Modelo de IA."
+        )
+    return None
 _ORCHESTRATION_TEMPERATURE = 0.0
 
 # Alguns backends do OpenCode Go rejeitam requisições com muitas tools
@@ -1098,6 +1124,11 @@ async def _run_action_attempt(
                 f"Tentativa {attempt + 1}/{_MAX_RETRIES + 1} falhou no modelo '{model}': "
                 f"{reason} — {str(exc)[:150]}"
             )
+            account_failure = None if is_timeout else _provider_failure(exc)
+            if account_failure is not None:
+                terminal_error, text_response = account_failure
+                response = None
+                break
             if attempt < _MAX_RETRIES:
                 # Fallback automático: se o modelo ativo falhou/travou, cai para o GA rápido.
                 if fallback_model and model != fallback_model:
@@ -1531,6 +1562,12 @@ async def _stream_with_provider(
             _stream_logger.exception('erro durante o streaming')
 
         if stream_exception is not None:
+            account_failure = None if received_output else _provider_failure(stream_exception)
+            if account_failure is not None:
+                reason, message = account_failure
+                _stream_logger.warning("falha da conta do provider no modelo '%s': %s — sem novas tentativas", model, reason)
+                yield _stream_error_chunk(message, reason)
+                return
             if not received_output and attempt < _MAX_STREAM_ATTEMPTS - 1:
                 # Falha antes de qualquer saída (equivale ao antigo "falha ao iniciar"):
                 # tenta de novo, caindo para o fallback de modelo.

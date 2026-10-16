@@ -1,0 +1,47 @@
+<!-- nexus-skin
+name: Vidro
+widget_type: button_grid
+description: Botões de vidro fosco sobre um fundo de cores suaves em movimento.
+-->
+<style>
+  .v { position: absolute; inset: 0; overflow: hidden; padding: min(4.5vh, 14px); font-family: var(--font-sans, system-ui, sans-serif); background: #14122b; }
+  .blob { position: absolute; width: 70%; aspect-ratio: 1; border-radius: 50%; filter: blur(34px); opacity: .85; }
+  .o1 { left: -12%; top: -30%; background: radial-gradient(circle, #6d5cff, transparent 68%); animation: m1 12s ease-in-out infinite alternate; }
+  .o2 { right: -14%; bottom: -34%; background: radial-gradient(circle, #19c8c8, transparent 68%); animation: m2 14s ease-in-out infinite alternate; }
+  .o3 { left: 30%; top: 20%; width: 46%; background: radial-gradient(circle, #ff7ab8, transparent 70%); opacity: .55; animation: m3 16s ease-in-out infinite alternate; }
+  .g { position: relative; display: grid; width: 100%; height: 100%; gap: min(3vh, 10px); grid-auto-rows: minmax(0, 1fr); }
+  .b { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 0; color: #fff;
+       border-radius: min(8vh, 20px); background: linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.07)); border: 1px solid rgba(255,255,255,.26);
+       backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); box-shadow: 0 8px 22px rgba(10,8,30,.28), inset 0 1px 0 rgba(255,255,255,.35);
+       transition: transform 140ms, background 180ms; animation: up 440ms cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--i) * 60ms); }
+  .b:hover { background: linear-gradient(160deg, rgba(255,255,255,.3), rgba(255,255,255,.12)); } .b:active { transform: scale(.94); }
+  .ic { font-size: var(--is); line-height: 1; height: var(--is); display: grid; place-items: center; filter: drop-shadow(0 4px 8px rgba(0,0,0,.3)); } .ic img { height: 100%; width: auto; object-fit: contain; }
+  .lb { font-size: var(--fs); font-weight: 600; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sl { font-size: calc(var(--fs) * .8); opacity: .72; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { height: 100%; display: grid; place-items: center; color: rgba(255,255,255,.7); font-size: 13px; }
+  @keyframes up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes m1 { to { transform: translate(22%, 18%) scale(1.15); } } @keyframes m2 { to { transform: translate(-20%, -16%) scale(.9); } } @keyframes m3 { to { transform: translate(-30%, 20%) scale(1.25); } }
+</style>
+<div class="v"><div class="blob o1"></div><div class="blob o2"></div><div class="blob o3"></div><div class="g" id="g"><div class="empty">Carregando botões…</div></div></div>
+<script>
+  var g = document.getElementById('g');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render(list) {
+    if (!list.length) { g.innerHTML = '<div class="empty">Nenhum botão no deck</div>'; return; }
+    var W = window.innerWidth, H = window.innerHeight, n = list.length;
+    var cols = 1, best = 1e9;
+    for (var c = 1; c <= n; c++) { var r = Math.ceil(n / c), a = (W / c) / (H / r), sc = Math.abs(Math.log(a / 1.1)) + (r * c - n) * 0.25; if (sc < best) { best = sc; cols = c; } }
+    var rows = Math.ceil(n / cols), cw = W / cols, ch = H / rows, m = Math.min(cw, ch);
+    g.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+    g.style.setProperty('--is', Math.round(Math.max(18, Math.min(m * .42, 56))) + 'px'); g.style.setProperty('--fs', Math.round(Math.max(10, Math.min(m * .15, 15))) + 'px');
+    g.innerHTML = list.map(function (b, i) {
+      var icon = b.icon_b64 ? '<img alt="" src="data:image/png;base64,' + b.icon_b64 + '">' : esc(b.icon || '•');
+      return '<button class="b" data-i="' + i + '" style="--i:' + i + '"><span class="ic">' + icon + '</span><span class="lb">' + esc(b.label) + '</span>' + (b.sublabel && ch > 90 ? '<span class="sl">' + esc(b.sublabel) + '</span>' : '') + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(g.querySelectorAll('.b'), function (el) { el.onclick = function () { var b = list[+el.getAttribute('data-i')]; window.parent.postMessage({ command: b.command, args: b.args || {} }, '*'); }; });
+  }
+  var cur = [];
+  window.addEventListener('message', function (e) { if (e.data && e.data.type === 'nexus_buttons') { got = true; cur = (e.data.data && e.data.data.buttons) || []; render(cur); } });
+  var got = false;
+  window.addEventListener('resize', function () { if (got) render(cur); });
+</script>

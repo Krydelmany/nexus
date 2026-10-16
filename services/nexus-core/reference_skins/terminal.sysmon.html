@@ -1,0 +1,39 @@
+<!-- nexus-skin
+name: Terminal
+widget_type: system_monitor
+description: Monitor em estilo terminal retrô, com barras de texto, brilho de fósforo e linhas de varredura.
+-->
+<style>
+  .t { position: absolute; inset: 0; padding: clamp(8px, 5vh, 18px) clamp(10px, 5vh, 22px); overflow: hidden; background: #040905; color: #3dff6b;
+       font-family: var(--font-mono, ui-monospace, 'Courier New', monospace); font-size: clamp(10px, 6.4vh, 15px); line-height: 1.4;
+       text-shadow: 0 0 6px rgba(61,255,107,.55); animation: flick 4s steps(2) infinite; }
+  .t::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+       background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px), radial-gradient(120% 100% at 50% 50%, transparent 55%, rgba(0,0,0,.55)); }
+  .p { color: #1fa83f; text-shadow: none; } .d { color: #8dffa8; } .w { color: #ffd84a; text-shadow: 0 0 6px rgba(255,216,74,.5); } .x { color: #ff5d5d; text-shadow: 0 0 6px rgba(255,93,93,.5); }
+  .l { white-space: pre; overflow: hidden; } .cur { display: inline-block; width: .6em; height: 1em; background: #3dff6b; vertical-align: -.15em; animation: blink 1s steps(1) infinite; box-shadow: 0 0 8px #3dff6b; }
+  @media (max-height: 150px) { .hide-s, .end { display: none; } }
+  @keyframes blink { 50% { opacity: 0; } } @keyframes flick { 0%, 96%, 100% { opacity: 1; } 97% { opacity: .93; } 98% { opacity: 1; } 99% { opacity: .96; } }
+</style>
+<div class="t" id="t"><div class="l"><span class="p">nexus@device</span>:<span class="d">~</span>$ aguardando dados do sistema…</div></div>
+<script>
+  var el = document.getElementById('t'), D = null;
+  function bar(pct, n) { var f = Math.round(Math.max(0, Math.min(100, pct)) / 100 * n); return '[' + '█'.repeat(f) + '░'.repeat(n - f) + ']'; }
+  function tone(p) { return p >= 90 ? 'x' : p >= 75 ? 'w' : ''; }
+  function pad(s, n) { s = String(s); return s + ' '.repeat(Math.max(0, n - s.length)); }
+  function line(cls, s) { return '<div class="l ' + (cls || '') + '">' + s + '</div>'; }
+  function render() {
+    var w = window.innerWidth || 380, fs = parseFloat(getComputedStyle(el).fontSize) || 12, chw = fs * 0.62, wide = w > 520;
+    var n = Math.max(6, Math.min(30, Math.floor((w - 40) / chw) - 14 - (wide ? 13 : 0)));
+    var f = (D && D.display_fields) || ['cpu', 'ram', 'net', 'disk'];
+    var h = '<div class="l hide-s"><span class="p">nexus@device</span>:<span class="d">~</span>$ sysmon --live</div>';
+    if (!D) { el.innerHTML = h + line('', 'aguardando dados do sistema…') + '<div class="l"><span class="cur"></span></div>'; return; }
+    h += line(tone(D.cpu_percent), pad('CPU', 5) + bar(D.cpu_percent, n) + ' ' + pad(D.cpu_percent.toFixed(1) + '%', 6));
+    h += line(tone(D.ram_pct), pad('RAM', 5) + bar(D.ram_pct, n) + ' ' + pad(D.ram_pct.toFixed(1) + '%', 6) + (wide ? ' ' + (D.ram_used_mb / 1024).toFixed(1) + '/' + (D.ram_total_mb / 1024).toFixed(0) + 'G' : ''));
+    if (f.indexOf('disk') >= 0 && D.disk_total_gb) { var dp = D.disk_used_gb / D.disk_total_gb * 100; h += line(tone(dp), pad('DISCO', 5) + bar(dp, n) + ' ' + pad(dp.toFixed(0) + '%', 6) + (wide ? ' ' + D.disk_used_gb + '/' + D.disk_total_gb + 'G' : '')); }
+    if (f.indexOf('net') >= 0 && D.net_sent_mb != null) h += line('d', pad('REDE', 5) + '↑ ' + D.net_sent_mb + ' MB   ↓ ' + D.net_recv_mb + ' MB');
+    h += '<div class="l end"><span class="p">$</span> <span class="cur"></span></div>';
+    el.innerHTML = h;
+  }
+  window.addEventListener('message', function (e) { if (e.data && e.data.type === 'nexus_sysmon') { D = e.data.data; render(); } });
+  window.addEventListener('resize', render); render();
+</script>

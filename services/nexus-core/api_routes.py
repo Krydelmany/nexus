@@ -17,6 +17,8 @@ from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
+from device_activity import device_activity
+from device_settings_store import device_settings_payload, update_device_settings
 from metrics import log_event, read_metrics, telemetry_scope
 from llm import (
     get_model_catalogue,
@@ -88,6 +90,14 @@ async def _apply_layout(
       expected_layout_signature=expected_layout_signature,
     )
 
+
+
+class DeviceSettingsRequest(BaseModel):
+  appearance: Literal['follow', 'light', 'dark'] | None = None
+  desktop_mode: Literal['light', 'dark'] | None = None
+  aura: bool | None = None
+  background: Literal['plain', 'aurora', 'dots'] | None = None
+  night_dim: bool | None = None
 
 class QuickActionRequest(BaseModel):
   namespace: str
@@ -480,7 +490,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def post_layout_rollback(req: RollbackRequest):
     """Desfaz as últimas N operações de layout."""
     steps = max(1, min(req.steps, 20))
-    async with ctx.layout_lock:
+    async with device_activity(sio, 'layout'), ctx.layout_lock:
       restored = rollback_layout(steps)
       if restored is None:
         return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
@@ -495,7 +505,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/layout/redo')
   async def post_layout_redo():
     """Refaz a última operação desfeita."""
-    async with ctx.layout_lock:
+    async with device_activity(sio, 'layout'), ctx.layout_lock:
       restored = redo_layout()
       if restored is None:
         return {'status': 'error', 'message': 'Não há operação para refazer.'}
@@ -503,6 +513,25 @@ def register_api_routes(app: FastAPI, sio, ctx):
       await _apply_layout_locked(ctx, sio, restored, summary='Última operação refeita', operation='redo', _skip_history=True)
     log_event('layout_applied', widget_count=len(restored.get('widgets', [])), redo=True)
     return {'status': 'ok', 'layout': restored}
+
+  # ── Device settings ─────────────────────────────────────────────────────────
+
+  @app.get('/api/device/settings')
+  async def get_device_settings():
+    """Aparência do device e luz de atividade (com o modo já resolvido)."""
+    return device_settings_payload()
+
+  @app.put('/api/device/settings')
+  async def put_device_settings(req: DeviceSettingsRequest):
+    """Atualiza só os campos enviados e avisa o device na hora."""
+    patch = req.model_dump(exclude_none=True)
+    try:
+      settings = update_device_settings(patch)
+    except ValueError as error:
+      return {'status': 'error', 'message': str(error)}
+    payload = device_settings_payload(settings)
+    await sio.emit('device_settings', payload)
+    return {'status': 'ok', **payload}
 
   # ── Skin library ────────────────────────────────────────────────────────────
 
@@ -574,7 +603,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
     skin = get_skin(skin_id)
     if not skin:
       return {'status': 'error', 'message': 'Skin não encontrada.'}
-    async with ctx.layout_lock:
+    async with device_activity(sio, 'skin', req.widget_id), ctx.layout_lock:
       layout = ctx.current_layout or {'widgets': [], 'columns': 2}
       widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
       if not widget:
@@ -598,7 +627,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/skins/clear')
   async def clear_widget_skin(req: ApplySkinRequest):
     """Remove a skin de um widget, voltando ao tema nativo do componente."""
-    async with ctx.layout_lock:
+    async with device_activity(sio, 'skin', req.widget_id), ctx.layout_lock:
       layout = ctx.current_layout or {'widgets': [], 'columns': 2}
       widget = next((w for w in layout.get('widgets', []) if w.get('id') == req.widget_id), None)
       if not widget:
@@ -790,13 +819,15 @@ def register_api_routes(app: FastAPI, sio, ctx):
     history_dicts = [msg.model_dump() for msg in req.history]
 
     async def generate():
-      with telemetry_scope():
-        async for chunk in stream_chat_request(
-          history_dicts,
-          ctx,
-          pending_intent_id=req.pending_intent_id,
-        ):
-          yield chunk
+      # O device acende a aura enquanto o assistente trabalha (e apaga ao terminar).
+      async with device_activity(sio, 'chat'):
+        with telemetry_scope():
+          async for chunk in stream_chat_request(
+            history_dicts,
+            ctx,
+            pending_intent_id=req.pending_intent_id,
+          ):
+            yield chunk
 
     return StreamingResponse(
       generate(),
@@ -811,12 +842,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
       history_dicts = [msg.model_dump() for msg in req.history]
       # Telemetria (evento llm_call + trace) é emitida dentro de process_chat_request,
       # ponto único compartilhado com o caminho /api/chat/stream.
-      with telemetry_scope():
-        return await process_chat_request(
-          history_dicts,
-          ctx,
-          pending_intent_id=req.pending_intent_id,
-        )
+      async with device_activity(sio, 'chat'):
+        with telemetry_scope():
+          return await process_chat_request(
+            history_dicts,
+            ctx,
+            pending_intent_id=req.pending_intent_id,
+          )
     except Exception as e:
       ctx.logger.error(f'Failed to process chat: {str(e)}')
       log_event('llm_call', error=str(e))

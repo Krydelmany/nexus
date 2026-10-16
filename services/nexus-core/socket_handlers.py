@@ -52,6 +52,10 @@ def register_socket_handlers(sio, ctx):
           'state': ctx.user_profile_state,
           'active_profile': get_active_profile(ctx.user_profile_state),
         }, to=sid)
+      # Aparência do device (modo claro/escuro e luz de atividade) — o device aplica
+      # na hora e o desktop mostra a escolha atual nas Configurações.
+      from device_settings_store import device_settings_payload
+      await sio.emit('device_settings', device_settings_payload(), to=sid)
       await emit_device_presence(to=sid)
       return {'status': 'ok'}
     else:

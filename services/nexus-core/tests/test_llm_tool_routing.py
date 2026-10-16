@@ -6,6 +6,13 @@ import pytest
 from llm_providers import LLMResponse, ToolCall
 
 
+@pytest.fixture(autouse=True)
+def _default_provider(monkeypatch):
+    # O fallback de modelo depende do provider; fixa o padrão (Gemini) para os testes
+    # não mudarem conforme o .env local. Quem precisa de outro provider sobrescreve.
+    monkeypatch.setattr(llm, '_PROVIDER_NAME', 'gemini')
+
+
 class FakeProvider:
     """Provider fake: exercita a orquestração do llm.py sem SDK/rede."""
 
@@ -351,6 +358,79 @@ def test_streaming_terminal_failure_carries_fallback_telemetry(monkeypatch):
     assert error['model'] == 'fallback-model'
     assert error['fallback_used'] is True
     assert error['retry_count'] == 1
+
+
+BILLING_ERROR = (
+    "Gemini stream falhou: ClientError: 402 Payment Required. "
+    "Your prepayment credits are depleted."
+)
+
+
+def test_streaming_billing_failure_stops_retrying_and_explains(monkeypatch):
+    attempted_models: list[str] = []
+
+    async def no_credits(**kwargs):
+        attempted_models.append(kwargs['model'])
+        raise RuntimeError(BILLING_ERROR)
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(llm, '_current_model', 'primary-model')
+    monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=no_credits))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: None)
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    async def collect():
+        return [item async for item in llm.stream_llm_response([
+            {'role': 'user', 'content': 'oi'},
+        ])]
+
+    error = asyncio.run(collect())[-1]
+
+    # Trocar de modelo no mesmo provider não devolve créditos: uma tentativa só.
+    assert attempted_models == ['primary-model']
+    assert error['type'] == 'error'
+    assert error['error_reason'] == 'BILLING'
+    assert 'créditos' in error['content']
+    assert 'Configurações' in error['content']
+
+
+def test_non_streaming_billing_failure_stops_retrying_and_explains(monkeypatch):
+    attempted_models: list[str] = []
+
+    async def no_credits(**kwargs):
+        attempted_models.append(kwargs['model'])
+        raise RuntimeError(BILLING_ERROR)
+
+    monkeypatch.setattr(llm, '_current_model', 'primary-model')
+    monkeypatch.setattr(llm, '_FALLBACK_MODEL', 'fallback-model')
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([], {}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=no_credits))
+    monkeypatch.setattr(llm, 'get_fallback_provider', lambda: None)
+    monkeypatch.setattr(llm, 'log_event', lambda *_args, **_kwargs: None)
+
+    result = asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'oi'}]))
+
+    assert attempted_models == ['primary-model']
+    assert result['status'] == 'error'
+    assert result['error_reason'] == 'BILLING'
+    assert 'créditos' in result['text_response']
+
+
+@pytest.mark.parametrize(('message', 'reason'), [
+    ('Error code: 401 - invalid api key', 'AUTH'),
+    ('429 RESOURCE_EXHAUSTED: quota', 'RATE_LIMIT'),
+    ('Your prepayment credits are depleted', 'BILLING'),
+])
+def test_provider_account_failures_are_classified(message, reason):
+    failure = llm._provider_failure(RuntimeError(message))
+    assert failure is not None and failure[0] == reason
+
+
+def test_transient_failures_are_not_account_failures():
+    assert llm._provider_failure(RuntimeError('503 UNAVAILABLE high demand')) is None
+    assert llm._provider_failure(RuntimeError('connection reset')) is None
 
 
 # ---------------------------------------------------------------------------

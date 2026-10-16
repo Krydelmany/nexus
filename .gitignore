@@ -11,6 +11,7 @@ services/nexus-core/user_profile.json
 services/nexus-core/user_profile.json.bak*
 services/nexus-core/system_actions.json
 services/nexus-core/llm_settings.json
+services/nexus-core/device_settings.json
 
 # Node
 node_modules/

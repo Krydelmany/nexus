@@ -79,6 +79,34 @@ def save_skin_once(
     return save_skin(name, widget_type, html, description), True
 
 
+def upsert_skin(
+    name: str,
+    widget_type: str,
+    html: str,
+    description: str | None = None,
+) -> tuple[dict, str]:
+    """Creates or updates the skin identified by (name, widget_type).
+
+    Used to ship reference skins with the code: running the seed again refreshes
+    their HTML in place instead of piling up duplicates. The skin id is stable, so
+    widgets that already use it keep matching it in the library.
+
+    Returns ``(metadata, outcome)`` where outcome is "created", "updated" or "unchanged".
+    """
+    skins = _load_raw()
+    for skin in skins:
+        if skin.get("name") == name and skin.get("widget_type") == widget_type:
+            if skin.get("html") == html and skin.get("description") == description:
+                return {k: v for k, v in skin.items() if k != "html"}, "unchanged"
+            skin["html"] = html
+            if description:
+                skin["description"] = description
+            skin["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write(skins)
+            return {k: v for k, v in skin.items() if k != "html"}, "updated"
+    return save_skin(name, widget_type, html, description), "created"
+
+
 def get_skin(skin_id: str) -> dict | None:
     """Returns the full skin including html, or None if not found."""
     for s in _load_raw():
