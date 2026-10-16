@@ -1,3 +1,4 @@
+import { NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
 export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
 
 // ==========================================
@@ -10,6 +11,34 @@ export interface ConfigUpdatePayload {
     // Propostas do chat carregam a base estável; o backend rejeita apply obsoleto
     // se outro cliente mudou estrutura ou configuração nesse intervalo.
     expected_layout_signature?: string
+}
+
+// O backend avisa o device quando algo está sendo processado (o assistente pensando,
+// uma skin sendo aplicada), para a tela reagir sem esperar o resultado. Não carrega
+// conteúdo: só o tipo da operação e, quando há, o widget alvo.
+export type DeviceActivityKind = 'chat' | 'skin' | 'layout'
+
+export interface DeviceActivityPayload {
+    id: string
+    phase: 'start' | 'end' | 'error'
+    kind: DeviceActivityKind
+    target_widget_id: string | null
+}
+
+// Aparência do device escolhida no desktop. "follow" acompanha o modo do desktop;
+// `mode` já vem resolvido pelo Core (é o que o device aplica).
+export type DeviceAppearance = 'follow' | 'light' | 'dark'
+// Estilo do fundo da tela (vale nos dois modos): liso, luz suave da marca ou pontos.
+export type DeviceBackground = 'plain' | 'aurora' | 'dots'
+
+export interface DeviceSettingsPayload {
+    appearance: DeviceAppearance
+    desktop_mode: 'light' | 'dark'
+    aura: boolean
+    background: DeviceBackground
+    // Escurece a tela das 22h às 6h.
+    night_dim: boolean
+    mode: 'light' | 'dark'
 }
 
 export interface ActionPayload {
@@ -516,10 +545,12 @@ export const DEVICE_THEME_TOKENS: Record<string, string> = {
     '--text-tertiary': '#6b6b73',
     '--text-disabled': '#4a4a52',
 
-    // Acento padrão = azul iOS (identidade unificada com o tema iOS do desktop).
-    '--accent': '#0A84FF',
+    // Acento padrão = azul Polar da marca (o mesmo do desktop e da marca Nexus).
+    '--accent': NEXUS_POLAR_MAIN,
     '--accent-subtle': 'color-mix(in srgb, var(--accent) 8%, transparent)',
     '--accent-glow': 'color-mix(in srgb, var(--accent) 15%, transparent)',
+    // Texto sobre um fundo no acento (botão primário): escuro no azul claro do modo escuro.
+    '--on-accent': '#0c0c0e',
 
     '--timer-orange': '#F59E0B',
     '--cpu-blue': '#3B82F6',
@@ -529,8 +560,9 @@ export const DEVICE_THEME_TOKENS: Record<string, string> = {
     '--error': '#EF4444',
 
     // Família iOS Blue — identidade compartilhada com o desktop (themes.ts)
-    '--ios-blue': '#0A84FF',
-    '--ios-blue-light': '#5AC8FA',
+    // (o nome "ios-blue" ficou por compatibilidade com skins e widgets; o valor é Polar)
+    '--ios-blue': NEXUS_POLAR_MAIN,
+    '--ios-blue-light': '#94DEFA',
 
     '--font-sans': "'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
     '--font-mono': "'JetBrains Mono', 'Fira Code', monospace",
@@ -547,6 +579,37 @@ export const DEVICE_THEME_TOKENS: Record<string, string> = {
     '--ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
 }
 
+// Modo claro do device: só o que muda em relação ao escuro. Aplicado no wrapper do
+// DeviceScreen (cascateia para os widgets nativos). Mídia, clima, widgets HTML e
+// skins continuam escuros: pintam a própria imagem/fundo e foram desenhados assim.
+// --accent-subtle/--accent-glow são redeclarados para recalcular com o novo acento.
+export const DEVICE_THEME_TOKENS_LIGHT: Record<string, string> = {
+    '--bg': '#EEEFF2',
+    '--surface-1': '#FFFFFF',
+    '--surface-2': '#F5F5F8',
+    '--surface-3': '#E7E8EC',
+    '--border': '#E2E3E8',
+    '--border-hover': '#D2D4DA',
+
+    '--text-primary': '#111113',
+    '--text-secondary': '#4B4C55',
+    '--text-tertiary': '#6B6C75',
+    '--text-disabled': '#A3A4AC',
+
+    '--accent': NEXUS_POLAR_DEEP,
+    '--accent-subtle': 'color-mix(in srgb, var(--accent) 10%, transparent)',
+    '--accent-glow': 'color-mix(in srgb, var(--accent) 18%, transparent)',
+    '--on-accent': '#FFFFFF',
+    '--ios-blue': NEXUS_POLAR_DEEP,
+    '--ios-blue-light': NEXUS_POLAR_MAIN,
+
+    '--timer-orange': '#D97706',
+    '--cpu-blue': '#2563EB',
+    '--stat-cyan': '#0E9FB8',
+    '--success': '#16A34A',
+    '--error': '#DC2626',
+}
+
 // Mesmo record como texto CSS, para injetar num :root de iframe isolado (var()
 // não atravessa a fronteira do iframe, a injeção precisa ser manual).
 export const DEVICE_THEME_CSS = Object.entries(DEVICE_THEME_TOKENS)
@@ -558,4 +621,94 @@ export function applyDeviceThemeTokens(target: HTMLElement): void {
     for (const [key, value] of Object.entries(DEVICE_THEME_TOKENS)) {
         target.style.setProperty(key, value)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Skins HTML — documento do iframe. Fonte única para o device (render real) e o
+// desktop (palco, painel lateral e prévias), para os dois mostrarem o mesmo.
+// ---------------------------------------------------------------------------
+
+// Tokens do design system + alias do system monitor — fonte única em shared-types.
+export const SKIN_CSS_VARS = `${DEVICE_THEME_CSS}
+  --sysmon-accent: var(--stat-cyan);`
+
+function themeToCss(theme?: Record<string, string>): string {
+  if (!theme) return ''
+  return Object.entries(theme)
+    .filter(([key]) => key.startsWith('--'))
+    .map(([key, value]) => `${key}: ${value};`)
+    .join('\n      ')
+}
+
+// Skins também vivem em iframe. Quando um perfil amplia os tokens usados pelo
+// HTML, mede o conteúdo e reduz somente o necessário para impedir clipping.
+function autofitScript(w: number, h: number): string {
+  return `<script>
+(function () {
+  var W = ${w}, H = ${h}, b = document.body, B = b.style, raf = 0;
+  var ORIG = { h: B.height, ov: B.overflow };
+  function fit() {
+    raf = 0;
+    try {
+      B.transform = 'none'; B.height = 'auto'; B.overflow = 'visible';
+      var sw = b.scrollWidth, sh = b.scrollHeight;
+      var s = Math.min(W / sw, H / sh, 1);
+      if (s < 1 && isFinite(s) && s > 0) {
+        B.transformOrigin = 'top center'; B.transform = 'scale(' + s + ')';
+      } else {
+        B.height = ORIG.h; B.overflow = ORIG.ov; B.transform = 'none';
+      }
+    } catch (e) {}
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(fit); }
+  schedule();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+  window.addEventListener('load', schedule);
+  setTimeout(schedule, 150); setTimeout(schedule, 500);
+  try { new MutationObserver(schedule).observe(b, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+})();
+</script>`
+}
+
+export function buildSkinSrcDoc(
+  html: string,
+  w: number,
+  h: number,
+  theme?: Record<string, string>,
+): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      ${SKIN_CSS_VARS}
+      ${themeToCss(theme)}
+      --widget-width: ${w}px;
+      --widget-height: ${h}px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      width: ${w}px; height: ${h}px;
+      overflow: hidden;
+      position: relative;
+    }
+  </style>
+</head>
+<body>${html}${autofitScript(w, h)}</body>
+</html>`
+}
+
+// ---------------------------------------------------------------------------
+// Modo claro do device — regra única para o device e as prévias do desktop.
+// ---------------------------------------------------------------------------
+
+// Widgets que pintam a própria imagem (capa do álbum, céu do clima) ou rodam em
+// iframe com cores próprias (HTML gerado pela IA, skins): continuam escuros no
+// modo claro, como um player num app claro.
+const KEEPS_DARK = new Set<Widget['type']>(['media_player', 'weather', 'html'])
+
+export function keepsDarkSurface(widget: Widget): boolean {
+  return KEEPS_DARK.has(widget.type) || Boolean((widget as { _skin_html?: string })._skin_html)
 }
