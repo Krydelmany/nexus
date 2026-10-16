@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { useTheme } from '../../contexts/ThemeContext'
 import { SERVER_URL } from '../../config'
 import type {
   AgeRange,
@@ -16,6 +15,9 @@ import {
   parseBirthdateInput,
 } from '../../utils/profileAge'
 import { profileFirstName } from '../../utils/profileName'
+import { ConfirmDialog } from '../shared/ConfirmDialog'
+import { Dialog, DialogFooter, DialogHeader } from '../shared/Dialog'
+import { Notice } from '../shared/Notice'
 import './user-profile-modal.css'
 
 interface UserProfileModalProps {
@@ -79,7 +81,7 @@ function slugify(name: string): string {
   const base = name
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
   return base || `perfil-${Date.now().toString(36)}`
@@ -94,7 +96,7 @@ export function UserProfileModal({
   onUpsert,
   onRemove,
 }: UserProfileModalProps) {
-  const { T, themeKey } = useTheme()
+  const titleId = useId()
   const [selectedId, setSelectedId] = useState<string | null>(activeProfileId)
   const [draft, setDraft] = useState<UserProfile>(emptyProfile)
   // Texto exibido no campo de data (dd/mm/aaaa) — draft.birthdate guarda ISO.
@@ -103,21 +105,14 @@ export function UserProfileModal({
   const [isNew, setIsNew] = useState(() => profiles.length === 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // "Personalizar mais" abre um painel à direita do formulário (o modal cresce).
+  const [expanded, setExpanded] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   // Tokens de tema derivados do rascunho — mesma fonte do config_update real
   // (profile_theme.derive_theme_tokens via /api/user_profile/preview_theme).
   const [previewTokens, setPreviewTokens] = useState<Record<string, string>>({})
   // Cada resposta da prévia reanima o anel de pulso (o modal "sente" a mudança).
   const [previewTick, setPreviewTick] = useState(0)
-
-  // ESC fecha — atalho esperado em qualquer modal, e não existia aqui.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
 
   useEffect(() => {
     if (!open) return
@@ -250,13 +245,17 @@ export function UserProfileModal({
     }
   }
 
-  const handleRemove = async () => {
+  const requestRemove = () => {
     if (!selectedProfile) return
     if (selectedProfile.id === activeProfileId) {
       setError('Não é possível excluir o perfil ativo. Ative outro perfil primeiro.')
       return
     }
-    if (!confirm(`Excluir o perfil "${selectedProfile.name}"?`)) return
+    setConfirmingDelete(true)
+  }
+
+  const handleRemove = async () => {
+    if (!selectedProfile) return
     setBusy(true)
     setError(null)
     try {
@@ -267,196 +266,194 @@ export function UserProfileModal({
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
+      setConfirmingDelete(false)
     }
   }
 
   const isActive = !!selectedProfile && selectedProfile.id === activeProfileId
   const showForm = isNew || !!selectedProfile
-  const isDark = themeKey.startsWith('dark')
   const draftAge = ageFromBirthdate(draft.birthdate)
   const canDelete = !isNew && !!selectedProfile && !isActive
   const canActivate = !isNew && !!selectedProfile && !isActive
-
-  const themeVars = {
-    '--pm-bg': isDark ? 'rgba(24, 24, 29, 0.97)' : 'rgba(255, 255, 255, 0.98)',
-    '--pm-field': isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
-    '--pm-hover': isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-    '--pm-line': isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.08)',
-    '--pm-t1': T.t1,
-    '--pm-t2': T.t2,
-    '--pm-t3': T.t3,
-    '--pm-accent': T.violet,
-    '--pm-accent-text': T.violet2,
-    '--pm-accent-soft': T.violetG,
-    '--pm-on-accent': T.violetT,
-    '--pm-danger': T.rose,
-    '--pm-shadow': isDark
-      ? '0 32px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05)'
-      : '0 32px 72px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.04)',
-    '--pm-sans': T.sans,
-  } as Record<string, string>
+  const showMore = showForm && expanded
 
   return (
-    <div className="profile-modal-backdrop" onClick={onClose}>
-      <div
-        className="profile-modal"
-        style={themeVars as React.CSSProperties}
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profile-modal-title"
+    <>
+      <Dialog
+        labelledBy={titleId}
+        locked={busy}
+        className={`profile-modal${showMore ? ' profile-modal--expanded' : ''}`}
+        onClose={onClose}
       >
-        <header className="profile-modal__header">
-          <h2 id="profile-modal-title" className="profile-modal__title">
-            {isNew ? 'Novo perfil' : 'Seu perfil'}
-          </h2>
-          <button className="profile-modal__close" onClick={onClose} aria-label="Fechar perfis">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </header>
+        <DialogHeader
+          titleId={titleId}
+          title={isNew ? 'Novo perfil' : 'Seu perfil'}
+          onClose={onClose}
+          closeLabel="Fechar perfis"
+          closeDisabled={busy}
+        />
 
-        <div className="profile-modal__body nexus-scroll">
-          {/* Só aparece quando há mais de uma pessoa para alternar */}
-          {(profiles.length > 0) && (
-            <div className="profile-people" role="group" aria-label="Perfis">
-              {profiles.map(p => {
-                const selected = p.id === selectedId && !isNew
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="profile-person"
-                    aria-pressed={selected}
-                    onClick={() => handleSelect(p.id)}
-                  >
-                    <span className="profile-person__avatar" aria-hidden="true">{profileInitial(profileFirstName(p))}</span>
-                    {profileFirstName(p)}
-                    {p.id === activeProfileId && <span className="profile-person__use">em uso</span>}
-                  </button>
-                )
-              })}
-              <button
-                type="button"
-                className="profile-person profile-person--new"
-                aria-pressed={isNew}
-                onClick={handleNew}
-              >
-                <span className="profile-person__avatar" aria-hidden="true">+</span>
-                Novo
-              </button>
-            </div>
-          )}
+        <div className="profile-modal__layout">
+          <div className="profile-modal__main nx-dialog__body nexus-scroll">
+            {/* Só aparece quando há mais de uma pessoa para alternar */}
+            {(profiles.length > 0) && (
+              <div className="profile-people" role="group" aria-label="Perfis">
+                {profiles.map(p => {
+                  const selected = p.id === selectedId && !isNew
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="profile-person"
+                      aria-pressed={selected}
+                      onClick={() => handleSelect(p.id)}
+                    >
+                      <span className="profile-person__avatar" aria-hidden="true">{profileInitial(profileFirstName(p))}</span>
+                      {profileFirstName(p)}
+                      {p.id === activeProfileId && <span className="profile-person__use">em uso</span>}
+                    </button>
+                  )
+                })}
+                <button
+                  type="button"
+                  className="profile-person profile-person--new"
+                  aria-pressed={isNew}
+                  onClick={handleNew}
+                >
+                  <span className="profile-person__avatar" aria-hidden="true">+</span>
+                  Novo
+                </button>
+              </div>
+            )}
+
+            {showForm && (
+              <div className="profile-form">
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-first-name">Como podemos te chamar?</label>
+                  <input
+                    id="profile-first-name"
+                    className="profile-input"
+                    name="first_name"
+                    autoComplete="given-name"
+                    data-autofocus={isNew || undefined}
+                    spellCheck={false}
+                    value={draft.first_name}
+                    onChange={e => handleIdentity('first_name', e.target.value)}
+                    placeholder="Seu primeiro nome"
+                  />
+                </div>
+
+                <SegmentedField
+                  label="Tamanho do texto e contraste"
+                  options={VISUAL_OPTIONS}
+                  value={draft.visual_needs}
+                  onChange={v => handleField('visual_needs', v)}
+                />
+
+                <button
+                  type="button"
+                  className="profile-more-toggle"
+                  aria-expanded={expanded}
+                  aria-controls="profile-more"
+                  onClick={() => setExpanded(current => !current)}
+                >
+                  Personalizar mais
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </button>
+
+                {error && <Notice kind="error">{error}</Notice>}
+              </div>
+            )}
+          </div>
 
           {showForm && (
-            <div className="profile-form">
-              <div className="profile-field">
-                <label className="profile-field__label" htmlFor="profile-first-name">Como podemos te chamar?</label>
-                <input
-                  id="profile-first-name"
-                  className="profile-input"
-                  name="first_name"
-                  autoComplete="given-name"
-                  autoFocus={isNew}
-                  spellCheck={false}
-                  value={draft.first_name}
-                  onChange={e => handleIdentity('first_name', e.target.value)}
-                  placeholder="Seu primeiro nome"
-                />
-              </div>
+            // inert enquanto fechado: o conteúdo continua montado (a prévia não perde o estado),
+            // mas some do foco e dos leitores de tela.
+            <aside
+              id="profile-more"
+              className="profile-modal__more nexus-scroll"
+              aria-label="Personalizar mais"
+              inert={!expanded}
+            >
+              <div className="profile-modal__more-inner">
+                <ProfilePreview tokens={previewTokens} pulseKey={previewTick} />
 
-              <SegmentedField
-                label="Tamanho do texto e contraste"
-                options={VISUAL_OPTIONS}
-                value={draft.visual_needs}
-                onChange={v => handleField('visual_needs', v)}
-              />
-
-              <details className="profile-more">
-                <summary>Personalizar mais</summary>
-                <div className="profile-more__content">
-                  <ProfilePreview tokens={previewTokens} pulseKey={previewTick} />
-
-                  <div className="profile-field">
-                    <label className="profile-field__label" htmlFor="profile-last-name">Sobrenome <span>(opcional)</span></label>
-                    <input
-                      id="profile-last-name"
-                      className="profile-input"
-                      name="last_name"
-                      autoComplete="family-name"
-                      spellCheck={false}
-                      value={draft.last_name}
-                      onChange={e => handleIdentity('last_name', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="profile-field">
-                    <label className="profile-field__label" htmlFor="profile-birthdate">Aniversário <span>(opcional)</span></label>
-                    <input
-                      id="profile-birthdate"
-                      className="profile-input"
-                      inputMode="numeric"
-                      autoComplete="bday"
-                      maxLength={10}
-                      value={birthdateText}
-                      onChange={e => handleBirthdate(e.target.value)}
-                      placeholder="dd/mm/aaaa"
-                    />
-                    {draftAge !== null && (
-                      <span className="profile-field__hint">{draftAge} anos · {AGE_LABEL[draft.age_range]}</span>
-                    )}
-                  </div>
-
-                  <SegmentedField
-                    label="Experiência com tecnologia"
-                    options={TECH_OPTIONS}
-                    value={draft.tech_familiarity}
-                    onChange={v => handleField('tech_familiarity', v)}
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-last-name">Sobrenome <span>(opcional)</span></label>
+                  <input
+                    id="profile-last-name"
+                    className="profile-input"
+                    name="last_name"
+                    autoComplete="family-name"
+                    spellCheck={false}
+                    value={draft.last_name}
+                    onChange={e => handleIdentity('last_name', e.target.value)}
                   />
-                  <SegmentedField
-                    label="Quanto mostrar de uma vez"
-                    options={STYLE_OPTIONS}
-                    value={draft.interaction_style}
-                    onChange={v => handleField('interaction_style', v)}
-                  />
-
-                  <div className="profile-field">
-                    <label className="profile-field__label" htmlFor="profile-context">Onde você usa o painel? <span>(opcional)</span></label>
-                    <input
-                      id="profile-context"
-                      className="profile-input"
-                      value={draft.context}
-                      onChange={e => handleField('context', e.target.value)}
-                      placeholder="Cozinha, sala de aula, estúdio…"
-                    />
-                  </div>
-
-                  <div className="profile-field">
-                    <label className="profile-field__label" htmlFor="profile-notes">Algo mais que devemos saber? <span>(opcional)</span></label>
-                    <textarea
-                      id="profile-notes"
-                      className="profile-input profile-textarea"
-                      value={draft.notes}
-                      onChange={e => handleField('notes', e.target.value)}
-                      placeholder="Prefere widgets grandes e cores vivas, por exemplo."
-                      rows={3}
-                    />
-                  </div>
                 </div>
-              </details>
 
-              {error && (
-                <div className="profile-error" role="alert">{error}</div>
-              )}
-            </div>
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-birthdate">Aniversário <span>(opcional)</span></label>
+                  <input
+                    id="profile-birthdate"
+                    className="profile-input"
+                    inputMode="numeric"
+                    autoComplete="bday"
+                    maxLength={10}
+                    value={birthdateText}
+                    onChange={e => handleBirthdate(e.target.value)}
+                    placeholder="dd/mm/aaaa"
+                  />
+                  {draftAge !== null && (
+                    <span className="profile-field__hint">{draftAge} anos · {AGE_LABEL[draft.age_range]}</span>
+                  )}
+                </div>
+
+                <SegmentedField
+                  label="Experiência com tecnologia"
+                  options={TECH_OPTIONS}
+                  value={draft.tech_familiarity}
+                  onChange={v => handleField('tech_familiarity', v)}
+                />
+                <SegmentedField
+                  label="Quanto mostrar de uma vez"
+                  options={STYLE_OPTIONS}
+                  value={draft.interaction_style}
+                  onChange={v => handleField('interaction_style', v)}
+                />
+
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-context">Onde você usa o painel? <span>(opcional)</span></label>
+                  <input
+                    id="profile-context"
+                    className="profile-input"
+                    value={draft.context}
+                    onChange={e => handleField('context', e.target.value)}
+                    placeholder="Cozinha, sala de aula, estúdio…"
+                  />
+                </div>
+
+                <div className="profile-field">
+                  <label className="profile-field__label" htmlFor="profile-notes">Algo mais que devemos saber? <span>(opcional)</span></label>
+                  <textarea
+                    id="profile-notes"
+                    className="profile-input profile-textarea"
+                    value={draft.notes}
+                    onChange={e => handleField('notes', e.target.value)}
+                    placeholder="Prefere widgets grandes e cores vivas, por exemplo."
+                    rows={3}
+                  />
+                </div>
+              </div>
+            </aside>
           )}
         </div>
 
         {showForm && (
-          <footer className="profile-footer">
+          <DialogFooter className="profile-footer">
             {canDelete && (
-              <button type="button" className="profile-delete" onClick={handleRemove} disabled={busy}>
+              <button type="button" className="profile-delete" onClick={requestRemove} disabled={busy}>
                 Excluir perfil
               </button>
             )}
@@ -474,10 +471,22 @@ export function UserProfileModal({
             >
               {busy ? 'Salvando…' : isNew ? 'Criar perfil' : 'Salvar'}
             </button>
-          </footer>
+          </DialogFooter>
         )}
-      </div>
-    </div>
+      </Dialog>
+
+      {confirmingDelete && selectedProfile && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Excluir o perfil "${selectedProfile.name}"?`}
+          description="O perfil e as preferências dele serão removidos. Isso não pode ser desfeito."
+          confirmLabel="Excluir perfil"
+          busy={busy}
+          onConfirm={() => void handleRemove()}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      )}
+    </>
   )
 }
 

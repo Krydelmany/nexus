@@ -6,6 +6,7 @@ import { DynamicPluginReviewModal } from '../widgets/DynamicPluginReviewModal'
 import { HtmlConfigModal } from '../widgets/HtmlConfigModal'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
+import { ConfirmButton } from '../shared/ConfirmButton'
 import type { PendingWidget, UserProfile, WidgetData } from '../../types/desktop'
 import { SERVER_URL } from '../../config'
 import { widgetRect } from '../../utils/gridPreview'
@@ -729,20 +730,17 @@ export function RightPanel({
           )}
 
           {deviceWidgets.length > 0 && (
-            <button
-              type="button"
-              className={`rp-action rp-action--clear${clearConfirm ? ' rp-action--armed' : ''}`}
+            <ConfirmButton
+              variant="block"
+              className="rp-clear"
+              armed={clearConfirm}
+              idleLabel="Limpar todos os widgets"
+              armedLabel="Confirmar limpeza"
               onClick={handleClear}
               disabled={!connected}
               aria-describedby={!connected ? offlineActionsId : undefined}
               title={!connected ? offlineActionDescription : undefined}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path className="rp-trash-lid" d="M3 6h18M8 6V4h8v2" />
-                <path d="M19 6l-1 14H6L5 6" />
-              </svg>
-              {clearConfirm ? 'Confirmar limpeza' : 'Limpar todos os widgets'}
-            </button>
+            />
           )}
         </div>
 

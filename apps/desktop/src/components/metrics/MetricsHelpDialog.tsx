@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
-import type { RefObject } from 'react'
+import type { CSSProperties, RefObject } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
+import { Dialog, DialogBody, DialogHeader } from '../shared/Dialog'
 
 interface MetricsHelpDialogProps {
   open: boolean
@@ -20,47 +20,6 @@ const GLOSSARY = [
 
 export function MetricsHelpDialog({ open, onClose, returnFocusRef }: MetricsHelpDialogProps) {
   const { T } = useTheme()
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const dialogRef = useRef<HTMLElement>(null)
-
-  const closeAndRestoreFocus = useCallback(() => {
-    onClose()
-    requestAnimationFrame(() => returnFocusRef.current?.focus())
-  }, [onClose, returnFocusRef])
-
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeAndRestoreFocus()
-        return
-      }
-      if (event.key !== 'Tab') return
-
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      )
-      if (!focusable || focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus())
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-      cancelAnimationFrame(frame)
-    }
-  }, [closeAndRestoreFocus, open])
 
   if (!open) return null
 
@@ -75,41 +34,26 @@ export function MetricsHelpDialog({ open, onClose, returnFocusRef }: MetricsHelp
     '--metrics-info': T.cyan,
     '--metrics-sans': T.sans,
     '--metrics-mono': T.mono,
-  } as React.CSSProperties
+  } as CSSProperties
 
   return (
-    <div
-      className="metrics-help-backdrop"
+    <Dialog
+      placement="end"
+      width={470}
+      labelledBy="metrics-help-title"
+      returnFocusRef={returnFocusRef}
       style={style}
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) closeAndRestoreFocus()
-      }}
+      onClose={onClose}
     >
-      <aside
-        ref={dialogRef}
-        className="metrics-help-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="metrics-help-title"
-      >
-        <header className="metrics-help-header">
-          <div>
-            <span className="metrics-eyebrow">Guia de leitura</span>
-            <h2 id="metrics-help-title">Entender as métricas</h2>
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            className="metrics-icon-button"
-            aria-label="Fechar ajuda"
-            onClick={closeAndRestoreFocus}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </header>
+      <DialogHeader
+        titleId="metrics-help-title"
+        eyebrow="Guia de leitura"
+        title="Entender as métricas"
+        onClose={onClose}
+        closeLabel="Fechar ajuda"
+      />
 
+      <DialogBody>
         <div className="metrics-help-content">
           <section>
             <h3>Para que serve</h3>
@@ -148,7 +92,7 @@ export function MetricsHelpDialog({ open, onClose, returnFocusRef }: MetricsHelp
             </p>
           </section>
         </div>
-      </aside>
-    </div>
+      </DialogBody>
+    </Dialog>
   )
 }

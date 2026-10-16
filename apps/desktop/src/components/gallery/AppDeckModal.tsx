@@ -9,6 +9,8 @@ import {
   type AppIcon,
 } from '../../utils/appIcon'
 import { WIDGET_SIZE_LABELS } from '../widget-studio/widgetCatalog'
+import { Dialog } from '../shared/Dialog'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 
 /**
  * AppDeckModal — monta um deck de programas (Tier 2) a partir do catálogo real
@@ -171,67 +173,12 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
     padding: '7px 10px', fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t1, width: '100%',
   } as const
 
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const busyRef = useRef(busy)
-
-  useEffect(() => {
-    busyRef.current = busy
-  }, [busy])
-
-  // Mesmo contrato dos outros diálogos: foco inicial, Tab preso, Escape fecha
-  // e o foco volta para quem abriu.
-  useEffect(() => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (!busyRef.current) onClose()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', handleKeyDown)
-      requestAnimationFrame(() => returnFocusRef.current?.focus())
-    }
-  }, [onClose])
-
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 50, display: 'flex',
-        alignItems: 'center', justifyContent: 'center',
-        background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
-        overscrollBehavior: 'contain',
-      }}
-      onClick={onClose}
-    >
+    // Gerando o deck segura Esc e clique fora.
+    <Dialog width={440} labelledBy="app-deck-title" locked={busy} onClose={onClose}>
       <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="app-deck-title"
-        onClick={e => e.stopPropagation()}
         style={{
-          width: 440, maxHeight: '82vh', display: 'flex', flexDirection: 'column', gap: 12,
-          background: T.bg, border: `1px solid ${T.borderV}`, borderRadius: 14, padding: 18,
-          animation: 'msgInSpring 320ms cubic-bezier(0.16,1,0.3,1) both',
+          flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, padding: 18,
         }}
       >
         {/* Header */}
@@ -310,7 +257,14 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           gap: 2, border: `1px solid ${T.border}`, borderRadius: 10, padding: 6, background: T.s1,
         }}>
           {catalog.phase === 'loading' && (
-            <span style={{ fontSize: 'calc(11px * var(--ui-scale, 1))', color: T.t3, padding: 10 }}>Carregando catálogo de apps…</span>
+            <SkeletonRegion label="Carregando catálogo de apps">
+              {[72, 54, 64, 48, 60].map((width, index) => (
+                <div key={index} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px' }}>
+                  <Skeleton width={20} height={20} radius={5} />
+                  <Skeleton width={`${width}%`} height={12} />
+                </div>
+              ))}
+            </SkeletonRegion>
           )}
           {catalog.phase === 'error' && (
             <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -385,6 +339,6 @@ export function AppDeckModal({ onClose, onAdd, isGenerating }: {
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

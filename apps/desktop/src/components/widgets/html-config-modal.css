@@ -1,0 +1,36 @@
+/* Campos do diálogo de configuração de widget HTML. A casca é shared/Dialog. */
+.html-config-modal__fields { display: grid; gap: 16px; padding-bottom: 8px; }
+.html-config-modal__field { display: grid; gap: 8px; min-width: 0; }
+
+.html-config-modal__field > label,
+.html-config-modal__toggle span {
+  color: var(--nx-ink-2);
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 500;
+}
+
+.html-config-modal__field > input:not([type='range']) {
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(42px * var(--ui-scale, 1));
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--nexus-radius-control);
+  color: var(--nx-ink);
+  background: color-mix(in srgb, var(--nx-ink) 6%, transparent);
+  font: inherit;
+  font-size: calc(14px * var(--ui-scale, 1));
+  transition: border-color var(--nexus-motion-fast), background var(--nexus-motion-fast);
+}
+
+.html-config-modal__field > input:focus { outline: none; border-color: var(--nx-accent-text); background: transparent; }
+.html-config-modal__field > input:disabled { opacity: 0.6; }
+
+.html-config-modal__range { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 12px; }
+.html-config-modal__range input { width: 100%; box-sizing: border-box; accent-color: var(--nx-accent-text); }
+.html-config-modal__range output { color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); font-variant-numeric: tabular-nums; text-align: right; }
+
+.html-config-modal__toggle { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.html-config-modal__toggle input { accent-color: var(--nx-accent-text); }
+
+.html-config-modal__feedback { margin-top: 4px; }

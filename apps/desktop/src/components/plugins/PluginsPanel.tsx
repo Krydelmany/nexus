@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { CatalogPackage, PluginCatalog, PluginDeploymentState, PluginVersionState } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
+import { Skeleton, SkeletonRegion, SkeletonText } from '../shared/Skeleton'
 import { newestVersionFirst, requestPluginCatalog } from './pluginCatalogApi'
 import './plugins.css'
 
@@ -121,7 +122,15 @@ export function PluginsPanel() {
     <header className="plugins-header"><div><h1>Plugins</h1><p>Pacotes, avaliações e seleções registradas no Nexus.</p></div>
       <button type="button" className="nx-btn nx-btn--soft" onClick={() => void refresh()}>{loading ? 'Atualizar novamente' : 'Atualizar'}</button></header>
     <p className="plugins-query">{updatedAt ? <>Última consulta bem-sucedida: <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString('pt-BR')}</time></> : 'Nenhuma consulta concluída.'}</p>
-    {loading && <p role="status">Consultando catálogo…</p>}
+    {loading && !catalog && (
+      <SkeletonRegion label="Consultando catálogo">
+        <div className="plugins-columns">
+          <div className="plugins-list">{[0, 1, 2].map(index => <Skeleton key={index} height={52} radius={10} />)}</div>
+          <div className="plugin-execution"><Skeleton width="40%" height={20} /><SkeletonText lines={3} /></div>
+        </div>
+      </SkeletonRegion>
+    )}
+    {loading && catalog && <p role="status">Atualizando o catálogo…</p>}
     {error && <div className="plugins-warning" role="alert">{catalog && <strong>Dados desatualizados. </strong>}{error}</div>}
     {catalog?.packages.length === 0 && <div className="plugin-execution"><h2>Nenhum pacote registrado</h2><p>Os pacotes preparados pela CLI aparecerão aqui após atualizar.</p></div>}
     {catalog && catalog.packages.length > 0 && <div className="plugins-columns">

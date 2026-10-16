@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ConfigField, HtmlWidget } from 'shared-types'
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '../shared/Dialog'
+import { Notice } from '../shared/Notice'
+import './html-config-modal.css'
 
 interface Props {
   widget: HtmlWidget
@@ -12,53 +15,6 @@ export function HtmlConfigModal({ widget, onSave, onClose }: Props) {
   const [values, setValues] = useState<Record<string, string | number | boolean>>(widget._config ?? {})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const savingRef = useRef(false)
-  const onCloseRef = useRef(onClose)
-
-  const requestClose = () => {
-    if (!savingRef.current) onClose()
-  }
-
-  useEffect(() => {
-    savingRef.current = saving
-  }, [saving])
-
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
-
-  useEffect(() => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (!savingRef.current) onCloseRef.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', handleKeyDown)
-      requestAnimationFrame(() => returnFocusRef.current?.focus())
-    }
-  }, [])
 
   const handleSave = async () => {
     if (saving) return
@@ -78,29 +34,18 @@ export function HtmlConfigModal({ widget, onSave, onClose }: Props) {
     setValues(current => ({ ...current, [key]: value }))
 
   return (
-    <div
-      className="html-config-modal__backdrop"
-      onMouseDown={event => {
-        if (event.currentTarget === event.target) requestClose()
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className="html-config-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="html-config-modal-title"
-      >
-        <header className="html-config-modal__header">
-          <div>
-            <span>Conteúdo do widget</span>
-            <h2 id="html-config-modal-title">{widget.label ?? 'Configurar widget'}</h2>
-          </div>
-          <button type="button" aria-label="Fechar configuração" onClick={requestClose} disabled={saving}>
-            ×
-          </button>
-        </header>
+    // Salvando segura Esc e clique fora: fechar no meio da gravação perderia o resultado.
+    <Dialog width={460} labelledBy="html-config-modal-title" locked={saving} onClose={onClose}>
+      <DialogHeader
+        titleId="html-config-modal-title"
+        eyebrow="Conteúdo do widget"
+        title={widget.label ?? 'Configurar widget'}
+        onClose={onClose}
+        closeLabel="Fechar configuração"
+        closeDisabled={saving}
+      />
 
+      <DialogBody>
         <div className="html-config-modal__fields">
           {schema.map(field => {
             const id = `html-config-${widget.id}-${field.key}`
@@ -159,17 +104,17 @@ export function HtmlConfigModal({ widget, onSave, onClose }: Props) {
           })}
         </div>
 
-        {saveError && <p className="html-config-modal__feedback" role="alert">{saveError}</p>}
+        {saveError && <Notice kind="error" className="html-config-modal__feedback">{saveError}</Notice>}
+      </DialogBody>
 
-        <footer className="html-config-modal__actions">
-          <button type="button" className="studio-button studio-button--quiet" onClick={requestClose} disabled={saving}>
-            Cancelar
-          </button>
-          <button type="button" className="studio-button" onClick={handleSave} disabled={saving}>
-            {saving ? 'Salvando…' : 'Salvar'}
-          </button>
-        </footer>
-      </div>
-    </div>
+      <DialogFooter>
+        <button type="button" className="nx-btn" onClick={onClose} disabled={saving}>
+          Cancelar
+        </button>
+        <button type="button" className="nx-btn nx-btn--primary" onClick={handleSave} disabled={saving}>
+          {saving ? 'Salvando…' : 'Salvar'}
+        </button>
+      </DialogFooter>
+    </Dialog>
   )
 }

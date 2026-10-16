@@ -1,83 +1,96 @@
 /* ============================================================================
-   Perfil de usuário — modal
+   Perfil de usuário — conteúdo do modal (a casca é shared/Dialog)
 
-   Uma coluna, uma hierarquia: título, campos, uma ação principal. O que é
-   opcional fica atrás de "Personalizar mais". Cores do tema ativo chegam como
-   custom properties --pm-* definidas no componente.
+   Uma coluna, uma hierarquia: título, campos, uma ação principal. O que é opcional
+   vive em "Personalizar mais", que abre um painel À DIREITA: o modal cresce de
+   480 para 920px e a prévia do dispositivo ganha o espaço que antes faltava.
+   Abaixo de 980px de largura não há espaço lateral: o painel entra empilhado.
    ============================================================================ */
 
-.profile-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  overscroll-behavior: contain;
-  animation: profile-backdrop-in 200ms ease-out both;
+.profile-modal {
+  --nx-dialog-width: 480px;
+  --pf-field: color-mix(in srgb, var(--nx-ink) 6%, transparent);
+  --pf-hover: color-mix(in srgb, var(--nx-ink) 10%, transparent);
 }
 
-.profile-modal {
-  width: 100%;
-  max-width: 480px;
-  max-height: 88vh;
+.profile-modal--expanded { --nx-dialog-width: 920px; }
+
+/* Duas colunas: formulário fixo em 480px, painel ocupa o resto (0 enquanto fechado). */
+.profile-modal__layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.profile-modal__main {
+  flex: 0 0 min(480px, 100%);
+  min-width: 0;
+}
+
+/* Cortina: o modal cresce e revela o painel; o conteúdo interno tem largura fixa,
+   então nada reflui enquanto a largura anima. */
+/* Fechado, o painel não pode contar na altura do modal (o conteúdo oculto o deixava
+   alto e vazio): max-height 0. Aberto, ele pode ir até a altura útil do diálogo e
+   rola por dentro. */
+.profile-modal__more {
+  flex: 1;
+  align-self: flex-start;
+  min-width: 0;
+  max-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 24px;
+  border-left: 1px solid transparent;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(16px);
+  transition: opacity 220ms ease, transform 320ms var(--nexus-ease), max-height 360ms var(--nexus-ease),
+    border-color 220ms ease, visibility 0s linear 360ms;
+}
+
+.profile-modal--expanded .profile-modal__more {
+  max-height: calc(min(88vh, 900px) - 150px);
+  border-left-color: var(--nx-line);
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 280ms ease 120ms, transform 360ms var(--nexus-ease) 80ms,
+    max-height 360ms var(--nexus-ease), border-color 220ms ease, visibility 0s;
+}
+
+.profile-modal__more-inner {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--pm-bg);
-  border-radius: 20px;
-  box-shadow: var(--pm-shadow);
-  font-family: var(--pm-sans);
-  color: var(--pm-t1);
-  animation: profile-modal-in 300ms var(--nexus-ease) both;
+  gap: 20px;
+  width: 392px;
+  padding: 12px 0 20px;
 }
 
-/* Header ------------------------------------------------------------------ */
+/* Alternar Personalizar mais ---------------------------------------------- */
 
-.profile-modal__header {
+.profile-more-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 20px 20px 4px 24px;
-  flex-shrink: 0;
-}
-
-.profile-modal__title {
-  margin: 0;
-  font-size: calc(18px * var(--ui-scale, 1));
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.profile-modal__close {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 4px;
   border: 0;
-  border-radius: 10px;
+  border-top: 1px solid var(--nx-line);
+  border-radius: 0;
   background: transparent;
-  color: var(--pm-t2);
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 500;
   cursor: pointer;
-  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+  transition: color var(--nexus-motion-fast);
 }
 
-.profile-modal__close:hover {
-  background: var(--pm-hover);
-  color: var(--pm-t1);
-}
-
-.profile-modal__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 24px 8px;
-}
+.profile-more-toggle:hover { color: var(--nx-ink); }
+.profile-more-toggle:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; border-radius: 8px; }
+.profile-more-toggle svg { transition: transform 320ms var(--nexus-ease); }
+.profile-more-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 
 /* People ------------------------------------------------------------------ */
 
@@ -96,8 +109,8 @@
   padding: 0 14px 0 5px;
   border: 0;
   border-radius: 999px;
-  background: var(--pm-field);
-  color: var(--pm-t1);
+  background: var(--pf-field);
+  color: var(--nx-ink);
   font: inherit;
   font-size: calc(13px * var(--ui-scale, 1));
   font-weight: 500;
@@ -105,11 +118,11 @@
   transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
 }
 
-.profile-person:hover { background: var(--pm-hover); }
+.profile-person:hover { background: var(--pf-hover); }
 
 .profile-person[aria-pressed="true"] {
-  background: var(--pm-accent-soft);
-  color: var(--pm-accent-text);
+  background: var(--nx-soft);
+  color: var(--nx-accent-text);
 }
 
 .profile-person__avatar {
@@ -118,7 +131,7 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--pm-hover);
+  background: var(--pf-hover);
   font-size: calc(11px * var(--ui-scale, 1));
   font-weight: 600;
 }
@@ -126,7 +139,7 @@
 .profile-person__use {
   font-size: calc(11px * var(--ui-scale, 1));
   font-weight: 400;
-  color: var(--pm-t3);
+  color: var(--nx-ink-3);
 }
 
 /* Form -------------------------------------------------------------------- */
@@ -147,17 +160,17 @@
 .profile-field__label {
   font-size: calc(13px * var(--ui-scale, 1));
   font-weight: 500;
-  color: var(--pm-t2);
+  color: var(--nx-ink-2);
 }
 
 .profile-field__label span {
   font-weight: 400;
-  color: var(--pm-t3);
+  color: var(--nx-ink-3);
 }
 
 .profile-field__hint {
   font-size: calc(12px * var(--ui-scale, 1));
-  color: var(--pm-t3);
+  color: var(--nx-ink-3);
 }
 
 .profile-input {
@@ -167,18 +180,18 @@
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: var(--nexus-radius-control);
-  background: var(--pm-field);
-  color: var(--pm-t1);
+  background: var(--pf-field);
+  color: var(--nx-ink);
   font: inherit;
   font-size: calc(14px * var(--ui-scale, 1));
   transition: border-color var(--nexus-motion-fast), background var(--nexus-motion-fast);
 }
 
-.profile-input::placeholder { color: var(--pm-t3); }
+.profile-input::placeholder { color: var(--nx-ink-3); }
 
 .profile-input:focus {
   outline: none;
-  border-color: var(--pm-accent-text);
+  border-color: var(--nx-accent-text);
   background: transparent;
 }
 
@@ -197,7 +210,7 @@
   padding: 3px;
   gap: 2px;
   border-radius: var(--nexus-radius-control);
-  background: var(--pm-field);
+  background: var(--pf-field);
 }
 
 .profile-seg__option {
@@ -207,64 +220,19 @@
   border: 0;
   border-radius: calc(var(--nexus-radius-control) - 3px);
   background: transparent;
-  color: var(--pm-t2);
+  color: var(--nx-ink-2);
   font: inherit;
   font-size: calc(13px * var(--ui-scale, 1));
   cursor: pointer;
   transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
 }
 
-.profile-seg__option:hover { color: var(--pm-t1); }
+.profile-seg__option:hover { color: var(--nx-ink); }
 
 .profile-seg__option[aria-checked="true"] {
-  background: var(--pm-accent-soft);
-  color: var(--pm-accent-text);
+  background: var(--nx-soft);
+  color: var(--nx-accent-text);
   font-weight: 600;
-}
-
-/* Optional section -------------------------------------------------------- */
-
-.profile-more {
-  border-top: 1px solid var(--pm-line);
-  padding-top: 4px;
-}
-
-.profile-more > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  font-size: calc(13px * var(--ui-scale, 1));
-  font-weight: 500;
-  color: var(--pm-t2);
-  cursor: pointer;
-  list-style: none;
-  border-radius: 8px;
-  transition: color var(--nexus-motion-fast);
-}
-
-.profile-more > summary::-webkit-details-marker { display: none; }
-
-.profile-more > summary::after {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-right: 1.75px solid currentColor;
-  border-bottom: 1.75px solid currentColor;
-  transform: rotate(45deg) translate(-2px, -2px);
-  transition: transform var(--nexus-motion-normal) var(--nexus-ease);
-}
-
-.profile-more[open] > summary::after { transform: rotate(-135deg); }
-.profile-more > summary:hover { color: var(--pm-t1); }
-.profile-more > summary:focus-visible { outline: 2px solid var(--pm-accent-text); outline-offset: 2px; }
-
-.profile-more__content {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 8px 0 12px;
-  animation: profile-more-in 240ms var(--nexus-ease) both;
 }
 
 /* Preview ----------------------------------------------------------------- */
@@ -300,29 +268,13 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 2px var(--pm-accent-text);
+  box-shadow: inset 0 0 0 2px var(--nx-accent-text);
   opacity: 0;
   pointer-events: none;
   animation: profile-preview-pulse 700ms ease-out;
 }
 
-/* Feedback + footer ------------------------------------------------------- */
-
-.profile-error {
-  padding: 11px 14px;
-  border-radius: var(--nexus-radius-control);
-  background: color-mix(in srgb, var(--pm-danger) 12%, transparent);
-  color: var(--pm-danger);
-  font-size: calc(13px * var(--ui-scale, 1));
-}
-
-.profile-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 24px 20px;
-  flex-shrink: 0;
-}
+/* Footer ------------------------------------------------------------------ */
 
 .profile-footer__gap { flex: 1; }
 
@@ -330,36 +282,21 @@
   border: 0;
   background: transparent;
   padding: 8px 4px;
-  color: var(--pm-t3);
+  color: var(--nx-ink-3);
   font: inherit;
   font-size: calc(13px * var(--ui-scale, 1));
   cursor: pointer;
   transition: color var(--nexus-motion-fast);
 }
 
-.profile-delete:hover:not(:disabled) { color: var(--pm-danger); }
+.profile-delete:hover:not(:disabled) { color: var(--nx-danger); }
 .profile-delete:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .profile-person:focus-visible,
 .profile-seg__option:focus-visible,
-.profile-delete:focus-visible,
-.profile-modal__close:focus-visible {
-  outline: 2px solid var(--pm-accent-text);
+.profile-delete:focus-visible {
+  outline: 2px solid var(--nx-accent-text);
   outline-offset: 2px;
-}
-
-/* Motion ------------------------------------------------------------------ */
-
-@keyframes profile-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
-
-@keyframes profile-modal-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes profile-more-in {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes profile-preview-pulse {
@@ -367,14 +304,45 @@
   100% { opacity: 0; }
 }
 
-@media (max-width: 520px) {
-  .profile-modal-backdrop { padding: 12px; }
-  .profile-footer { flex-wrap: wrap; }
+/* Sem espaço lateral: o painel entra empilhado, abaixo do formulário. ------- */
+@media (max-width: 979px) {
+  .profile-modal--expanded { --nx-dialog-width: 480px; }
+
+  .profile-modal__layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .profile-modal__main { flex: none; overflow: visible; }
+
+  .profile-modal__more {
+    flex: none;
+    align-self: stretch;
+    display: none;
+    max-height: none;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--nx-line);
+    transform: none;
+    transition: none;
+  }
+
+  .profile-modal--expanded .profile-modal__more {
+    display: block;
+    max-height: none;
+    animation: profile-more-in 260ms var(--nexus-ease) both;
+  }
+
+  .profile-modal__more-inner { width: auto; }
+}
+
+@keyframes profile-more-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .profile-modal-backdrop,
-  .profile-modal,
-  .profile-more__content,
-  .profile-preview__pulse { animation: none; }
+  .profile-preview__pulse,
+  .profile-modal__more,
+  .profile-modal--expanded .profile-modal__more { animation: none; transition: none; }
 }

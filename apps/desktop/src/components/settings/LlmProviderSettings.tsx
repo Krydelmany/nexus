@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
+import { Skeleton, SkeletonRegion } from '../shared/Skeleton'
 import {
   changeProvider,
   loadProviders,
@@ -112,9 +113,11 @@ export function LlmProviderSettings() {
           </div>
 
           {loadState === 'loading' && !settings && (
-            <div style={{ marginTop: 10, fontFamily: T.sans, fontSize: 'calc(12px * var(--ui-scale, 1))', color: T.t3 }}>
-              Carregando providers…
-            </div>
+            <SkeletonRegion label="Carregando provedores">
+              <div className="settings-choices">
+                {[0, 1].map(index => <Skeleton key={index} height={64} radius={12} />)}
+              </div>
+            </SkeletonRegion>
           )}
 
           {settings && (

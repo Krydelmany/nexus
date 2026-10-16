@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { PendingWidget, AstAnalysis } from '../../types/desktop'
+import { Dialog } from '../shared/Dialog'
 
 // ---------------------------------------------------------------------------
 // Syntax highlight mínimo para Python — sem dependência externa
@@ -123,45 +124,6 @@ type Props = {
 export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegenerate }: Props) {
   const [showRegen, setShowRegen] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const onRejectRef = useRef(onReject)
-
-  useEffect(() => {
-    onRejectRef.current = onReject
-  }, [onReject])
-
-  useEffect(() => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-    const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus())
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onRejectRef.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector)
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', handleKeyDown)
-      requestAnimationFrame(() => returnFocusRef.current?.focus())
-    }
-  }, [])
-
   const isHtml = !!action.dynamicHtml
   const ast = action.astAnalysis as AstAnalysis | undefined
   const allChecksOk = isHtml ? true : (ast ? (ast.ast_precheck && ast.restricted_python) : false)
@@ -172,232 +134,205 @@ export function DynamicPluginReviewModal({ action, onApprove, onReject, onRegene
   }
 
   return (
-    // Backdrop
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 50,
-        background: 'rgba(0,0,0,0.7)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: 24,
-        overscrollBehavior: 'contain',
-      }}
-      onClick={onReject}
-    >
-      {/* Card — stopPropagation para não fechar ao clicar dentro */}
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dynamic-plugin-review-title"
-        onClick={e => e.stopPropagation()}
-        style={{
-          width: '100%', maxWidth: 640,
-          background: 'var(--surface-1, #111113)',
-          border: '1px solid var(--border)',
-          borderRadius: 16,
-          boxShadow: '0 24px 64px rgba(0,0,0,0.6)',
-          display: 'flex', flexDirection: 'column',
-          maxHeight: '90vh', overflow: 'hidden',
-        }}
-      >
-        {/* Header */}
+    // Fechar (Esc ou clique fora) é recusar, como sempre foi neste diálogo.
+    <Dialog width={640} labelledBy="dynamic-plugin-review-title" onClose={onReject}>
+      {/* Header */}
+      <div style={{
+        padding: '16px 20px', borderBottom: '1px solid var(--border)',
+        display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
+      }}>
         <div style={{
-          padding: '16px 20px', borderBottom: '1px solid var(--border)',
-          display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
+          width: 30, height: 30, borderRadius: 8, flexShrink: 0,
+          background: 'rgba(var(--accent-rgb, 99,102,241),0.15)',
+          border: '1px solid rgba(var(--accent-rgb, 99,102,241),0.25)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}>
-          <div style={{
-            width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-            background: 'rgba(var(--accent-rgb, 99,102,241),0.15)',
-            border: '1px solid rgba(var(--accent-rgb, 99,102,241),0.25)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent, #6366f1)" strokeWidth="1.8">
+            <polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" />
+          </svg>
+        </div>
+        <div style={{ flex: 1 }}>
+          <div id="dynamic-plugin-review-title" className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            {isHtml ? 'Revisão de Widget HTML' : 'Revisão de Widget Dinâmico'}
+          </div>
+          <div className="text-xs" style={{ color: 'var(--text-disabled)' }}>
+            {action.dynamicDescription || action.actionName}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onReject}
+          aria-label="Fechar revisão"
+          className="text-xs px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
+          style={{ color: 'var(--text-disabled)' }}
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Corpo scrollável */}
+      <div className="nexus-scroll" style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+        {/* Bloco de código */}
+        <div>
+          <div className="text-[11px] font-medium uppercase tracking-wider mb-2" style={{ color: 'var(--text-disabled)' }}>
+            {isHtml ? 'HTML/CSS/JS gerado pelo LLM' : 'Código gerado pelo LLM'}
+          </div>
+          <pre style={{
+            background: '#0c0c0e',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '14px 16px',
+            fontFamily: 'var(--font-mono, monospace)',
+            fontSize: 'calc(12.5px * var(--ui-scale, 1))',
+            lineHeight: 1.65,
+            color: '#cdd6f4',
+            overflowX: 'auto',
+            margin: 0,
           }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent, #6366f1)" strokeWidth="1.8">
-              <polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" />
-            </svg>
-          </div>
-          <div style={{ flex: 1 }}>
-            <div id="dynamic-plugin-review-title" className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-              {isHtml ? 'Revisão de Widget HTML' : 'Revisão de Widget Dinâmico'}
-            </div>
-            <div className="text-xs" style={{ color: 'var(--text-disabled)' }}>
-              {action.dynamicDescription || action.actionName}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onReject}
-            aria-label="Fechar revisão"
-            className="text-xs px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
-            style={{ color: 'var(--text-disabled)' }}
-          >
-            ✕
-          </button>
+            {isHtml
+              ? tokenizeHtml(action.dynamicHtml ?? '')
+              : tokenizePython(action.dynamicCode ?? '')}
+          </pre>
         </div>
 
-        {/* Corpo scrollável */}
-        <div className="nexus-scroll" style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-          {/* Bloco de código */}
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider mb-2" style={{ color: 'var(--text-disabled)' }}>
-              {isHtml ? 'HTML/CSS/JS gerado pelo LLM' : 'Código gerado pelo LLM'}
-            </div>
-            <pre style={{
-              background: '#0c0c0e',
-              border: '1px solid var(--border)',
-              borderRadius: 10,
-              padding: '14px 16px',
-              fontFamily: 'var(--font-mono, monospace)',
-              fontSize: 'calc(12.5px * var(--ui-scale, 1))',
-              lineHeight: 1.65,
-              color: '#cdd6f4',
-              overflowX: 'auto',
-              margin: 0,
-            }}>
-              {isHtml
-                ? tokenizeHtml(action.dynamicHtml ?? '')
-                : tokenizePython(action.dynamicCode ?? '')}
-            </pre>
+        {/* Checklist: AST para Python, badge de sandbox para HTML */}
+        <div>
+          <div className="text-[11px] font-medium uppercase tracking-wider mb-1" style={{ color: 'var(--text-disabled)' }}>
+            Análise de segurança
           </div>
-
-          {/* Checklist: AST para Python, badge de sandbox para HTML */}
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider mb-1" style={{ color: 'var(--text-disabled)' }}>
-              Análise de segurança
-            </div>
-            {isHtml ? (
-              <div style={{
-                background: 'var(--surface-2, #17171a)',
-                border: '1px solid var(--border)',
-                borderRadius: 10,
-                padding: '10px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-              }}>
-                <span style={{
-                  width: 18, height: 18, borderRadius: 5, flexShrink: 0,
-                  background: 'rgba(52,211,153,0.15)',
-                  border: '1px solid rgba(52,211,153,0.35)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 'calc(10px * var(--ui-scale, 1))', color: '#34d399',
-                }}>✓</span>
-                <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  Executa em iframe sandboxado (sem acesso ao DOM pai, rede ou sistema de arquivos)
-                </span>
-              </div>
-            ) : (
-              <div style={{
-                background: 'var(--surface-2, #17171a)',
-                border: '1px solid var(--border)',
-                borderRadius: 10,
-                padding: '8px 14px',
-              }}>
-                <CheckItem ok={ast?.ast_precheck ?? false} label="Verificação AST (imports, chamadas bloqueadas, loops infinitos)" />
-                <CheckItem ok={ast?.restricted_python ?? false} label="RestrictedPython (compilação em ambiente restrito)" />
-              </div>
-            )}
-          </div>
-
-          {/* Campo de regeneração */}
-          {showRegen && (
+          {isHtml ? (
             <div style={{
               background: 'var(--surface-2, #17171a)',
               border: '1px solid var(--border)',
               borderRadius: 10,
-              padding: '12px 14px',
-              display: 'flex', flexDirection: 'column', gap: 8,
+              padding: '10px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
             }}>
-              <label htmlFor="dynamic-regen-feedback" className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-disabled)' }}>
-                Feedback para regeneração
-              </label>
-              <textarea
-                id="dynamic-regen-feedback"
-                // autoFocus é intencional: o campo acabou de ser revelado pelo botão
-                // "Regenerar" (showRegen), então focar o campo novo é o passo esperado.
-                autoFocus
-                value={feedback}
-                onChange={e => setFeedback(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) { e.preventDefault(); handleRegen() } }}
-                placeholder="Ex: use datetime.date em vez de datetime.datetime, adicione unidade 'dias'"
-                rows={3}
-                style={{
-                  background: 'transparent',
-                  border: '1px solid var(--border)',
-                  borderRadius: 8,
-                  padding: '8px 10px',
-                  fontFamily: 'var(--font-sans)',
-                  fontSize: 'calc(13px * var(--ui-scale, 1))',
-                  color: 'var(--text-primary)',
-                  resize: 'vertical',
-                }}
-              />
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                <button
-                  onClick={() => { setShowRegen(false); setFeedback('') }}
-                  className="px-3 py-1.5 rounded-lg text-xs transition-colors hover:bg-white/5"
-                  style={{ color: 'var(--text-disabled)' }}
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleRegen}
-                  disabled={!feedback.trim()}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
-                  style={{
-                    background: feedback.trim() ? 'rgba(99,102,241,0.2)' : 'transparent',
-                    border: '1px solid rgba(99,102,241,0.3)',
-                    color: feedback.trim() ? 'var(--accent, #6366f1)' : 'var(--text-disabled)',
-                    cursor: feedback.trim() ? 'pointer' : 'not-allowed',
-                  }}
-                >
-                  Enviar feedback
-                </button>
-              </div>
+              <span style={{
+                width: 18, height: 18, borderRadius: 5, flexShrink: 0,
+                background: 'rgba(52,211,153,0.15)',
+                border: '1px solid rgba(52,211,153,0.35)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 'calc(10px * var(--ui-scale, 1))', color: '#34d399',
+              }}>✓</span>
+              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Executa em iframe sandboxado (sem acesso ao DOM pai, rede ou sistema de arquivos)
+              </span>
+            </div>
+          ) : (
+            <div style={{
+              background: 'var(--surface-2, #17171a)',
+              border: '1px solid var(--border)',
+              borderRadius: 10,
+              padding: '8px 14px',
+            }}>
+              <CheckItem ok={ast?.ast_precheck ?? false} label="Verificação AST (imports, chamadas bloqueadas, loops infinitos)" />
+              <CheckItem ok={ast?.restricted_python ?? false} label="RestrictedPython (compilação em ambiente restrito)" />
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div style={{
-          padding: '12px 20px', borderTop: '1px solid var(--border)',
-          display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0,
-        }}>
-          <button
-            onClick={onReject}
-            className="px-4 py-2 rounded-lg text-sm transition-colors hover:bg-red-500/10"
-            style={{ color: 'var(--error, #f87171)', border: '1px solid rgba(248,113,113,0.2)' }}
-          >
-            Rejeitar
-          </button>
-
-          {!showRegen && (
-            <button
-              onClick={() => setShowRegen(true)}
-              className="px-4 py-2 rounded-lg text-sm transition-colors hover:bg-white/5"
-              style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
-            >
-              ↺ Regenerar
-            </button>
-          )}
-
-          <div style={{ flex: 1 }} />
-
-          <button
-            onClick={onApprove}
-            disabled={!allChecksOk}
-            className="px-5 py-2 rounded-lg text-sm font-medium transition-colors"
-            style={{
-              background: allChecksOk ? 'rgba(52,211,153,0.15)' : 'transparent',
-              border: `1px solid ${allChecksOk ? 'rgba(52,211,153,0.35)' : 'var(--border)'}`,
-              color: allChecksOk ? '#34d399' : 'var(--text-disabled)',
-              cursor: allChecksOk ? 'pointer' : 'not-allowed',
-            }}
-          >
-            ✓ Aprovar e aplicar
-          </button>
-        </div>
+        {/* Campo de regeneração */}
+        {showRegen && (
+          <div style={{
+            background: 'var(--surface-2, #17171a)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '12px 14px',
+            display: 'flex', flexDirection: 'column', gap: 8,
+          }}>
+            <label htmlFor="dynamic-regen-feedback" className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-disabled)' }}>
+              Feedback para regeneração
+            </label>
+            <textarea
+              id="dynamic-regen-feedback"
+              // autoFocus é intencional: o campo acabou de ser revelado pelo botão
+              // "Regenerar" (showRegen), então focar o campo novo é o passo esperado.
+              autoFocus
+              value={feedback}
+              onChange={e => setFeedback(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) { e.preventDefault(); handleRegen() } }}
+              placeholder="Ex: use datetime.date em vez de datetime.datetime, adicione unidade 'dias'"
+              rows={3}
+              style={{
+                background: 'transparent',
+                border: '1px solid var(--border)',
+                borderRadius: 8,
+                padding: '8px 10px',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'calc(13px * var(--ui-scale, 1))',
+                color: 'var(--text-primary)',
+                resize: 'vertical',
+              }}
+            />
+            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => { setShowRegen(false); setFeedback('') }}
+                className="px-3 py-1.5 rounded-lg text-xs transition-colors hover:bg-white/5"
+                style={{ color: 'var(--text-disabled)' }}
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleRegen}
+                disabled={!feedback.trim()}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                style={{
+                  background: feedback.trim() ? 'rgba(99,102,241,0.2)' : 'transparent',
+                  border: '1px solid rgba(99,102,241,0.3)',
+                  color: feedback.trim() ? 'var(--accent, #6366f1)' : 'var(--text-disabled)',
+                  cursor: feedback.trim() ? 'pointer' : 'not-allowed',
+                }}
+              >
+                Enviar feedback
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      {/* Footer */}
+      <div style={{
+        padding: '12px 20px', borderTop: '1px solid var(--border)',
+        display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0,
+      }}>
+        <button
+          onClick={onReject}
+          className="px-4 py-2 rounded-lg text-sm transition-colors hover:bg-red-500/10"
+          style={{ color: 'var(--error, #f87171)', border: '1px solid rgba(248,113,113,0.2)' }}
+        >
+          Rejeitar
+        </button>
+
+        {!showRegen && (
+          <button
+            onClick={() => setShowRegen(true)}
+            className="px-4 py-2 rounded-lg text-sm transition-colors hover:bg-white/5"
+            style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+          >
+            ↺ Regenerar
+          </button>
+        )}
+
+        <div style={{ flex: 1 }} />
+
+        <button
+          onClick={onApprove}
+          disabled={!allChecksOk}
+          className="px-5 py-2 rounded-lg text-sm font-medium transition-colors"
+          style={{
+            background: allChecksOk ? 'rgba(52,211,153,0.15)' : 'transparent',
+            border: `1px solid ${allChecksOk ? 'rgba(52,211,153,0.35)' : 'var(--border)'}`,
+            color: allChecksOk ? '#34d399' : 'var(--text-disabled)',
+            cursor: allChecksOk ? 'pointer' : 'not-allowed',
+          }}
+        >
+          ✓ Aprovar e aplicar
+        </button>
+      </div>
+    </Dialog>
   )
 }

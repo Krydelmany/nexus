@@ -5,6 +5,7 @@ import { NEXUS_POLAR_DEEP } from 'shared-types'
 import { profileFirstName } from '../../utils/profileName'
 import { useTheme } from '../../contexts/ThemeContext'
 import { NexusLogo } from '../shared/NexusLogo'
+import { ConfirmButton } from '../shared/ConfirmButton'
 import type { ChatMessage, PendingWidget, QuickAction, QuickActionResult, WidgetData, UserProfile } from '../../types/desktop'
 import { SUGGESTIONS } from '../../types/desktop'
 import { GridPreviewVisual } from './GridPreviewVisual'
@@ -240,19 +241,14 @@ export function ChatPanel({
         <div className="chat__top">
           <div className="chat__top-fade" />
           <div className="chat__top-actions">
-            <button
-              type="button"
-              className={`chat-clear${clearChatConfirm ? ' chat-clear--armed' : ''}`}
+            <ConfirmButton
+              variant="pill"
+              armed={clearChatConfirm}
+              idleLabel="Limpar conversa"
+              armedLabel="Apagar a conversa?"
               onClick={handleClearChat}
               title={clearChatConfirm ? 'Toque de novo para apagar a conversa' : 'Limpar conversa'}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 7h16" />
-                <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                <path d="M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7" />
-              </svg>
-              <span>{clearChatConfirm ? 'Apagar a conversa?' : 'Limpar conversa'}</span>
-            </button>
+            />
           </div>
         </div>
       )}
