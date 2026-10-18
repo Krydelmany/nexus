@@ -1,38 +1,314 @@
-.plugins-panel { flex: 1; min-width: 0; overflow: auto; padding: calc(28px * var(--ui-scale, 1)); font-size: calc(14px * var(--ui-scale, 1)); }
-.plugins-panel h1 { font-size: 2em; margin: 0; }
-.plugins-panel h2 { font-size: 1.4em; margin: 0 0 1em; overflow-wrap: anywhere; }
-.plugins-panel h3 { font-size: 1.1em; margin: 0 0 .8em; }
-.plugins-panel h4 { margin: 0; font-size: 1em; }
-.plugins-panel p { color: var(--plugin-muted); line-height: 1.6; }
-.plugins-header, .plugin-version-title { display: flex; justify-content: space-between; align-items: center; gap: 1em; flex-wrap: wrap; }
-.plugins-panel button { font: inherit; color: inherit; background: var(--plugin-surface); border: 1px solid var(--plugin-border); border-radius: 10px; padding: .8em 1em; cursor: pointer; }
-.plugins-panel button:hover, .plugins-panel button[aria-current] { background: var(--plugin-selected); }
-.plugins-panel button[aria-current] { border-inline-start: 4px solid currentColor; }
-.plugins-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.plugins-query { font-size: .9em; }
-.plugins-warning { border: 1px solid currentColor; border-radius: 10px; padding: 1em; margin: 1em 0; }
-.plugins-columns { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); gap: 1.8em; margin-top: 1.8em; align-items: start; }
-.plugins-list { display: grid; gap: .6em; }
-.plugins-list button { text-align: start; display: grid; gap: .5em; overflow-wrap: anywhere; }
-.plugins-list span { color: var(--plugin-muted); font-size: .9em; }
-.plugin-execution { background: var(--plugin-surface); border: 1px solid var(--plugin-border); border-radius: 12px; padding: 1.3em; margin-bottom: 1.8em; }
-.plugin-execution dl { display: flex; gap: 2em; flex-wrap: wrap; }
-.plugin-execution dt { color: var(--plugin-muted); }
-.plugin-execution dd { margin: .5em 0; font-weight: 600; }
-.plugin-version { border-top: 1px solid var(--plugin-border); padding: 1.2em 0; }
-.plugin-version-title { margin-bottom: .8em; }
-.plugins-panel details { margin-top: .7em; overflow-wrap: anywhere; }
-.plugins-panel summary { cursor: pointer; line-height: 1.5; }
-.plugins-panel code { display: inline-block; margin-top: .5em; overflow-wrap: anywhere; }
-.plugin-assessment { display: grid; gap: .5em; margin-top: 1.2em; border-inline-start: 2px solid var(--plugin-border); padding-inline-start: 1em; }
-.plugin-assessment > span, .plugin-assessment time { color: var(--plugin-muted); }
-.plugin-review { display: grid; gap: .9em; margin-top: 1.2em; padding: 1em; border: 1px solid var(--plugin-border); border-radius: 10px; background: var(--plugin-surface); }
-.plugin-review h5 { margin: 0; font-size: 1em; }
-.plugin-review p { margin: .35em 0 0; }
-.plugin-review ul { margin: .45em 0 0; padding-inline-start: 1.4em; }
-.plugin-review-hashes { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .7em; margin: .45em 0 0; }
-.plugin-review-hashes dt { color: var(--plugin-muted); }
-.plugin-review-hashes dd { margin: .25em 0 0; }
-.plugin-quarantine { border-inline-start: 3px solid currentColor; padding-inline-start: .8em; }
-.plugin-rollback { overflow-wrap: anywhere; }
-@media (max-width: 850px) { .plugins-columns { grid-template-columns: 1fr; } .plugins-panel { padding: calc(16px * var(--ui-scale, 1)); } }
+/* Plugins — a jornada de um pacote. O esqueleto da página é shared/page.css. */
+.plugins .nx-page__inner { max-width: 900px; }
+
+.plugins-query { margin: 10px 0 0; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
+.plugins-notice { margin-top: 20px; }
+
+.plugins code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--nx-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* Escolha do pacote e da versão ----------------------------------------------- */
+.plugins-packages { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+
+.plugins-package {
+  display: grid;
+  gap: 3px;
+  min-width: 180px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--nx-fill);
+  color: var(--nx-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: box-shadow var(--nexus-motion-fast), background var(--nexus-motion-fast);
+}
+
+.plugins-package strong { font-size: calc(14px * var(--ui-scale, 1)); font-weight: 600; }
+.plugins-package span { color: var(--nx-ink-2); font-size: calc(12px * var(--ui-scale, 1)); }
+.plugins-package:hover { box-shadow: inset 0 0 0 1px var(--nx-line); }
+.plugins-package[aria-current='true'] { background: var(--nx-soft); box-shadow: inset 0 0 0 1.5px var(--nx-accent-text); }
+.plugins-package:focus-visible, .plugins-segment:focus-visible, .plugins-track__link:focus-visible {
+  outline: 2px solid var(--nx-accent-text);
+  outline-offset: 2px;
+}
+
+.plugins-versions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 18px;
+  padding: 3px;
+  border-radius: var(--nexus-radius-control);
+  background: var(--nx-fill);
+}
+
+.plugins-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(32px * var(--ui-scale, 1));
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--nexus-radius-control) - 3px);
+  background: transparent;
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+  cursor: pointer;
+}
+
+.plugins-segment[aria-checked='true'] { background: var(--nx-soft); color: var(--nx-accent-text); font-weight: 600; }
+.plugins-segment__meta { color: var(--nx-ink-3); font-size: calc(11.5px * var(--ui-scale, 1)); font-weight: 500; }
+
+/* Cabeçalho do pacote -------------------------------------------------------- */
+.plugins-detail { margin-top: 28px; }
+
+.plugins-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.plugins-hero__title { min-width: 0; }
+.plugins-hero h2 { margin: 0; font-size: calc(22px * var(--ui-scale, 1)); font-weight: 650; letter-spacing: -0.01em; }
+.plugins-hero__id { display: block; margin-top: 2px; }
+.plugins-hero__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Selos ---------------------------------------------------------------------- */
+.plugins-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--nx-fill);
+  color: var(--nx-ink-2);
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plugins-pill[data-author='llm'] { background: var(--nx-soft); color: var(--nx-accent-text); }
+.plugins-pill[data-state='approved'], .plugins-pill[data-tone='done'] { background: color-mix(in srgb, var(--nx-success) 15%, transparent); color: var(--nx-success); }
+.plugins-pill[data-state='tested'] { background: var(--nx-soft); color: var(--nx-accent-text); }
+.plugins-pill[data-state='quarantined'], .plugins-pill[data-tone='failed'] { background: color-mix(in srgb, var(--nx-danger) 15%, transparent); color: var(--nx-danger); }
+.plugins-pill[data-tone='warning'] { background: color-mix(in srgb, var(--nx-warning) 18%, transparent); color: var(--nx-warning); }
+.plugins-pill[data-state='retired'], .plugins-pill[data-tone='unknown'] { background: transparent; box-shadow: inset 0 0 0 1px var(--nx-line); color: var(--nx-ink-3); }
+
+/* Trilha das seis etapas ----------------------------------------------------- */
+.plugins-track {
+  --plugins-tone: var(--nx-ink-3);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plugins-track__step { --plugins-tone: var(--nx-ink-3); position: relative; min-width: 0; }
+.plugins-track__step[data-tone='done'] { --plugins-tone: var(--nx-success); }
+.plugins-track__step[data-tone='failed'] { --plugins-tone: var(--nx-danger); }
+.plugins-track__step[data-tone='warning'] { --plugins-tone: var(--nx-warning); }
+.plugins-track__step[data-tone='waiting'] { --plugins-tone: var(--nx-accent-text); }
+
+/* A linha fina que liga uma etapa à próxima. */
+.plugins-track__step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 25px;
+  left: calc(50% + 18px);
+  right: calc(-50% + 18px);
+  height: 1px;
+  background: var(--nx-line);
+}
+
+.plugins-track__link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 12px 6px;
+  border-radius: var(--nexus-radius-panel);
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  transition: background var(--nexus-motion-fast);
+}
+
+.plugins-track__link:hover { background: var(--nx-fill); }
+
+.plugins-track__dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--plugins-tone) 16%, transparent);
+  color: var(--plugins-tone);
+}
+
+.plugins-track__text { display: grid; gap: 2px; min-width: 0; }
+.plugins-track__title { font-size: calc(12.5px * var(--ui-scale, 1)); font-weight: 600; color: var(--nx-ink); }
+.plugins-track__status { font-size: calc(11.5px * var(--ui-scale, 1)); line-height: 1.35; color: var(--nx-ink-2); overflow-wrap: anywhere; }
+
+.plugins-track--skeleton { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+/* Seções de etapa ------------------------------------------------------------ */
+.plugins-step { scroll-margin-top: 24px; }
+
+.plugins-step__head { display: flex; align-items: flex-start; gap: 12px; }
+.plugins-step__head > div { flex: 1; min-width: 0; }
+.plugins-step__head .plugins-pill { margin-top: 1px; }
+
+.plugins-step__number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--nx-fill);
+  color: var(--nx-ink-2);
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.plugins-row { align-items: flex-start; }
+.plugins-row .nx-row__text { flex: 0 1 38%; }
+
+.plugins-row__value {
+  flex: 1;
+  min-width: 0;
+  color: var(--nx-ink);
+  font-size: calc(13.5px * var(--ui-scale, 1));
+  line-height: 1.5;
+}
+
+.plugins-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.plugins-list code { margin-left: 4px; }
+
+.plugins-reason code { margin-left: 2px; }
+
+.plugins-scenarios { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 16px; }
+
+.plugins-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nx-line);
+  color: var(--nx-ink-2);
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+
+.plugins-card-note { padding: 14px 18px; }
+.plugins-card-note + .nx-row, .nx-row + .plugins-card-note { box-shadow: inset 0 1px 0 var(--nx-line); }
+
+.plugins-missing { margin: 0; padding: 16px 18px; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
+
+/* Ciclo ---------------------------------------------------------------------- */
+.plugins-cycle { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: plugins-cycle; }
+
+.plugins-cycle__step {
+  --plugins-actor: var(--nx-ink-2);
+  position: relative;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  padding: 12px 0 12px 34px;
+  counter-increment: plugins-cycle;
+}
+
+.plugins-cycle__step[data-actor='Plugin'] { --plugins-actor: var(--nx-accent-text); }
+.plugins-cycle__step[data-actor='Broker'] { --plugins-actor: var(--nx-success); }
+
+/* Número da etapa e o fio vertical do ciclo. */
+.plugins-cycle__step::before {
+  content: counter(plugins-cycle);
+  position: absolute;
+  left: 0;
+  top: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--nx-fill);
+  color: var(--nx-ink-2);
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-weight: 650;
+}
+
+.plugins-cycle__step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 34px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--nx-line);
+}
+
+.plugins-cycle__actor {
+  justify-self: start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--plugins-actor) 14%, transparent);
+  color: var(--plugins-actor);
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-weight: 600;
+}
+
+.plugins-cycle__text { color: var(--nx-ink); font-size: calc(13.5px * var(--ui-scale, 1)); line-height: 1.5; }
+
+/* Detalhes técnicos ---------------------------------------------------------- */
+.plugins-tech summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.plugins-tech summary::-webkit-details-marker { display: none; }
+.plugins-tech summary::before { content: '›'; color: var(--nx-ink-3); transition: transform var(--nexus-motion-fast); }
+.plugins-tech[open] summary::before { transform: rotate(90deg); }
+.plugins-tech summary .nx-page__title { margin: 0; }
+
+.plugins-tech__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 24px;
+  margin: 16px 0 0;
+  padding: 18px;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--nx-fill);
+}
+
+.plugins-tech__grid dt { color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
+.plugins-tech__grid dd { margin: 3px 0 0; font-size: calc(13px * var(--ui-scale, 1)); overflow-wrap: anywhere; }
+
+/* Vazio ---------------------------------------------------------------------- */
+.plugins-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 44px 24px;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--nx-fill);
+  text-align: center;
+}
+
+.plugins-empty strong { font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; }
+.plugins-empty span { max-width: 46ch; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
+
+@media (max-width: 860px) {
+  .plugins-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .plugins-track__step:nth-child(3)::after { display: none; }
+  .plugins-row { flex-direction: column; gap: 6px; }
+  .plugins-row .nx-row__text { flex-basis: auto; }
+}
+
+@media (max-width: 520px) {
+  .plugins-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plugins-track__step::after { display: none; }
+  .plugins-cycle__step { grid-template-columns: 1fr; gap: 6px; }
+}

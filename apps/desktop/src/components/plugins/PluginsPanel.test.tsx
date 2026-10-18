@@ -29,19 +29,33 @@ describe('Plugin catalog', () => {
     expect(html).toMatch(/<button[^>]*aria-label="Plugins"[^>]*aria-current="page"/)
     expect(html.match(/<button[^>]*aria-label="Plugins"[^>]*>/)?.[0]).not.toContain('disabled')
   })
-  it('separates Portuguese preparation and persisted execution with neutral unknown codes', () => {
+  it('explains the journey of the selected version in plain Portuguese', () => {
     const html = renderToStaticMarkup(<PluginDetails pkg={pkg} />)
-    for (const label of ['Preparação das versões', 'Estado registrado de execução', 'Aprovada', 'Em quarentena', 'Rascunho', 'Reprovada', 'Sem avaliação referenciada', 'não observada', 'não confirma execução atual', 'future-reason', 'future-check', 'sem tradução disponível', 'Revisão de garantia', 'sensor:dht22', 'host-dht22', 'LED desligado', 'Pacote', 'Em quarentena: ações estão bloqueadas']) expect(html).toContain(label)
+    for (const label of ['Thermal Guardian', 'Aprovada', '1. Contrato', '2. Pacote', '3. Avaliação', '4. Aprovação', '5. Execução', '6. Segurança',
+      'Ler temperatura e umidade do sensor DHT22', 'sensor:dht22', 'LED liga quando a temperatura for ≥ 30 °C', 'Funcionamento normal',
+      'Regras geradas a partir do contrato (B2)', 'Uma pessoa', 'Selecionada para rodar', 'não confirma execução atual',
+      'LED desligado em até 1 s', 'Um ciclo, passo a passo', 'Não é um ciclo registrado', 'host-dht22', 'e'.repeat(12)]) expect(html).toContain(label)
+  })
+  it('shows a quarantined version with neutral unknown codes', () => {
+    const html = renderToStaticMarkup(<PluginDetails pkg={pkg} versionId="0.10.0" />)
+    for (const label of ['Em quarentena: ações estão bloqueadas', 'Bloqueado em quarentena', 'Reprovado', 'future-reason', 'future-check', 'sem tradução disponível']) expect(html).toContain(label)
+  })
+  it('lists versions newest first', () => {
+    const html = renderToStaticMarkup(<PluginDetails pkg={pkg} />)
     expect(html.indexOf('Versão 0.10.0')).toBeLessThan(html.indexOf('Versão 0.2.0'))
+    expect(html.indexOf('Versão 0.2.0')).toBeLessThan(html.indexOf('Versão 0.1.0'))
   })
   it('treats inherited object names as unknown reason codes', () => {
     const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, versions: [{ ...pkg.versions[0], last_reason: 'constructor' }] }} />)
     expect(html).toContain('sem tradução disponível')
     expect(html).toContain('<code>constructor</code>')
   })
-  it('does not render a guarantee review without an approved review projection', () => {
-    const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, versions: [pkg.versions[2]] }} />)
-    expect(html).not.toContain('Revisão de garantia')
+  it('never fills the contract or safety rules without an approved review projection', () => {
+    const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, deployment: null, versions: [pkg.versions[2]] }} />)
+    expect(html).toContain('Não exibido para esta versão')
+    expect(html).toContain('Ainda não avaliado')
+    expect(html).not.toContain('LED liga quando')
+    expect(html).not.toContain('LED desligado em até')
   })
   it('identifies the rollback source, destination, and reason', () => {
     const html = renderToStaticMarkup(<PluginDetails pkg={{ ...pkg, deployment: { ...pkg.deployment!, active_version: '0.2.0', previous_version: '0.10.0', last_reason: 'deployment-rolled-back' } }} />)
