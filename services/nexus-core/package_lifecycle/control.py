@@ -13,6 +13,7 @@ from pathlib import Path
 import socket
 import stat
 import struct
+import sys
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -326,7 +327,12 @@ class ResidentControl:
                 _validate_socket(self.path, parent=parent)
             listener.listen(16)
             listener.setblocking(False)
-            self._server = await asyncio.start_unix_server(self._accept, sock=listener, limit=MAX_FRAME_BYTES)
+            # Python 3.13+ unlinks the pathname on close by default; the pathname must
+            # outlive this owner (see close_endpoint), so opt out where supported.
+            cleanup = {"cleanup_socket": False} if sys.version_info >= (3, 13) else {}
+            self._server = await asyncio.start_unix_server(
+                self._accept, sock=listener, limit=MAX_FRAME_BYTES, **cleanup
+            )
         except OSError as exc:
             listener.close()
             raise LifecycleError("control-start-failed", "Resident control endpoint could not start", unavailable=True) from exc
