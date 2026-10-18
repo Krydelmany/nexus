@@ -299,6 +299,34 @@ o `led.set` físico paga ~0,4 ms de GPIO + hop de thread sobre o fake
 ### 8.6 Ainda pendente para §6
 
 - DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir
-  §8.2–§8.5 com o sensor do estudo.
+  §8.2–§8.5 com o sensor do estudo (preparação em §9).
 - Observação independente do LED com artefato (foto/vídeo) para
   `led_physically_observed`.
+
+## 9. DHT22 pelo driver do kernel (preparado em 2026-10-17, ainda não executado no Pi)
+
+O DHT22 é lido pelo driver IIO `dht11` do kernel, que decodifica DHT11 e DHT22 e mede
+os pulsos por interrupção, em vez do bit-bang em Python usado com o DHT11. Não há lib
+Python nova: o host lê `in_temp_input` (m°C) e `in_humidityrelative_input` (m%RH) em
+`/sys/bus/iio/devices/iio:deviceN/`. Código em
+`services/nexus-core/scripts/physical_backends.py`.
+
+1. Montagem: DATA em **GPIO4** (pino 7), VCC em 3,3 V (pino 1), GND. O módulo de 3
+   pinos já tem pull-up; o sensor "nu" de 4 pinos precisa de 10 kΩ entre DATA e VCC.
+2. Em `/boot/firmware/config.txt`, adicionar `dtoverlay=dht11,gpiopin=4` e reiniciar.
+3. Conferir: `cat /sys/bus/iio/devices/iio:device*/name` deve listar `dht11@...` e
+   `cat /sys/bus/iio/devices/iio:device0/in_temp_input` deve devolver algo como `23400`.
+   Leituras isoladas podem falhar com `EIO`/`ETIMEDOUT`; o host tenta de novo.
+4. Ciclo nominal: `scripts/run_thermal_guardian_physical.py --sensor dht22 --hold-seconds 5`.
+5. Benchmark: `scripts/benchmark_physical_adapters.py --sensor dht22`.
+
+Notas:
+
+- Com o overlay ativo, o GPIO4 pertence ao kernel e o caminho `--sensor dht11` (bit-bang)
+  deixa de funcionar nesse pino. Para voltar à bancada DHT11, remover o overlay.
+- O driver guarda a última leitura por ~2 s, o mesmo período mínimo do DHT22; por isso o
+  intervalo padrão entre tentativas é 2,1 s com `--sensor dht22` (1,1 s com o DHT11).
+- Os dois scripts agora gravam `resource_usage` no JSON (CPU e RSS do processo e dos
+  subprocessos do pacote, CPU e memória do sistema, via `psutil`). As saídas antigas
+  usavam `dht11_*`; os campos passaram a ser `sensor`, `sensor_warmup` e
+  `sensor_read_stats` (benchmark: `physical_sensor_*`, versão `bench-v2`).

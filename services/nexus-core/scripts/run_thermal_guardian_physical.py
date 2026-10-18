@@ -3,9 +3,12 @@
 
 Bench runner for the Raspberry Pi: the LED (default GPIO17) and the DHT reader
 (default GPIO4) go through the curated physical adapters, so the plugin sees the
-same envelope as with the fakes. The injected DHT reader speaks DHT11 today; the
-pre-registered evidence still requires DHT22 accuracy, so DHT11 runs are bench
-validation only.
+same envelope as with the fakes. ``--sensor dht22`` reads the pre-registered DHT22
+through the kernel IIO driver; ``--sensor dht11`` (default, bench stand-in) keeps the
+Python bit-bang path and is bench validation only. See ``physical_backends.py``.
+
+CPU and RAM of this process and its package subprocess are sampled around the
+cycle with ``psutil`` and reported under ``resource_usage``.
 
 ``--threshold`` overrides the tracked decision threshold for the bench cycle
 only; the pre-registered policy stays at its tracked value in the repository.
@@ -43,6 +46,13 @@ from plugin_contracts.validation import (  # noqa: E402
     parse_plugin_spec,
     parse_provider_binding,
 )
+from scripts.physical_backends import (  # noqa: E402
+    MIN_READ_INTERVAL_SECONDS,
+    SENSORS,
+    make_dht_reader,
+    make_led_writer,
+)
+from scripts.resource_usage import ResourceSampler  # noqa: E402
 
 CONTRACT_ROOT = CORE_ROOT / "contracts" / "thermal_guardian" / "0.1.0"
 PACKAGE_PATH = (
@@ -70,49 +80,6 @@ def _load_contracts(threshold: int | None = None):
     return spec_result.spec, binding_result.binding
 
 
-def _make_dht11_reader(pin: int, retries: int, interval_seconds: float):
-    import RPi.GPIO as GPIO
-    import dht11
-
-    GPIO.setwarnings(False)
-    GPIO.setmode(GPIO.BCM)
-    sensor = dht11.DHT11(pin=pin)
-    stats = {"attempts": 0, "failures": 0, "last_error_code": None}
-
-    def read():
-        for _ in range(retries):
-            stats["attempts"] += 1
-            result = sensor.read()
-            if result.is_valid():
-                return float(result.temperature), float(result.humidity)
-            stats["failures"] += 1
-            stats["last_error_code"] = getattr(result, "error_code", None)
-            time.sleep(interval_seconds)
-        raise RuntimeError(
-            f"DHT read failed after {retries} attempts (last error {stats['last_error_code']})"
-        )
-
-    return read, stats
-
-
-def _make_led_writer(pin: int):
-    import RPi.GPIO as GPIO
-
-    GPIO.setwarnings(False)
-    GPIO.setmode(GPIO.BCM)
-    GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
-
-    def write(on: bool) -> bool:
-        GPIO.output(pin, GPIO.HIGH if on else GPIO.LOW)
-        return True
-
-    def cleanup():
-        GPIO.output(pin, GPIO.LOW)
-        GPIO.cleanup(pin)
-
-    return write, cleanup
-
-
 async def _run(args) -> int:
     spec, binding = _load_contracts(args.threshold)
     threshold = spec.physical_policy.decision.temperature_threshold
@@ -122,15 +89,21 @@ async def _run(args) -> int:
             "(nao e evidencia do estudo)",
             file=sys.stderr,
         )
-    read, read_stats = _make_dht11_reader(args.dht_pin, args.dht_retries, args.dht_interval)
-    write, led_cleanup = _make_led_writer(args.led_pin)
+    read, read_stats = make_dht_reader(
+        args.sensor,
+        pin=args.dht_pin,
+        retries=args.dht_retries,
+        interval_seconds=args.dht_interval,
+        iio_device=args.iio_device,
+    )
+    write, led_cleanup = make_led_writer(args.led_pin)
 
     warmup = {"attempted": not args.skip_warmup}
     if not args.skip_warmup:
         try:
             temperature, humidity = read()
             warmup.update(ok=True, temperature=temperature, humidity=humidity)
-            time.sleep(max(args.dht_interval, 1.1))
+            time.sleep(max(args.dht_interval, MIN_READ_INTERVAL_SECONDS[args.sensor]))
         except RuntimeError as exc:
             warmup.update(ok=False, error=str(exc))
 
@@ -165,7 +138,8 @@ async def _run(args) -> int:
         }),
     )
     try:
-        outcome = await SubprocessPackageRunner(broker, PACKAGE_PATH).run_cycle()
+        with ResourceSampler(args.sample_interval) as sampler:
+            outcome = await SubprocessPackageRunner(broker, PACKAGE_PATH).run_cycle()
         if args.hold_seconds > 0 and led.commands and led.commands[-1]:
             print(
                 f"[bench] segurando o LED aceso por {args.hold_seconds}s para observacao",
@@ -179,22 +153,40 @@ async def _run(args) -> int:
         "outcome": outcome.model_dump(mode="json"),
         "effective_temperature_threshold": threshold,
         "physical_adapter_observation": {
-            "dht11_warmup": warmup,
-            "dht11_attempts": read_stats["attempts"],
-            "dht11_failures": read_stats["failures"],
+            "sensor": args.sensor,
+            "sensor_warmup": warmup,
+            "sensor_read_stats": read_stats,
             "led_commands": led.commands,
         },
         "broker_decisions": decisions,
+        "resource_usage": sampler.summary(),
     }, ensure_ascii=False, indent=2))
     return 0 if outcome.status == "ok" else 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run one thermal-guardian cycle on real GPIO")
-    parser.add_argument("--dht-pin", type=int, default=4, help="BCM pin of the DHT data line")
+    parser.add_argument(
+        "--sensor",
+        choices=SENSORS,
+        default="dht11",
+        help="dht22 = study sensor via kernel IIO driver; dht11 = bench stand-in (default)",
+    )
+    parser.add_argument(
+        "--iio-device",
+        type=Path,
+        default=None,
+        help="IIO device directory for --sensor dht22 (default: auto-detect)",
+    )
+    parser.add_argument("--dht-pin", type=int, default=4, help="BCM pin of the DHT data line (dht11 only)")
     parser.add_argument("--led-pin", type=int, default=17, help="BCM pin of the LED")
     parser.add_argument("--dht-retries", type=int, default=3)
-    parser.add_argument("--dht-interval", type=float, default=1.1)
+    parser.add_argument(
+        "--dht-interval",
+        type=float,
+        default=None,
+        help="seconds between DHT attempts (default: 1.1 for dht11, 2.1 for dht22)",
+    )
     parser.add_argument("--skip-warmup", action="store_true")
     parser.add_argument(
         "--threshold",
@@ -208,7 +200,15 @@ def main() -> int:
         default=0.0,
         help="keep the LED on for N seconds before returning to the safe state (observation aid)",
     )
+    parser.add_argument(
+        "--sample-interval",
+        type=float,
+        default=0.05,
+        help="seconds between CPU/RAM samples during the cycle",
+    )
     args = parser.parse_args()
+    if args.dht_interval is None:
+        args.dht_interval = MIN_READ_INTERVAL_SECONDS[args.sensor]
     return asyncio.run(_run(args))
 
 
