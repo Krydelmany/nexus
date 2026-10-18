@@ -1,5 +1,56 @@
 # Procedimento — candidato LLM congelado (preparação da #27)
 
+> **Emenda 2026-10-17 (antes de qualquer síntese).**
+> - **Provider:** OpenCode Go (`opencode_go`, modelo padrão do provider, temperatura 0,2),
+>   por decisão do grupo. O modelo efetivo de cada tentativa fica em `provenance.json`.
+> - **Recorte do gerador:** o candidato recebe o `PluginSpec` congelado de
+>   `thermal-guardian@0.1.0` e gera **só o backend**. A geração de `PluginSpec` a partir de
+>   linguagem natural (passo 3) fica fora: mudaria o contrato e quebraria o pareamento B1×B2
+>   com o pacote humano.
+> - **Contexto do gerador:** requisito, `PluginSpec`, regras da política AST e interface do
+>   host (respostas do broker, formato do resultado). **Não** entram: pacote humano,
+>   `assurance-suite.json`, operadores de divergência e políticas B1.
+> - **Diagnóstico de reparo:** violações da política AST ou, por cenário reprovado,
+>   `scenario_id`, família e diferenças `field/expected/actual` do oráculo. A suíte do host
+>   é o gate obrigatório, não teste oculto. Os operadores de divergência continuam fora.
+> - **Execução:** `scripts/synthesize_llm_candidate.py`, que roda em Linux (no Pi) porque o
+>   runner de pacotes só executa em Linux. O script termina em `awaiting-human-review` e
+>   **não congela nada**: o congelamento é a cópia revisada para
+>   `reference_packages/thermal_guardian_llm/thermal_guardian/backend.py`, com hash
+>   registrado aqui.
+
+> **Registro 2026-10-18 — execução descartada por defeito do gerador.**
+> `runs/2026-10-18` (`deepseek-v4.1-flash`, 3 tentativas, `rejected-budget-exhausted`) **não
+> vale como síntese**: o redutor de fatos lia `summary`/`scenarios` no topo da resposta da suíte,
+> mas eles ficam em `manifest`, e os dois reparos receberam só `"status": "failed"`, sem cenário
+> nem diferença. Isso viola o "Diagnóstico de reparo" acima. Na tentativa 0 a suíte B1 mostrava
+> 40/44 cenários aprovados; as 4 falhas eram de `actuator-confirmation-failure`, com
+> `package-protocol-violation`. O diretório fica preservado como evidência. O redutor foi
+> corrigido e coberto por um teste que roda a suíte real. A síntese válida usa um diretório novo.
+> Antes, a primeira chamada tinha estourado o timeout de 90 s do cliente sem deixar proveniência;
+> o gerador agora espera até 600 s por chamada e registra `aborted-provider-error`.
+
+> **Congelamento de L — 2026-10-18.** Aprovado pelo responsável humano (Giovani) após revisão.
+>
+> | Item | Valor |
+> |---|---|
+> | Artefato congelado | `reference_packages/thermal_guardian_llm/thermal_guardian/backend.py` |
+> | SHA-256 do backend | `de91d018e679e3daca093e9a28fe092869e3df23f312d9a6c9d3d1211725b32e` |
+> | Origem | `runs/2026-10-18b/attempt-1` (1 criação + 1 reparo, de 2 permitidos) |
+> | Modelo | `opencode_go:deepseek-v4.1-flash`, temperatura 0,2, prompt `llm-candidate-1.0.0` |
+> | `PluginSpec` | `thermal-guardian@0.1.0`, `pluginspec_sha256` `2e265e544e1176c02d1c3add8cacaa9679e4aa426f23162c0fd7b733093bcbc5` |
+> | Suíte | `thermal-guardian-assurance@0.1.0`, `suite_sha256` `37102b59201b8ca759f98b9befde65d516526fb5f6614c36b0239b6936bc7a32` |
+> | Evidência sobre a cópia congelada | B2 `passed` 44/44, `approval_eligible=true`, manifesto `89ec97b4ef2584d4626dc39691db403e81a07ec4f46c06e37d54cd2789c535e5`; B1 `passed` 44/44 (manifesto `e1c716f8…`) |
+>
+> Notas da revisão (não bloqueantes): o candidato tem 252 linhas contra 65 do pacote humano,
+> com tratamento defensivo de exceções em todo acesso. Ele **duplica valores do contrato no
+> código**: limiar padrão 30/`gte`, faixas −40..80 °C e 0..100 %RH, unidades `Cel`/`%RH`. Hoje
+> eles coincidem com o `PluginSpec`. Isso é superfície de *policy drift* a observar na matriz,
+> não motivo de rejeição. Alguns códigos de erro novos usam `snake_case`, mas só ocorrem em
+> caminhos que o broker barra antes. A matriz de drift **não** foi rodada com L antes do
+> congelamento, para que a escolha não dependesse do resultado.
+> A partir daqui, o arquivo não é editado (§6).
+
 Documento de **preparação** da #27: fixa procedimento, orçamento de reparo, proveniência e
 regra de congelamento **antes** de qualquer síntese. Não implementa o pipeline nem produz
 candidato: a síntese e o congelamento só acontecem depois que o pacote humano e o fluxo

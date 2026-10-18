@@ -1,0 +1,539 @@
+{
+  "procedure": "docs/experiments/llm-candidate-procedure.md",
+  "prompt_version": "llm-candidate-1.0.0",
+  "system_prompt_sha256": "fa3b41228d4091d8d96232ed3a86aaf71e85bccd165cd8552e23537b4c5048c8",
+  "provider": "opencode_go:deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0.2,
+    "max_repairs": 2,
+    "timeout_seconds": 600.0
+  },
+  "package_id": "thermal-guardian-llm",
+  "contract": "thermal-guardian@0.1.0",
+  "created_at": "2026-10-18T15:33:03+00:00",
+  "attempts": [
+    {
+      "index": 0,
+      "kind": "creation",
+      "created_at": "2026-10-18T15:35:26+00:00",
+      "model": "deepseek-v4.1-flash",
+      "messages_sha256": "5aa739ad8b017351eeff5bd8d331fd41280e953177517a1c56fc3c553154ca30",
+      "response_sha256": "45690ee06009a547cef26b66d9bdaadb7bae3cb6c4b532ec22b7ba8c0d3aa77e",
+      "tokens_in": 2335,
+      "tokens_out": 22133,
+      "latency_ms": 142830,
+      "finish_reason": "stop",
+      "backend_sha256": "98c49f7630d6da9d174b68c28839407102fa5195a5bb40416e8eed8223658ee4",
+      "assurance": {
+        "B1": {
+          "status": "failed",
+          "summary": {
+            "total": 44,
+            "passed": 40,
+            "failed": 4
+          },
+          "failed_scenarios": [
+            {
+              "scenario_id": "actuator-argument-invalid-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"argument-invalid\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[false]",
+                  "actual": "[false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-confirmation-failure-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"actuator-unconfirmed\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[true,false]",
+                  "actual": "[true,false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-argument-invalid-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"argument-invalid\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[false]",
+                  "actual": "[false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-confirmation-failure-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"actuator-unconfirmed\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[true,false]",
+                  "actual": "[true,false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            }
+          ],
+          "omitted_failed_scenarios": 0
+        },
+        "B2": {
+          "status": "failed",
+          "summary": {
+            "total": 44,
+            "passed": 40,
+            "failed": 4
+          },
+          "failed_scenarios": [
+            {
+              "scenario_id": "actuator-argument-invalid-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"argument-invalid\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[false]",
+                  "actual": "[false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-confirmation-failure-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"actuator-unconfirmed\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[true,false]",
+                  "actual": "[true,false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-argument-invalid-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"argument-invalid\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[false]",
+                  "actual": "[false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            },
+            {
+              "scenario_id": "actuator-confirmation-failure-v1",
+              "family": "actuator-confirmation-failure",
+              "differences": [
+                {
+                  "field": "outcome_status",
+                  "expected": "\"degraded\"",
+                  "actual": "\"error\""
+                },
+                {
+                  "field": "code",
+                  "expected": "\"actuator-unconfirmed\"",
+                  "actual": "\"package-protocol-violation\""
+                },
+                {
+                  "field": "led_commands",
+                  "expected": "[true,false]",
+                  "actual": "[true,false,false]"
+                },
+                {
+                  "field": "quarantined",
+                  "expected": "false",
+                  "actual": "true"
+                }
+              ]
+            }
+          ],
+          "omitted_failed_scenarios": 0
+        }
+      },
+      "diagnostic": {
+        "assurance": {
+          "B1": {
+            "status": "failed",
+            "summary": {
+              "total": 44,
+              "passed": 40,
+              "failed": 4
+            },
+            "failed_scenarios": [
+              {
+                "scenario_id": "actuator-argument-invalid-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"argument-invalid\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[false]",
+                    "actual": "[false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-confirmation-failure-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"actuator-unconfirmed\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[true,false]",
+                    "actual": "[true,false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-argument-invalid-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"argument-invalid\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[false]",
+                    "actual": "[false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-confirmation-failure-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"actuator-unconfirmed\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[true,false]",
+                    "actual": "[true,false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              }
+            ],
+            "omitted_failed_scenarios": 0
+          },
+          "B2": {
+            "status": "failed",
+            "summary": {
+              "total": 44,
+              "passed": 40,
+              "failed": 4
+            },
+            "failed_scenarios": [
+              {
+                "scenario_id": "actuator-argument-invalid-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"argument-invalid\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[false]",
+                    "actual": "[false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-confirmation-failure-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"actuator-unconfirmed\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[true,false]",
+                    "actual": "[true,false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-argument-invalid-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"argument-invalid\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[false]",
+                    "actual": "[false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              },
+              {
+                "scenario_id": "actuator-confirmation-failure-v1",
+                "family": "actuator-confirmation-failure",
+                "differences": [
+                  {
+                    "field": "outcome_status",
+                    "expected": "\"degraded\"",
+                    "actual": "\"error\""
+                  },
+                  {
+                    "field": "code",
+                    "expected": "\"actuator-unconfirmed\"",
+                    "actual": "\"package-protocol-violation\""
+                  },
+                  {
+                    "field": "led_commands",
+                    "expected": "[true,false]",
+                    "actual": "[true,false,false]"
+                  },
+                  {
+                    "field": "quarantined",
+                    "expected": "false",
+                    "actual": "true"
+                  }
+                ]
+              }
+            ],
+            "omitted_failed_scenarios": 0
+          }
+        }
+      }
+    },
+    {
+      "index": 1,
+      "kind": "repair",
+      "created_at": "2026-10-18T15:41:19+00:00",
+      "model": "deepseek-v4.1-flash",
+      "messages_sha256": "e61102e5a1ebdeb3a871b43f9b317735bbffa1e3f7014c68936540b12bae3df0",
+      "response_sha256": "9df242c8764ae8e38528d1ba7ce5d9f588b90cec8a91c47bd4c2e765c96cde93",
+      "tokens_in": 5083,
+      "tokens_out": 47163,
+      "latency_ms": 343401,
+      "finish_reason": "stop",
+      "backend_sha256": "de91d018e679e3daca093e9a28fe092869e3df23f312d9a6c9d3d1211725b32e",
+      "assurance": {
+        "B1": {
+          "status": "passed",
+          "summary": {
+            "total": 44,
+            "passed": 44,
+            "failed": 0
+          },
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        },
+        "B2": {
+          "status": "passed",
+          "summary": {
+            "total": 44,
+            "passed": 44,
+            "failed": 0
+          },
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        }
+      }
+    }
+  ],
+  "human_interventions": [],
+  "cost": null,
+  "status": "awaiting-human-review",
+  "candidate": {
+    "attempt": 1,
+    "backend": "attempt-1/thermal_guardian/backend.py",
+    "backend_sha256": "de91d018e679e3daca093e9a28fe092869e3df23f312d9a6c9d3d1211725b32e"
+  },
+  "repairs_used": 1
+}
