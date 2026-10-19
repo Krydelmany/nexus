@@ -24,6 +24,7 @@ export function prepareStoredMessages(messages: ChatMessage[], limit: number): C
         role: message.role,
         content: message.content,
       }
+      if (message.modelContent) compact.modelContent = message.modelContent
       if (message.id) compact.id = message.id
       if (message.timestamp) compact.timestamp = message.timestamp
       if (message.includeInModel === false) compact.includeInModel = false

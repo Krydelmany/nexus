@@ -168,9 +168,10 @@ export function buildWidgetUpdateFeedback(
   return fallback
 }
 
+// `modelContent`: o registro que o modelo lê no próximo turno (aprovado ou recusado).
 type PendingOutcome =
-  | { status: 'approved'; message: string }
-  | { status: 'rejected'; actionName: string }
+  | { status: 'approved'; message: string; modelContent?: string }
+  | { status: 'rejected'; actionName: string; modelContent?: string }
   | { status: 'discarded'; message: string }
 
 /**
@@ -189,6 +190,8 @@ export function settlePendingFeedback(
     delete settled.pendingId
     delete settled.layoutUpdate
     delete settled.operation
+    delete settled.modelContent
+    if (outcome.status !== 'discarded' && outcome.modelContent) settled.modelContent = outcome.modelContent
 
     if (outcome.status === 'approved') {
       settled.content = outcome.message

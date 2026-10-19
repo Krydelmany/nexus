@@ -14,6 +14,9 @@ export type PendingWidget = {
   layoutUpdate: ConfigUpdatePayload
   timestamp: string
   operation?: 'add_widget' | 'update_widget' | 'remove_widget' | 'reorder_widget'
+  // O que o modelo lê no próximo turno depois da decisão humana.
+  historyEntryApproved?: string
+  historyEntryRejected?: string
   // campos exclusivos de widgets dinâmicos (ai_dynamic)
   isDynamic?: boolean
   dynamicCode?: string       // Python (ai_dynamic_create)
@@ -29,6 +32,9 @@ export type ChatMessage = {
   timestamp?: string
   role: 'user' | 'model'
   content: string
+  // O que volta ao modelo no lugar de `content`: a resposta + o registro do que
+  // o Nexus realmente fez naquele turno (vem do backend em `history_entry`).
+  modelContent?: string
   isError?: boolean
   // Notas operacionais continuam visíveis e persistidas, mas não são reenviadas
   // como uma fala do assistente na próxima chamada ao modelo.

@@ -354,7 +354,9 @@ export function useDesktopController() {
         }
 
         setDeviceWidgets(response.layout?.widgets ?? action.layoutUpdate.layout.widgets)
-        settlePendingAction(id, { status: 'approved', message: action.successMessage })
+        settlePendingAction(id, {
+          status: 'approved', message: action.successMessage, modelContent: action.historyEntryApproved,
+        })
         addOperation({
           operation: action.operation ?? 'add_widget',
           summary: action.actionName,
@@ -380,7 +382,9 @@ export function useDesktopController() {
         })
         const response = await res.json().catch(() => ({})) as { message?: string }
         if (!res.ok) throw new Error(response.message || `Servidor respondeu ${res.status}`)
-        settlePendingAction(id, { status: 'rejected', actionName: action.actionName })
+        settlePendingAction(id, {
+          status: 'rejected', actionName: action.actionName, modelContent: action.historyEntryRejected,
+        })
         return true
       } catch (error) {
         const reason = error instanceof Error ? error.message : 'Erro desconhecido'

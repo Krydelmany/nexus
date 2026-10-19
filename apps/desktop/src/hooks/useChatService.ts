@@ -96,6 +96,10 @@ interface ChatResponseData {
   auto_approve?: boolean
   changed_widget_ids?: string[]
   proposal_id?: string
+  // Resposta + registro do que o Nexus fez; é o que o modelo lê no próximo turno.
+  history_entry?: string
+  history_entry_approved?: string
+  history_entry_rejected?: string
 }
 
 function buildActionSummary(data: ChatResponseData, allWidgets: Widget[] | null): string {
@@ -217,9 +221,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
     ])
   }
 
-  // Processa o payload completo do evento 'complete'
-  // textAlreadyShown=true quando o texto foi exibido via streaming — evita mensagem duplicada
-  const processCompletePayload = async (data: ChatResponseData, textAlreadyShown = false) => {
+  // Processa o payload completo do evento 'complete'. `text_response` é a resposta
+  // final, escrita depois que o modelo viu o resultado das ações; o texto que veio
+  // em streaming é só a prévia (pode ser de uma rodada que depois foi corrigida).
+  const processCompletePayload = async (data: ChatResponseData, liveText = '', streamMessageId?: string) => {
     if (data.error) {
       const match = data.error.match(/Posi[çc][ãa]o\s*\((\d+),\s*(\d+)\)\s*j[áa]\s*est[áa]\s*ocupada/i)
       let gridPreview = undefined
@@ -240,9 +245,12 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
       layout: { columns: 2, widgets: allWidgets }
     } : null)
 
+    const finalText = (data.text_response || '').trim() || liveText
+    const modelContent = data.history_entry || undefined
+
     if (!computedLayout) {
-      if (data.text_response && !textAlreadyShown) {
-        pushUniqueModelMsg(data.text_response)
+      if (finalText) {
+        pushUniqueModelMsg(finalText, { ...(streamMessageId ? { id: streamMessageId } : {}), modelContent })
       }
       pushWarnings(data)
       return
@@ -295,10 +303,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         if (!updateRes.ok) throw new Error(`servidor respondeu ${updateRes.status}`)
 
         onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
-        const feedback = allWidgets && allWidgets.length > 0
+        const feedback = finalText || (allWidgets && allWidgets.length > 0
           ? buildWidgetFeedback(allWidgets)
-          : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'updated', data.operation)
-        pushUniqueModelMsg(feedback, { type: 'widget', widgetName: summary, gridPreview })
+          : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'updated', data.operation))
+        pushUniqueModelMsg(feedback, { type: 'widget', widgetName: summary, gridPreview, modelContent })
         addOperation({
           operation: data.operation ?? 'add_widget',
           summary,
@@ -360,6 +368,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         layoutUpdate: computedLayout,
         timestamp: new Date().toISOString(),
         operation: data.operation as PendingWidget['operation'],
+        historyEntryApproved: data.history_entry_approved,
+        historyEntryRejected: data.history_entry_rejected,
         ...(dynWidget && {
           isDynamic: true,
           dynamicCode: dynWidget._dynamic_code,
@@ -407,7 +417,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          history: cleanHistory.map(({ role, content }) => ({ role, content })),
+          history: cleanHistory.map(({ role, content, modelContent }) => ({ role, content: modelContent ?? content })),
           ...(intentIdForRequest ? { pending_intent_id: intentIdForRequest } : {}),
         }),
         signal: abortController.signal,
@@ -490,7 +500,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
       // Commit do texto acumulado — após o loop para evitar conflito de re-renders
       setStreamingContent(null)
-      if (liveText && !hasError) {
+      if (liveText && !hasError && !completeResult) {
         setChatHistory(prev => [...prev, {
           id: streamMessageId,
           role: 'model',
@@ -507,7 +517,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         } else if (!completeResult.error) {
           setPendingIntentId(null)
         }
-        await processCompletePayload(completeResult, !!liveText)
+        await processCompletePayload(completeResult, liveText, streamMessageId)
       }
 
     } catch (e: unknown) {
@@ -544,8 +554,8 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
   const settlePendingAction = (
     id: string,
     outcome:
-      | { status: 'approved'; message: string }
-      | { status: 'rejected'; actionName: string }
+      | { status: 'approved'; message: string; modelContent?: string }
+      | { status: 'rejected'; actionName: string; modelContent?: string }
       | { status: 'discarded'; message: string },
   ) => {
     setPendingActions(prev => prev.filter(a => a.id !== id))
