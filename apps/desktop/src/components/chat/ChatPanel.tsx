@@ -451,7 +451,9 @@ export function ChatPanel({
             className={`chat-composer input-focus${isGenerating ? ' input-focus--processing' : ''}`}
             style={{ ['--nexus-input-accent' as string]: chatAccent }}
           >
-            <span className="chat-composer__aura" aria-hidden="true" />
+            <span className="chat-composer__aura" aria-hidden="true">
+              <span className="chat-composer__spark" />
+            </span>
             <div
               onBlur={event =>
                 closeMenuOnFocusLeave(event.currentTarget, event.relatedTarget, () =>

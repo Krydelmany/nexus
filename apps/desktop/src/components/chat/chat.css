@@ -286,8 +286,11 @@
   box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.35);
 }
 
-/* Enquanto o Nexus trabalha, uma luz percorre a borda — a mesma ideia da luz
-   de atividade do dispositivo. Elemento próprio: .input-focus fica sem ::after. */
+/* Enquanto o Nexus trabalha, uma luz dá a volta na borda — a mesma ideia da luz
+   de atividade do dispositivo. Elemento próprio: .input-focus fica sem ::after.
+   O anel (máscara) só deixa a luz aparecer na borda; dentro dele, um brilho segue
+   o contorno arredondado (offset-path) com velocidade constante. Como 0% e 100%
+   do caminho são o mesmo ponto, o laço não tem emenda nem "reinício". */
 .chat-composer__aura {
   position: absolute;
   inset: -1px;
@@ -295,16 +298,38 @@
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  background: linear-gradient(90deg, transparent 0%, var(--chat-accent) 20%, color-mix(in srgb, var(--chat-accent) 30%, #fff) 30%, transparent 45%) 0 0 / 220% 100%;
+  overflow: hidden;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   transition: opacity 400ms ease;
 }
 
-.input-focus--processing .chat-composer__aura { opacity: 1; animation: chat-aura 2.4s linear infinite; }
+.chat-composer__spark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Elipse baixa e comprida: rastro longo na borda sem acender a borda oposta. */
+  width: 190px;
+  height: 56px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse closest-side,
+    color-mix(in srgb, var(--chat-accent) 35%, #fff) 0%,
+    var(--chat-accent) 22%,
+    color-mix(in srgb, var(--chat-accent) 40%, transparent) 42%,
+    transparent 68%
+  );
+  offset-path: inset(0 round 18px);
+  offset-anchor: center;
+  offset-rotate: 0deg;
+  offset-distance: 0%;
+}
 
-@keyframes chat-aura { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.input-focus--processing .chat-composer__aura { opacity: 1; }
+.input-focus--processing .chat-composer__spark { animation: chat-aura 2.8s linear infinite; }
+
+@keyframes chat-aura { from { offset-distance: 0%; } to { offset-distance: 100%; } }
 
 .chat-composer__input {
   flex: 1;
@@ -521,7 +546,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chat-thinking__label { animation: none; color: var(--nx-ink-2); background: none; }
-  .input-focus--processing .chat-composer__aura { animation: none; opacity: 0.6; }
+  .input-focus--processing .chat-composer__spark { animation: none; opacity: 0; }
+  .input-focus--processing .chat-composer__aura {
+    opacity: 0.6;
+    background: color-mix(in srgb, var(--chat-accent) 55%, transparent);
+  }
   .chat-msg__time { transition: none; }
 }
 
