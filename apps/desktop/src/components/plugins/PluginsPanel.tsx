@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CatalogPackage, PluginCatalog, PluginReview, PluginVersion } from 'shared-types'
 import { Notice } from '../shared/Notice'
 import { Skeleton, SkeletonRegion, SkeletonText } from '../shared/Skeleton'
+import { ActionPackagesSection } from './ActionPackagesSection'
 import { newestVersionFirst, requestPluginCatalog } from './pluginCatalogApi'
 import {
   DEPLOYMENT_LABELS,
@@ -405,6 +406,8 @@ export function PluginsPanel() {
         <p className="plugins-query">
           {updatedAt ? <>Última consulta: <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString('pt-BR')}</time></> : 'Nenhuma consulta concluída.'}
         </p>
+
+        <ActionPackagesSection />
 
         {error && <Notice kind="error" className="plugins-notice">{catalog && <strong>Dados desatualizados. </strong>}{error}</Notice>}
 
