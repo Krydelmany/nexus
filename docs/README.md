@@ -12,6 +12,7 @@ Escolha o documento de acordo com a dúvida:
 
 | Preciso entender... | Leia |
 |---|---|
+| **Onde o projeto está agora, decisões e pendências (sessão nova)** | [`STATUS.md`](STATUS.md) |
 | O que é o Nexus e o que ele demonstra no TCC | [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) |
 | Como backend, frontend, plugins, layout e LLM se conectam | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |

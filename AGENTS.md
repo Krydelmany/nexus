@@ -57,6 +57,8 @@ Do not spawn subagents for simple tasks when the parent agent can complete the w
 
 ## Documentation
 
+When resuming work in a new session, read `docs/STATUS.md` first: current decisions, how to run, and pending issues.
+
 Start with `docs/README.md` when domain documentation is needed.
 
 Important sources:
