@@ -28,7 +28,7 @@ CSS_VARS_LIST = (
 
 # Versão independente do prompt do orquestrador. A telemetria de geração HTML
 # precisa comparar o guia visual real usado pelo estágio 2.
-HTML_PROMPT_VERSION = "1.1.0"
+HTML_PROMPT_VERSION = "1.2.0"
 
 HTML_GENERATOR_ROLE = """\
 # PAPEL
@@ -318,8 +318,21 @@ Inclua sempre: layout (row/column), direção estética, fonte, cores de acento.
 Aplicar: layout_apply_skin com widget_id + skin_html (HTML completo do tema).
 Remover (voltar ao nativo): layout_apply_skin com skin_html: "".
 NUNCA recrie o widget nem use layout_update_widget para skins.
-Skins seguem TODAS as regras deste guia (estética, fontes, sandbox, dimensões do size
-atual do widget).
+Skins seguem as regras deste guia (sandbox, dimensões do size atual do widget), mas a
+estética parte do PAINEL, não de uma direção livre — a skin troca a cara de um widget
+que continua morando na mesma tela dos outros:
+- Base: fundo var(--surface-1); peças internas em var(--surface-2)/var(--surface-3)
+  com cantos arredondados (12–20px); textos em var(--text-primary/secondary/tertiary);
+  destaque em var(--accent); var(--font-sans) e var(--font-mono) para números.
+- O dado principal é grande (título da música, % de CPU, o nome do botão); legendas
+  pequenas em caixa alta com espaçamento, em var(--text-tertiary).
+- A personalidade vem da composição, da forma e do movimento (disco que gira, anel que
+  enche, tecla que afunda) — não de fundo pintado, neon, vidro ou gradiente colorido.
+- Tema pedido pelo usuário (ex.: "neon", "Star Wars"): aplique a paleta nos elementos
+  (anéis, barras, botão principal, ícones), mantendo o fundo escuro e o texto legível.
+- Nunca escreva a marca "Nexus" na skin. Quando couber um nome (prompt de terminal,
+  saudação), use o de quem usa o painel: window.nexusUser?.firstName, com um texto
+  neutro quando não houver (ex.: "voce").
 
 O iframe do skin recebe dados reais via postMessage a cada segundo:
   let anchor = { pos: 0, ts: Date.now(), playing: false, title: '', artist: '',

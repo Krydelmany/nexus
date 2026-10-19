@@ -1,0 +1,78 @@
+<!-- nexus-skin
+name: Anéis
+widget_type: system_monitor
+description: CPU e memória em dois anéis com o número grande no centro, e rede e disco ao lado quando cabe.
+-->
+<style>
+  .s { --p: clamp(10px, 6vh, 20px); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: clamp(10px, 4vw, 28px);
+       padding: var(--p); background: var(--surface-1); color: var(--text-primary); font-family: var(--font-sans, system-ui, sans-serif); }
+  .rings { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 4vw, 24px); }
+  .tall .rings { flex-direction: column; gap: 16px; }
+  .g { display: flex; flex-direction: column; align-items: center; gap: clamp(2px, 1.6vh, 6px); }
+  .ring { position: relative; width: var(--r, 120px); height: var(--r, 120px); }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 9; }
+  .ring .tr { stroke: var(--surface-3); }
+  .ring .ar { stroke: var(--c); stroke-linecap: round; stroke-dasharray: 264; stroke-dashoffset: 264; transition: stroke-dashoffset 600ms cubic-bezier(.22,1,.36,1), stroke 400ms; }
+  .val { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-mono, ui-monospace, monospace); font-weight: 600;
+         font-size: calc(var(--r, 120px) * .27); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .val small { font-size: .5em; font-weight: 500; color: var(--text-tertiary); margin-left: 1px; }
+  .cap { font-size: clamp(9px, 4vh, 11px); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-tertiary); }
+  .side { display: none; min-width: 0; flex-direction: column; gap: clamp(8px, 3vh, 14px); }
+  .wide .side { display: flex; }
+  .row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .num { font-family: var(--font-mono, ui-monospace, monospace); font-size: clamp(12px, 6vh, 20px); font-weight: 500; color: var(--text-secondary);
+         font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .num span { color: var(--text-disabled); }
+  .mini { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+  .mini i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--text-tertiary); transition: width 600ms; }
+  .wait { color: var(--text-tertiary); font-size: 13px; }
+</style>
+<div class="s" id="root">
+  <div class="rings">
+    <div class="g"><div class="ring" id="r-cpu" style="--c: var(--sysmon-accent, var(--accent))"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="42"/><circle class="ar" cx="50" cy="50" r="42"/></svg><div class="val"><span>–</span></div></div><div class="cap">CPU</div></div>
+    <div class="g"><div class="ring" id="r-ram" style="--c: var(--accent)"><svg viewBox="0 0 100 100"><circle class="tr" cx="50" cy="50" r="42"/><circle class="ar" cx="50" cy="50" r="42"/></svg><div class="val"><span>–</span></div></div><div class="cap">Memória</div></div>
+  </div>
+  <div class="side" id="side"></div>
+</div>
+<script>
+  var root = document.getElementById('root'), side = document.getElementById('side'), D = null;
+  var BASE = { 'r-cpu': 'var(--sysmon-accent, var(--accent))', 'r-ram': 'var(--accent)' };
+  function tone(id, p) { return p >= 90 ? 'var(--error)' : p >= 75 ? 'var(--timer-orange)' : BASE[id]; }
+  function ring(id, pct) {
+    var el = document.getElementById(id), p = Math.max(0, Math.min(100, pct || 0));
+    el.style.setProperty('--c', tone(id, p));
+    el.querySelector('.ar').style.strokeDashoffset = String(264 - 264 * p / 100);
+    el.querySelector('.val').innerHTML = '<span>' + Math.round(p) + '<small>%</small></span>';
+  }
+  function layout() {
+    var W = window.innerWidth || 380, H = window.innerHeight || 210, f = (D && D.display_fields) || ['cpu', 'ram', 'net', 'disk'];
+    var hasSide = D && ((f.indexOf('net') >= 0 && D.net_sent_mb != null) || (f.indexOf('disk') >= 0 && D.disk_total_gb));
+    var wide = !!hasSide && W >= H * 2.3, tall = H >= W * 1.1;
+    root.classList.toggle('wide', wide);
+    root.classList.toggle('tall', tall);
+    var pad = parseFloat(getComputedStyle(root).paddingTop) || 12, cap = H < 130 ? 14 : 20;
+    var area = wide ? W * .62 : W;
+    // Alto e estreito: um anel embaixo do outro.
+    var r = tall
+      ? Math.floor(Math.max(44, Math.min((H - 2 * pad - 2 * cap - 16) / 2, W - 2 * pad, 200)))
+      : Math.floor(Math.max(44, Math.min(H - 2 * pad - cap, (area - 2 * pad - 24) / 2, 200)));
+    root.style.setProperty('--r', r + 'px');
+  }
+  function render() {
+    layout();
+    if (!D) return;
+    ring('r-cpu', D.cpu_percent);
+    ring('r-ram', D.ram_pct);
+    var f = D.display_fields || ['cpu', 'ram', 'net', 'disk'], h = '';
+    if (f.indexOf('net') >= 0 && D.net_sent_mb != null)
+      h += '<div class="row"><div class="cap">Rede</div><div class="num">↑' + D.net_sent_mb + ' ↓' + D.net_recv_mb + '<span> MB</span></div></div>';
+    if (f.indexOf('disk') >= 0 && D.disk_total_gb) {
+      var dp = Math.min(100, D.disk_used_gb / D.disk_total_gb * 100);
+      h += '<div class="row"><div class="cap">Disco</div><div class="num">' + D.disk_used_gb + '<span>/' + D.disk_total_gb + 'G</span></div><div class="mini"><i style="width:' + dp.toFixed(0) + '%"></i></div></div>';
+    }
+    side.innerHTML = h;
+  }
+  window.addEventListener('message', function (e) { if (e.data && e.data.type === 'nexus_sysmon') { D = e.data.data || {}; render(); } });
+  window.addEventListener('resize', render); render();
+</script>

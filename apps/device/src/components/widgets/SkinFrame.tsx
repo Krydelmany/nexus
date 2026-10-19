@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildSkinSrcDoc } from '../../utils/skinUtils'
+import { useSkinViewer } from '../../hooks/skinViewer'
 import { SKIN_FADE_MS, initialLayers, pruneBehind, pushLayer, showLayer } from '../../utils/skinLayers'
 import './skin-frame.css'
 
@@ -23,6 +24,7 @@ const LOAD_TIMEOUT_MS = 2500
  * escondida, recebe o estado do widget e só então faz fade por cima da antiga.
  */
 export function SkinFrame({ html, width, height, theme, title, getMessage, sendKey }: SkinFrameProps) {
+  const viewer = useSkinViewer()
   const [layers, setLayers] = useState(() => initialLayers(html))
   const frames = useRef(new Map<number, HTMLIFrameElement>())
   const timers = useRef(new Set<number>())
@@ -86,7 +88,7 @@ export function SkinFrame({ html, width, height, theme, title, getMessage, sendK
           }}
           className="skin-frame__layer"
           data-shown={layer.shown || undefined}
-          srcDoc={buildSkinSrcDoc(layer.html, width, height, theme)}
+          srcDoc={buildSkinSrcDoc(layer.html, width, height, theme, viewer)}
           onLoad={event => {
             post(event.currentTarget)
             reveal(layer.key)

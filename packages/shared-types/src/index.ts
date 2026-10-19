@@ -679,11 +679,25 @@ function autofitScript(w: number, h: number): string {
 </script>`
 }
 
+/** Quem está usando o painel. A skin lê em `window.nexusUser` (ex.: nome no prompt). */
+export interface SkinViewer {
+  firstName?: string | null
+}
+
+// JSON dentro de <script>: escapa "<" para um nome não fechar a tag.
+function viewerScript(viewer?: SkinViewer): string {
+  const firstName = viewer?.firstName?.trim()
+  if (!firstName) return ''
+  const json = JSON.stringify({ firstName }).replace(/</g, '\\u003c')
+  return `<script>window.nexusUser = ${json};</script>`
+}
+
 export function buildSkinSrcDoc(
   html: string,
   w: number,
   h: number,
   theme?: Record<string, string>,
+  viewer?: SkinViewer,
 ): string {
   return `<!DOCTYPE html>
 <html>
@@ -704,6 +718,7 @@ export function buildSkinSrcDoc(
       position: relative;
     }
   </style>
+  ${viewerScript(viewer)}
 </head>
 <body>${html}${autofitScript(w, h)}</body>
 </html>`

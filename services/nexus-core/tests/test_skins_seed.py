@@ -76,3 +76,51 @@ def test_reference_skins_are_valid_and_pass_the_html_lint():
         html = skins_store.get_skin(entry["id"])["html"]
         assert lint_html(html) == [], f"{entry['name']}: {lint_html(html)}"
         assert "<!--" not in html.split("<style>")[0], "metadados não devem ir para o HTML da skin"
+
+
+def test_reference_skins_follow_the_panel_look():
+    # Mesmas cores do painel (tokens do tema) e nada da marca dentro da skin.
+    for path in sorted(seed_skins.REFERENCE_DIR.glob("*.html")):
+        html = seed_skins.parse_skin_file(path.read_text(encoding="utf-8"))["html"]
+        assert "var(--surface-1)" in html, f"{path.name}: fundo fora do tema do painel"
+        assert "var(--accent)" in html, f"{path.name}: sem o acento do tema"
+        assert "nexus@" not in html.lower(), f"{path.name}: usa a marca no lugar do usuário"
+
+
+def test_retired_reference_skins_are_not_shipped_anymore():
+    shipped = {
+        (skin["name"], skin["widget_type"])
+        for skin in (
+            seed_skins.parse_skin_file(path.read_text(encoding="utf-8"))
+            for path in seed_skins.REFERENCE_DIR.glob("*.html")
+        )
+    }
+    for retired in seed_skins.RETIRED:
+        assert (retired["name"], retired["widget_type"]) not in shipped
+
+
+def _retired(name):
+    return next(r for r in seed_skins.RETIRED if r["name"] == name)
+
+
+def test_retire_removes_untouched_copies_and_keeps_the_users_own():
+    neon = _retired("Neon")
+    radar = _retired("Radar")
+    # Cópia antiga reconhecida pela descrição original.
+    skins_store.upsert_skin("Neon", "button_grid", "<p>html antigo</p>", neon["description"])
+    # Cópia reconhecida só pelo HTML original (descrição diferente).
+    old_html = "<p>radar</p>"
+    radar_by_hash = {**radar, "sha256": seed_skins.html_sha256(old_html)}
+    skins_store.upsert_skin("Radar", "system_monitor", old_html + "\r\n", "outra descrição")
+    # Skins do usuário: mesmo nome com outro HTML/descrição, ou outro tipo.
+    skins_store.upsert_skin("Aurora", "media_player", "<p>minha</p>", "Feita por mim.")
+    skins_store.upsert_skin("Neon", "system_monitor", "<p>outra</p>", neon["description"])
+
+    retired = [r if r["name"] != "Radar" else radar_by_hash for r in seed_skins.RETIRED]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(seed_skins, "RETIRED", retired)
+        removed = seed_skins.retire()
+
+    assert sorted(removed) == ["Neon", "Radar"]
+    left = {(entry["name"], entry["widget_type"]) for entry in skins_store.list_skins()}
+    assert left == {("Aurora", "media_player"), ("Neon", "system_monitor")}

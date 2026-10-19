@@ -313,7 +313,15 @@ function autofitScript(w, h) {
 })();
 </script>`;
 }
-export function buildSkinSrcDoc(html, w, h, theme) {
+// JSON dentro de <script>: escapa "<" para um nome não fechar a tag.
+function viewerScript(viewer) {
+    const firstName = viewer?.firstName?.trim();
+    if (!firstName)
+        return '';
+    const json = JSON.stringify({ firstName }).replace(/</g, '\\u003c');
+    return `<script>window.nexusUser = ${json};</script>`;
+}
+export function buildSkinSrcDoc(html, w, h, theme, viewer) {
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -333,6 +341,7 @@ export function buildSkinSrcDoc(html, w, h, theme) {
       position: relative;
     }
   </style>
+  ${viewerScript(viewer)}
 </head>
 <body>${html}${autofitScript(w, h)}</body>
 </html>`;

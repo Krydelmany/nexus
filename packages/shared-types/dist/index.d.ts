@@ -264,5 +264,9 @@ export declare const DEVICE_THEME_TOKENS_LIGHT: Record<string, string>;
 export declare const DEVICE_THEME_CSS: string;
 export declare function applyDeviceThemeTokens(target: HTMLElement): void;
 export declare const SKIN_CSS_VARS: string;
-export declare function buildSkinSrcDoc(html: string, w: number, h: number, theme?: Record<string, string>): string;
+/** Quem está usando o painel. A skin lê em `window.nexusUser` (ex.: nome no prompt). */
+export interface SkinViewer {
+    firstName?: string | null;
+}
+export declare function buildSkinSrcDoc(html: string, w: number, h: number, theme?: Record<string, string>, viewer?: SkinViewer): string;
 export declare function keepsDarkSurface(widget: Widget): boolean;

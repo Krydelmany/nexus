@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DeviceLayout, ActionPayload, HtmlWidget, HtmlWidgetState, Widget } from 'shared-types'
 import { GRID_GEOMETRY } from 'shared-types'
 import { WidgetRenderer } from '../widgets/WidgetRenderer'
@@ -8,6 +8,7 @@ import { ActivityAura } from './ActivityAura'
 import { IDLE_ACTIVITY, type ActivityView } from '../../utils/activityController'
 import { DEFAULT_DISPLAY, type DeviceDisplay } from '../../utils/deviceDisplay'
 import { NightDim } from './NightDim'
+import { SkinViewerProvider } from '../../hooks/skinViewer'
 import './screen.css'
 import { DEVICE_THEME_TOKENS_LIGHT } from 'shared-types'
 import type { ActionFeedback, ActiveProfile, ConnectionState } from '../../hooks/useDeviceController'
@@ -99,6 +100,10 @@ export function DeviceScreen({
   const isEmpty = !layout || layout.widgets.length === 0
   const showEmptyState = isEmpty && !exiting && !pendingWidget
 
+  const firstName = activeProfile ? (activeProfile.first_name || activeProfile.name.split(',')[0].trim()) : null
+  // Objeto estável: um novo a cada render recarregaria os iframes das skins.
+  const skinViewer = useMemo(() => ({ firstName }), [firstName])
+
   return (
     // theme: overrides de CSS vars do perfil ativo aplicados ao root — cascateiam para
     // todos os widgets NATIVOS via var(). (Widgets HTML em iframe recebem por injeção própria.)
@@ -129,11 +134,12 @@ export function DeviceScreen({
 
       {/* Widget grid — área fixa de 780×430 (GRID_GEOMETRY): a grade preenche a tela
           e NUNCA rola; p-2.5/gap-2.5 = PADDING/GAP 10px da geometria canônica */}
+      <SkinViewerProvider value={skinViewer}>
       <div className="flex-1 overflow-hidden p-2.5" style={{ minHeight: 0 }}>
         {showEmptyState ? (
           <DeviceIdlePanel
             connection={connection}
-            name={activeProfile ? (activeProfile.first_name || activeProfile.name.split(',')[0].trim()) : null}
+            name={firstName}
           />
         ) : isEmpty && exiting ? (
           // "Limpar tudo": widgets antigos saindo em stagger antes do empty state
@@ -184,6 +190,7 @@ export function DeviceScreen({
           </div>
         )}
       </div>
+      </SkinViewerProvider>
 
       {/* Aura: a tela inteira respira enquanto o Nexus trabalha. Fica sobre a grade e
           sob os modais; não captura toque. */}
