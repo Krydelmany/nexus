@@ -16,9 +16,6 @@ Pillow==12.1.1
 # AI (Gemini)
 google-genai==1.64.0
 
-# Roteamento semântico opcional (System One/Jev). Sem TYPESAFE_API_KEY o
-# módulo typesafe_router fica desligado e o roteador de regex segue sozinho.
-typesafe-sdk==0.7.0
 
 # Sandbox de código dinâmico (ai_dynamic / ast_sandbox)
 # Camada 2 da validação: reescreve a AST e restringe capacidades em runtime.

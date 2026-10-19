@@ -16,9 +16,14 @@ from typing import Any, AsyncIterator, Literal
 
 @dataclass
 class ToolCall:
-    """Uma tool call já normalizada (nomes/args independentes do provider)."""
+    """Uma tool call já normalizada (nomes/args independentes do provider).
+
+    ``id`` liga a chamada ao resultado devolvido no turno seguinte do laço
+    (mensagem ``role: 'tool'``); providers sem id recebem um gerado pelo Nexus.
+    """
     name: str
     args: dict[str, Any] = field(default_factory=dict)
+    id: str | None = None
 
 
 @dataclass
@@ -34,6 +39,9 @@ class LLMResponse:
     # Metadata de uso crua do provider (ex: usage_metadata do Gemini) para a
     # telemetria preservar contadores finos (cached/thinking) quando existirem.
     raw_usage: Any = None
+    # Raciocínio devolvido por modelos com "thinking" (ex.: DeepSeek). Dentro do
+    # mesmo turno com tools, alguns exigem que ele volte junto da chamada.
+    reasoning: str | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -90,7 +98,14 @@ class LLMProvider:
         tool_choice: Literal["auto", "none", "required"] = "auto",
         model: str | None = None,
     ) -> LLMResponse:
-        """Chamada única. `messages` usa role 'user' | 'model' (formato Nexus)."""
+        """Chamada única. `messages` usa o formato Nexus:
+
+        - ``{"role": "user" | "model", "content": str}``;
+        - fala do modelo com chamadas: ``{"role": "model", "content": str,
+          "tool_calls": [{"id", "name", "args"}], "reasoning": str | None}``;
+        - resultado de uma chamada: ``{"role": "tool", "tool_call_id", "name",
+          "content": str}``.
+        """
         raise NotImplementedError
 
     async def stream(

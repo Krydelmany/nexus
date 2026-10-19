@@ -8,11 +8,35 @@ maiúsculos), então aqui não há conversão — passamos direto.
 """
 from __future__ import annotations
 
+import json
 from typing import Any, AsyncIterator
 
 from .base import LLMProvider, LLMProviderError, LLMResponse, StreamEvent, ToolCall, ToolSpec
 
 _DEFAULT_MODEL = "gemini-3.6-flash"
+
+
+def _text_turn(msg: dict[str, Any]) -> tuple[str, str]:
+    """Converte um turno Nexus em (role, texto) para o Gemini.
+
+    Chamadas e resultados de tools do laço viram texto marcado: o Gemini 3 exige
+    a assinatura de pensamento original para reenviar function_call nativas, e o
+    turno pode ter trocado de provider no meio (failover). Texto funciona sempre.
+    """
+    role = msg.get("role", "user")
+    content = msg.get("content") or ""
+    if role == "tool":
+        return "user", (
+            f"[Resultado automático do Nexus para {msg.get('name') or 'a ação'} — "
+            f"não é fala da pessoa]\n{content}"
+        )
+    if role == "model" and msg.get("tool_calls"):
+        calls = "; ".join(
+            f"{call.get('name')}({json.dumps(call.get('args') or {}, ensure_ascii=False)})"
+            for call in msg["tool_calls"]
+        )
+        return "model", f"{content}\n[Ações chamadas: {calls}]".strip()
+    return role, content
 
 
 class GeminiProvider(LLMProvider):
@@ -66,11 +90,8 @@ class GeminiProvider(LLMProvider):
         from google.genai import types
 
         return [
-            types.Content(
-                role=msg.get("role", "user"),
-                parts=[types.Part.from_text(text=msg.get("content", ""))],
-            )
-            for msg in messages
+            types.Content(role=role, parts=[types.Part.from_text(text=text)])
+            for role, text in (_text_turn(msg) for msg in messages)
         ]
 
     @staticmethod

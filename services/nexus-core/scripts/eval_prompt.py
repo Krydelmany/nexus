@@ -3,23 +3,19 @@
 eval_prompt.py — Avaliação de regressão do prompt e da orquestração contra o golden set.
 
 Roda cada caso de scripts/golden_set.json contra o LLM real sem executar plugins
-nem alterar o layout. Há dois modos de medição:
-
-- ``raw``: mede apenas as function calls retornadas pelo Gemini.
-- ``orchestrated``: usa a mesma seleção de schemas, tools obrigatórias, contrato
-  de turno e reparo de cobertura do chat antes de comparar o lote que chegaria ao
-  executor. Não executa plugins, persistência ou confirmações destrutivas.
+nem alterar o layout: uma chamada do orquestrador por caso, com o catálogo
+completo de tools. A conversa ponta a ponta (execução, laço de correção, resultado
+no painel) é medida por scripts/eval_conversation.py.
 
 Uso:
     python scripts/eval_prompt.py                 # 1 execução completa
     python scripts/eval_prompt.py --runs 3        # 3 execuções (média — temp 0.3 tem variância)
-    python scripts/eval_prompt.py --mode both     # compara Gemini cru × lote orquestrado
-    python scripts/eval_prompt.py --mode orchestrated --case composto-monitor-tema-homem-de-ferro
     python scripts/eval_prompt.py --only criacao  # filtra por categoria
     python scripts/eval_prompt.py --case create-timer-com-duracao
     python scripts/eval_prompt.py --delay 6       # espaçamento entre chamadas (rate limit)
 
-Requer GEMINI_API_KEY em .env. Resultados salvos em logs/eval_results/.
+Usa o provider ativo (NEXUS_LLM_PROVIDER / NEXUS_LLM_MODEL). Resultados salvos em
+logs/eval_results/.
 
 Critério de aprovação por caso:
     expected_tools == []  e sem expected_any_of → passa se NENHUMA tool foi chamada
@@ -46,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 GOLDEN_SET = Path(__file__).parent / "golden_set.json"
 RESULTS_DIR = Path(__file__).parent.parent / "logs" / "eval_results"
-EVALUATION_MODES = ("raw", "orchestrated", "both")
+EVALUATION_MODES = ("raw",)
 
 
 def load_golden_set(only_category: str | None, only_case: str | None) -> tuple[list[dict], dict]:
@@ -110,16 +106,17 @@ async def run_case(
     *,
     mode: str = "raw",
 ) -> dict:
-    """Avalia um caso no Gemini cru ou no lote que chega ao executor.
+    """Avalia um caso numa chamada do orquestrador (uma rodada, sem executar nada).
 
-    O modo orquestrado reutiliza os helpers do serviço de chat e desliga somente
-    a telemetria de cobertura: uma avaliação offline não deve contaminar as
-    métricas de uso reais. Chamadas/retries do próprio LLM continuam observáveis
-    pelo cliente Gemini, como no modo raw.
+    As tools de layout do modelo (layout_edit_widget, layout_arrange, layout_undo)
+    são comparadas pelas operações internas em que se expandem — o mesmo nome que o
+    golden set sempre usou (layout_reorder_widget, layout_apply_skin...). A conversa
+    completa, com execução e laço de correção, é medida por eval_conversation.py.
     """
-    if mode not in {"raw", "orchestrated"}:
+    if mode not in EVALUATION_MODES:
         raise ValueError(f"Modo de avaliação inválido: {mode}")
 
+    from conversation.tools import internal_tool_names
     from llm import get_action_from_history, get_available_tool_names
 
     tool_inventory = (
@@ -138,57 +135,9 @@ async def run_case(
     layout_key = effective_case.get("layout")
     layout = layouts.get(layout_key) if layout_key else None
 
-    expectation = None
-    required_tool_names: set[str] = set()
-    orchestration_context = ""
-    llm_kwargs: dict = {}
-    if mode == "orchestrated":
-        from intent_signals import is_short_affirmative
-        from chat_service import (
-            _build_fullscreen_pending_plan,
-            _coverage_expectation,
-            _pending_orchestration_context,
-            _required_tools_orchestration_context,
-        )
-
-        expectation = _coverage_expectation(
-            effective_case["history"],
-            tool_inventory,
-            layout,
-        )
-        required_tool_names = set(expectation.required)
-        orchestration_context = _required_tools_orchestration_context(required_tool_names)
-
-        # Espelha o PLANO PENDENTE persistido: quando o usuário responde "sim" a uma
-        # pergunta de tela cheia do turno anterior, o chat real injeta o plano
-        # estruturado (remoção + criação + posicionamento) e o torna obrigatório.
-        # Sem isto a avaliação mede um cenário que o usuário nunca vê.
-        if is_short_affirmative(effective_case["history"][-1].get("content") if effective_case["history"] else ""):
-            previous_model = next(
-                (m.get("content") for m in reversed(effective_case["history"][:-1])
-                 if m.get("role") == "model"),
-                None,
-            )
-            pending_plan = _build_fullscreen_pending_plan(
-                effective_case["history"], layout, previous_model, tool_inventory,
-            )
-            if pending_plan:
-                required_tool_names = set(pending_plan.get("required_tools", [])) & tool_inventory
-                orchestration_context = _pending_orchestration_context(pending_plan, layout)
-
-        if required_tool_names:
-            llm_kwargs = {
-                "required_tool_names": required_tool_names,
-                "orchestration_context": orchestration_context,
-            }
-
     t0 = time.perf_counter()
     try:
-        result = await get_action_from_history(
-            effective_case["history"],
-            current_layout=layout,
-            **llm_kwargs,
-        )
+        result = await get_action_from_history(effective_case["history"], current_layout=layout)
     except Exception as exc:
         return {
             "id": case["id"],
@@ -196,7 +145,6 @@ async def run_case(
             "error": f"{type(exc).__name__}: {exc}",
             "passed": None,
             "mode": mode,
-            "required_tools": sorted(required_tool_names),
             **reproducibility,
         }
 
@@ -214,66 +162,24 @@ async def run_case(
             "fallback_used": bool(result.get('fallback_used')),
             "retry_count": int(result.get('retry_count') or 0),
             "mode": mode,
-            "required_tools": sorted(required_tool_names),
             **reproducibility,
         }
 
     model_calls = list(result.get("function_calls") or [])
-    model_returned_tools = [f"{fc['plugin']}_{fc['action']}" for fc in model_calls]
-    fc_list = model_calls
-    remaining_required: set[str] = set()
-
-    if mode == "orchestrated":
-        from chat_service import (
-            _calls_allowed_by_turn_contract,
-            _complete_required_function_calls,
-        )
-
-        # Espelha process_chat_request/stream_chat_request até o ponto em que o
-        # lote seria entregue aos plugins. Não há execução, I/O de layout ou
-        # geração HTML nesta avaliação.
-        result["function_calls"] = _calls_allowed_by_turn_contract(
-            model_calls,
-            expectation,
-            defer_deterministic_calls=True,
-            record_telemetry=False,
-        )
-        if required_tool_names:
-            remaining_required = await _complete_required_function_calls(
-                result,
-                history=effective_case["history"],
-                current_layout=layout,
-                user_profile=None,
-                required_tool_names=required_tool_names,
-                orchestration_context=orchestration_context,
-                deterministic_calls=expectation.deterministic_calls,
-                record_telemetry=False,
-            )
-        fc_list = _calls_allowed_by_turn_contract(
-            result.get("function_calls") or [],
-            expectation,
-            record_telemetry=False,
-        )
-        # O servidor bloqueia o lote inteiro quando uma obrigação permanece
-        # pendente; a avaliação precisa pontuar o mesmo resultado, não uma
-        # execução parcial que o usuário nunca receberia.
-        if remaining_required:
-            fc_list = []
-
-    returned_tools = [f"{fc['plugin']}_{fc['action']}" for fc in fc_list]
+    model_returned_tools = [call.get('name') or f"{call['plugin']}_{call['action']}" for call in model_calls]
+    returned_tools = internal_tool_names(model_calls)
     text = (result.get("text_response") or "").strip()
 
     # Falha de infraestrutura (503/timeout com retries esgotados): o llm.py devolve um
     # texto-sentinela de erro com tokens_in=0 (nenhuma resposta real da API). Não é
     # erro de roteamento do prompt — não pontua nem a favor nem contra.
-    if not fc_list and result.get("tokens_in", 0) == 0:
+    if not model_calls and result.get("tokens_in", 0) == 0:
         return {
             "id": case["id"],
             "category": case.get("category", "?"),
             "error": f"falha de API (retries esgotados): {text[:100]}",
             "passed": None,
             "mode": mode,
-            "required_tools": sorted(required_tool_names),
             **reproducibility,
         }
 
@@ -297,9 +203,6 @@ async def run_case(
         "t_wall_ms": int((time.perf_counter() - t0) * 1000),
         "model": result.get("model"),
         "text_preview": text[:150],
-        "required_tools": sorted(required_tool_names),
-        "remaining_required_tools": sorted(remaining_required),
-        "contract_modified_calls": mode == "orchestrated" and model_calls != fc_list,
         **reproducibility,
     }
 
@@ -312,11 +215,8 @@ def print_run(results: list[dict], mode: str) -> None:
         icon = "✓" if r["passed"] else "✗"
         exp = r["expected"] or (["(qualquer: " + "|".join(r["expected_any_of"]) + ")"] if r["expected_any_of"] else ["(nenhuma)"])
         print(f"  {icon} {r['id']}  esperado={exp} retornado={r['returned'] or ['(nenhuma)']}")
-        if mode == "orchestrated" and r.get("model_returned") != r.get("returned"):
-            print(
-                "      Gemini retornou="
-                f"{r['model_returned'] or ['(nenhuma)']} → lote orquestrado={r['returned'] or ['(nenhuma)']}"
-            )
+        if r.get("model_returned") != r.get("returned"):
+            print(f"      chamadas do modelo={r['model_returned'] or ['(nenhuma)']}")
         if not r["passed"] and r.get("text_preview"):
             print(f"      texto: {r['text_preview']!r}")
 
@@ -366,10 +266,7 @@ async def main() -> None:
         "--mode",
         choices=EVALUATION_MODES,
         default="raw",
-        help=(
-            "raw mede só o Gemini; orchestrated mede o lote após o contrato do chat; "
-            "both executa e apresenta os dois (padrão: raw)"
-        ),
+        help="raw: uma chamada do orquestrador por caso (a conversa completa fica em eval_conversation.py)",
     )
     args = parser.parse_args()
 
@@ -385,7 +282,7 @@ async def main() -> None:
     model = llm.get_current_model()
     available_tool_names = llm.get_available_tool_names()
 
-    modes = ("raw", "orchestrated") if args.mode == "both" else (args.mode,)
+    modes = (args.mode,)
     print(
         f"Golden set: {len(cases)} casos | prompt v{PROMPT_VERSION} | modelo {model} "
         f"| {len(available_tool_names)} tools disponíveis | {args.runs} execução(ões) "
@@ -427,12 +324,6 @@ async def main() -> None:
         if summary["errors"]:
             print(f"  ⚠ casos com erro de API (não pontuados): {summary['errors']}")
 
-    if args.mode == "both":
-        print(
-            "\nComparação: as amostras raw e orchestrated são chamadas independentes; "
-            "compare as taxas, não cada resposta individual."
-        )
-
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_file = RESULTS_DIR / f"eval_{PROMPT_VERSION}_{args.mode}_{ts}.json"
@@ -445,10 +336,6 @@ async def main() -> None:
                 "runs": args.runs,
                 "timestamp": ts,
                 "mode": args.mode,
-                "orchestrated_scope": (
-                    "schema selection, required tools, turn contract and coverage repair; "
-                    "plugins, persistence and destructive-confirmation guards are not executed"
-                ),
                 "available_tool_names": sorted(available_tool_names),
                 "summary": summaries[modes[0]] if single_mode else summaries,
                 "results": all_runs_by_mode[modes[0]] if single_mode else all_runs_by_mode,

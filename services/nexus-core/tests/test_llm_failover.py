@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 import activity_log
-import chat_service
+from conversation import executor
 import llm
 from llm_health import provider_health
 from llm_providers import GeminiProvider, LLMProviderError, LLMResponse, OpenAICompatProvider
@@ -499,8 +499,7 @@ def test_refine_uses_the_same_model_routing_as_the_generator(monkeypatch):
 
 
 def test_chat_shows_the_account_failure_message_when_html_generation_fails(monkeypatch):
-    monkeypatch.setattr(chat_service, "log_event", lambda *a, **k: None)
-    monkeypatch.setattr(chat_service, "write_trace", lambda *a, **k: None)
+    monkeypatch.setattr(executor, "log_event", lambda *a, **k: None)
 
     class CreatePlugin:
         namespace = "ai_dynamic"
@@ -523,7 +522,7 @@ def test_chat_shows_the_account_failure_message_when_html_generation_fails(monke
                  "intent": "standard", "size": "large"},
     }]
 
-    result = _run(chat_service._execute_function_calls(
+    result = _run(executor._execute_function_calls(
         calls, ctx, {"columns": 2, "widgets": []}, user_prompt="crie um relógio",
     ))
 

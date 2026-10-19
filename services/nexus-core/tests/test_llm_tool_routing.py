@@ -48,49 +48,44 @@ def _fake_response(**overrides) -> LLMResponse:
 
 
 @pytest.mark.parametrize('streaming', [False, True])
-@pytest.mark.parametrize('with_valid_call', [False, True])
-def test_unoffered_tool_triggers_full_selection_recovery(monkeypatch, streaming, with_valid_call):
-    """Tool fora da seleção não derruba o turno: refaz com TODAS as tools do registry.
+def test_every_turn_sends_the_whole_catalogue(monkeypatch, streaming):
+    """Sem filtro por palavras: conversa ou pedido, o modelo vê todas as tools."""
+    schemas = [_schema('timer_create'), _schema('weather_get'), _schema('layout_edit_widget')]
+    captured = {}
 
-    'pomodoro_create' existe no registry mas o seletor liberou só 'timer_create'.
-    A recuperação reenvia o registry completo e o lote passa a ser válido.
-    """
-    schemas = [_schema('timer_create'), _schema('pomodoro_create')]
-    calls = [ToolCall(name='pomodoro_create', args={})]
-    if with_valid_call:
-        calls.insert(0, ToolCall(name='timer_create', args={'duration': 300}))
-    response = _fake_response(tool_calls=calls, tokens_in=10, tokens_out=3)
+    async def fake_generate(**kwargs):
+        captured.update(kwargs)
+        return _fake_response(text='Bom dia!')
 
-    async def generate_fn(**_kwargs):
-        return response
-
-    async def stream_fn(**_kwargs):
-        yield {'type': 'complete', 'response': response}
+    async def fake_stream(**kwargs):
+        captured.update(kwargs)
+        yield {'type': 'complete', 'response': _fake_response(text='Bom dia!')}
 
     monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
-        schemas, {'timer_create': ('timer', 'create'), 'pomodoro_create': ('pomodoro', 'create')},
+        schemas, {'timer_create': ('timer', 'create'), 'weather_get': ('weather', 'get'),
+                  'layout_edit_widget': ('layout', 'edit_widget')},
     ))
-    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn))
-    history = [{'role': 'user', 'content': 'cria um timer de 5 minutos' if with_valid_call else 'oi'}]
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate, stream_fn=fake_stream))
+    history = [{'role': 'user', 'content': 'bom dia! tudo bem por aí?'}]
 
     if streaming:
         async def collect():
             return [chunk async for chunk in llm.stream_llm_response(history)]
-        chunks = asyncio.run(collect())
-        assert chunks[-1]['type'] == 'complete'
-        assert chunks[-1]['result']['selection_recovered'] is True
+        result = asyncio.run(collect())[-1]['result']
     else:
         result = asyncio.run(llm.get_action_from_history(history))
-        assert result['status'] == 'success'
-        assert result['selection_recovered'] is True
-        assert any(call['plugin'] == 'pomodoro' for call in result['function_calls'])
+
+    assert [tool.name for tool in captured['tools']] == ['timer_create', 'weather_get', 'layout_edit_widget']
+    assert captured['tool_choice'] == 'auto'
+    assert result['tools_sent'] == ['timer_create', 'weather_get', 'layout_edit_widget']
 
 
 @pytest.mark.parametrize('streaming', [False, True])
-def test_tool_outside_registry_errors_after_recovery(monkeypatch, streaming):
-    """Tool que nem existe no registry continua rejeitada mesmo após a recuperação."""
+def test_tool_outside_the_catalogue_rejects_the_batch(monkeypatch, streaming):
     schemas = [_schema('timer_create')]
-    response = _fake_response(tool_calls=[ToolCall(name='git_sync', args={})])
+    response = _fake_response(tool_calls=[
+        ToolCall(name='timer_create', args={'duration': 60}), ToolCall(name='git_sync', args={}),
+    ])
 
     async def generate_fn(**_kwargs):
         return response
@@ -98,83 +93,65 @@ def test_tool_outside_registry_errors_after_recovery(monkeypatch, streaming):
     async def stream_fn(**_kwargs):
         yield {'type': 'complete', 'response': response}
 
-    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
-        schemas, {'timer_create': ('timer', 'create')},
-    ))
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (schemas, {'timer_create': ('timer', 'create')}))
     monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn, stream_fn=stream_fn))
-    history = [{'role': 'user', 'content': 'faz um git sync'}]
+    history = [{'role': 'user', 'content': 'cria um timer e faz um git sync'}]
 
     if streaming:
         async def collect():
             return [chunk async for chunk in llm.stream_llm_response(history)]
         chunks = asyncio.run(collect())
         assert chunks[-1]['type'] == 'error'
-        assert chunks[-1]['error_reason'] == 'UNSELECTED_TOOL'
+        assert chunks[-1]['error_reason'] == 'UNKNOWN_TOOL'
         assert not any(chunk['type'] == 'complete' for chunk in chunks)
     else:
         result = asyncio.run(llm.get_action_from_history(history))
         assert result['status'] == 'error'
-        assert result['error_reason'] == 'UNSELECTED_TOOL'
+        assert result['error_reason'] == 'UNKNOWN_TOOL'
         assert result['function_calls'] == []
 
 
-def test_non_streaming_request_sends_only_selected_tools(monkeypatch):
-    schemas = [_schema('timer_create'), _schema('weather_get')]
+@pytest.mark.parametrize('streaming', [False, True])
+def test_reply_round_sends_no_tools(monkeypatch, streaming):
+    """tool_choice='none' = só a resposta final, sem tools na requisição."""
     captured = {}
 
     async def fake_generate(**kwargs):
         captured.update(kwargs)
-        return _fake_response(text='Qual duração você prefere?')
-
-    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
-        schemas,
-        {
-            'timer_create': ('timer', 'create'),
-            'weather_get': ('weather', 'get'),
-        },
-    ))
-    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
-
-    result = asyncio.run(llm.get_action_from_history([
-        {'role': 'user', 'content': 'cria um timer'},
-    ]))
-
-    assert [tool.name for tool in captured['tools']] == ['timer_create']
-    assert captured['tool_choice'] == 'auto'
-    assert result['tools_sent'] == ['timer_create']
-
-
-def test_streaming_conversation_sends_no_tools(monkeypatch):
-    schemas = [_schema('timer_create'), _schema('weather_get')]
-    captured = {}
+        return _fake_response(text='Pronto.')
 
     async def fake_stream(**kwargs):
         captured.update(kwargs)
-        yield {'type': 'text', 'content': 'Bom dia!'}
-        yield {'type': 'complete', 'response': _fake_response(
-            text='Bom dia!', tokens_in=80, tokens_out=3,
-        )}
+        yield {'type': 'complete', 'response': _fake_response(text='Pronto.')}
 
-    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
-        schemas,
-        {
-            'timer_create': ('timer', 'create'),
-            'weather_get': ('weather', 'get'),
-        },
-    ))
-    monkeypatch.setattr(llm, '_provider', FakeProvider(stream_fn=fake_stream))
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([_schema('timer_create')], {'timer_create': ('timer', 'create')}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate, stream_fn=fake_stream))
+    history = [{'role': 'user', 'content': 'cria um timer'}]
 
-    async def collect():
-        return [item async for item in llm.stream_llm_response([
-            {'role': 'user', 'content': 'bom dia! tudo bem por aí?'},
-        ])]
-
-    chunks = asyncio.run(collect())
-    complete = chunks[-1]['result']
+    if streaming:
+        async def collect():
+            return [chunk async for chunk in llm.stream_llm_response(history, tool_choice='none')]
+        asyncio.run(collect())
+    else:
+        asyncio.run(llm.get_action_from_history(history, tool_choice='none'))
 
     assert captured['tools'] is None
-    assert complete['tools_sent'] == []
-    assert complete['text_response'] == 'Bom dia!'
+
+
+def test_tool_calls_keep_the_provider_id(monkeypatch):
+    response = _fake_response(tool_calls=[ToolCall(name='timer_create', args={'duration': 60}, id='abc')])
+
+    async def generate_fn(**_kwargs):
+        return response
+
+    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: ([_schema('timer_create')], {'timer_create': ('timer', 'create')}))
+    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=generate_fn))
+
+    result = asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'timer de 1 min'}]))
+
+    assert result['function_calls'] == [
+        {'plugin': 'timer', 'action': 'create', 'args': {'duration': 60}, 'id': 'abc', 'name': 'timer_create'},
+    ]
 
 
 def test_non_streaming_fallback_reports_full_latency_and_retry_metadata(monkeypatch):
@@ -555,8 +532,8 @@ def test_streaming_never_switches_provider_after_output_started(monkeypatch):
 def test_tool_list_is_capped_for_opencode_go(monkeypatch):
     """O Go rejeita requisições com tools demais (issue anomalyco/opencode#43378).
 
-    O Nexus registra 19 tools; o teto do Go é 16. Tools obrigatórias/forçadas
-    têm prioridade e o excedente é omitido com aviso.
+    O catálogo do Nexus cabe no teto de 16; se um plugin novo estourar, o
+    excedente é omitido com aviso em vez de derrubar a requisição.
     """
     schemas = [_schema(f'tool_{i:02d}') for i in range(20)]
     captured = {}
@@ -593,40 +570,3 @@ def test_tool_list_is_not_capped_for_gemini(monkeypatch):
 
     asyncio.run(llm.get_action_from_history([{'role': 'user', 'content': 'faz tudo'}]))
     assert len(captured['tools']) == 20
-
-
-FULL_GRID_LAYOUT = {
-    'columns': 4,
-    'rows': 4,
-    'widgets': [
-        {'id': 'w1', 'type': 'timer', 'label': 'Timer', 'size': 'large', 'gridColumn': 0, 'gridRow': 0},
-        {'id': 'w2', 'type': 'system_monitor', 'label': 'Sistema', 'size': 'large', 'gridColumn': 2, 'gridRow': 0},
-        {'id': 'w3', 'type': 'button_grid', 'label': 'Mídia', 'size': 'large', 'gridColumn': 0, 'gridRow': 2},
-        {'id': 'w4', 'type': 'button_grid', 'label': 'Atalhos', 'size': 'large', 'gridColumn': 2, 'gridRow': 2},
-    ],
-}
-
-
-def test_full_grid_creation_gets_text_only_instruction(monkeypatch):
-    """Sem tools por grade cheia, o prompt avisa explicitamente para propor remoção."""
-    schemas = [_schema('media_create')]
-    captured = {}
-
-    async def fake_generate(**kwargs):
-        captured.update(kwargs)
-        return _fake_response(text='Posso remover o deck Mídia para colocar o player nativo?')
-
-    monkeypatch.setattr(llm, '_load_tool_schemas', lambda: (
-        schemas, {'media_create': ('media', 'create')},
-    ))
-    monkeypatch.setattr(llm, '_provider', FakeProvider(generate_fn=fake_generate))
-
-    result = asyncio.run(llm.get_action_from_history(
-        [{'role': 'user', 'content': 'muda o controle de mídia para o widget de mídia pronto'}],
-        current_layout=FULL_GRID_LAYOUT,
-    ))
-
-    assert captured['tools'] is None
-    assert 'TURNO SEM FERRAMENTAS' in captured['system']
-    assert result['status'] == 'success'
-    assert result['function_calls'] == []

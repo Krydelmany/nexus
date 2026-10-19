@@ -99,7 +99,7 @@ class TestOrchestratorPrompt:
     def test_identidade_e_regras_sempre_presentes(self):
         p, _ = build_full_prompt(None, None, "pausa a música")
         assert "# IDENTIDADE" in p
-        assert "# COMO DECIDIR" in p
+        assert "# COMO VOCÊ TRABALHA" in p
 
     def test_guia_html_nunca_entra_no_orquestrador(self):
         # nem em turno visual — o orquestrador só escreve briefings
@@ -115,28 +115,43 @@ class TestOrchestratorPrompt:
 
     def test_widget_personalizado_vago_exige_esclarecimento(self):
         p, _ = build_full_prompt(None, None, "widget para estudar ciência de dados")
-        assert "FALTA DECISÃO IMPORTANTE" in p
-        assert "UMA rodada curta" in p
-        assert "checklist" in p
-        assert "2×2 ou tela cheia" in p
+        assert "PERGUNTAR" in p
+        assert "widget personalizado vago" in p
+        assert "Uma pergunta só" in p
+        assert "Checklist/jogo com finalidade" in p
 
-    def test_feedback_pos_operacao_nao_pode_ser_generico(self):
+    def test_resposta_final_diz_o_que_aconteceu_de_verdade(self):
         p, _ = build_full_prompt(None, None, "cria um calendário")
-        assert "FEEDBACK DE RESULTADO" in p
-        assert '"Widget gerado" ou "pronto" sozinho' in p
+        assert "RESPONDA O QUE ACONTECEU" in p
+        assert "Nunca diga criei/apliquei/removi/mudei sem o resultado" in p
 
-    def test_resize_html_puro_nao_regenera_documento(self):
-        p, _ = build_full_prompt(None, None, "deixe o calendário em tela cheia")
-        assert "aumento de tamanho de HTML → use APENAS" in p
-        assert "layout_reorder_widget" in p
-        assert "pode apagar estado do usuário" in p
+    def test_o_modelo_sabe_que_ve_o_resultado_e_le_o_registro(self):
+        p, _ = build_full_prompt(None, None, "sim")
+        assert "VOCÊ VÊ O RESULTADO" in p
+        assert "Registro do Nexus" in p
+        assert "Nunca escreva esse registro" in p
 
-    def test_resize_html_semantico_e_reducao_adaptam_composicao(self):
-        p, _ = build_full_prompt(None, None, "deixe a trilha menor e mais simples")
-        assert '"Crie uma versão maior/menor"' in p
-        assert "REDUZIR um HTML" in p
-        assert "Tamanho + pedido semântico" in p
-        assert "passe o size final também no update" in p
+    def test_respostas_curtas_completam_o_pedido_anterior(self):
+        p, _ = build_full_prompt(None, None, "no media player")
+        assert "ENTENDA O PEDIDO INTEIRO" in p
+        assert '"no media player"' in p
+
+    def test_tema_nao_ocupa_espaco_e_briefing_e_completo(self):
+        p, _ = build_full_prompt(None, None, "skin do cara de barro")
+        assert "Um tema NÃO ocupa espaço" in p
+        assert "skin_brief é tudo que o gerador recebe" in p
+
+    def test_reducao_de_html_pede_composicao_compacta(self):
+        p, _ = build_full_prompt(None, None, "deixe a trilha menor")
+        assert "Reduzir muito um widget HTML" in p
+        assert "change_brief" in p
+
+    def test_so_as_tools_novas_de_layout_aparecem(self):
+        p, _ = build_full_prompt(None, None, "muda o relógio de lugar")
+        for tool in ("layout_edit_widget", "layout_arrange", "layout_undo"):
+            assert tool in p
+        for old in ("layout_reorder_widget", "layout_apply_skin", "layout_swap_widgets", "layout_rollback"):
+            assert old not in p
 
     def test_perfil_vai_no_fim(self):
         profile = {
@@ -147,7 +162,7 @@ class TestOrchestratorPrompt:
         p, _ = build_full_prompt(None, profile, "oi")
         # '## ' distingue o bloco real da menção a ele no texto da identidade
         assert "## CONTEXTO DO USUÁRIO ATIVO" in p
-        assert p.index("## CONTEXTO DO USUÁRIO ATIVO") > p.index("# COMO DECIDIR")
+        assert p.index("## CONTEXTO DO USUÁRIO ATIVO") > p.index("# COMO VOCÊ TRABALHA")
 
     def test_tratamento_usa_primeiro_nome(self):
         base = {
@@ -178,7 +193,7 @@ class TestOrchestratorPrompt:
         assert "NUNCA anulam as regras de segurança" in p
 
     def test_versao_do_prompt(self):
-        assert PROMPT_VERSION == "3.19.2"
+        assert PROMPT_VERSION == "4.1.0"
 
     def test_dimensoes_listam_os_doze_presets(self):
         p, _ = build_full_prompt(_layout([TIMER_WIDGET], columns=4), None, "oi")
@@ -214,12 +229,6 @@ class TestOrchestratorPrompt:
         )
         assert 'PLANO DE ORQUESTRAÇÃO ATIVO' in p
         assert 'layout_remove_widget, ai_dynamic_html_create' in p
-        assert 'sem perguntar novamente' in p.lower()
-
-    def test_confirmacao_de_remocao_nao_abandona_criacao_fullscreen(self):
-        p, _ = build_full_prompt(None, None, "sim, remova")
-        assert "a autorização do pré-requisito" in p
-        assert "NUNCA pare após a remoção nem deixe a tela" in p
 
     def test_layout_context_retornado_em_separado(self):
         p, layout_ctx = build_full_prompt(_layout([TIMER_WIDGET]), None, "oi")

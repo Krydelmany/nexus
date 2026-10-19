@@ -8,8 +8,7 @@ from logger import get_logger, setup_logger
 from dotenv import load_dotenv
 from prompts.system_prompt import build_full_prompt
 from metrics import log_event
-from tool_selection import full_grid_creation_blocked, select_tool_schemas
-from typesafe_router import judge_turn
+from conversation.tools import LAYOUT_TOOLS, LAYOUT_TOOL_ACTIONS
 from telemetry_pricing import usage_from_metadata
 from llm_health import provider_health
 from llm_providers import LLMProvider, LLMProviderError, LLMResponse, ToolSpec, get_provider
@@ -388,19 +387,6 @@ _DSML_PIPE_RE = re.compile(_DSML_PIPE)
 _DSML_TOOL_WORD_RE = re.compile(r'\b(?:DSML|invoke|function_calls|parameter)\b', re.IGNORECASE)
 _XML_INVOKE_LEAK_RE = re.compile(r'<\s*(?:function_calls|invoke)\b[^>]{0,80}\bname\s*=', re.IGNORECASE)
 
-# Turno sem tools PORQUE a grade está cheia: o modelo, sem saber o motivo, tende
-# a inventar a chamada (inclusive como texto). Este aviso explica a ausência e
-# pede a proposta de remoção/troca — ver full_grid_creation_blocked().
-_FULL_GRID_TEXT_ONLY_NOTE = (
-    "\n\n## TURNO SEM FERRAMENTAS (grade cheia)\n\n"
-    "A grade está 100% ocupada e o pedido é de criação, então NENHUMA ferramenta foi "
-    "liberada neste turno. Não chame ferramenta alguma, nem escreva a chamada como "
-    "texto. Responda em 1–2 frases: diga que não há espaço e proponha a menor mudança "
-    "concreta (remover ou trocar um cartão existente, citando o label) e pergunte se "
-    "pode aplicar."
-)
-
-
 def _looks_like_leaked_tool_call(text: str) -> bool:
     """True se `text` parece ser uma tool call vazada como texto.
 
@@ -754,310 +740,14 @@ def _load_tool_schemas():
             _tool_schemas.append(extra_schema)
             logger.info('Registered extra tool: %s -> (%s, %s)', extra_tool_name, namespace, extra_action)
 
-    # --- Meta-tools de operações de layout (não são plugins, operam sobre o layout existente) ---
-    META_TOOLS = [
-        (
-            {
-                "name": "layout_change_weather_city",
-                "description": (
-                    "Atualiza a cidade de um widget de clima já existente no layout. "
-                    "Use quando o usuário pedir para mudar, trocar ou atualizar a cidade de um widget de temperatura/clima. "
-                    "Esta tool substitui o widget antigo pela nova cidade automaticamente — não use layout_remove_widget + weather_get separadamente."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "O campo 'id' do widget de clima a ser substituído (ex: 'weather_abc123')"
-                        },
-                        "new_city": {
-                            "type": "STRING",
-                            "description": "Nome da nova cidade (ex: 'Birigui', 'Campinas', 'Tokyo')"
-                        },
-                        "label": {
-                            "type": "STRING",
-                            "description": "Label opcional para o novo widget. Se omitido, usa 'Temp {cidade}'"
-                        }
-                    },
-                    "required": ["widget_id", "new_city"]
-                }
-            },
-            "layout", "change_weather_city"
-        ),
-        (
-            {
-                "name": "layout_update_widget",
-                "description": (
-                    "Atualiza um widget já existente no layout do dispositivo aplicando um JSON Patch (RFC 6902). "
-                    "Use quando o usuário quiser renomear, alterar valores ou modificar propriedades de um widget existente. "
-                    "Exemplos: mudar label, ajustar intervalo, mudar cor, ocultar seções. "
-                    "NUNCA use para widgets do tipo 'html' — use layout_update_html_widget para isso. "
-                    "\n"
-                    "CAMPOS ESPECIAIS DISPONÍVEIS:\n"
-                    "• display_fields (system_monitor): lista das seções visíveis. Valores: 'cpu', 'ram', 'net', 'disk', 'sparkline'. "
-                    "  Ausente = mostra tudo. Ex: patch [{\"op\":\"add\",\"path\":\"/display_fields\",\"value\":[\"ram\"]}] mostra só RAM.\n"
-                    "• _style (qualquer widget): dict de CSS custom properties sobrepostas APENAS nesse widget (não vaza para outros). "
-                    "  Variáveis de acento por tipo de widget:\n"
-                    "    system_monitor → --sysmon-accent  (ex: {\"--sysmon-accent\":\"#a855f7\"} → gauges roxos)\n"
-                    "    stat           → --stat-accent    (ex: {\"--stat-accent\":\"#00ff41\"} → verde terminal)\n"
-                    "    timer          → --timer-accent   (ex: {\"--timer-accent\":\"#a855f7\"} → anel roxo)\n"
-                    "    slider         → --slider-accent  (ex: {\"--slider-accent\":\"#22d3ee\"} → track ciano)\n"
-                    "    text           → --text-accent    (ex: {\"--text-accent\":\"#00ff41\"} → relógio verde)\n"
-                    "  Variáveis globais que funcionam em escopo do widget (afetam fundo e texto):\n"
-                    "    --surface-1 (fundo principal), --text-primary, --text-secondary, --text-tertiary\n"
-                    "  Exemplos de temas prontos (use como referência):\n"
-                    "    Terminal stat:    {\"--stat-accent\":\"#00ff41\",\"--surface-1\":\"#000000\",\"--text-primary\":\"#00ff41\",\"--text-tertiary\":\"#00cc33\"}\n"
-                    "    Roxo timer:       {\"--timer-accent\":\"#a855f7\"}\n"
-                    "    Neon ciano stat:  {\"--stat-accent\":\"#22d3ee\"}\n"
-                    "    Âmbar slider:     {\"--slider-accent\":\"#f59e0b\"}\n"
-                    "    Minimalista dark stat: {\"--stat-accent\":\"#ffffff\",\"--surface-1\":\"#000000\",\"--text-primary\":\"#ffffff\",\"--text-tertiary\":\"#888888\"}\n"
-                    "• buttons (button_grid): cada item JÁ ARMAZENADO tem o comando embrulhado em 'action' — "
-                    "{\"label\":\"...\", \"icon\":\"...\", \"action\":{\"command\":\"...\", \"args\":{...}}}. "
-                    "Isso é DIFERENTE do formato plano de controls_deck_create (que embrulha internamente só na "
-                    "criação). Pra adicionar um botão a um deck existente: "
-                    "[{\"op\":\"add\",\"path\":\"/buttons/-\",\"value\":{\"label\":\"Brave\",\"icon\":\"🌐\","
-                    "\"action\":{\"command\":\"app.open\",\"args\":{\"app\":\"brave\"}}}}]. "
-                    "NUNCA solte command/args fora de 'action' num patch de buttons — vira botão morto."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "O campo 'id' do widget a atualizar (ex: 'timer_abc123'). Use '__last_added__' para o widget recém-criado no mesmo turno."
-                        },
-                        "patch": {
-                            "type": "ARRAY",
-                            "description": (
-                                "Array JSON Patch (RFC 6902). Cada item é um objeto com "
-                                "'op' (replace/add/remove), 'path' ('/campo') e 'value'. "
-                                "Exemplos: "
-                                "[{\"op\":\"replace\",\"path\":\"/label\",\"value\":\"Pomodoro\"}] renomeia. "
-                                "[{\"op\":\"add\",\"path\":\"/_style\",\"value\":{\"--sysmon-accent\":\"#a855f7\"}}] muda cor. "
-                                "[{\"op\":\"add\",\"path\":\"/display_fields\",\"value\":[\"ram\"]}] mostra só RAM."
-                            ),
-                            "items": {"type": "OBJECT"}
-                        }
-                    },
-                    "required": ["widget_id", "patch"]
-                }
-            },
-            "layout", "update_widget"
-        ),
-        (
-            {
-                "name": "layout_update_html_widget",
-                "description": (
-                    "Atualiza um widget do tipo 'html' já existente no layout. "
-                    "Use quando o usuário pedir para modificar conteúdo, interação ou visual, melhorar, corrigir ou regenerar um widget HTML. "
-                    "Também use ao REDUZIR ou mudar fortemente a proporção do widget, para recompor o conteúdo sem escala ilegível; "
-                    "um aumento puramente geométrico usa apenas layout_reorder_widget. "
-                    "Pedidos por uma 'versão maior/menor' do HTML existente atualizam o mesmo widget, não criam outro. "
-                    "Você NÃO escreve o HTML: descreva as mudanças em 'change_brief' — um gerador dedicado "
-                    "regenera o HTML completo a partir do HTML atual + descrição original do widget + seu briefing."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "O campo 'id' do widget HTML a atualizar (ex: 'html_abc123')"
-                        },
-                        "change_brief": {
-                            "type": "STRING",
-                            "description": (
-                                "Briefing das mudanças, em português: o que mudar (dados, textos, cores, layout, "
-                                "interações) E o que preservar. Seja específico — o gerador não vê a conversa; "
-                                "inclua tudo que o usuário pediu neste briefing."
-                            )
-                        },
-                        "label": {
-                            "type": "STRING",
-                            "description": "Novo label do widget (opcional — omita para manter o atual)"
-                        },
-                        "size": {
-                            "type": "STRING",
-                            "description": "Novo tamanho final (opcional): 'small', 'medium', 'tall', 'large', 'full', 'screen'. Em update + reorder, repita aqui o size final para o gerador projetar nas dimensões corretas."
-                        }
-                    },
-                    "required": ["widget_id", "change_brief"]
-                }
-            },
-            "layout", "update_html_widget"
-        ),
-        (
-            {
-                "name": "layout_remove_widget",
-                "description": (
-                    "Remove um widget do layout do dispositivo. "
-                    "Use quando o usuário pedir explicitamente para remover, deletar ou dispensar um widget."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "O campo 'id' do widget a remover"
-                        }
-                    },
-                    "required": ["widget_id"]
-                }
-            },
-            "layout", "remove_widget"
-        ),
-        (
-            {
-                "name": "layout_change_columns",
-                "description": (
-                    "Muda o número de colunas do grid do dispositivo. "
-                    "Use quando o usuário pedir para reorganizar a grade, modo foco, 'mais colunas', 'menos colunas', "
-                    "ou quando o número de widgets exigir uma disposição diferente. "
-                    "2 colunas = widgets maiores/mais legíveis. 3-4 colunas = mais widgets visíveis ao mesmo tempo."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "columns": {
-                            "type": "INTEGER",
-                            "description": "Número de colunas: 2 (padrão Pi), 3 ou 4"
-                        }
-                    },
-                    "required": ["columns"]
-                }
-            },
-            "layout", "change_columns"
-        ),
-        (
-            {
-                "name": "layout_swap_widgets",
-                "description": (
-                    "Troca a posição de dois widgets no grid. "
-                    "Use quando o usuário pedir para 'trocar de lugar', 'inverter posição', 'colocar X onde está Y', "
-                    "'trocar X com Y', 'pôr X no lugar de Y' ou qualquer variação disso. "
-                    "Os tamanhos dos widgets também são trocados automaticamente se forem diferentes."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id_a": {
-                            "type": "STRING",
-                            "description": "ID do primeiro widget (o que vai para a posição do segundo)"
-                        },
-                        "widget_id_b": {
-                            "type": "STRING",
-                            "description": "ID do segundo widget (o que vai para a posição do primeiro)"
-                        }
-                    },
-                    "required": ["widget_id_a", "widget_id_b"]
-                }
-            },
-            "layout", "swap_widgets"
-        ),
-        (
-            {
-                "name": "layout_apply_skin",
-                "description": (
-                    "Aplica um tema visual HTML (skin) em um widget media_player, system_monitor ou "
-                    "button_grid (deck) existente. O skin renderiza dados reais recebidos via postMessage. "
-                    "Use quando o usuário pedir um tema visual diferente (ex: terminal, minimal, dark, roxo, neon). "
-                    "Você NÃO escreve o HTML: descreva o tema em 'skin_brief' — um gerador dedicado cria o skin. "
-                    "Para REMOVER o skin e voltar ao tema padrão nativo, passe skin_brief vazio ('')."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "ID do widget media_player, system_monitor ou button_grid. Use '__last_added__' para o widget recém-criado no mesmo turno."
-                        },
-                        "skin_brief": {
-                            "type": "STRING",
-                            "description": (
-                                "Briefing do tema, em português: direção estética (terminal, minimal, retrô...), "
-                                "cores, tipografia, o que destacar (capa, título, barras) e quais controles mostrar. "
-                                "Seja específico — o gerador não vê a conversa. String vazia '' = remover o skin."
-                            )
-                        },
-                    },
-                    "required": ["widget_id", "skin_brief"]
-                }
-            },
-            "layout", "apply_skin"
-        ),
-        (
-            {
-                "name": "layout_reorder_widget",
-                "description": (
-                    "Move um widget para uma posição diferente no grid do dispositivo. "
-                    "Prefira usar coordenadas de grid (gridColumn, gridRow) para posicionamento preciso. "
-                    "Alternativamente, aceita posições nomeadas ('top-left', etc.) ou índice numérico para compatibilidade."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "widget_id": {
-                            "type": "STRING",
-                            "description": "O campo 'id' do widget a mover (ou '__last_added__' para o widget recém-criado)"
-                        },
-                        "gridColumn": {
-                            "type": "INTEGER",
-                            "description": "Coluna destino no grid (base 0). Ex: 0 = primeira coluna, 1 = segunda coluna"
-                        },
-                        "gridRow": {
-                            "type": "INTEGER",
-                            "description": "Linha destino no grid (base 0). Ex: 0 = primeira linha, 1 = segunda linha"
-                        },
-                        "position": {
-                            "type": "STRING",
-                            "description": (
-                                "(Legado) Posição destino por nome ou índice. "
-                                "'top-left' (0,0), 'top-right' (1,0), 'bottom-left' (0,1), 'bottom-right' (1,1). "
-                                "Prefira usar gridColumn/gridRow para maior precisão."
-                            )
-                        },
-                        "size": {
-                            "type": "STRING",
-                            "description": (
-                                "Tamanho do widget: 'small' (1×1), 'medium' (2×1), 'tall' (1×2), 'large' (2×2), 'full' (4×1), 'screen' (4×4 — tela cheia). "
-                                "Se omitido, mantém o tamanho atual. "
-                                "Pode ser combinado com gridColumn/gridRow ou usado sozinho para só redimensionar."
-                            )
-                        }
-                    },
-                    "required": ["widget_id"]
-                }
-            },
-            "layout", "reorder_widget"
-        ),
-        (
-            {
-                "name": "layout_rollback",
-                "description": (
-                    "Desfaz as últimas N operações de layout, restaurando o estado anterior. "
-                    "Use quando o usuário disser 'desfaz', 'undo', 'volta', 'reverte', 'não era isso', "
-                    "'volte como estava', 'desfaça o que fez', 'quero o anterior', ou qualquer pedido de reverter mudança. "
-                    "steps=1 (padrão) desfaz a última operação. steps=2 desfaz as duas últimas, etc. Máximo: 20 passos."
-                ),
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "steps": {
-                            "type": "INTEGER",
-                            "description": "Número de operações a desfazer (padrão: 1, máximo: 20)"
-                        }
-                    },
-                    "required": []
-                }
-            },
-            "layout", "rollback"
-        ),
-    ]
-
-    for schema, namespace, action in META_TOOLS:
+    # --- Tools de layout (não são plugins: operam sobre o layout existente). Três
+    # tools amplas no lugar das nove antigas; conversation.tools as expande nas
+    # operações internas antes da execução. ---
+    for schema in LAYOUT_TOOLS:
+        namespace, action = LAYOUT_TOOL_ACTIONS[schema["name"]]
         _tool_schemas.append(schema)
         _tool_name_map[schema["name"]] = (namespace, action)
-        logger.info('Registered meta-tool: %s -> (%s, %s)', schema['name'], namespace, action)
+        logger.info('Registered layout tool: %s -> (%s, %s)', schema['name'], namespace, action)
 
     return _tool_schemas, _tool_name_map
 
@@ -1145,40 +835,86 @@ def _provider_failure(exc: BaseException) -> tuple[str, str] | None:
             "Espere um minuto e tente de novo, ou troque o provedor em Configurações → Modelo de IA."
         )
     return None
-_ORCHESTRATION_TEMPERATURE = 0.0
+# Temperatura do orquestrador (Relatório, 3.3): baixa para decisões consistentes,
+# sem zerar — o modelo ainda escreve a resposta da conversa.
+_ORCHESTRATION_TEMPERATURE = 0.3
 
 # Alguns backends do OpenCode Go rejeitam requisições com muitas tools
 # (deepseek-v4-flash: HTTP 400 acima de ~16 — issue anomalyco/opencode#43378).
-# O Nexus registra 19 tools; o seletor normalmente reduz, mas isto garante o teto.
+# O catálogo do Nexus foi desenhado para caber (13 plugins + 3 de layout); o teto
+# aqui só protege contra um plugin novo que estoure o limite.
 _MAX_TOOLS_PER_PROVIDER: dict[str, int] = {'opencode_go': 16}
 
 
-def _cap_tool_schemas(
-    schemas: list[dict],
-    provider_name: str,
-    *priority_sets: set[str] | None,
-) -> tuple[list[dict], list[str]]:
-    """Limita o número de schemas enviados ao teto do provider.
-
-    Mantém primeiro as tools obrigatórias/forçadas (prioridade) e depois na ordem
-    do seletor. Retorna (schemas, nomes_omitidos).
-    """
+def _cap_tool_schemas(schemas: list[dict], provider_name: str) -> tuple[list[dict], list[str]]:
+    """Limita o número de schemas ao teto do provider. Retorna (schemas, omitidos)."""
     limit = _MAX_TOOLS_PER_PROVIDER.get(provider_name)
     if not limit or len(schemas) <= limit:
         return schemas, []
-    priority: set[str] = set()
-    for names in priority_sets:
-        priority |= set(names or ())
-    ordered = (
-        [schema for schema in schemas if schema['name'] in priority]
-        + [schema for schema in schemas if schema['name'] not in priority]
-    )
-    return ordered[:limit], [schema['name'] for schema in ordered[limit:]]
+    return schemas[:limit], [schema['name'] for schema in schemas[limit:]]
+
 
 _FINISH_REASON_MESSAGES: dict[str, str] = {
     "SAFETY": "Solicitação bloqueada pelos filtros de segurança do modelo. Tente reformular o comando.",
     "RECITATION": "Solicitação bloqueada por filtros de reprodução de conteúdo. Tente reformular.",
 }
+
+
+def _orchestrator_catalog(provider_name: str, log=logger) -> tuple[list[dict], dict, list[str]]:
+    """O catálogo inteiro vai em todo turno: o modelo decide, o código valida."""
+    schemas, tool_name_map = _load_tool_schemas()
+    selected, dropped = _cap_tool_schemas(list(schemas), provider_name)
+    if dropped:
+        log.warning(
+            f"Provider '{provider_name}' aceita até {_MAX_TOOLS_PER_PROVIDER[provider_name]} tools; "
+            f"omitindo {len(dropped)}: {dropped}"
+        )
+    return selected, tool_name_map, [schema['name'] for schema in selected]
+
+
+def _orchestrator_prompt(
+    history: list,
+    current_layout: dict | None,
+    user_profile: dict | None,
+    orchestration_context: str,
+) -> tuple[str, str]:
+    last_user_msg = next(
+        (m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), ''
+    )
+    schemas, _ = _load_tool_schemas()
+    return build_full_prompt(
+        current_layout,
+        user_profile,
+        user_prompt=last_user_msg,
+        available_tool_names={schema['name'] for schema in schemas},
+        orchestration_context=orchestration_context,
+    )
+
+
+def _resolve_tool_calls(
+    tool_calls: list,
+    tool_name_map: dict,
+    offered: list[str],
+) -> tuple[list[dict], str | None]:
+    """ToolCalls do provider → chamadas Nexus com id.
+
+    Retorna (chamadas, nome_inválido). Uma tool fora do catálogo invalida o lote
+    inteiro: executar só parte de um pedido composto seria pior que perguntar.
+    """
+    calls: list[dict] = []
+    for index, call in enumerate(tool_calls):
+        mapping = tool_name_map.get(call.name)
+        if not mapping or call.name not in offered:
+            return [], call.name
+        namespace, action = mapping
+        calls.append({
+            'plugin': namespace,
+            'action': action,
+            'args': call.args or {},
+            'id': call.id or f'call_{index + 1}',
+            'name': call.name,
+        })
+    return calls, None
 
 
 async def _run_action_attempt(
@@ -1188,73 +924,27 @@ async def _run_action_attempt(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
-    required_tool_names: set[str] | None = None,
-    forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
-    typesafe_signals=None,
-    use_full_selection: bool = False,
+    tool_choice: str = "auto",
 ) -> dict:
     """
-    Um ciclo completo de orquestração contra UM provider (com retry e fallback de
+    Uma chamada do orquestrador contra UM provider (com retry e fallback de
     modelo dentro dele). `get_action_from_history` chama isto para o provider
     ativo e, se falhar de vez, uma segunda vez para o provider de fallback.
 
-    user_profile (opcional): perfil ativo do usuário; quando não-neutro, é injetado
-    no fim do system prompt para adaptar decisões estéticas dos widgets gerados.
-
-    use_full_selection: ignora o seletor e envia TODAS as tools do registry (ainda
-    limitadas pelo teto do provider). Usado como recuperação quando o modelo tentou
-    uma tool que o seletor escondeu — segurança preservada, pois só entram tools
-    registradas.
+    `history` pode trazer turnos do laço (chamadas e resultados de tools); o
+    adapter de cada provider sabe codificá-los.
     """
-    schemas, tool_name_map = _load_tool_schemas()
-    available_names = {schema['name'] for schema in schemas}
-    if forced_tool_names is not None:
-        wanted = forced_tool_names & available_names
-        selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
-    elif use_full_selection:
-        selected_schemas = list(schemas)
-    else:
-        selected_schemas = select_tool_schemas(
-            schemas, history, current_layout, typesafe=typesafe_signals,
-        )
-        required = (required_tool_names or set()) & available_names
-        selected_names = {schema['name'] for schema in selected_schemas}
-        if required - selected_names:
-            selected_schemas = [
-                schema for schema in schemas
-                if schema['name'] in selected_names | required
-            ]
-    selected_schemas, dropped_tools = _cap_tool_schemas(
-        selected_schemas, provider_name, required_tool_names, forced_tool_names,
+    selected_schemas, tool_name_map, offered = _orchestrator_catalog(provider_name)
+    # 'none' = rodada só de resposta: sem tools na requisição (com tools e
+    # tool_choice none, o DeepSeek tende a escrever a chamada como texto).
+    provider_tools = (
+        [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
+        if tool_choice != 'none' else None
     )
-    if dropped_tools:
-        logger.warning(
-            f"Provider '{provider_name}' aceita até {_MAX_TOOLS_PER_PROVIDER[provider_name]} tools; "
-            f"omitindo {len(dropped_tools)}: {dropped_tools}"
-        )
-    selected_tool_names = [schema['name'] for schema in selected_schemas]
-    provider_tools = [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
-    forced_names = sorted((forced_tool_names or set()) & available_names)
-    # O reparo recebe uma lista fechada de funções e precisa retornar uma delas
-    # ("required"). Nos demais turnos, "auto" preserva a conversa natural e
-    # perguntas de esclarecimento.
-    tool_choice = 'required' if forced_names else 'auto'
-    logger.info(
-        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas -> "
-        f"{selected_tool_names or ['(nenhuma)']}"
+    full_system_prompt, layout_context = _orchestrator_prompt(
+        history, current_layout, user_profile, orchestration_context,
     )
-
-    last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
-    full_system_prompt, layout_context = build_full_prompt(
-        current_layout,
-        user_profile,
-        user_prompt=last_user_msg,
-        available_tool_names=available_names,
-        orchestration_context=orchestration_context,
-    )
-    if not selected_schemas and full_grid_creation_blocked(history, current_layout):
-        full_system_prompt += _FULL_GRID_TEXT_ONLY_NOTE
 
     response: LLMResponse | None = None
     t_llm_start = time.perf_counter()
@@ -1276,17 +966,13 @@ async def _run_action_attempt(
     for attempt in range(_MAX_RETRIES + 1):
         try:
             # Provider async para não bloquear o event loop do Socket.IO durante a chamada.
-            # Sem isso, o backend trava enquanto o LLM processa e os clientes desconectam.
             response = await asyncio.wait_for(
                 provider.generate(
                     model=model,
                     system=full_system_prompt,
                     messages=history,
                     tools=provider_tools,
-                    temperature=(
-                        _ORCHESTRATION_TEMPERATURE
-                        if required_tool_names or forced_names else 0.3
-                    ),
+                    temperature=_ORCHESTRATION_TEMPERATURE,
                     tool_choice=tool_choice,
                 ),
                 timeout=max(_MIN_ATTEMPT_WINDOW_S, min(_LLM_TIMEOUT, _turn_time_left())),
@@ -1334,8 +1020,8 @@ async def _run_action_attempt(
             response = None
             break
 
-        tokens_in = response.tokens_in or 0
-        tokens_out = response.tokens_out or 0
+        tokens_in += response.tokens_in or 0
+        tokens_out += response.tokens_out or 0
 
         text_response = response.text
 
@@ -1409,24 +1095,15 @@ async def _run_action_attempt(
             text_response = "Não consegui processar essa solicitação agora. Tente reformular o pedido."
             terminal_error = finish_reason
 
-    fc_list = []
-
+    fc_list: list[dict] = []
     if response and response.tool_calls:
-        for call in response.tool_calls:
-            mapping = tool_name_map.get(call.name)
-            if not mapping or call.name not in selected_tool_names:
-                logger.warning("Provider returned a tool not offered in this turn: '%s'. Rejecting batch.", call.name)
-                terminal_error = 'UNSELECTED_TOOL'
-                text_response = 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?'
-                fc_list = []
-                break
-            namespace, action = mapping
-            fc_list.append({
-                "plugin": namespace,
-                "action": action,
-                "args": call.args or {},
-            })
-            logger.info('Provider chose tool: %s with args: %s', call.name, call.args)
+        fc_list, unknown_tool = _resolve_tool_calls(response.tool_calls, tool_name_map, offered)
+        if unknown_tool:
+            logger.warning("Provider returned a tool outside the catalogue: '%s'. Rejecting batch.", unknown_tool)
+            terminal_error = 'UNKNOWN_TOOL'
+            text_response = 'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?'
+        for call in fc_list:
+            logger.info('Provider chose tool: %s with args: %s', call['name'], call['args'])
     elif text_response:
         logger.info('Provider responded with text only: %s', text_response)
 
@@ -1435,7 +1112,7 @@ async def _run_action_attempt(
         "status": "error" if terminal_error else "success",
         "text_response": text_response,
         "function_calls": fc_list,
-        "function_call": fc_list[0] if fc_list else None,  # compat
+        "reasoning": response.reasoning if response else None,
         "t_llm_ms": t_llm_ms,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
@@ -1445,7 +1122,7 @@ async def _run_action_attempt(
         "provider": provider_name,
         "fallback_used": model != initial_model,
         "retry_count": retry_count,
-        "tools_sent": selected_tool_names,
+        "tools_sent": offered,
     }
     if terminal_error:
         result["message"] = text_response
@@ -1459,28 +1136,24 @@ async def get_action_from_history(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
-    required_tool_names: set[str] | None = None,
-    forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
+    tool_choice: str = "auto",
 ) -> dict:
     """
-    Orquestra com o provider ativo e, se ele falhar de vez, tenta uma vez o
-    provider de fallback (NEXUS_LLM_FALLBACK_PROVIDER). Retorna os function calls
-    resolvidos e o texto, sem executá-los. Contrato inalterado para o chat_service.
+    Uma rodada do orquestrador com o provider ativo e, se ele falhar de vez, uma
+    vez com o provider de fallback (NEXUS_LLM_FALLBACK_PROVIDER). Retorna as
+    chamadas resolvidas (com id) e o texto, sem executá-las.
+
+    `tool_choice='none'` pede só texto — usado para a resposta final depois que o
+    modelo viu os resultados das ações.
     """
     if _provider_missing_key():
         raise ValueError("Gemini API key is not configured.")
 
-    typesafe_signals = None
-    if forced_tool_names is None:
-        typesafe_signals = await judge_turn(history, current_layout)
-
-    async def run_primary(**extra) -> dict:
+    async def run_primary() -> dict:
         outcome = await _run_action_attempt(
             get_llm_provider(), _PROVIDER_NAME, _current_model,
-            history, current_layout, user_profile,
-            required_tool_names, forced_tool_names, orchestration_context,
-            typesafe_signals, **extra,
+            history, current_layout, user_profile, orchestration_context, tool_choice,
         )
         outcome.setdefault('provider', _PROVIDER_NAME)
         outcome['fallback_provider_used'] = False
@@ -1497,24 +1170,6 @@ async def get_action_from_history(
     else:
         result = await run_primary()
 
-    # O seletor pode ter escondido exatamente a tool que o modelo precisava
-    # (ex.: "grandão" sem palavra de geometria reconhecida). Em vez de derrubar o
-    # turno, refaz UMA vez com todas as tools do registry — o teto do provider
-    # continua valendo e nenhuma tool fora do registry entra.
-    if result.get('status') == 'error' and result.get('error_reason') == 'UNSELECTED_TOOL':
-        logger.warning("Tool fora da seleção; refazendo o turno com todas as tools do registry.")
-        log_event(
-            'llm_selection_recovery',
-            tools_sent=result.get('tools_sent'),
-        )
-        recovered = await run_primary(use_full_selection=True)
-        recovered['t_llm_ms'] = int(result.get('t_llm_ms') or 0) + int(recovered.get('t_llm_ms') or 0)
-        recovered['retry_count'] = int(result.get('retry_count') or 0) + 1 + int(recovered.get('retry_count') or 0)
-        recovered['selection_recovered'] = True
-        if recovered.get('status') != 'error':
-            return recovered
-        result = recovered
-
     if result.get('status') != 'error':
         return result
 
@@ -1530,9 +1185,7 @@ async def get_action_from_history(
     )
     fb_result = await _run_action_attempt(
         fallback_provider, fb_name, fb_model,
-        history, current_layout, user_profile,
-        required_tool_names, forced_tool_names, orchestration_context,
-        typesafe_signals,
+        history, current_layout, user_profile, orchestration_context, tool_choice,
     )
     primary_ms = int(result.get('t_llm_ms') or 0)
     fb_result['t_llm_ms'] = primary_ms + int(fb_result.get('t_llm_ms') or 0)
@@ -1564,68 +1217,25 @@ async def _stream_with_provider(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
-    required_tool_names: set[str] | None = None,
-    forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
-    typesafe_signals=None,
-    use_full_selection: bool = False,
+    tool_choice: str = "auto",
 ):
     """
     Streaming contra UM provider (com retry e fallback de modelo dentro dele).
     Emite 'text' e, ao final, 'complete'; em falha terminal emite 'error' e encerra.
-
-    use_full_selection: mesma recuperação do caminho não-streaming — reenvia todas
-    as tools do registry quando o modelo tenta uma tool que o seletor escondeu.
     """
-    schemas, tool_name_map = _load_tool_schemas()
-    available_names = {schema['name'] for schema in schemas}
-    if forced_tool_names is not None:
-        wanted = forced_tool_names & available_names
-        selected_schemas = [schema for schema in schemas if schema['name'] in wanted]
-    elif use_full_selection:
-        selected_schemas = list(schemas)
-    else:
-        selected_schemas = select_tool_schemas(
-            schemas, history, current_layout, typesafe=typesafe_signals,
-        )
-        required = (required_tool_names or set()) & available_names
-        selected_names = {schema['name'] for schema in selected_schemas}
-        if required - selected_names:
-            selected_schemas = [
-                schema for schema in schemas
-                if schema['name'] in selected_names | required
-            ]
-    selected_schemas, dropped_tools = _cap_tool_schemas(
-        selected_schemas, provider_name, required_tool_names, forced_tool_names,
+    selected_schemas, tool_name_map, offered = _orchestrator_catalog(provider_name, _stream_logger)
+    provider_tools = (
+        [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
+        if tool_choice != 'none' else None
     )
-    if dropped_tools:
-        logger.warning(
-            f"Provider '{provider_name}' aceita até {_MAX_TOOLS_PER_PROVIDER[provider_name]} tools; "
-            f"omitindo {len(dropped_tools)}: {dropped_tools}"
-        )
-    selected_tool_names = [schema['name'] for schema in selected_schemas]
-    provider_tools = [ToolSpec.from_schema_dict(schema) for schema in selected_schemas] or None
-    forced_names = sorted((forced_tool_names or set()) & available_names)
-    # No reparo, "required" limita o retorno às funções faltantes;
-    # no fluxo normal "auto" mantém respostas conversacionais.
-    tool_choice = 'required' if forced_names else 'auto'
-    _stream_logger.info(
-        f"Tool selection: {len(selected_schemas)}/{len(schemas)} schemas -> "
-        f"{selected_tool_names or ['(nenhuma)']}"
+    full_system_prompt, layout_context = _orchestrator_prompt(
+        history, current_layout, user_profile, orchestration_context,
     )
-    last_user_msg = next((m.get('content', '') for m in reversed(history) if m.get('role') == 'user'), '')
-    full_system_prompt, layout_context = build_full_prompt(
-        current_layout,
-        user_profile,
-        user_prompt=last_user_msg,
-        available_tool_names=available_names,
-        orchestration_context=orchestration_context,
-    )
-    if not selected_schemas and full_grid_creation_blocked(history, current_layout):
-        full_system_prompt += _FULL_GRID_TEXT_ONLY_NOTE
 
     accumulated_text = ""
-    accumulated_fc: list[dict] = []
+    accumulated_calls: list = []
+    reasoning: str | None = None
     tokens_in = 0
     tokens_out = 0
 
@@ -1647,7 +1257,7 @@ async def _stream_with_provider(
             "model": model,
             "fallback_used": model != initial_model,
             "retry_count": retry_count,
-            "tools_sent": selected_tool_names,
+            "tools_sent": offered,
         }
         if provider_error:  # falha do provider (exceção/timeout) — alimenta o circuito
             chunk["provider_error"] = True
@@ -1655,11 +1265,10 @@ async def _stream_with_provider(
 
     for attempt in range(_MAX_STREAM_ATTEMPTS):
         accumulated_text = ""
-        accumulated_fc = []
+        accumulated_calls = []
         # Buffer de texto retido enquanto decidimos se é uma resposta normal ou uma
         # tool call vazada como pseudo-código (ver _looks_like_leaked_tool_call). Só
-        # emitimos ao cliente ('type': 'text') depois de resolver — nunca chunk a chunk
-        # cegamente, senão o lixo do leak já teria vazado pro chat antes de detectarmos.
+        # emitimos ao cliente ('type': 'text') depois de resolver.
         pending_text = ""
         leak_check_resolved = False
         leak_detected = False
@@ -1673,10 +1282,7 @@ async def _stream_with_provider(
                     system=full_system_prompt,
                     messages=history,
                     tools=provider_tools,
-                    temperature=(
-                        _ORCHESTRATION_TEMPERATURE
-                        if required_tool_names or forced_names else 0.3
-                    ),
+                    temperature=_ORCHESTRATION_TEMPERATURE,
                     tool_choice=tool_choice,
                 ),
                 event_timeout=_EVENT_TIMEOUT_S,
@@ -1686,39 +1292,10 @@ async def _stream_with_provider(
                     final_response = event['response']
                     tokens_in = final_response.tokens_in or tokens_in
                     tokens_out = final_response.tokens_out or tokens_out
-                    for call in final_response.tool_calls:
+                    reasoning = final_response.reasoning
+                    if final_response.tool_calls:
                         received_output = True
-                        mapping = tool_name_map.get(call.name)
-                        if not mapping or call.name not in selected_tool_names:
-                            _stream_logger.warning("tool not offered in this turn: '%s'.", call.name)
-                            if not use_full_selection:
-                                log_event(
-                                    'llm_selection_recovery',
-                                    tools_sent=selected_tool_names,
-                                    stream=True,
-                                )
-                                recovered = await _run_action_attempt(
-                                    provider, provider_name, model,
-                                    history, current_layout, user_profile,
-                                    required_tool_names, forced_tool_names,
-                                    orchestration_context, typesafe_signals,
-                                    use_full_selection=True,
-                                )
-                                if recovered.get('status') != 'error':
-                                    recovered['selection_recovered'] = True
-                                    yield {"type": "complete", "result": recovered}
-                                    return
-                            yield _stream_error_chunk(
-                                'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?',
-                                'UNSELECTED_TOOL',
-                            )
-                            return
-                        if mapping:
-                            ns, action = mapping
-                            entry = {"plugin": ns, "action": action, "args": call.args or {}}
-                            if entry not in accumulated_fc:
-                                accumulated_fc.append(entry)
-                                _stream_logger.info('tool call: %s -> %s.%s', call.name, ns, action)
+                        accumulated_calls = list(final_response.tool_calls)
                     continue
 
                 if event['type'] != 'text':
@@ -1767,8 +1344,7 @@ async def _stream_with_provider(
                 yield _stream_error_chunk(message, reason, provider_error=True)
                 return
             if not received_output and attempt < _MAX_STREAM_ATTEMPTS - 1:
-                # Falha antes de qualquer saída (equivale ao antigo "falha ao iniciar"):
-                # tenta de novo, caindo para o fallback de modelo.
+                # Falha antes de qualquer saída: tenta de novo, caindo para o fallback de modelo.
                 is_timeout = isinstance(stream_exception, asyncio.TimeoutError) or 'timeout' in str(stream_exception).lower()
                 reason = 'TIMEOUT' if is_timeout else type(stream_exception).__name__
                 _stream_logger.warning(
@@ -1817,8 +1393,6 @@ async def _stream_with_provider(
             # Mesmo que algum texto/tool call já tenha chegado, a tentativa é
             # incompleta. Nunca transforme um stream interrompido em ``complete``:
             # isso poderia executar apenas parte de um lote composto.
-            accumulated_text = ""
-            accumulated_fc = []
             yield _stream_error_chunk(
                 "Tive um problema no meio da resposta. Pode tentar de novo?",
                 type(stream_exception).__name__,
@@ -1855,13 +1429,25 @@ async def _stream_with_provider(
 
         break  # tentativa concluída sem leak — segue pro 'complete'
 
+    fc_list, unknown_tool = _resolve_tool_calls(accumulated_calls, tool_name_map, offered)
+    if unknown_tool:
+        _stream_logger.warning("tool outside the catalogue: '%s'.", unknown_tool)
+        yield _stream_error_chunk(
+            'Não consegui montar esse pedido corretamente. Pode reformular o que deseja fazer?',
+            'UNKNOWN_TOOL',
+        )
+        return
+    for call in fc_list:
+        _stream_logger.info('tool call: %s -> %s.%s', call['name'], call['plugin'], call['action'])
+
     t_llm_ms = int((time.perf_counter() - t0) * 1000)
     yield {
         "type": "complete",
         "result": {
             "status": "success",
             "text_response": accumulated_text or None,
-            "function_calls": accumulated_fc,
+            "function_calls": fc_list,
+            "reasoning": reasoning,
             "layout_context_sent": layout_context,
             "t_llm_ms": t_llm_ms,
             "tokens_in": tokens_in,
@@ -1871,7 +1457,7 @@ async def _stream_with_provider(
             "provider": provider_name,
             "fallback_used": model != initial_model,
             "retry_count": retry_count,
-            "tools_sent": selected_tool_names,
+            "tools_sent": offered,
         },
     }
 
@@ -1880,9 +1466,8 @@ async def stream_llm_response(
     history: list,
     current_layout: dict | None = None,
     user_profile: dict | None = None,
-    required_tool_names: set[str] | None = None,
-    forced_tool_names: set[str] | None = None,
     orchestration_context: str = "",
+    tool_choice: str = "auto",
 ):
     """
     Async generator — versão streaming de get_action_from_history.
@@ -1896,16 +1481,10 @@ async def stream_llm_response(
         yield {"type": "error", "content": "Gemini API key não configurada."}
         return
 
-    typesafe_signals = None
-    if forced_tool_names is None:
-        typesafe_signals = await judge_turn(history, current_layout)
-
     def primary_stream():
         return _stream_with_provider(
             get_llm_provider(), _PROVIDER_NAME, _current_model,
-            history, current_layout, user_profile,
-            required_tool_names, forced_tool_names, orchestration_context,
-            typesafe_signals,
+            history, current_layout, user_profile, orchestration_context, tool_choice,
         )
 
     # Circuito aberto + fallback disponível: não paga o timeout do primário de novo.
@@ -1949,9 +1528,7 @@ async def stream_llm_response(
     fb_emitted = False
     async for event in _stream_with_provider(
         fallback_provider, fb_name, fb_model,
-        history, current_layout, user_profile,
-        required_tool_names, forced_tool_names, orchestration_context,
-        typesafe_signals,
+        history, current_layout, user_profile, orchestration_context, tool_choice,
     ):
         if event['type'] == 'error':
             fb_error = event

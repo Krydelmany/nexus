@@ -85,7 +85,12 @@ from .core_rules import CORE_RULES
 # 3.19.2 = nota de grade cheia em modo texto passa a ser anexada em runtime
 # (_FULL_GRID_TEXT_ONLY_NOTE), então turnos com e sem a nota precisam de coortes
 # separadas em metrics (llm_call grava prompt_version).
-PROMPT_VERSION = "3.19.2"
+# 4.0.0 = Conversa Principal: catálogo completo em todo turno (3 tools de layout no
+# lugar de 9), o modelo vê o resultado das ações antes de responder, registro do que
+# foi feito volta no histórico; regras por palavra removidas do código e do prompt.
+# 4.1.0 = depois de cada ação o modelo continua até terminar o pedido composto;
+# corrigir um valor edita o cartão em vez de remover e recriar.
+PROMPT_VERSION = "4.1.0"
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +157,7 @@ def build_layout_context(current_layout: dict | None) -> str:
         f"Visual ('·label' = continuação de um widget maior que 1 célula; célula em "
         f"branco = LIVRE):\n{grid_vis}\n\n"
         f"Widgets:\n{json.dumps(widgets_summary, ensure_ascii=False, indent=2)}\n"
-        f"Use estes IDs nas operações de update/remove/reorder/swap."
+        f"Use estes IDs em layout_edit_widget e layout_arrange."
     )
 
 
