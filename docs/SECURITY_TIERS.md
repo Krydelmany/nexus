@@ -136,7 +136,6 @@ estão em
 | `NEXUS_ALLOWED_ORIGINS` | `services/nexus-core/.env` | localhost dev | Origens CORS/Socket |
 | `NEXUS_LLM_PROVIDER` / `NEXUS_LLM_MODEL` / `NEXUS_LLM_BASE_URL` / `NEXUS_LLM_API_KEY` | `services/nexus-core/.env` | gemini / modelo default do provider | Provedor de LLM e credencial (`llm_providers/`); trocáveis em runtime por `/api/provider` |
 | `NEXUS_LLM_FALLBACK_MODEL` / `NEXUS_LLM_FALLBACK_PROVIDER` | `services/nexus-core/.env` | fallback do gemini | Modelo/provedor de reserva quando o primário falha |
-| `TYPESAFE_API_KEY` / `NEXUS_TYPESAFE_ENABLED` | `services/nexus-core/.env` | vazio (desligado) | Roteador semântico opcional (System One/Jev). Sem key o módulo fica inativo e o roteador de regex segue sozinho; **quando ligado, o texto do turno e os labels de widget saem para a API TypeSafe** |
 
 ## 7. Como apresentar no TCC
 

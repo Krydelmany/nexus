@@ -36,8 +36,9 @@ Os arquivos centrais do backend têm responsabilidades distintas:
 | `nexus_context.py` | Estado compartilhado do processo (`NexusContext`) |
 | `api_routes.py` | Superfície REST |
 | `socket_handlers.py` | Eventos Socket.IO e ações vindas do device |
-| `chat_service.py` | Orquestração da requisição de chat até a operação de layout |
-| `llm.py` | Integração com Gemini e schemas/meta-tools |
+| `chat_service.py` | Fachada das rotas de chat (`process_chat_request`, `stream_chat_request`) |
+| `conversation/` | O turno do chat: `pipeline` (fluxo único), `agent` (laço com resultados), `executor` (execução no rascunho), `tools` (tools de layout) e `telemetry` |
+| `llm.py` | Providers, retries/failover, catálogo de tools e geração de HTML |
 | `prompts/` | Construção dos prompts do orquestrador e do gerador HTML |
 | `layout_ops.py` | Operações de alto nível sobre o layout |
 | `layout_grid.py` | Algoritmos puros de posicionamento/colisão/compactação |
@@ -60,16 +61,18 @@ O caminho normal de uma solicitação feita pelo desktop é:
 Desktop
   POST /api/chat ou /api/chat/stream
         ↓
-chat_service.py
-  monta contexto atual + perfil
+conversation/pipeline.py
+  conversa + layout atual + perfil + TODAS as tools
         ↓
-llm.py / prompts/
-  LLM retorna texto e/ou tool call
+conversation/agent.py  (até 3 rodadas)
+  LLM retorna texto e/ou tool calls
         ↓
-plugin.execute(...) ou operação de layout
+conversation/executor.py
+  plugin.execute(...) ou operação de layout num rascunho
+  (layout_ops.py valida/aplica em memória)
         ↓
-layout_ops.py
-  valida/aplica a mudança em memória
+  resultado de cada chamada volta ao LLM, que corrige,
+  continua o pedido ou responde o que aconteceu
         ↓
 risk.py
   determina auto_approve / revisão humana
@@ -92,19 +95,18 @@ Pontos importantes:
 - mudanças de maior risco podem exigir aprovação antes de serem persistidas;
 - o device recebe o layout vigente por `config_update`, inclusive após reconexão.
 
-Antes de montar ações obrigatórias, o roteamento distingue casos claros de conversa
-e mensagens incompletas. Perguntas como “crie uma skin, mas qual você sugere?” e
-fragmentos como “faz o” recebem texto, sem schemas de execução nem reparo automático
-de chamadas; o contrato do turno também bloqueia operações retornadas indevidamente.
-O modelo escreve a sugestão ou o esclarecimento usando o histórico. Respostas como
-“faz o 2” e “coloque qual você sugere” retomam a oferta imediata para resolver a
-escolha, sem autorizar um cartão extra. O default de recomendação em pedidos compostos
-só vale quando o usuário pede explicitamente esse cartão adicional.
-O cliente LLM rejeita o lote inteiro se o modelo retornar uma ferramenta que não
-foi oferecida naquele turno, tanto no chat normal quanto no streaming.
-Para a skin sintetizada pelo contrato com uma única criação compatível, a ordenação
-preserva os ajustes de tamanho e aplica a skin antes da próxima criação, mantendo
-o alvo de `__last_added__`. Isso não substitui um plano por item para múltiplas skins.
+O modelo entende o pedido pela conversa inteira e decide entre conversar,
+perguntar ou agir; não há regra por palavra na frente nem atrás dele. O host
+devolve fatos: para cada chamada, `ok`, `FALHOU` (com o erro exato) ou `ignorado`,
+o painel resultante e se a mudança vai esperar aprovação. Com isso o modelo corrige
+uma falha (ex.: sem espaço → propõe ou faz a troca autorizada), termina um pedido
+composto item por item e escreve a resposta final sabendo o que de fato aconteceu.
+O payload traz `history_entry` — a resposta mais um "[Registro do Nexus — ...]" com
+o que foi feito — e o Desktop reenvia esse texto no próximo turno, para "o mesmo
+tema" ou "volta como estava" terem referência concreta.
+
+O cliente LLM rejeita o lote inteiro se o modelo retornar uma ferramenta fora do
+catálogo, tanto no chat normal quanto no streaming.
 
 ---
 
@@ -120,7 +122,7 @@ Quando uma operação precisa de HTML, o orquestrador não escreve o documento H
 
 ### Estágio 2 — gerador HTML
 
-`chat_service._execute_function_calls()` chama `llm.generate_widget_html()` com o prompt dedicado de geração. O HTML gerado é então reinserido nos argumentos antes da execução normal da operação/plugin.
+`conversation.executor._execute_function_calls()` chama `llm.generate_widget_html()` com o prompt dedicado de geração; o pedido leva as últimas falas da pessoa, não só a última frase. O HTML gerado é então reinserido nos argumentos antes da execução normal da operação/plugin.
 
 Isso mantém responsabilidades separadas:
 
@@ -146,11 +148,16 @@ Cada turno do orquestrador tem prazos: `NEXUS_LLM_EVENT_TIMEOUT_S` limita a espe
 
 Quando o provider ativo falha de vez, `NEXUS_LLM_FALLBACK_PROVIDER` assume o turno. `llm_health.py` guarda as falhas seguidas de cada provider: com `NEXUS_LLM_CIRCUIT_THRESHOLD` falhas o circuito abre, o `llm.py` vai direto ao provider de reserva (evento `llm_circuit_skip`, aviso no diário de Atividade) e, passado `NEXUS_LLM_CIRCUIT_COOLDOWN_S`, uma chamada de teste decide se o provider volta. O circuito só roteia: sem fallback configurado o provider ativo continua sendo tentado, e se o reserva falhar o ativo é tentado mesmo assim. Só falhas do provider (exceção, timeout, chave, cota) contam; vazamento de tool call e bloqueios de segurança são problema do modelo e não abrem o circuito. Trocar de provider ou de modelo na tela de Configurações zera o circuito. As chamadas sem tools (geração e refino de HTML) usam o mesmo fallback e o mesmo circuito; quando a falha é de conta (créditos, chave, cota) o chat mostra essa causa em vez de "tente de novo".
 
-### Seleção de tools e roteamento semântico opcional
+### Catálogo de tools
 
-`tool_selection.select_tool_schemas()` é um roteador conservador de regex: ele não decide a ação, apenas remove schemas claramente irrelevantes e preserva todas as tools quando não reconhece a intenção.
-
-Quando `TYPESAFE_API_KEY` está configurada (e `NEXUS_TYPESAFE_ENABLED` não é `0`), `typesafe_router.judge_turn()` faz uma única chamada em lote ao System One/Jev perguntando se o turno é conversa e qual ação/domínio de criação foi pedido. O resultado é aditivo: em intenções que a regex reconheceu, acrescenta candidatos confiantes (nunca remove tools já selecionadas); em turnos não reconhecidos, força resposta em texto para conversa ou estreita o fallback global para a família de tools correspondente. Sem chave, com timeout ou em falha da API, o comportamento é exatamente o anterior — a orquestração nunca depende da TypeSafe para funcionar.
+Todo turno recebe o catálogo inteiro: as tools dos plugins e três de layout
+(`layout_edit_widget`, `layout_arrange`, `layout_undo`). São 16, o teto do
+OpenCode Go. `conversation/tools.py` expande cada chamada de layout nas operações
+internas de sempre (`reorder_widget`, `apply_skin`, `remove_widget`...), então
+risco, validação e telemetria continuam vendo as mesmas operações. A seleção por
+regex (`tool_selection.py`) e o roteador TypeSafe foram removidos em 2026-10-19:
+eles escondiam a tool certa em pedidos comuns (ver
+[`experiments/conversation-eval.md`](experiments/conversation-eval.md)).
 
 ### Redimensionamento adaptativo de HTML
 

@@ -20,6 +20,7 @@ Escolha o documento de acordo com a dúvida:
 | Telemetria v1, migração e análise reprodutível | [`ARCHITECTURE.md`](ARCHITECTURE.md#17-métricas-e-observabilidade) |
 | Escopo congelado da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
 | Plano de recuperação: alinhar experimento e Relatório Técnico | [`RECOVERY_PLAN.md`](RECOVERY_PLAN.md) — plano ativo |
+| Avaliação das conversas (35 cenários, Cap. 5.1) e a Conversa Principal | [`experiments/conversation-eval.md`](experiments/conversation-eval.md) · [desenho](superpowers/specs/2026-10-19-conversa-principal-design.md) |
 | Desenho experimental B1/B2/B3 | [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md) |
 | Contrato técnico PluginSpec v0.2 (#23) | [`experiments/plugin-spec-v0.2.md`](experiments/plugin-spec-v0.2.md) |
 | Capability Broker local v0.1 (#24) | [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md) |
