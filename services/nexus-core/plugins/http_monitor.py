@@ -109,7 +109,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
         if action == 'create':
             url = args.get('url')
             json_path = args.get('json_path')
-            label = args.get('label', 'HTTP Monitor')
+            label = args.get('label', 'Monitor web')
             interval = max(args.get('interval', 60), 30)  # Minimum 30s
             unit = args.get('unit', '')
 

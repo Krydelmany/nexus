@@ -28,7 +28,7 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
       width={w}
       height={h}
       theme={theme}
-      title={widget.label ?? 'Media Skin'}
+      title={widget.label ?? 'Tema da mídia'}
       sendKey={`${widget.title}|${widget.artist}|${widget.playing}|${widget.position_s}|${widget.volume}`}
       getMessage={() => ({
         type: 'nexus_media',

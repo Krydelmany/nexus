@@ -235,7 +235,7 @@ export function HtmlWidget({
             width={w}
             height={h}
             style={{ border: 'none', display: 'block' }}
-            title={widget.label ?? 'HTML Widget'}
+            title={widget.label ?? 'Widget personalizado'}
           />
         </div>
       ) : (

@@ -36,7 +36,7 @@ class SystemStatsPlugin(BasePlugin):
             widget = {
                 "type": "system_monitor",
                 "id": "sys_monitor",
-                "label": "System Monitor",
+                "label": "Monitor do sistema",
                 **self._read_stats(cpu_interval=0.5),
             }
             self.logger.info(

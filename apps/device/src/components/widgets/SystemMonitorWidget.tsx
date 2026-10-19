@@ -312,7 +312,7 @@ function SystemMonitorSkin({ widget, effectiveCols, layoutColumns = 2, theme }: 
       width={w}
       height={h}
       theme={theme}
-      title={widget.label ?? 'System Monitor Skin'}
+      title={widget.label ?? 'Tema do monitor do sistema'}
       sendKey={`${widget.cpu_percent}|${widget.ram_used_mb}|${widget.net_sent_mb}|${widget.disk_used_gb}`}
       getMessage={() => {
         const ram_pct = widget.ram_total_mb > 0

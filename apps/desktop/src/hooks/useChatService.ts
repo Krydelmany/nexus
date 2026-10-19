@@ -464,7 +464,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
               // técnico plugin·action fica só para eventos antigos sem label.
               const labels: Record<string, string> = {
                 timer: 'Timer', system_stats: 'Sistema', media: 'Mídia',
-                http_monitor: 'HTTP Monitor', weather: 'Clima', ai_dynamic: 'Widget IA',
+                http_monitor: 'Monitor web', weather: 'Clima', ai_dynamic: 'Widget IA',
                 layout: 'Layout',
               }
               setThinkingStep(event.label ?? `${labels[event.plugin] ?? event.plugin} · ${event.action}`)

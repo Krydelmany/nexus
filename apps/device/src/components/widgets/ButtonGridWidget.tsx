@@ -137,7 +137,7 @@ function DeckSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
       width={w}
       height={h}
       theme={theme}
-      title={widget.label ?? 'Deck Skin'}
+      title={widget.label ?? 'Tema do deck'}
       sendKey={JSON.stringify(buttons)}
       getMessage={() => ({
         type: 'nexus_buttons',
