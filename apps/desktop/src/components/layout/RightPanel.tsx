@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import type { WidgetType, HtmlWidget } from 'shared-types'
 import { GRID_GEOMETRY } from 'shared-types'
 import { DeviceMiniature } from '../widgets/DeviceMiniature'
@@ -13,6 +13,7 @@ import { widgetRect } from '../../utils/gridPreview'
 import { runCoreMutation } from './coreMutationGuard'
 import { SkinSaveSection } from './SkinSaveSection'
 import { StudioStatusBar } from '../widget-studio/StudioStatusBar'
+import { layoutRevision } from '../widget-studio/widgetStudioState'
 import { useDeviceAppearance } from '../../hooks/useDeviceAppearance'
 import './right-panel.css'
 
@@ -395,9 +396,11 @@ export function RightPanel({
       })
   }, [])
 
+  // Só mudanças estruturais reconsultam o histórico; ticks chegam a cada segundo.
+  const historyKey = useMemo(() => layoutRevision(deviceWidgets), [deviceWidgets])
   useEffect(() => {
     if (connected) refreshHistoryCount()
-  }, [connected, refreshHistoryCount, deviceWidgets])
+  }, [connected, refreshHistoryCount, historyKey])
 
   useEffect(() => {
     if (connected) return

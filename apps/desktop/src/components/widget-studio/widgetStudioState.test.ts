@@ -166,4 +166,17 @@ describe('layoutRevision', () => {
     expect(layoutRevision([clock(0)])).not.toBe(layoutRevision([clock(1)]))
     expect(layoutRevision([clock(0)])).toBe(layoutRevision([clock(0)]))
   })
+
+  it('ignores tick state so the studio does not refetch and re-animate every second', () => {
+    const stopwatch = (elapsed_cs: number): Widget => ({
+      id: 'sw-1', type: 'stopwatch', size: 'large', running: true, elapsed_cs, laps: [], gridColumn: 0, gridRow: 0,
+    })
+    expect(layoutRevision([stopwatch(100)])).toBe(layoutRevision([stopwatch(200)]))
+  })
+
+  it('changes when a skin or the size changes', () => {
+    const base = clock(0)
+    expect(layoutRevision([base])).not.toBe(layoutRevision([{ ...base, size: 'large' }]))
+    expect(layoutRevision([base])).not.toBe(layoutRevision([{ ...base, _skin_html: '<div/>' } as Widget]))
+  })
 })

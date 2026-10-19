@@ -19,6 +19,7 @@ import { useSocketConnection } from './useSocketConnection'
 import { useChatService } from './useChatService'
 import { useUserProfile } from './useUserProfile'
 import { quickActionConfirmation } from '../components/chat/quickActionFeedback'
+import { layoutRevision } from '../components/widget-studio/widgetStudioState'
 
 import { SERVER_URL } from '../config'
 
@@ -249,12 +250,14 @@ export function useDesktopController() {
   }
 
   const restoreHistory = async (path: '/api/layout/rollback' | '/api/layout/redo') => {
-    const before = JSON.stringify(deviceWidgets)
+    // Assinatura estrutural: um tick (relógio, CPU) não pode "confirmar" um desfazer
+    // que o backend ainda não aplicou.
+    const before = layoutRevision(deviceWidgets)
     const beforeColumns = currentColumns
     try {
       await awaitLayoutMutation(
         `history:${path}`,
-        (widgets, columns) => JSON.stringify(widgets) !== before || columns !== beforeColumns,
+        (widgets, columns) => layoutRevision(widgets) !== before || columns !== beforeColumns,
         () => requestStudioMutation(path),
       )
       return { status: 'success' as const }
