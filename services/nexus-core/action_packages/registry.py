@@ -13,7 +13,9 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .host import ActionHost, FakeLed, load_action_package
+from .candidates import ActionCandidateStore
+from .host import ActionHost, FakeLed, LedPort, load_action_package
+from .spec import ActionSpecV01
 
 
 REFERENCE_PACKAGES = (
@@ -25,19 +27,53 @@ Broadcast = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class ActionRegistry:
-    def __init__(self, hosts: dict[str, ActionHost], broadcast: Broadcast):
+    def __init__(self, hosts: dict[str, ActionHost], broadcast: Broadcast,
+                 leds: dict[str, LedPort] | None = None):
         self._hosts = hosts
         self._broadcast = broadcast
+        # One LED per plugin, kept across code swaps: the pin belongs to the host.
+        self._leds = leds if leds is not None else {}
+
+    @classmethod
+    def from_packages(cls, broadcast: Broadcast, store: ActionCandidateStore | None = None) -> "ActionRegistry":
+        """Human reference packages, replaced by the version a person approved, if any."""
+        hosts: dict[str, ActionHost] = {}
+        leds: dict[str, LedPort] = {}
+        for package_dir in REFERENCE_PACKAGES:
+            spec, source, sha256 = load_action_package(package_dir)
+            led = leds.setdefault(spec.identity.plugin_id, FakeLed())
+            hosts[spec.identity.plugin_id] = ActionHost(spec, source, sha256, led)
+        for spec, source, approval in (store.installed() if store else []):
+            led = leds.setdefault(spec.identity.plugin_id, FakeLed())
+            hosts[spec.identity.plugin_id] = ActionHost(
+                spec, source, approval["backend_sha256"], led, origin=approval_origin(approval)
+            )
+        return cls(hosts, broadcast, leds)
 
     @classmethod
     def from_reference_packages(cls, broadcast: Broadcast) -> "ActionRegistry":
-        # Demo track: the human reference package runs against a simulated LED.
-        # Installing through the human approval gate is a later step.
-        hosts = {}
+        return cls.from_packages(broadcast)
+
+    async def install(self, spec: ActionSpecV01, source: bytes, sha256: str,
+                      origin: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Swap the running code: the old host goes to its safe state first."""
+        plugin_id = spec.identity.plugin_id
+        old = self._hosts.get(plugin_id)
+        if old is not None:
+            await old.reset()
+        led = self._leds.setdefault(plugin_id, FakeLed())
+        host = ActionHost(spec, source, sha256, led, origin=origin)
+        self._hosts[plugin_id] = host
+        snapshot = host.snapshot()
+        await self._broadcast(snapshot)
+        return snapshot
+
+    async def install_reference(self, plugin_id: str) -> dict[str, Any] | None:
         for package_dir in REFERENCE_PACKAGES:
             spec, source, sha256 = load_action_package(package_dir)
-            hosts[spec.identity.plugin_id] = ActionHost(spec, source, sha256, FakeLed())
-        return cls(hosts, broadcast)
+            if spec.identity.plugin_id == plugin_id:
+                return await self.install(spec, source, sha256)
+        return None
 
     def get(self, plugin_id: str) -> ActionHost | None:
         return self._hosts.get(plugin_id)
@@ -73,3 +109,7 @@ class ActionRegistry:
                 if until_wake is not None:
                     delay = min(delay, until_wake)
             await asyncio.sleep(delay)
+
+
+def approval_origin(approval: dict[str, Any]) -> dict[str, Any]:
+    return {key: approval.get(key) for key in ("author", "model", "run_id", "approved_at")}

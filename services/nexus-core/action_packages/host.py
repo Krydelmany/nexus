@@ -111,6 +111,7 @@ class ActionHost:
         led: LedPort,
         *,
         clock: Callable[[], float] = time.monotonic,
+        origin: dict[str, Any] | None = None,
     ):
         if hashlib.sha256(package_bytes).hexdigest() != approved_sha256:
             raise ValueError("package bytes do not match the approved hash")
@@ -119,6 +120,8 @@ class ActionHost:
         self._sha256 = approved_sha256
         self._led = led
         self._clock = clock
+        # Who wrote the running code and who approved it; shown on the screens.
+        self._origin = dict(origin) if origin else {"author": "human"}
         self._lock = asyncio.Lock()
         self.state = _initial_state(spec)
         self.fault: str | None = None
@@ -200,6 +203,7 @@ class ActionHost:
             "plugin_id": self._spec.identity.plugin_id,
             "plugin_version": self._spec.identity.plugin_version,
             "package_sha256": self._sha256,
+            "origin": dict(self._origin),
             "state": dict(self.state),
             "fault": self.fault,
             "actions": [

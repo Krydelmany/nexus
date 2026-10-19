@@ -3,7 +3,7 @@ import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from action_routes import create_action_registry, register_action_routes
+from action_routes import create_action_registry, create_candidate_store, register_action_routes
 from api_routes import register_api_routes
 from nexus_context import NexusContext
 from logger import setup_logger
@@ -25,7 +25,8 @@ for PluginClass in AVAILABLE_PLUGINS:
 
 sio = socketio.AsyncServer(cors_allowed_origins=allowed_origins(), async_mode='asgi')
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
-action_registry = create_action_registry(sio)
+action_store = create_candidate_store()
+action_registry = create_action_registry(sio, action_store)
 
 # Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
 register_plugins(ctx)
@@ -64,7 +65,7 @@ socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
 
 register_socket_handlers(sio, ctx)
 register_api_routes(app, sio, ctx)
-register_action_routes(app, action_registry, sio, ctx)
+register_action_routes(app, action_registry, sio, ctx, store=action_store)
 
 if __name__ == '__main__':
     logger.info("Starting Nexus Core ASGI Server on port 8000...")

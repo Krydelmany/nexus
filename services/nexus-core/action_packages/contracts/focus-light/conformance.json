@@ -1,0 +1,85 @@
+{
+  "suite_version": "focus-light-conformance/1.0.0",
+  "scenarios": [
+    {
+      "scenario_id": "start-turns-led-on",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 1}},
+        {"expect": {"led_on": true, "state": {"active": true, "remaining_s": 60}}}
+      ]
+    },
+    {
+      "scenario_id": "countdown-uses-elapsed-time",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 1}},
+        {"advance_ms": 1000},
+        {"expect": {"led_on": true, "state": {"active": true, "remaining_s": 59}}},
+        {"advance_ms": 29000},
+        {"expect": {"led_on": true, "state": {"active": true, "remaining_s": 30}}}
+      ]
+    },
+    {
+      "scenario_id": "end-blinks-three-times-then-off",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 1}},
+        {"advance_ms": 60000},
+        {"expect": {"led_on": false, "state": {"active": false, "remaining_s": 0}}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": true}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": false}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": true}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": false}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": true}},
+        {"advance_ms": 500},
+        {"expect": {"led_on": false, "idle": true, "state": {"active": false, "remaining_s": 0, "blinks_left": 0}}}
+      ]
+    },
+    {
+      "scenario_id": "stop-turns-led-off",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 5}},
+        {"advance_ms": 1000},
+        {"press": "stop_focus"},
+        {"expect": {"led_on": false, "idle": true, "state": {"active": false, "remaining_s": 0, "blinks_left": 0}}}
+      ]
+    },
+    {
+      "scenario_id": "restart-while-active",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 5}},
+        {"advance_ms": 1000},
+        {"press": "start_focus", "params": {"minutes": 10}},
+        {"expect": {"led_on": true, "state": {"active": true, "remaining_s": 600}}}
+      ]
+    },
+    {
+      "scenario_id": "stop-while-blinking",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 1}},
+        {"advance_ms": 60000},
+        {"advance_ms": 500},
+        {"expect": {"led_on": true}},
+        {"press": "stop_focus"},
+        {"expect": {"led_on": false, "idle": true, "state": {"active": false, "remaining_s": 0, "blinks_left": 0}}}
+      ]
+    },
+    {
+      "scenario_id": "stop-when-idle",
+      "steps": [
+        {"press": "stop_focus"},
+        {"expect": {"led_on": false, "idle": true, "state": {"active": false, "remaining_s": 0, "blinks_left": 0}}}
+      ]
+    },
+    {
+      "scenario_id": "longest-focus",
+      "steps": [
+        {"press": "start_focus", "params": {"minutes": 60}},
+        {"expect": {"led_on": true, "state": {"active": true, "remaining_s": 3600}}}
+      ]
+    }
+  ]
+}
