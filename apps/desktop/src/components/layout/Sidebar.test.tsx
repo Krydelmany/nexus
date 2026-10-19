@@ -1,7 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '../../contexts/ThemeContext'
+import type { UserProfile } from '../../types/desktop'
 import { Sidebar } from './Sidebar'
+
+const PROFILE: UserProfile = {
+  id: 'p1',
+  first_name: 'Giovani',
+  last_name: 'Moraes',
+  birthdate: '2000-01-01',
+  name: 'Giovani Moraes',
+  age_range: 'adult',
+  visual_needs: 'standard',
+  tech_familiarity: 'high',
+  interaction_style: 'balanced',
+  context: '',
+  notes: '',
+}
 
 describe('Sidebar widget navigation', () => {
   it('exposes one Widgets route and no separate Skins route', () => {
@@ -83,5 +98,36 @@ describe('Sidebar widget navigation', () => {
     )
 
     expect(markup).not.toContain('nexus-logo__ribbons--orbit')
+  })
+
+  it('shows the profile as an initials avatar, and a + when there is no profile', () => {
+    const withProfile = renderToStaticMarkup(
+      <ThemeProvider>
+        <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={PROFILE} onOpenProfile={vi.fn()} />
+      </ThemeProvider>,
+    )
+    const withoutProfile = renderToStaticMarkup(
+      <ThemeProvider>
+        <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} />
+      </ThemeProvider>,
+    )
+
+    expect(withProfile).toMatch(/data-testid="profile-avatar"[^>]*>GM</)
+    expect(withoutProfile).toMatch(/data-testid="profile-avatar"[^>]*><svg[^>]*><path d="M12 5v14M5 12h14"/)
+  })
+
+  it('tags every nav icon with its hover gesture and keeps the original shapes', () => {
+    const markup = renderToStaticMarkup(
+      <ThemeProvider>
+        <Sidebar active="dashboard" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} />
+      </ThemeProvider>,
+    )
+
+    for (const gesture of ['spin', 'tile', 'bar', 'plug', 'wobble', 'line', 'track', 'knob', 'nudge']) {
+      expect(markup).toContain(`nav-anim-${gesture}`)
+    }
+    // Sliders: trilho inteiro com o vão no lugar do botão, como o desenho antigo (4→13 · 17→20).
+    expect(markup).toContain('d="M4 7h16" stroke-dasharray="9 4 16"')
+    expect(markup).toContain('d="M4 17h16" stroke-dasharray="3 4 16"')
   })
 })

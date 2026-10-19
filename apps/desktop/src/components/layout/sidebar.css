@@ -20,18 +20,19 @@
 }
 
 /* Brand ---------------------------------------------------------------- */
+/* Uma linha só, com altura fixa, nos dois estados. Recolhida, o padding deixa o
+   botão (28px) centrado nos 64px, no mesmo eixo dos ícones da navegação. */
 .nexus-sidebar__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  height: 28px;
   padding: 0 12px 0 16px;
   margin-bottom: 26px;
+  transition: padding var(--nexus-motion-normal) var(--nexus-ease);
 }
 
 .nexus-sidebar--collapsed .nexus-sidebar__brand {
-  flex-direction: column;
-  gap: 14px;
-  padding: 0;
+  padding: 0 18px 0 8px;
 }
 
 /* Estado da conexão no próprio logotipo: offline esmaece e o x perde a cor. */
@@ -60,8 +61,16 @@
 .nexus-sidebar__name {
   flex: 1;
   min-width: 0;
+  margin-right: 10px;
+  overflow: hidden;
+  white-space: nowrap;
   animation: sidebarFadeIn var(--nexus-motion-normal) var(--nexus-ease) both;
   color: var(--sb-t1);
+  transition: opacity var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__name {
+  opacity: 0;
 }
 
 /* Logotipo "nexus": Outfit 600 em minúsculas, apertado como uma marca (não texto corrido). */
@@ -76,14 +85,15 @@
 }
 
 .nexus-wordmark__x {
-  background: linear-gradient(135deg, #a2e9fc 10%, #51aae5 90%);
+  background: linear-gradient(135deg, #5de0f5 10%, #3d7ff0 90%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.nexus-sidebar[data-tone='light'] .nexus-wordmark__x { background-image: linear-gradient(135deg, #51aae5 10%, #2f72ba 90%); }
-.nexus-sidebar[data-tone='mono'] .nexus-wordmark__x { background: none; color: inherit; }
+/* O x é a marca: mesmo ciano → azul do símbolo, em todos os temas (Mono só tira
+   a cor da interface). No claro, a ponta forte (#1e4fc8) fica em ~6:1 sobre o branco. */
+.nexus-sidebar[data-tone='light'] .nexus-wordmark__x { background-image: linear-gradient(135deg, #33b8e8 10%, #1e4fc8 90%); }
 
 .nexus-sidebar__collapse {
   width: 28px;
@@ -104,7 +114,10 @@
   color: var(--sb-t1);
 }
 
-/* Items ---------------------------------------------------------------- */
+/* Items ----------------------------------------------------------------
+   O ícone nunca muda de lugar: com padding 12px ele já fica centrado nos 44px
+   do item recolhido (64 - 2x10). Antes, recolher trocava para justify center
+   e o ícone saltava para o meio enquanto a barra ainda estava larga. */
 .nexus-sidebar__nav {
   flex: 1;
   display: flex;
@@ -123,6 +136,7 @@
 
 .nexus-sidebar__item {
   position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -140,10 +154,6 @@
     transform var(--nexus-motion-fast) var(--nexus-ease);
 }
 
-.nexus-sidebar--collapsed .nexus-sidebar__item {
-  justify-content: center;
-  padding: 0;
-}
 
 .nexus-sidebar__item:hover {
   background: var(--sb-hover);
@@ -170,7 +180,11 @@
   font-weight: 500;
   letter-spacing: 0.005em;
   white-space: nowrap;
-  animation: sidebarFadeIn var(--nexus-motion-normal) var(--nexus-ease) both;
+  transition: opacity var(--nexus-motion-fast) var(--nexus-ease);
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__label {
+  opacity: 0;
 }
 
 .nexus-sidebar__item[aria-current="page"] .nexus-sidebar__label {
@@ -188,6 +202,7 @@
 .nexus-sidebar__settings {
   width: 36px;
   flex-shrink: 0;
+  overflow: hidden;
   display: grid;
   place-items: center;
   border-radius: var(--nexus-radius-control);
@@ -195,7 +210,29 @@
   background: transparent;
   color: var(--sb-t2);
   cursor: pointer;
-  transition: background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast);
+  transition: background var(--nexus-motion-fast), border-color var(--nexus-motion-fast), color var(--nexus-motion-fast),
+    width var(--nexus-motion-normal) var(--nexus-ease), opacity var(--nexus-motion-fast);
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__settings {
+  width: 0;
+  opacity: 0;
+}
+
+/* Recolhida, configurações descem para um item próprio: ele cresce em altura
+   em vez de aparecer de uma vez (o rodapé sobe suave, sem salto). */
+.nexus-sidebar__item--collapsed-only {
+  height: 0;
+  margin-top: -2px;
+  opacity: 0;
+  transition: height var(--nexus-motion-normal) var(--nexus-ease), margin var(--nexus-motion-normal) var(--nexus-ease),
+    opacity var(--nexus-motion-fast), background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+
+.nexus-sidebar--collapsed .nexus-sidebar__item--collapsed-only {
+  height: calc(40px * var(--ui-scale, 1));
+  margin-top: 0;
+  opacity: 1;
 }
 
 .nexus-sidebar__settings:hover {
@@ -208,14 +245,104 @@
   color: var(--sb-accent);
 }
 
+/* Ícones animados -------------------------------------------------------
+   Um gesto curto por ícone ao passar o mouse (ou focar pelo teclado), que
+   lembra o que a seção faz. Todos terminam no desenho original. */
+.nexus-sidebar__icon * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-spin {
+  animation: navSpin 620ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-tile {
+  animation: navTile 460ms var(--nexus-ease) var(--nav-delay, 0ms) both;
+}
+/* Escalonado: o shorthand do hover zeraria animation-delay, por isso a variável. */
+.nav-anim-tile:nth-child(2) { --nav-delay: 70ms; }
+.nav-anim-tile:nth-child(3) { --nav-delay: 140ms; }
+
+.nav-anim-bar { transform-origin: center bottom; }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-bar {
+  animation: navBar 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--nav-delay, 0ms) both;
+}
+.nav-anim-bar:nth-child(3) { --nav-delay: 70ms; }
+.nav-anim-bar:nth-child(4) { --nav-delay: 140ms; }
+
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-plug {
+  animation: navPlug 520ms var(--nexus-ease);
+}
+
+.nav-anim-wobble { transform-origin: center bottom; }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-wobble {
+  animation: navWobble 620ms var(--nexus-ease);
+}
+
+.nav-anim-line { stroke-dasharray: 1; }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-line {
+  animation: navWrite 420ms var(--nexus-ease) var(--nav-delay, 0ms) both;
+}
+.nav-anim-line:nth-child(2) { --nav-delay: 80ms; }
+.nav-anim-line:nth-child(3) { --nav-delay: 160ms; }
+
+/* Sliders: ficam na posição nova enquanto o mouse está em cima. */
+.nav-anim-track,
+.nav-anim-knob {
+  transition: stroke-dasharray 380ms cubic-bezier(0.34, 1.56, 0.64, 1), transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-track--a { stroke-dasharray: 5 4 16; }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-knob--a { transform: translateX(-4px); }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-track--b { stroke-dasharray: 7 4 16; }
+:is(.nexus-sidebar__item, .nexus-sidebar__settings):is(:hover, :focus-visible) .nav-anim-knob--b { transform: translateX(4px); }
+
+/* Botão de recolher: a seta aponta para onde a barra vai. */
+.nav-anim-nudge { transition: transform var(--nexus-motion-normal) cubic-bezier(0.34, 1.56, 0.64, 1); }
+.nexus-sidebar__collapse:is(:hover, :focus-visible) .nav-anim-nudge--left { transform: translateX(-1.5px); }
+.nexus-sidebar__collapse:is(:hover, :focus-visible) .nav-anim-nudge--right { transform: translateX(1.5px); }
+
+@keyframes navSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(90deg); }
+}
+
+@keyframes navTile {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(0.78); }
+}
+
+@keyframes navBar {
+  0% { transform: scaleY(1); }
+  30% { transform: scaleY(0.3); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes navPlug {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-2.5px); }
+  70% { transform: translateY(0.8px); }
+}
+
+@keyframes navWobble {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-14deg); }
+  45% { transform: rotate(10deg); }
+  70% { transform: rotate(-5deg); }
+}
+
+@keyframes navWrite {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
 @keyframes sidebarFadeIn {
   from { opacity: 0; transform: translateX(-4px); }
   to { opacity: 1; transform: translateX(0); }
 }
 
-/* Recolhida: o x sozinho, centralizado, como monograma. */
-.nexus-sidebar--collapsed .nexus-wordmark { flex: none; padding: 0 0 3px; font-size: calc(28px * var(--ui-scale, 1)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .nexus-wordmark--arriving .nexus-wordmark__x { animation: none; }
+  .nexus-wordmark--arriving .nexus-wordmark__x,
+  .nexus-sidebar__icon * { animation: none !important; transition: none !important; }
 }

@@ -88,7 +88,7 @@ export function EmptyStateGreeting({ name, onQuickAction, disabled = false }: Pr
         justifyContent: 'center',
       }}>
         {/* Discreto: a marca acompanha a saudação sem disputar com ela. */}
-        <span className="chat-greeting__mark"><NexusLogo size={34} label="Nexus" /></span>
+        <span className="chat-greeting__mark"><NexusLogo size={44} label="Nexus" /></span>
         <h1
           style={{
             fontFamily: T.sans,
