@@ -308,7 +308,7 @@ async def tick_loop(ctx, sio):
     _flush_tick_metrics(state, force=True)
 
 
-def create_lifespan(sio, ctx):
+def create_lifespan(sio, ctx, action_registry=None):
   @asynccontextmanager
   async def lifespan(app):
     # Inicia writers assíncronos de métricas e trace (fora do caminho crítico dos requests)
@@ -341,12 +341,17 @@ def create_lifespan(sio, ctx):
 
     ctx.logger.info('Starting background tick loop...')
     tick_task = asyncio.create_task(tick_loop(ctx, sio))
+    # Relógio dos plugins de botão (acorda o plugin e vigia o LED aceso).
+    action_task = asyncio.create_task(action_registry.run()) if action_registry else None
     try:
       yield
     finally:
       activity_log.configure_broadcast(None)
       tick_task.cancel()
       await asyncio.gather(tick_task, return_exceptions=True)
+      if action_task is not None:
+        action_task.cancel()
+        await asyncio.gather(action_task, return_exceptions=True)
       metrics_drained = await stop_metrics_writer(metrics_task)
       if not metrics_drained:
         ctx.logger.error('Metrics writer did not drain completely during shutdown')
