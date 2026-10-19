@@ -132,6 +132,14 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
         <rect x="2.4" y="4.9" width="4" height="2.2" rx="0.5" fill={color}/>
       </svg>
     ),
+    action_panel: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <path d="M3.5 7V4.5a2.5 2.5 0 0 1 5 0V7z" stroke={color} strokeWidth="1.1" strokeLinejoin="round"/>
+        <line x1="2.5" y1="7.5" x2="9.5" y2="7.5" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="5" y1="8" x2="5" y2="11" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="7" y1="8" x2="7" y2="10" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+      </svg>
+    ),
   }
   return <>{p[type]}</>
 }

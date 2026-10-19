@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client'
 import type {
+  ActionPackageSnapshot,
   DeviceLayout,
   ActionPayload,
   ConfigUpdatePayload,
@@ -45,6 +46,10 @@ type HtmlWidgetStateSaveResult = {
 
 const HTML_STATE_DEBOUNCE_MS = 600
 
+function authHeaders(): Record<string, string> {
+  return NEXUS_TOKEN ? { 'X-Nexus-Token': NEXUS_TOKEN } : {}
+}
+
 export function useDeviceController() {
   const [layout, setLayout] = useState<DeviceLayout | null>(null)
   const socketRef = useRef<Socket | null>(null)
@@ -58,6 +63,8 @@ export function useDeviceController() {
   const pendingTimerRef = useRef<number>(0)
   // Aura: o backend avisa quando o assistente está pensando ou uma skin está sendo aplicada.
   const [activity, setActivity] = useState<ActivityView>(IDLE_ACTIVITY)
+  // Plugins de botão: snapshot do host por plugin_id (LED espelhado, tempo, falha).
+  const [actionPackages, setActionPackages] = useState<Record<string, ActionPackageSnapshot>>({})
   // Modo claro/escuro e luz de atividade, escolhidos nas Configurações do desktop.
   const [display, setDisplay] = useState<DeviceDisplay>(DEFAULT_DISPLAY)
   const pendingHtmlStatesRef = useRef<Map<string, HtmlWidgetState>>(new Map())
@@ -147,8 +154,27 @@ export function useDeviceController() {
       setLayout(mergePendingHtmlWidgetStates(serverLayout, pendingHtmlStatesRef.current))
     }
 
+    const applyActionSnapshot = (snapshot: ActionPackageSnapshot) => {
+      if (!snapshot?.plugin_id || typeof snapshot.event_seq !== 'number') return
+      setActionPackages(previous => {
+        const current = previous[snapshot.plugin_id]
+        // Respostas HTTP e eventos podem chegar fora de ordem: nunca regredir.
+        if (current && current.event_seq > snapshot.event_seq) return previous
+        return { ...previous, [snapshot.plugin_id]: snapshot }
+      })
+    }
+
+    s.on('action_package_state', applyActionSnapshot)
+
     s.on('connect', () => {
       hasConnected = true
+      // Semeia o estado ao (re)conectar: eventos perdidos offline não voltam.
+      fetch(`${BACKEND_URL}/api/actions`, { headers: authHeaders() })
+        .then(response => response.ok ? response.json() : null)
+        .then((body: { packages?: ActionPackageSnapshot[] } | null) => {
+          body?.packages?.forEach(applyActionSnapshot)
+        })
+        .catch(() => {})
       setConnection('connected')
       // O ack garante que o backend já associou o papel "device" antes de aceitar
       // estados acumulados durante uma desconexão.
@@ -225,6 +251,27 @@ export function useDeviceController() {
     }
   }, [flushPendingHtmlStates])
 
+  const pressPluginAction = useCallback((
+    pluginId: string,
+    actionId: string,
+    params: Record<string, number | boolean> = {},
+  ) => {
+    // O snapshot volta pelo evento 'action_package_state'; a resposta HTTP só
+    // importa quando o host recusa antes de rodar o plugin (o evento também chega).
+    fetch(`${BACKEND_URL}/api/actions/${encodeURIComponent(pluginId)}/press/${encodeURIComponent(actionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ params }),
+    }).catch(error => console.error('[device] Plugin action failed', error))
+  }, [])
+
+  const resetPluginAction = useCallback((pluginId: string) => {
+    fetch(`${BACKEND_URL}/api/actions/${encodeURIComponent(pluginId)}/reset`, {
+      method: 'POST',
+      headers: authHeaders(),
+    }).catch(error => console.error('[device] Plugin reset failed', error))
+  }, [])
+
   const handleAction = (action: ActionPayload) => {
     const socket = socketRef.current
     if (socket && socket.connected) {
@@ -249,7 +296,7 @@ export function useDeviceController() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(NEXUS_TOKEN ? { 'X-Nexus-Token': NEXUS_TOKEN } : {}),
+          ...authHeaders(),
         },
         body: JSON.stringify(payload),
       })
@@ -298,5 +345,8 @@ export function useDeviceController() {
     handleAction,
     updateWidgetConfig,
     saveHtmlWidgetState,
+    actionPackages,
+    pressPluginAction,
+    resetPluginAction,
   }
 }

@@ -22,6 +22,7 @@ import { WeatherWidget } from './WeatherWidget'
 import { ClockWidget } from './ClockWidget'
 import { StopwatchWidget } from './StopwatchWidget'
 import { BatteryWidget } from './BatteryWidget'
+import { ActionPanelWidget } from './ActionPanelWidget'
 
 function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
@@ -100,6 +101,8 @@ export function WidgetRenderer({
         return <StopwatchWidget widget={widget} onAction={onAction} />
       case 'battery':
         return <BatteryWidget widget={widget} />
+      case 'action_panel':
+        return <ActionPanelWidget widget={widget} />
       case 'system_monitor':
         return (
           <SystemMonitorWidget

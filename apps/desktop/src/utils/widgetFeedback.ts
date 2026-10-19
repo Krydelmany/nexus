@@ -100,6 +100,8 @@ function describeWidget(widget: Widget): string {
       return w.present === false
         ? 'Estado da bateria (host sem bateria).'
         : 'Nível da bateria, carregamento e tempo restante.'
+    case 'action_panel':
+      return 'Botões de um plugin com o LED espelhado na tela.'
   }
 }
 
