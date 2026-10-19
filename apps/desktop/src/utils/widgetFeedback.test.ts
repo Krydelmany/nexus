@@ -45,6 +45,19 @@ describe('widget feedback', () => {
       .toContain('Checklist de estudos com progresso por tópico.')
   })
 
+  it('diz que aplicou o tema, sem a descrição genérica do widget', () => {
+    const media = {
+      id: 'media-1', type: 'media_player', label: 'Media Player', size: 'large', _skin_html: '<div />',
+    } as Widget
+
+    const feedback = buildWidgetUpdateFeedback([media], ['media-1'], 'Skin aplicado', 'updated', 'apply_skin')
+
+    expect(feedback).toContain('Apliquei o tema novo em “Media Player”')
+    expect(feedback).not.toContain('Controle de mídia')
+    expect(buildWidgetUpdateFeedback([{ ...media, _skin_html: undefined } as Widget], ['media-1'], 'x', 'updated', 'apply_skin'))
+      .toContain('Voltou ao visual padrão')
+  })
+
   it('não afirma que uma atualização pendente já foi aplicada', () => {
     const fullscreen = { ...studyWidget, size: 'screen' } as Widget
 

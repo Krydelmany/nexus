@@ -297,7 +297,7 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
         onWidgetsUpdatedRef.current(computedLayout.layout.widgets)
         const feedback = allWidgets && allWidgets.length > 0
           ? buildWidgetFeedback(allWidgets)
-          : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary)
+          : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'updated', data.operation)
         pushUniqueModelMsg(feedback, { type: 'widget', widgetName: summary, gridPreview })
         addOperation({
           operation: data.operation ?? 'add_widget',
@@ -336,10 +336,10 @@ export function useChatService(onWidgetsUpdated: (widgets: WidgetData[]) => void
 
       const feedback = allWidgets && allWidgets.length > 0
         ? buildWidgetFeedback(allWidgets, 'pending')
-        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'pending')
+        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'pending', data.operation)
       const successMessage = allWidgets && allWidgets.length > 0
         ? buildWidgetFeedback(allWidgets)
-        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary)
+        : buildWidgetUpdateFeedback(newWidgets, data.changed_widget_ids, data.operation_summary || summary, 'updated', data.operation)
 
       pushUniqueModelMsg(
         feedback,

@@ -137,10 +137,22 @@ export function buildWidgetUpdateFeedback(
   changedWidgetIds: string[] = [],
   fallback = 'Widget atualizado.',
   state: 'updated' | 'pending' = 'updated',
+  operation?: string,
 ): string {
   const changed = changedWidgetIds
     .map(id => widgets.find(widget => widget.id === id))
     .filter((widget): widget is Widget => Boolean(widget))
+
+  // A descrição genérica do widget escondia que o pedido era um tema.
+  if (operation === 'apply_skin' && changed.length === 1) {
+    const widget = changed[0]
+    const name = `“${widget.label || widget.type}”`
+    const hasSkin = '_skin_html' in widget && Boolean(widget._skin_html)
+    if (!hasSkin) return state === 'pending' ? `Preparei a volta de ${name} ao visual padrão.` : `Tirei o tema de ${name}. Voltou ao visual padrão.`
+    return state === 'pending'
+      ? `Preparei o tema novo de ${name}.`
+      : `Apliquei o tema novo em ${name}. Posso ajustar o tema ou voltar ao visual padrão.`
+  }
 
   if (changed.length === 1) {
     const widget = changed[0]
