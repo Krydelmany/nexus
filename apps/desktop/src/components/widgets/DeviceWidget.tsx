@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget, ActionPanelWidget } from 'shared-types'
 import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 import { SkinSurface } from './SkinSurface'
@@ -80,6 +80,9 @@ export function DeviceWidget({
       break
     case 'battery':
       content = <BatteryPreview widget={widget} />
+      break
+    case 'action_panel':
+      content = <ActionPanelPreview widget={widget} />
       break
     default:
       content = (
@@ -1386,6 +1389,72 @@ function BatteryPreview({ widget }: { widget: BatteryWidget }) {
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+// ── Action panel — device ActionPanelWidget.tsx: LED desenhado + botões ─────
+// O estado ao vivo (LED, tempo, ações) chega ao device por action_package_state,
+// fora do layout; o espelho mostra o painel em repouso: LED apagado.
+
+function ActionPanelPreview({ widget }: { widget: ActionPanelWidget }) {
+  const size = sizeOf(widget)
+  const height = SIZE_HEIGHT[size] ?? 100
+  const single = height === 100
+  const ledSize = single ? 22 : 40
+  const body = 'var(--surface-3, #2a2a30)'
+
+  const button = (label: string, primary: boolean) => (
+    <div key={label} style={{
+      flex: 1, minHeight: `calc(${single ? 30 : 40}px * var(--ui-scale, 1))`, borderRadius: 12,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      border: primary ? 'none' : '1px solid var(--border)',
+      background: primary ? 'var(--accent)' : 'var(--surface-2)',
+      color: primary ? '#0c0c0e' : 'var(--text-secondary)',
+      fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: `calc(${single ? 11 : 12.5}px * var(--ui-scale, 1))`,
+    }}>
+      {label}
+    </div>
+  )
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, display: 'flex', flexDirection: 'column', gap: single ? 4 : 8,
+      padding: single ? '8px 12px' : 14,
+    }}>
+      <span style={{
+        fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 700,
+        letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
+      }}>
+        {[widgetTitle('action_panel', widget.label), 'Plugin'].filter(Boolean).join(' · ')}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 16, minHeight: 0 }}>
+        <svg viewBox="0 0 40 60" aria-label="LED apagado" style={{
+          width: `calc(${ledSize}px * var(--ui-scale, 1))`, height: `calc(${ledSize * 1.5}px * var(--ui-scale, 1))`, flexShrink: 0,
+        }}>
+          <path d="M8 30V16a12 12 0 0 1 24 0v14z" fill={body} stroke="rgba(255,255,255,0.18)" strokeWidth="1.2" />
+          <rect x="5" y="30" width="30" height="5" rx="1.5" fill={body} stroke="rgba(255,255,255,0.18)" strokeWidth="1.2" />
+          <line x1="15" y1="35" x2="15" y2="58" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" />
+          <line x1="25" y1="35" x2="25" y2="52" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+          <span style={{
+            fontFamily: 'var(--font-mono)', fontSize: `calc(${single ? 30 : 46}px * var(--primary-ui-scale, var(--ui-scale, 1)))`,
+            fontWeight: 600, letterSpacing: '-0.035em', lineHeight: 0.95, color: 'var(--text-primary)',
+          }}>
+            Apagado
+          </span>
+          {!single && (
+            <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-secondary)' }}>
+              LED apagado. Os botões vêm do plugin.
+            </span>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+        {button('Iniciar', true)}
+        {!single && button('Parar', false)}
+      </div>
     </div>
   )
 }

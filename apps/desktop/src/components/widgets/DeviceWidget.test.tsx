@@ -10,6 +10,15 @@ function render(widget: Widget): string {
 }
 
 describe('device preview under scaled accessibility profiles', () => {
+  it('mirrors the plugin action panel at rest: unlit LED and its buttons', () => {
+    const markup = render({ id: 'action_panel_focus-light', type: 'action_panel', plugin_id: 'focus-light', label: 'Luz de foco', size: 'large' })
+
+    expect(markup).toContain('Luz de foco · Plugin')
+    expect(markup).toContain('aria-label="LED apagado"')
+    expect(markup).toContain('Iniciar')
+    expect(markup).not.toContain('>action_panel<')
+  })
+
   it('uses the same scale budget and compact weather composition as the device', () => {
     const markup = render({
       id: 'weather-1',

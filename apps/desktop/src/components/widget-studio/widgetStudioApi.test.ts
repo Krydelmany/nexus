@@ -12,6 +12,19 @@ import {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('widget studio API', () => {
+  it('accepts a layout that holds a plugin action panel', async () => {
+    // Antes o validador não conhecia action_panel e recusava o layout inteiro:
+    // mover qualquer widget falhava com a luz de foco na tela.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      status: 'ok',
+      layout: { columns: 4, widgets: [{ id: 'action_panel_focus-light', type: 'action_panel', plugin_id: 'focus-light', label: 'Luz de foco' }] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+
+    const response = await requestWidgetMove('action_panel_focus-light', 1, 1)
+
+    expect(response.layout.widgets[0]).toMatchObject({ type: 'action_panel', plugin_id: 'focus-light' })
+  })
+
   it('sends the explicit resize target', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       status: 'ok', layout: { columns: 4, widgets: [] },
