@@ -18,6 +18,7 @@ const snapshot = (overrides: Partial<ActionPackageSnapshot> = {}): ActionPackage
   plugin_id: 'focus-light',
   plugin_version: '0.1.0',
   package_sha256: '0'.repeat(64),
+  origin: { author: 'human' },
   state: { active: false, remaining_s: 0, blinks_left: 0 },
   fault: null,
   actions: [
@@ -37,6 +38,14 @@ function render(value: ActionPackageSnapshot | null) {
 }
 
 describe('ActionPanelWidget', () => {
+  it('says when the running code was written by the AI (and approved)', () => {
+    const human = render(snapshot())
+    const llm = render(snapshot({ origin: { author: 'llm', model: 'm', run_id: 'focus-light-x', approved_at: '2026-10-19T12:00:00+00:00' } }))
+
+    expect(human).not.toContain('código da IA')
+    expect(llm).toContain('Simulado · pino 11 · código da IA')
+  })
+
   it('mirrors the LED the host wrote, not the plugin state', () => {
     const lit = render(snapshot({ state: { active: false, remaining_s: 0, blinks_left: 3 }, circuit: { kind: 'fake', pin: 'GPIO17', board_pin: 11, led_on: true } }))
     expect(lit).toContain('aria-label="LED aceso"')

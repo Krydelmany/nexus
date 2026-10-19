@@ -161,7 +161,11 @@ export function ActionPanelWidget({ widget }: { widget: ActionPanelWidgetData })
     <>
       <Nameplate
         label={widgetTitle('action_panel', widget.label)}
-        meta={circuit.kind === 'gpio' ? `LED real · pino ${circuit.board_pin}` : `Simulado · pino ${circuit.board_pin}`}
+        meta={[
+          circuit.kind === 'gpio' ? `LED real · pino ${circuit.board_pin}` : `Simulado · pino ${circuit.board_pin}`,
+          // Só aparece depois que uma pessoa aprovou o código escrito pela IA.
+          snapshot.origin?.author === 'llm' ? 'código da IA' : null,
+        ].filter(Boolean).join(' · ')}
         metaColor={fault ? 'var(--danger, #f87171)' : 'var(--text-tertiary)'}
       />
 
