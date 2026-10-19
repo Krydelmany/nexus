@@ -671,6 +671,33 @@ def test_compound_coverage_requires_an_actionable_creation_request():
         assert expectation.unavailable == set(), prompt
 
 
+def test_skin_answer_to_which_widget_keeps_the_theme_from_the_first_message():
+    """Log 2026-10-19: o tema estava na 1ª frase; a resposta só dizia o widget.
+    O briefing ia só com a última frase e a skin saía sem o Cara de Barro."""
+    history = [
+        {'role': 'user', 'content': 'cria uma skin com o tema do cara de barro da dc (inimigo do batman)'},
+        {'role': 'model', 'content': (
+            'Giovani, a grade está 100% ocupada — não consigo encaixar nada novo neste turno. '
+            'A skin do Cara de Barro, porém, entra num cartão que já existe: qual recebe, o '
+            '**Media Player** ou o **System Monitor**? Se quiser liberar espaço de quebra, posso '
+            'reduzir o deck "Programas" para 2×1 — confirma?'
+        )},
+        {'role': 'user', 'content': 'adiciona no widget do media player'},
+    ]
+    expectation = chat_service._coverage_expectation(
+        history, {'media_create', 'system_stats_get', 'layout_apply_skin'},
+        {'columns': 4, 'widgets': [
+            {'id': 'media_player_main', 'type': 'media_player', 'label': 'Media Player'},
+            {'id': 'sys_monitor', 'type': 'system_monitor', 'label': 'System Monitor'},
+        ]},
+    )
+
+    skin = expectation.deterministic_calls[0]
+    assert skin['args']['widget_id'] == 'media_player_main'
+    assert 'cara de barro' in skin['args']['skin_brief']
+    assert 'media player' in skin['args']['skin_brief']
+
+
 def test_compound_skin_keeps_its_target_before_an_unrelated_creation():
     history = [{
         'role': 'user',

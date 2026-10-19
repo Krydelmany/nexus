@@ -41,6 +41,7 @@ from tool_selection import (
     is_skin_suggestion_question,
     recommendation_is_authorized,
     requested_creation_tools,
+    request_messages,
     requires_text_response,
     routing_text,
 )
@@ -353,7 +354,9 @@ def _coverage_expectation(
                 'action': 'apply_skin',
                 'args': {
                     'widget_id': target_id,
-                    'skin_brief': _latest_user_prompt(history) or text,
+                    # O tema pode estar numa fala anterior ("skin do Cara de Barro"
+                    # → "no media player"); o gerador não vê a conversa.
+                    'skin_brief': '\n'.join(request_messages(history)) or text,
                 },
             })
         elif requested:

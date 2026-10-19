@@ -519,6 +519,30 @@ def routing_text(history: list[dict]) -> str:
     return _routing_text(history)
 
 
+def request_messages(history: list[dict]) -> list[str]:
+    """Falas do usuário, no texto original, do pedido em curso.
+
+    Quando o roteador carrega o contexto (resposta a uma pergunta do modelo),
+    o pedido começa na última ação concluída; senão é só a última fala. Serve
+    para briefings que o gerador lê sem ver a conversa.
+    """
+    latest = next(
+        (str(m.get('content')).strip() for m in reversed(history or [])
+         if m.get('role') == 'user' and str(m.get('content') or '').strip()),
+        '',
+    )
+    if not latest or _routing_text(history) == _normalize(latest).strip():
+        return [latest] if latest else []
+    segment: list[str] = []
+    for message in history or []:
+        content = str(message.get('content') or '').strip()
+        if message.get('role') == 'model' and _COMPLETED_ACTION_RE.search(_normalize(content)):
+            segment = []
+        elif message.get('role') == 'user' and content:
+            segment.append(content)
+    return segment or [latest]
+
+
 def _layout_widget_types(current_layout: dict | None) -> tuple[list[dict], set[str]]:
     raw_widgets = (current_layout or {}).get('widgets', [])
     widgets = raw_widgets if isinstance(raw_widgets, list) else []
