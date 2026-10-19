@@ -1,4 +1,4 @@
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
 export interface ConfigUpdatePayload {
     version: string;
     layout: DeviceLayout;
@@ -25,7 +25,7 @@ export interface ActionPayload {
     command: string;
     args?: Record<string, any>;
 }
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery';
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery' | 'action_panel';
 export type WidgetSize = 'small' | 'medium' | 'wide' | 'full' | 'tall' | 'large' | 'big' | 'banner' | 'column' | 'portrait' | 'hero' | 'screen';
 export interface BaseWidget {
     type: WidgetType;
@@ -208,7 +208,11 @@ export interface BatteryWidget extends BaseWidget {
     plugged: boolean;
     time_left_min?: number | null;
 }
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget;
+export interface ActionPanelWidget extends BaseWidget {
+    type: 'action_panel';
+    plugin_id: string;
+}
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget | ActionPanelWidget;
 export declare const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, {
     cols: number;
     rows: number;
@@ -254,7 +258,7 @@ export interface DeviceLayout {
     rows?: number;
     theme?: Record<string, string>;
 }
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins';
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot } from './plugins';
 export declare const DEVICE_THEME_TOKENS: Record<string, string>;
 export declare const DEVICE_THEME_TOKENS_LIGHT: Record<string, string>;
 export declare const DEVICE_THEME_CSS: string;

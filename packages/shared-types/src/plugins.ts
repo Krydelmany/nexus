@@ -92,3 +92,40 @@ export interface PluginCatalogError {
   host_availability: 'not-observed'
   packages: []
 }
+
+// ── Action packages (plugins acionados por botão) ───────────────────────────
+// Espelha ActionHost.snapshot() em services/nexus-core/action_packages/host.py.
+export type ActionPackageParam =
+  | { name: string; type: 'integer'; min: number; max: number; default: number }
+  | { name: string; type: 'boolean'; default: boolean }
+export interface ActionPackageAction {
+  action_id: string
+  label: string
+  params: ActionPackageParam[]
+}
+/** Visão do host sobre o circuito: led_on null = escrita não confirmada. */
+export interface ActionPackageCircuit {
+  kind: 'fake' | 'gpio'
+  pin: string
+  board_pin: number
+  led_on: boolean | null
+}
+/** Passo real registrado pelo host em cada evento (clique, despertar, reset). */
+export interface ActionPackageTraceStep {
+  step: 'trigger' | 'host-check' | 'sandbox' | 'request' | 'broker' | 'gpio' | 'result' | 'safe-state'
+  [field: string]: unknown
+}
+export interface ActionPackageSnapshot {
+  status: 'ok' | 'error'
+  code?: string
+  message?: string
+  event_seq: number
+  trace: ActionPackageTraceStep[]
+  plugin_id: string
+  plugin_version: string
+  package_sha256: string
+  state: Record<string, boolean | number>
+  fault: string | null
+  actions: ActionPackageAction[]
+  circuit: ActionPackageCircuit
+}

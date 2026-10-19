@@ -1,5 +1,5 @@
 import { NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
 // Título-sentinela do estado ocioso do media_player (espelha _IDLE_TITLE em
 // services/nexus-core/plugins/media_control/plugin.py). Sem faixa ativa não
 // existe capa: o layout pode guardar a última, e o card não deve exibi-la.
@@ -92,6 +92,7 @@ export const DEFAULT_WIDGET_SIZE = {
     clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
+    action_panel: 'large',
 };
 // ==========================================
 // Rótulos genéricos — quando o card não precisa se apresentar
@@ -115,6 +116,7 @@ export const GENERIC_WIDGET_LABELS = {
     clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
     stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
     battery: ['bateria', 'battery'],
+    action_panel: ['plugin', 'painel do plugin'],
 };
 /**
  * Título visível do widget: devolve '' quando o rótulo é o genérico do tipo

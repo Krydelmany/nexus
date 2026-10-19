@@ -1,5 +1,5 @@
 import { NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
 
 // ==========================================
 // 1. Core Config & Payloads
@@ -50,7 +50,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery'
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery' | 'action_panel'
 
 export type WidgetSize = 'small' | 'medium' | 'wide' | 'full' | 'tall' | 'large' | 'big' | 'banner' | 'column' | 'portrait' | 'hero' | 'screen'
 
@@ -297,8 +297,15 @@ export interface BatteryWidget extends BaseWidget {
     time_left_min?: number | null
 }
 
+// Painel de um plugin de botão (action package). O estado ao vivo não fica no
+// layout: chega pelo evento 'action_package_state' (ver ActionPackageSnapshot).
+export interface ActionPanelWidget extends BaseWidget {
+    type: 'action_panel'
+    plugin_id: string
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget | ActionPanelWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -394,6 +401,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
+    action_panel: 'large',
 }
 
 // ==========================================
@@ -418,6 +426,7 @@ export const GENERIC_WIDGET_LABELS: Record<WidgetType, string[]> = {
     clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
     stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
     battery: ['bateria', 'battery'],
+    action_panel: ['plugin', 'painel do plugin'],
 }
 
 /**
@@ -518,7 +527,7 @@ export interface DeviceLayout {
     theme?: Record<string, string>
 }
 
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins'
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot } from './plugins'
 
 // ==========================================
 // 4. Design tokens do device — fonte única
