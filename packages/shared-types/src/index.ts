@@ -527,7 +527,7 @@ export interface DeviceLayout {
     theme?: Record<string, string>
 }
 
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot } from './plugins'
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot, ActionPackageOrigin, ActionCandidateStatus, ActionCandidateScenario, ActionCandidateSummary, ActionCandidateAttempt, ActionCandidateDetail } from './plugins'
 
 // ==========================================
 // 4. Design tokens do device — fonte única

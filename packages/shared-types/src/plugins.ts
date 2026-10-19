@@ -115,6 +115,10 @@ export interface ActionPackageTraceStep {
   step: 'trigger' | 'host-check' | 'sandbox' | 'request' | 'broker' | 'gpio' | 'result' | 'safe-state'
   [field: string]: unknown
 }
+/** Quem escreveu o código que roda: pessoa, ou IA com aprovação humana registrada. */
+export type ActionPackageOrigin =
+  | { author: 'human' }
+  | { author: 'llm'; model: string | null; run_id: string; approved_at: string }
 export interface ActionPackageSnapshot {
   status: 'ok' | 'error'
   code?: string
@@ -124,8 +128,54 @@ export interface ActionPackageSnapshot {
   plugin_id: string
   plugin_version: string
   package_sha256: string
+  origin: ActionPackageOrigin
   state: Record<string, boolean | number>
   fault: string | null
   actions: ActionPackageAction[]
   circuit: ActionPackageCircuit
+}
+
+/** Etapas de uma versão escrita pela IA, do pedido à decisão humana. */
+export type ActionCandidateStatus =
+  | 'writing' | 'checking' | 'testing'
+  | 'awaiting-human-review' | 'rejected-budget-exhausted' | 'aborted-provider-error'
+  | 'approved' | 'rejected-by-human'
+export interface ActionCandidateScenario {
+  scenario_id: string
+  status: 'passed' | 'failed' | 'error'
+}
+export interface ActionCandidateSummary {
+  run_id: string
+  plugin_id: string
+  status: ActionCandidateStatus
+  created_at: string
+  provider: string | null
+  model: string | null
+  attempts: number
+  tokens_in: number
+  tokens_out: number
+  candidate_sha256: string | null
+  conformance: {
+    status: 'passed' | 'failed'
+    summary: { total: number; passed: number; failed: number }
+    scenarios: ActionCandidateScenario[]
+  } | null
+  provider_error: string | null
+  review: { decision: 'approved' | 'rejected-by-human'; decided_at: string; by: string } | null
+  active: boolean
+}
+export interface ActionCandidateAttempt {
+  index: number
+  kind: 'creation' | 'repair'
+  model: string | null
+  tokens_in: number | null
+  tokens_out: number | null
+  latency_ms: number | null
+  source_policy: 'passed' | 'failed' | null
+  provider_error: string | null
+  diagnostic: Record<string, unknown> | null
+}
+export interface ActionCandidateDetail extends ActionCandidateSummary {
+  code: string | null
+  attempt_log: ActionCandidateAttempt[]
 }
