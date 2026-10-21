@@ -269,4 +269,12 @@ export interface SkinViewer {
     firstName?: string | null;
 }
 export declare function buildSkinSrcDoc(html: string, w: number, h: number, theme?: Record<string, string>, viewer?: SkinViewer): string;
+/**
+ * HTML gerado que acompanha o modo claro/escuro: pinta só com os tokens do design
+ * system (var(--surface-*), var(--text-*)...) e nenhuma cor literal. Calculado a
+ * partir do HTML ATIVO (não de uma marca salva), então vale para qualquer origem —
+ * geração, refino, variante de tamanho — e nunca fica desatualizado. Na dúvida,
+ * responde false e o widget continua escuro, como sempre foi.
+ */
+export declare function isThemeAdaptiveHtml(html: string | undefined): boolean;
 export declare function keepsDarkSurface(widget: Widget): boolean;

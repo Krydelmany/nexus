@@ -22,13 +22,13 @@ e na tool schema do ai_dynamic (plugins/ai_dynamic.py).
 CSS_VARS_LIST = (
     "--bg, --surface-1, --surface-2, --surface-3, --border, "
     "--text-primary, --text-secondary, --text-tertiary, --text-disabled, "
-    "--accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green, "
+    "--accent, --on-accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green, "
     "--font-sans, --font-mono"
 )
 
 # Versão independente do prompt do orquestrador. A telemetria de geração HTML
 # precisa comparar o guia visual real usado pelo estágio 2.
-HTML_PROMPT_VERSION = "1.3.0"
+HTML_PROMPT_VERSION = "1.4.0"
 
 HTML_GENERATOR_ROLE = """\
 # PAPEL
@@ -142,9 +142,15 @@ box-sizing:border-box, display:flex + a direção da composição acima + a font
 Background: --surface-1 é o padrão dark, mas use cor sólida ou gradiente temático COM
 propósito se a direção estética pedir. O background do BODY é SEMPRE opaco (var(--surface-1)
 ou cor sólida): nunca rgba/transparente nem translúcido no body — o fundo atrás do iframe
-não é garantido e o widget some ou aparece branco. Cores de texto vêm de --text-primary/
-secondary/tertiary (ou, num tema com identidade, de uma paleta completa que inclua o
-fundo): não misture hex claro fixo com fundo herdado. Sub-containers: transparentes por padrão, ou de
+não é garantido e o widget some ou aparece branco.
+MODO CLARO/ESCURO: o painel alterna entre os dois e os tokens mudam de valor. Um widget que
+pinta TUDO com tokens (var(--surface-*), var(--text-*), var(--border), var(--accent),
+var(--on-accent) para texto sobre o acento, e tons via color-mix(in srgb, var(--token) N%,
+transparent)) acompanha o modo sozinho. QUALQUER cor literal (#hex, rgb()/rgba(), hsl(),
+white/black) congela o widget no escuro. Portanto: sem direção estética com paleta própria,
+use só tokens. Paleta própria (terminal, universo, marca) é permitida, mas completa — fundo,
+texto e detalhes — nunca hex claro fixo sobre fundo herdado.
+Sub-containers: transparentes por padrão, ou de
 cor DIFERENTE do body para criar profundidade — nunca a mesma cor do body em filhos
 diretos ("card dentro de card" invisível).
 border-radius: 12px em containers externos, 8px em elementos internos.
@@ -182,13 +188,14 @@ A armadilha clássica: "um emoji por botão" → poluído e amador. Escolha UMA 
 aplique em TODOS os botões:
 - Tipografia como elemento principal (recomendado): label 14–18px peso 700 uppercase,
   sublabel mono 9px, sem ícone, borda fina de acento (inferior ou esquerda), hover com
-  rgba(acento, .15) + scale(1.02).
+  color-mix(in srgb, var(--accent) 15%, transparent) + scale(1.02).
 - Sistema de cores por categoria: 3–4 categorias com cor própria SÓ na borda-esquerda
   (3px) + label. O sistema é a beleza.
 - Terminal: fundo #000, fonte mono, cor única (âmbar/verde), botões "[01] LABEL", sem
   cantos arredondados, cursor piscante em CSS.
-- Glassmorphism sutil: rgba(255,255,255,.04) + border 1px rgba(255,255,255,.08) +
-  blur(4px) + radius 10px; hover clareia fundo e borda.
+- Glassmorphism sutil: color-mix(in srgb, var(--text-primary) 4%, transparent) + border 1px
+  color-mix(in srgb, var(--text-primary) 8%, transparent) + blur(4px) + radius 10px; hover
+  aumenta as duas porcentagens.
 
 ## Tipografia — Google Fonts via <link> (nunca só Inter)
 No <head>: <link rel="preconnect" href="https://fonts.googleapis.com"> +
@@ -294,7 +301,7 @@ Regras:
 
 ## Overlay editável (edição inline SEM config_schema)
 position:absolute funciona (o body recebe position:relative automaticamente):
-- medium/small (row, ≤100px de altura): overlay inset:0, fundo rgba(0,0,0,.88),
+- medium/small (row, ≤100px de altura): overlay inset:0, fundo var(--surface-1),
   flex row com inputs compactos + botão ✓.
 - large/tall/big/banner/portrait/hero (column, ≥210px): overlay inset:0, flex column
   centrado, inputs empilhados + botão Salvar.

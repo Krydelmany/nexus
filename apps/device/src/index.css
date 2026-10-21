@@ -264,7 +264,7 @@ textarea:focus-visible {
    ============================================================ */
 .media-player {
   background: var(--surface-1);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
   border-radius: 26px;
 }
@@ -280,12 +280,28 @@ textarea:focus-visible {
   transform: scale(1.35);
   opacity: 0.6;
 }
+/* No modo claro a cor da capa clareia em vez de escurecer, senão vira lama sob o véu claro. */
+[data-mode='light'] .media-ambient {
+  filter: blur(46px) saturate(1.4) brightness(1.15);
+  opacity: 0.5;
+}
 
+/* Capa: sombra funda no escuro; no claro, uma sombra curta (a funda vira mancha). */
+.media-art {
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+}
+[data-mode='light'] .media-art {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+/* Véu nos tokens do painel: escuro no modo escuro (o mesmo de antes), claro no claro. */
 .media-scrim {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(26, 26, 29, 0.58) 0%, rgba(12, 12, 14, 0.88) 100%);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--surface-1) 58%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 88%, transparent) 100%);
 }
 
 /* Crossfade play ⇄ pause: os dois glifos convivem no mesmo botão */
@@ -311,8 +327,8 @@ textarea:focus-visible {
 }
 .media-play:active {
   transform: scale(0.82);
-  background-color: rgba(255, 255, 255, 0.28) !important;
-  box-shadow: 0 0 24px rgba(255, 255, 255, 0.12);
+  background-color: color-mix(in srgb, var(--text-primary) 28%, transparent) !important;
+  box-shadow: 0 0 24px color-mix(in srgb, var(--text-primary) 12%, transparent);
 }
 
 .media-skip {

@@ -109,7 +109,7 @@ export const ProgressBar = forwardRef<ProgressBarHandle, ProgressBarProps>(
               aria-hidden="true"
               className="absolute inset-0 pointer-events-none"
               style={{
-                backgroundImage: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.16) 0 1px, transparent 1px 10%)',
+                backgroundImage: 'repeating-linear-gradient(90deg, color-mix(in srgb, var(--text-primary) 16%, transparent) 0 1px, transparent 1px 10%)',
               }}
             />
           )}

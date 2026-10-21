@@ -94,7 +94,7 @@ export function WidgetRenderer({
       case 'stat':
         return <StatWidget widget={widget} />
       case 'weather':
-        return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} />
+        return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} mode={mode} />
       case 'clock':
         return <ClockWidget widget={widget} />
       case 'stopwatch':
@@ -140,6 +140,7 @@ export function WidgetRenderer({
             onConfigEdit={onConfigEdit}
             onStateSave={onHtmlStateSave}
             theme={theme}
+            mode={mode}
           />
         )
       default:
@@ -170,7 +171,7 @@ export function WidgetRenderer({
     <div
       className={animClass}
       style={{
-        // No modo claro, quem pinta a própria imagem ou roda em iframe continua escuro.
+        // No modo claro, quem pinta a própria imagem (ou HTML com cor fixa) continua escuro.
         ...(mode === 'light' && keepsDarkSurface(widget) ? DEVICE_THEME_TOKENS : {}),
         ...gridStyle,
         ...(widget._style ?? {}),

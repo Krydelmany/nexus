@@ -142,8 +142,8 @@ type WidgetCellProps = {
   onEditConfig?: (widget: HtmlWidget) => void
 }
 
-// Como no WidgetRenderer do device: no modo claro, mídia, clima, HTML e skins
-// continuam com os tokens escuros (pintam a própria imagem).
+// Como no WidgetRenderer do device: no modo claro, skins e HTML com cor fixa
+// continuam com os tokens escuros (foram desenhados para o fundo escuro).
 function cellTokens(widget: Widget, mode: DeviceAppearance['mode']): React.CSSProperties {
   return mode === 'light' && keepsDarkSurface(widget) ? DEVICE_THEME_TOKENS as React.CSSProperties : {}
 }
@@ -154,7 +154,7 @@ function selectionLabel(widget: Widget): string {
   return `Selecionar ${widget.label ?? typeLabel}, tamanho ${WIDGET_SIZE_LABELS[size] ?? size}`
 }
 
-function WidgetCellContent({ widget, columns, uiScale, selected, onSelectWidget, onEditConfig }: WidgetCellProps) {
+function WidgetCellContent({ widget, mode, columns, uiScale, selected, onSelectWidget, onEditConfig }: WidgetCellProps) {
   return (
     <>
       <DeviceWidget
@@ -162,6 +162,7 @@ function WidgetCellContent({ widget, columns, uiScale, selected, onSelectWidget,
         currentColumns={columns}
         uiScale={uiScale}
         onEditConfig={onEditConfig}
+        mode={mode}
       />
       {onSelectWidget && (
         <button

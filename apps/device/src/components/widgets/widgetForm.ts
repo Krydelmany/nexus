@@ -63,3 +63,7 @@ export function getWidgetForm(
 // S multiplica pelo teto de conteúdo; P pelo orçamento do dado principal.
 export const S = (px: number) => `calc(${px}px * var(--ui-scale, 1))`
 export const P = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
+
+// Tinta do card: o texto principal do tema numa opacidade. Claro no modo escuro,
+// escuro no modo claro — o widget acompanha o painel em vez de fixar branco.
+export const ink = (percent: number) => `color-mix(in srgb, var(--text-primary) ${percent}%, transparent)`
