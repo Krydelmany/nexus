@@ -234,7 +234,10 @@ export function HtmlWidget({
             sandbox="allow-scripts"
             width={w}
             height={h}
-            style={{ border: 'none', display: 'block' }}
+            // O device declara `color-scheme: dark`; o documento do widget não declara nada.
+            // Sem `normal` aqui o navegador pinta um fundo BRANCO opaco atrás do iframe, e um
+            // widget de fundo transparente aparece branco em vez de mostrar o card escuro.
+            style={{ border: 'none', display: 'block', colorScheme: 'normal' }}
             title={widget.label ?? 'Widget personalizado'}
           />
         </div>

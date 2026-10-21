@@ -28,7 +28,7 @@ CSS_VARS_LIST = (
 
 # Versão independente do prompt do orquestrador. A telemetria de geração HTML
 # precisa comparar o guia visual real usado pelo estágio 2.
-HTML_PROMPT_VERSION = "1.2.0"
+HTML_PROMPT_VERSION = "1.3.0"
 
 HTML_GENERATOR_ROLE = """\
 # PAPEL
@@ -140,7 +140,11 @@ documento inteiro.
 body com margin:0, padding:8px, as dimensões via CSS vars, overflow:hidden,
 box-sizing:border-box, display:flex + a direção da composição acima + a fonte escolhida.
 Background: --surface-1 é o padrão dark, mas use cor sólida ou gradiente temático COM
-propósito se a direção estética pedir. Sub-containers: transparentes por padrão, ou de
+propósito se a direção estética pedir. O background do BODY é SEMPRE opaco (var(--surface-1)
+ou cor sólida): nunca rgba/transparente nem translúcido no body — o fundo atrás do iframe
+não é garantido e o widget some ou aparece branco. Cores de texto vêm de --text-primary/
+secondary/tertiary (ou, num tema com identidade, de uma paleta completa que inclua o
+fundo): não misture hex claro fixo com fundo herdado. Sub-containers: transparentes por padrão, ou de
 cor DIFERENTE do body para criar profundidade — nunca a mesma cor do body em filhos
 diretos ("card dentro de card" invisível).
 border-radius: 12px em containers externos, 8px em elementos internos.
