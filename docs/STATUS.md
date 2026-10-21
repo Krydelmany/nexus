@@ -31,6 +31,10 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 
 ## Como rodar hoje
 
+- **Atalho no Windows:** `npm run nexus` abre um menu (setas + Enter) com os modos
+  Raspberry Pi, Este PC e Este PC + celular; o mais usado sobe e o último vem marcado.
+  Direto: `npm run nexus -- pi | local | local-pair | pi-parar | pi-log | status`. O IP do
+  Pi vem de `~/.nexus/agent.env`. Na primeira vez: `npm run nexus -- pi-chave` (chave SSH).
 - **Backend no Windows** (`npm run start`): mídia e atalhos funcionam; o executor de
   pacotes (plugin do LED, lifecycle) não roda no Windows.
 - **Backend no Linux (WSL)**, venv em `~/nexus-venv`, porta 8000:
