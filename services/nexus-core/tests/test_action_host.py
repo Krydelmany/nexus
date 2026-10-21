@@ -212,3 +212,28 @@ def test_bytes_that_differ_from_the_approved_hash_are_refused():
     spec, source, _ = load_action_package(PACKAGE_DIR)
     with pytest.raises(ValueError):
         ActionHost(spec, source + b"\n", hashlib.sha256(source).hexdigest(), FakeLed())
+
+
+def test_registry_shutdown_turns_a_lit_led_off():
+    """O LED físico fica no último nível quando o Core para; o desligamento apaga."""
+    from action_packages.registry import ActionRegistry
+
+    async def scenario():
+        host, led, _ = _host()
+        sent = []
+
+        async def broadcast(snapshot):
+            sent.append(snapshot)
+
+        registry = ActionRegistry({"focus-light": host}, broadcast, {"focus-light": led})
+        await host.dispatch_action("start_focus", {"minutes": 25})
+        lit = led.history[-1]
+        await registry.shutdown()
+        return lit, led, host, sent
+
+    lit, led, host, sent = run(scenario())
+
+    assert lit is True
+    assert led.history[-1] is False
+    assert host.snapshot()["circuit"]["led_on"] is False
+    assert sent == []  # o Socket.IO já está fechando: nada é transmitido

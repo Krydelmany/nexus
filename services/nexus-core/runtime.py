@@ -352,6 +352,11 @@ def create_lifespan(sio, ctx, action_registry=None):
       if action_task is not None:
         action_task.cancel()
         await asyncio.gather(action_task, return_exceptions=True)
+        # O pino do LED real fica no último nível se o Core parar com ele aceso.
+        try:
+          await action_registry.shutdown()
+        except Exception:
+          ctx.logger.exception('Action registry did not reach the safe state during shutdown')
       metrics_drained = await stop_metrics_writer(metrics_task)
       if not metrics_drained:
         ctx.logger.error('Metrics writer did not drain completely during shutdown')

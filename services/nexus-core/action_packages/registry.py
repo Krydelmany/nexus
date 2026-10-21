@@ -98,6 +98,11 @@ class ActionRegistry:
         await self._broadcast(result)
         return result
 
+    async def shutdown(self) -> None:
+        """Safe state when the Core stops: a real pin keeps its last level otherwise."""
+        for host in self._hosts.values():
+            await host.reset()
+
     async def run(self) -> None:
         while True:
             delay = IDLE_POLL_S
