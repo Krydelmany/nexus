@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from .candidates import ActionCandidateStore
-from .host import ActionHost, FakeLed, LedPort, load_action_package
+from .gpio_led import make_led
+from .host import ActionHost, LedPort, load_action_package
 from .spec import ActionSpecV01
 
 
@@ -41,10 +42,10 @@ class ActionRegistry:
         leds: dict[str, LedPort] = {}
         for package_dir in REFERENCE_PACKAGES:
             spec, source, sha256 = load_action_package(package_dir)
-            led = leds.setdefault(spec.identity.plugin_id, FakeLed())
+            led = _led_for(leds, spec.identity.plugin_id)
             hosts[spec.identity.plugin_id] = ActionHost(spec, source, sha256, led)
         for spec, source, approval in (store.installed() if store else []):
-            led = leds.setdefault(spec.identity.plugin_id, FakeLed())
+            led = _led_for(leds, spec.identity.plugin_id)
             hosts[spec.identity.plugin_id] = ActionHost(
                 spec, source, approval["backend_sha256"], led, origin=approval_origin(approval)
             )
@@ -61,7 +62,7 @@ class ActionRegistry:
         old = self._hosts.get(plugin_id)
         if old is not None:
             await old.reset()
-        led = self._leds.setdefault(plugin_id, FakeLed())
+        led = _led_for(self._leds, plugin_id)
         host = ActionHost(spec, source, sha256, led, origin=origin)
         self._hosts[plugin_id] = host
         snapshot = host.snapshot()
@@ -109,6 +110,12 @@ class ActionRegistry:
                 if until_wake is not None:
                     delay = min(delay, until_wake)
             await asyncio.sleep(delay)
+
+
+def _led_for(leds: dict[str, LedPort], plugin_id: str) -> LedPort:
+    if plugin_id not in leds:
+        leds[plugin_id] = make_led()
+    return leds[plugin_id]
 
 
 def approval_origin(approval: dict[str, Any]) -> dict[str, Any]:

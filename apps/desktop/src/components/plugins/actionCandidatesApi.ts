@@ -103,6 +103,26 @@ export async function rejectCandidate(runId: string): Promise<void> {
   await post(`/api/actions/candidates/${encodeURIComponent(runId)}/reject`)
 }
 
+export interface PlaceWidgetResult { placed: boolean; message: string }
+
+/** Põe o painel do plugin na tela do device; "já está na tela" não é erro. */
+export async function placeActionWidget(pluginId: string): Promise<PlaceWidgetResult> {
+  const response = await fetch(`${SERVER_URL}/api/actions/${encodeURIComponent(pluginId)}/widget`, {
+    method: 'POST', cache: 'no-store',
+  }).catch(() => {
+    throw new Error('Não foi possível falar com o Nexus Core. Confira a conexão.')
+  })
+  const body: unknown = await response.json().catch(() => null)
+  const message = record(body) && typeof body.message === 'string' ? body.message : null
+  if (response.ok && record(body) && body.status === 'success') {
+    return { placed: true, message: 'Pronto: o painel apareceu na tela.' }
+  }
+  if (response.ok && record(body) && body.status === 'duplicate') {
+    return { placed: false, message: message ?? 'Esse painel já está na tela.' }
+  }
+  throw new Error(message ?? 'O Nexus Core recusou o pedido.')
+}
+
 export async function restoreReferenceCode(pluginId: string): Promise<void> {
   await post(`/api/actions/${encodeURIComponent(pluginId)}/use-reference`)
 }

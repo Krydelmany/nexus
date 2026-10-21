@@ -45,11 +45,19 @@ function card(props: Partial<Parameters<typeof ActionPackageCard>[0]> = {}) {
       busy={false}
       error={null}
       llmOptions={null}
-      onGenerate={vi.fn()} onApprove={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()}
+      onGenerate={vi.fn()} onApprove={vi.fn()} onReject={vi.fn()} onRestore={vi.fn()} onPlace={vi.fn()}
       {...props}
     />,
   )
 }
+
+describe('placing the plugin panel on the device', () => {
+  it('always offers the button and shows the last answer', () => {
+    const html = card({ candidate: null, placeMessage: 'Pronto: o painel apareceu na tela.' })
+    expect(html).toContain('Colocar no painel')
+    expect(html).toContain('Pronto: o painel apareceu na tela.')
+  })
+})
 
 describe('AI-written action package versions', () => {
   it('walks the four steps and waits for the person once the tests pass', () => {

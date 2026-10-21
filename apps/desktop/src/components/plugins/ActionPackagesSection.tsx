@@ -3,6 +3,7 @@ import type { ActionCandidateDetail, ActionCandidateSummary, ActionPackageSnapsh
 import { Notice } from '../shared/Notice'
 import {
   approveCandidate,
+  placeActionWidget,
   rejectCandidate,
   requestActionPackages,
   requestCandidateDetail,
@@ -92,10 +93,14 @@ export interface ActionPackageCardProps {
   onApprove: (runId: string, sha256: string) => void
   onReject: (runId: string) => void
   onRestore: () => void
+  onPlace: () => void
+  /** Resposta do último "Colocar no painel". */
+  placeMessage?: string | null
 }
 
 export function ActionPackageCard({
   snapshot, candidate, detail, busy, error, llmOptions, preferredChoice, onGenerate, onApprove, onReject, onRestore,
+  onPlace, placeMessage,
 }: ActionPackageCardProps) {
   const [confirming, setConfirming] = useState(false)
   const [picked, setPicked] = useState<LlmChoice | null>(null)
@@ -122,6 +127,9 @@ export function ActionPackageCard({
           </p>
         </div>
         <div className="action-pkg__actions">
+          <button type="button" className="nx-btn" onClick={onPlace} disabled={busy}>
+            Colocar no painel
+          </button>
           {origin.author === 'llm' && (
             <button type="button" className="nx-btn" onClick={onRestore} disabled={busy || running}>
               Voltar ao código da pessoa
@@ -189,6 +197,7 @@ export function ActionPackageCard({
         </div>
       )}
 
+      {placeMessage && <Notice kind="success" compact className="action-pkg__notice">{placeMessage}</Notice>}
       {error && <Notice kind="error" compact className="action-pkg__notice">{error}</Notice>}
 
       {candidate && <>
@@ -248,6 +257,7 @@ export function ActionPackagesSection() {
   const [error, setError] = useState<string | null>(null)
   const [llmOptions, setLlmOptions] = useState<LlmOptions | null>(null)
   const [preferredChoice] = useState(savedChoice)
+  const [placeMessages, setPlaceMessages] = useState<Record<string, string>>({})
   const alive = useRef(true)
 
   const load = useCallback(async () => {
@@ -322,6 +332,11 @@ export function ActionPackagesSection() {
           onApprove={(runId, sha256) => void act(() => approveCandidate(runId, sha256))}
           onReject={runId => void act(() => rejectCandidate(runId))}
           onRestore={() => void act(() => restoreReferenceCode(snapshot.plugin_id))}
+          onPlace={() => void act(async () => {
+            const result = await placeActionWidget(snapshot.plugin_id)
+            if (alive.current) setPlaceMessages(previous => ({ ...previous, [snapshot.plugin_id]: result.message }))
+          })}
+          placeMessage={placeMessages[snapshot.plugin_id] ?? null}
         />
       ))}
     </section>
