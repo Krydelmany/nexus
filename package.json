@@ -11,7 +11,8 @@
         "setup": "bash setup.sh || powershell -ExecutionPolicy Bypass -File setup.ps1",
         "update": "bash update.sh",
         "start": "bash start.sh || powershell -ExecutionPolicy Bypass -File start.ps1",
-        "start:pair": "bash start.sh --pair || powershell -ExecutionPolicy Bypass -File start.ps1 -Pair"
+        "start:pair": "bash start.sh --pair || powershell -ExecutionPolicy Bypass -File start.ps1 -Pair",
+        "agent": "powershell -ExecutionPolicy Bypass -File agent.ps1"
     },
     "workspaces": [
         "apps/*",

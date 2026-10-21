@@ -161,6 +161,8 @@ def test_build_catalog_linux_applies_add_and_hide(monkeypatch, tmp_path):
 
 
 def test_launch_linux_uses_argv_without_shell(monkeypatch):
+    # Sem isto, no Windows launch() cai em os.startfile e abre 'Escolher um app'.
+    monkeypatch.setattr(app_discovery.sys, 'platform', 'linux')
     captured = {}
 
     class _FakePopen:
@@ -177,6 +179,8 @@ def test_launch_linux_uses_argv_without_shell(monkeypatch):
 
 
 def test_launch_linux_parses_desktop_when_argv_missing(monkeypatch, tmp_path):
+    # Sem isto, no Windows launch() cai em os.startfile e abre 'Escolher um app'.
+    monkeypatch.setattr(app_discovery.sys, 'platform', 'linux')
     path = _write_desktop(tmp_path, 'app.desktop', _VALID_DESKTOP.replace('/usr/bin/spotify', '/bin/sh'))
     captured = {}
 
@@ -190,6 +194,8 @@ def test_launch_linux_parses_desktop_when_argv_missing(monkeypatch, tmp_path):
 
 
 def test_launch_linux_falls_back_to_target_path(monkeypatch):
+    # Sem isto, no Windows launch() cai em os.startfile e abre 'Escolher um app'.
+    monkeypatch.setattr(app_discovery.sys, 'platform', 'linux')
     captured = {}
 
     class _FakePopen:

@@ -1,10 +1,12 @@
+import base64
+import binascii
 import copy
 import os
 from pathlib import Path
 import uuid
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -13,7 +15,7 @@ from package_lifecycle.repository import PackageRepository, DEFAULT_ROOT
 
 import activity_log
 import app_icons
-from app_discovery import list_apps, list_catalog
+from app_discovery import has_remote_catalog, list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
 from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
@@ -878,6 +880,16 @@ def register_api_routes(app: FastAPI, sio, ctx):
     embute o resultado como data URL no botão do deck, então o device renderiza sem
     rede/auth extra. Slug fora do catálogo → 404 (nenhum caminho é lido por slug).
     """
+    if has_remote_catalog():
+      icon = await ctx.agent_hub.icon(slug) if ctx.agent_hub else None
+      if icon is None:
+        raise HTTPException(status_code=404, detail='Ícone indisponível para este app.')
+      try:
+        content = base64.b64decode(icon['b64'], validate=True)
+      except (binascii.Error, ValueError):
+        raise HTTPException(status_code=502, detail='Ícone inválido vindo do PC.')
+      media_type = icon.get('media_type') if icon.get('media_type') in ('image/png', 'image/svg+xml') else 'image/png'
+      return Response(content, media_type=media_type, headers={'Cache-Control': 'public, max-age=86400'})
     resolved = await run_in_threadpool(app_icons.get_icon, slug)
     if resolved is None:
       raise HTTPException(status_code=404, detail='Ícone indisponível para este app.')

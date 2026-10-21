@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from action_routes import create_action_registry, create_candidate_store, register_action_routes
+from agent_link import AgentHub, register_agent_namespace, wrap_plugins
 from api_routes import register_api_routes
 from nexus_context import NexusContext
 from logger import setup_logger
@@ -24,7 +25,11 @@ for PluginClass in AVAILABLE_PLUGINS:
     logger.info('Loaded Plugin: %s', plugin_instance.namespace)
 
 sio = socketio.AsyncServer(cors_allowed_origins=allowed_origins(), async_mode='asgi')
-ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
+# Mídia, programas e CPU/RAM do PC vão para o Nexus Agent quando ele está conectado.
+agent_hub = AgentHub()
+wrap_plugins(plugins, agent_hub)
+register_agent_namespace(sio, agent_hub)
+ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None, agent_hub=agent_hub)
 action_store = create_candidate_store()
 action_registry = create_action_registry(sio, action_store)
 
