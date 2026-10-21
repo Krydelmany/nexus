@@ -42,6 +42,11 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 
   O plugin do LED funciona; mídia e "abrir programa" falham (catálogo e player do Linux).
   Até existir o Nexus Agent (#31), escolha pelo que vai testar.
+- **No Raspberry Pi** (`ssh nexus@<ip-do-pi>`): `nexus-tcc` liga Core + Device + Desktop no
+  modo pair (`nexus-tcc parar|status|log`). Desktop no PC em `http://<ip-do-pi>:5174`,
+  Device no celular em `http://<ip-do-pi>:5173`. `pisca <pino>` testa o LED (pino 11).
+  Para mídia, abrir programas e CPU/RAM do PC, rode `npm run agent` no Windows (lê
+  `~/.nexus/agent.env`; o token é o `NEXUS_AGENT_TOKEN` do Core).
 - **Testes:** backend no WSL (`~/nexus-venv/bin/python -m pytest tests/`, ~12 min, ~1.540
   testes); Desktop com `npx vitest run` e `npx tsc -b --noEmit` em `apps/desktop`.
 - **Avaliação das conversas** (chama a IA de verdade, só com autorização):
@@ -57,12 +62,12 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 | Números do Cap. 5.1 e conjunto cego novo do chat (D4) | #64 | P1 |
 | Correções do relatório que não dependem de dados (Fase 1) | [`RECOVERY_PLAN.md`](RECOVERY_PLAN.md) | P1 |
 | Rede USB CDC-NCM entre Pi e PC | #69 | P1 |
-| Nexus Agent no Windows | #31 | depois do experimento |
+| Nexus Agent no Windows (mídia, abrir programas, CPU/RAM do PC) — em andamento desde 2026-10-21 enquanto o DHT22 não chega; [desenho](superpowers/specs/2026-10-21-nexus-agent-design.md) | #31 | P2 |
 | Lifecycle C5 e broker integrados | #25, #24 | P1 |
 | Chat: custo de tokens e falhas restantes | #65 | P2 |
 | Organizar a raiz do backend em pacotes | #66 | P2 |
 | Teste instável `test_package_control_online` | #67 | P2 |
-| Plugin de botão: LED real e chat criando o plugin | #68 | P3 |
+| Plugin de botão: chat criando o plugin (LED real no pino 11 feito em 2026-10-21 com `NEXUS_ACTION_LED_GPIO=17` no Pi) | #68 | P3 |
 | Apresentação do plugin na UI / mapeamento da literatura | #26, #29 | P3 |
 
 ## Onde está cada coisa
