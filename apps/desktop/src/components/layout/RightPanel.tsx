@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import type { WidgetType, HtmlWidget } from 'shared-types'
 import { GRID_GEOMETRY } from 'shared-types'
 import { DeviceMiniature } from '../widgets/DeviceMiniature'
@@ -13,6 +13,7 @@ import { widgetRect } from '../../utils/gridPreview'
 import { runCoreMutation } from './coreMutationGuard'
 import { SkinSaveSection } from './SkinSaveSection'
 import { StudioStatusBar } from '../widget-studio/StudioStatusBar'
+import { layoutRevision } from '../widget-studio/widgetStudioState'
 import { useDeviceAppearance } from '../../hooks/useDeviceAppearance'
 import './right-panel.css'
 
@@ -130,6 +131,14 @@ function WidgetTypeIcon({ type, color }: { type: WidgetType; color: string }) {
         <rect x="1" y="3.5" width="9" height="5" rx="1.2" stroke={color} strokeWidth="1.1"/>
         <line x1="11" y1="5" x2="11" y2="7" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
         <rect x="2.4" y="4.9" width="4" height="2.2" rx="0.5" fill={color}/>
+      </svg>
+    ),
+    action_panel: (
+      <svg width={11} height={11} viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0 }}>
+        <path d="M3.5 7V4.5a2.5 2.5 0 0 1 5 0V7z" stroke={color} strokeWidth="1.1" strokeLinejoin="round"/>
+        <line x1="2.5" y1="7.5" x2="9.5" y2="7.5" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="5" y1="8" x2="5" y2="11" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
+        <line x1="7" y1="8" x2="7" y2="10" stroke={color} strokeWidth="1.1" strokeLinecap="round"/>
       </svg>
     ),
   }
@@ -387,9 +396,11 @@ export function RightPanel({
       })
   }, [])
 
+  // Só mudanças estruturais reconsultam o histórico; ticks chegam a cada segundo.
+  const historyKey = useMemo(() => layoutRevision(deviceWidgets), [deviceWidgets])
   useEffect(() => {
     if (connected) refreshHistoryCount()
-  }, [connected, refreshHistoryCount, deviceWidgets])
+  }, [connected, refreshHistoryCount, historyKey])
 
   useEffect(() => {
     if (connected) return

@@ -329,7 +329,8 @@ def _load_from_file(filepath: str) -> Optional[Dict[str, Any]]:
         
         # Migração: garante que todos os widgets tenham posição explícita
         layout = _normalize_positions(layout)
-        
+        layout = _translate_default_labels(layout)
+
         widgets_count = len(layout.get('widgets', []))
         last_updated = data.get('last_updated', 'unknown')
         logger.info(
@@ -364,6 +365,26 @@ def _normalize_positions(layout: Dict[str, Any]) -> Dict[str, Any]:
         logger.info(f"Migrando layout: {len(widgets)} widgets sem posição explícita receberão auto-posicionamento")
         layout = normalize_widget_positions(layout)
     
+    return layout
+
+
+# Nomes padrão antigos, em inglês, que os plugins davam aos widgets. Só o nome
+# EXATO do padrão é traduzido: um nome escolhido pela pessoa nunca muda.
+LEGACY_DEFAULT_LABELS: Dict[str, Dict[str, str]] = {
+    'media_player': {'Media Player': 'Mídia'},
+    'system_monitor': {'System Monitor': 'Monitor do sistema'},
+    'stat': {'HTTP Monitor': 'Monitor web'},
+}
+
+
+def _translate_default_labels(layout: Dict[str, Any]) -> Dict[str, Any]:
+    """Troca os nomes padrão em inglês de layouts salvos antes da tradução."""
+    for widget in layout.get('widgets', []):
+        if not isinstance(widget, dict):
+            continue
+        new_label = LEGACY_DEFAULT_LABELS.get(widget.get('type'), {}).get(widget.get('label'))
+        if new_label:
+            widget['label'] = new_label
     return layout
 
 

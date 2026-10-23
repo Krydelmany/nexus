@@ -71,7 +71,7 @@ function isWidgetBase(value: unknown): value is Record<string, unknown> {
     && (value.type === 'button' || value.type === 'button_grid' || value.type === 'slider' || value.type === 'text'
       || value.type === 'timer' || value.type === 'stat' || value.type === 'media_player' || value.type === 'html'
       || value.type === 'system_monitor' || value.type === 'pomodoro' || value.type === 'reminder' || value.type === 'weather'
-      || value.type === 'clock' || value.type === 'stopwatch' || value.type === 'battery')
+      || value.type === 'clock' || value.type === 'stopwatch' || value.type === 'battery' || value.type === 'action_panel')
     && (value.label === undefined || typeof value.label === 'string')
     && (value.gridColumn === undefined || isFiniteNumber(value.gridColumn))
     && (value.gridRow === undefined || isFiniteNumber(value.gridRow))
@@ -162,6 +162,8 @@ function isLayoutWidget(value: unknown): value is Widget {
         && isFiniteNumber(value.percent)
         && typeof value.plugged === 'boolean'
         && (value.time_left_min === undefined || value.time_left_min === null || isFiniteNumber(value.time_left_min))
+    case 'action_panel':
+      return typeof value.plugin_id === 'string'
   }
 
   return false

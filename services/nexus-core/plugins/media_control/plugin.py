@@ -90,7 +90,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
                 "properties": {
                     "label": {
                         "type": "STRING",
-                        "description": "Custom label (optional, defaults to 'Media Player')"
+                        "description": "Custom label (optional, defaults to 'Mídia')"
                     }
                 },
                 "required": []
@@ -123,7 +123,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
             widget = {
                 "type": "media_player",
                 "id": "media_player_main",
-                "label": args.get("label", "Media Player"),
+                "label": args.get("label", "Mídia"),
                 "title": state["title"],
                 "artist": state["artist"],
                 "album": state["album"],

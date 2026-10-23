@@ -18,7 +18,7 @@ from typing import Literal, NotRequired, TypedDict
 # Aliases de tipo
 # ---------------------------------------------------------------------------
 
-WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro', 'reminder', 'weather', 'clock', 'stopwatch', 'battery']
+WidgetType = Literal['button', 'button_grid', 'slider', 'text', 'timer', 'stat', 'media_player', 'html', 'system_monitor', 'pomodoro', 'reminder', 'weather', 'clock', 'stopwatch', 'battery', 'action_panel']
 WidgetSize = Literal['small', 'medium', 'wide', 'full', 'tall', 'large', 'big', 'banner', 'column', 'portrait', 'hero', 'screen']
 Columns = Literal[2, 3, 4]
 

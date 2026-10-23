@@ -70,6 +70,7 @@ export const WIDGET_TYPE_LABELS: Record<WidgetType, string> = {
   clock: 'Relógio',
   stopwatch: 'Cronômetro',
   battery: 'Bateria',
+  action_panel: 'Plugin',
 }
 
 export const WIDGET_CATALOG_ITEMS: WidgetCatalogItem[] = [

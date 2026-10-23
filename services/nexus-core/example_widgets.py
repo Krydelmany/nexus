@@ -118,7 +118,7 @@ EXAMPLE_WIDGETS: list[dict] = [
         background:var(--surface-2);cursor:pointer;user-select:none}
   .box{width:22px;height:22px;border-radius:6px;border:2px solid var(--text-tertiary);
        flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:14px;
-       color:#0c0c0e;opacity:0;transition:opacity .12s}
+       color:var(--on-accent);opacity:0;transition:opacity .12s}
   .item.done .box{background:var(--success);border-color:var(--success);opacity:1}
   .item .lbl{font-size:15px;font-weight:600}
   .item.done .lbl{color:var(--text-disabled);text-decoration:line-through}
@@ -154,12 +154,12 @@ EXAMPLE_WIDGETS: list[dict] = [
   .top input{flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);
        border-radius:8px;padding:8px 10px;color:var(--text-primary);font:inherit;font-size:13px;outline:none}
   .top .add{width:34px;height:34px;border:none;border-radius:8px;background:var(--accent);
-       color:#fff;font-size:20px;line-height:1;cursor:pointer;flex:0 0 auto}
+       color:var(--on-accent);font-size:20px;line-height:1;cursor:pointer;flex:0 0 auto}
   .list{display:flex;flex-direction:column;gap:6px}
   .item{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:var(--surface-2)}
   .item .box{width:20px;height:20px;border-radius:6px;border:2px solid var(--text-tertiary);
        flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:13px;
-       color:#0c0c0e;cursor:pointer;opacity:0;transition:opacity .12s}
+       color:var(--on-accent);cursor:pointer;opacity:0;transition:opacity .12s}
   .item.done .box{background:var(--success);border-color:var(--success);opacity:1}
   .item .lbl{flex:1;font-size:14px;font-weight:500}
   .item.done .lbl{color:var(--text-disabled);text-decoration:line-through}

@@ -547,7 +547,8 @@ def test_llm_get_action_from_history_with_gemini_provider(monkeypatch):
 
     assert result['status'] == 'success'
     assert result['function_calls'] == [
-        {'plugin': 'timer', 'action': 'create', 'args': {'duration': 300}},
+        {'plugin': 'timer', 'action': 'create', 'args': {'duration': 300},
+         'id': 'call_1', 'name': 'timer_create'},
     ]
     assert (result['tokens_in'], result['tokens_out']) == (100, 10)
     declarations = captured['config'].tools[0].function_declarations

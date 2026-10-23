@@ -8,27 +8,23 @@ import { NexusLogo } from './NexusLogo'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Nexus brand color', () => {
+  // A marca é azul em todos os temas; Mono só tira a cor da interface.
+  // Ciano → azul nos dois fundos; no claro, um passo mais fundo para manter a forma.
   it.each([
-    ['dark-mono', '#FFFFFF'],
-    ['light-mono', '#000000'],
-  ])('stays neutral in the %s theme instead of adopting the control accent', (theme, expectedColor) => {
+    ['dark-mono', '#2F6FEB'],
+    ['dark-ios', '#2F6FEB'],
+    ['light-mono', '#1E4FC8'],
+    ['light-ios', '#1E4FC8'],
+  ])('renders the Polar palette suited to the %s background', (theme, expectedStop) => {
     vi.stubGlobal('localStorage', { getItem: () => theme })
     const markup = renderToStaticMarkup(<ThemeProvider><NexusLogo /></ThemeProvider>)
-    expect(markup).toContain(`color:${expectedColor}`)
-    expect(markup).toContain('fill="currentColor"')
-    expect(markup).not.toContain('url(#')
-  })
-
-  it.each([
-    ['dark-ios', '#FFFFFF'],
-    ['light-ios', '#000000'],
-  ])('renders the Polar palette in the normal %s theme', (theme, expectedColor) => {
-    vi.stubGlobal('localStorage', { getItem: () => theme })
-    const markup = renderToStaticMarkup(<ThemeProvider><NexusLogo /></ThemeProvider>)
-    expect(markup).toContain(`color:${expectedColor}`)
+    expect(markup).toContain(`stop-color="${expectedStop}"`)
+    if (theme.startsWith('light')) expect(markup).not.toContain('stop-color="#2F6FEB"')
     expect(markup).toContain('linearGradient')
     expect(markup).toContain('radialGradient')
     expect(markup).toContain('url(#')
+    // Sem contorno: o salto ciano → azul já define a borda das fitas.
+    expect(markup).not.toContain('stroke=')
     // Diamond core from the repo is kept, not the kit's circle.
     expect(markup).toContain('<rect')
     expect(markup).not.toContain('<circle')
@@ -37,6 +33,7 @@ describe('Nexus brand color', () => {
   it('supports an explicit neutral color for secondary placements', () => {
     const markup = renderToStaticMarkup(<ThemeProvider><NexusLogo color="#8E8E93" /></ThemeProvider>)
     expect(markup).toContain('color:#8E8E93')
+    expect(markup).not.toContain('stroke=')
   })
 
   it('uses the kit orbit choreography while processing', () => {

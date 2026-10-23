@@ -1,6 +1,6 @@
 """
 Testes do ESTÁGIO 2 (geração de HTML/skin) DENTRO do loop de execução
-(chat_service._execute_function_calls).
+(conversation/executor.py: _execute_function_calls).
 
 O ponto crítico: quando um skin aponta para `__last_added__` (widget criado no
 mesmo turno), a geração precisa ver o TIPO real do widget-alvo. Antes, a geração
@@ -20,8 +20,18 @@ import pytest
 
 import llm
 import chat_service
-from chat_service import _execute_function_calls
+from conversation import executor, pipeline, telemetry
+from conversation.executor import _execute_function_calls
 from nexus_context import NexusContext
+
+
+def _quiet(monkeypatch):
+    """Sem métricas, trace nem diário de atividade nos testes."""
+    for module in (executor, telemetry):
+        monkeypatch.setattr(module, 'log_event', lambda *a, **k: None)
+    monkeypatch.setattr(telemetry, 'write_trace', lambda *a, **k: None)
+    monkeypatch.setattr(telemetry.activity_log, 'record_assistant_turn', lambda *a, **k: None)
+    monkeypatch.setattr(telemetry.activity_log, 'record_assistant_failure', lambda *a, **k: None)
 
 
 GENERATED = "<style>body{margin:0}</style><div>GERADO</div>"
@@ -83,7 +93,7 @@ def gen(monkeypatch):
         return GENERATED, {'t_ms': 1, 'tokens_in': 10, 'tokens_out': 5, 'model': 'fake'}
 
     monkeypatch.setattr(llm, 'generate_widget_html', fake)
-    monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
+    _quiet(monkeypatch)
     return calls
 
 
@@ -465,7 +475,7 @@ class TestGenerationFailure:
         async def failing(request, **kwargs):
             return None, {'t_ms': 1, 'tokens_in': 0, 'tokens_out': 0, 'model': 'fake'}
         monkeypatch.setattr(llm, 'generate_widget_html', failing)
-        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
+        _quiet(monkeypatch)
 
         ctx = _ctx({'system_stats': _FakeCreatePlugin('system_stats', _sys_widget())})
         fc_list = [
@@ -483,7 +493,7 @@ class TestGenerationFailure:
             return None, {'t_ms': 1, 'tokens_in': 0, 'tokens_out': 0, 'model': 'fake'}
 
         monkeypatch.setattr(llm, 'generate_widget_html', failing)
-        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
+        _quiet(monkeypatch)
 
         widget = _html_widget()
         widget['size'] = 'screen'
@@ -518,12 +528,13 @@ class TestPayloadSeparation:
         async def failing(request, **kwargs):
             return None, {'t_ms': 1, 'tokens_in': 0, 'tokens_out': 0, 'model': 'fake'}
 
-        async def fake_llm(history, current_layout=None, user_profile=None):
+        async def fake_llm(history, current_layout=None, user_profile=None, **kwargs):
             return {
                 'status': 'success',
                 'text_response': 'Vou desenhar isso pra você!',
                 'function_calls': [{
                     'plugin': 'ai_dynamic', 'action': 'html_create',
+                    'id': 'c1', 'name': 'ai_dynamic_html_create',
                     'args': {'brief': 'um relógio', 'label': 'Relógio',
                              'description': 'relógio', 'intent': 'standard'},
                 }],
@@ -532,9 +543,8 @@ class TestPayloadSeparation:
             }
 
         monkeypatch.setattr(llm, 'generate_widget_html', failing)
-        monkeypatch.setattr(chat_service, 'get_action_from_history', fake_llm)
-        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
-        monkeypatch.setattr(chat_service, 'write_trace', lambda *a, **k: None)
+        monkeypatch.setattr(pipeline, 'get_action_from_history', fake_llm)
+        _quiet(monkeypatch)
 
         ctx = NexusContext(
             logger=logging.getLogger('test'),
@@ -550,16 +560,15 @@ class TestPayloadSeparation:
         assert 'desenhar' in result['warnings'][0].lower()
 
     def test_sem_avisos_nao_ha_campo_warnings(self, monkeypatch):
-        async def fake_llm(history, current_layout=None, user_profile=None):
+        async def fake_llm(history, current_layout=None, user_profile=None, **kwargs):
             return {
                 'status': 'success', 'text_response': 'Oi! Como posso ajudar?',
                 'function_calls': [], 'layout_context_sent': '',
                 't_llm_ms': 1, 'tokens_in': 1, 'tokens_out': 1, 'model': 'fake',
             }
 
-        monkeypatch.setattr(chat_service, 'get_action_from_history', fake_llm)
-        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
-        monkeypatch.setattr(chat_service, 'write_trace', lambda *a, **k: None)
+        monkeypatch.setattr(pipeline, 'get_action_from_history', fake_llm)
+        _quiet(monkeypatch)
 
         ctx = NexusContext(logger=logging.getLogger('test'), plugins={})
         result = asyncio.run(chat_service.process_chat_request(
@@ -573,21 +582,30 @@ class TestStreamingFeedback:
         self,
         monkeypatch,
     ):
+        calls_made = []
+
         async def fake_stream(*args, **kwargs):
+            calls_made.append(kwargs.get('tool_choice'))
+            if len(calls_made) > 1:
+                # Depois de ver o resultado, o modelo só confirma.
+                yield {'type': 'complete', 'result': {
+                    'status': 'success', 'text_response': 'Deixei o calendário em tela cheia.',
+                    'function_calls': [], 'layout_context_sent': '', 't_llm_ms': 1,
+                    'tokens_in': 1, 'tokens_out': 1, 'model': 'fake',
+                }}
+                return
             yield {
                 'type': 'complete',
                 'result': {
                     'status': 'success',
                     'text_response': 'Deixei o calendário em tela cheia.',
                     'function_calls': [
-                        {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
-                            'widget_id': 'h1', 'size': 'screen',
-                            'gridColumn': 0, 'gridRow': 0,
-                        }},
-                        {'plugin': 'layout', 'action': 'update_html_widget', 'args': {
-                            'widget_id': 'h1', 'size': 'screen',
-                            'change_brief': 'ocupar toda a tela',
-                        }},
+                        {'plugin': 'layout', 'action': 'edit_widget', 'id': 'c1',
+                         'name': 'layout_edit_widget', 'args': {
+                             'widget_id': 'h1', 'size': 'screen',
+                             'gridColumn': 0, 'gridRow': 0,
+                             'change_brief': 'ocupar toda a tela',
+                         }},
                     ],
                     'layout_context_sent': '',
                     't_llm_ms': 1,
@@ -606,9 +624,8 @@ class TestStreamingFeedback:
                 )
             ]
 
-        monkeypatch.setattr(chat_service, 'stream_llm_response', fake_stream)
-        monkeypatch.setattr(chat_service, 'log_event', lambda *a, **k: None)
-        monkeypatch.setattr(chat_service, 'write_trace', lambda *a, **k: None)
+        monkeypatch.setattr(pipeline, 'stream_llm_response', fake_stream)
+        _quiet(monkeypatch)
 
         layout = {'columns': 4, 'widgets': [_html_widget()]}
         ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=layout)

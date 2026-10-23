@@ -361,6 +361,8 @@ class TelemetryEnvelope(StrictModel):
 
 
 _OPERATIONAL_EVENT_TYPES = frozenset({
+    "agent_connected",
+    "agent_disconnected",
     "api_health",
     "app_open",
     "chat_fullscreen_creation_conflict",
@@ -389,6 +391,9 @@ _OPERATIONAL_EVENT_TYPES = frozenset({
     "llm_retry",
     "llm_selection_recovery",
     "macro_run",
+    "remote_command_completed",
+    "remote_command_rejected",
+    "remote_command_timeout",
     "tick_cycle",
     "tick_plugin_failed",
     "tool_coverage_default_applied",
@@ -444,14 +449,9 @@ PLANNED_EVENT_TYPES = frozenset({
     "package_reviewed",
     "package_rejected",
     "package_installed",
-    "agent_connected",
-    "agent_disconnected",
     "agent_reconnected",
     "telemetry_stale",
     "telemetry_recovered",
-    "remote_command_completed",
-    "remote_command_timeout",
-    "remote_command_rejected",
 })
 
 

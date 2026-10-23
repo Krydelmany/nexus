@@ -22,6 +22,7 @@ import { WeatherWidget } from './WeatherWidget'
 import { ClockWidget } from './ClockWidget'
 import { StopwatchWidget } from './StopwatchWidget'
 import { BatteryWidget } from './BatteryWidget'
+import { ActionPanelWidget } from './ActionPanelWidget'
 
 function getWidgetGridStyle(widget: Widget, layoutColumns: number): React.CSSProperties {
   const size = widget.size ?? DEFAULT_WIDGET_SIZE[widget.type] ?? 'small'
@@ -93,13 +94,15 @@ export function WidgetRenderer({
       case 'stat':
         return <StatWidget widget={widget} />
       case 'weather':
-        return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} />
+        return <WeatherWidget widget={widget} compactForScale={metrics.compactForScale} mode={mode} />
       case 'clock':
         return <ClockWidget widget={widget} />
       case 'stopwatch':
         return <StopwatchWidget widget={widget} onAction={onAction} />
       case 'battery':
         return <BatteryWidget widget={widget} />
+      case 'action_panel':
+        return <ActionPanelWidget widget={widget} />
       case 'system_monitor':
         return (
           <SystemMonitorWidget
@@ -137,6 +140,7 @@ export function WidgetRenderer({
             onConfigEdit={onConfigEdit}
             onStateSave={onHtmlStateSave}
             theme={theme}
+            mode={mode}
           />
         )
       default:
@@ -167,7 +171,7 @@ export function WidgetRenderer({
     <div
       className={animClass}
       style={{
-        // No modo claro, quem pinta a própria imagem ou roda em iframe continua escuro.
+        // No modo claro, quem pinta a própria imagem (ou HTML com cor fixa) continua escuro.
         ...(mode === 'light' && keepsDarkSurface(widget) ? DEVICE_THEME_TOKENS : {}),
         ...gridStyle,
         ...(widget._style ?? {}),

@@ -5,7 +5,7 @@ import { ProgressBar, type ProgressBarHandle } from './ProgressBar'
 import { useMediaThumbnailCrossfade } from '../../hooks/useMediaThumbnailCrossfade'
 import { MEDIA_IDLE_TITLE, SIZE_HEIGHT, calcWidgetWidth, DEFAULT_WIDGET_SIZE } from 'shared-types'
 import { SkinFrame } from './SkinFrame'
-import { S, P, getWidgetForm } from './widgetForm'
+import { S, P, getWidgetForm, ink } from './widgetForm'
 
 // ---------------------------------------------------------------------------
 // MediaSkin — renderiza iframe de tema visual com dados reais de mídia
@@ -28,7 +28,7 @@ function MediaSkin({ widget, effectiveCols, layoutColumns = 2, theme }: {
       width={w}
       height={h}
       theme={theme}
-      title={widget.label ?? 'Media Skin'}
+      title={widget.label ?? 'Tema da mídia'}
       sendKey={`${widget.title}|${widget.artist}|${widget.playing}|${widget.position_s}|${widget.volume}`}
       getMessage={() => ({
         type: 'nexus_media',
@@ -110,7 +110,7 @@ function TransportControls({ widget, onAction, size, accent }: {
         onClick={() => onAction(widget.actions?.previous)}
         className="media-skip media-skip-prev touchable flex items-center justify-center"
         aria-label="Faixa anterior"
-        style={{ color: 'rgba(255,255,255,0.7)', width: S(side), height: S(side), flexShrink: 0 }}
+        style={{ color: ink(70), width: S(side), height: S(side), flexShrink: 0 }}
       >
         <svg width={icon} height={icon} viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
       </button>
@@ -122,9 +122,9 @@ function TransportControls({ widget, onAction, size, accent }: {
         style={{
           position: 'relative',
           width: S(play), height: S(play),
-          background: `color-mix(in srgb, ${accent} 18%, rgba(255,255,255,0.1))`,
-          border: `1px solid color-mix(in srgb, ${accent} 35%, rgba(255,255,255,0.12))`,
-          color: '#fff',
+          background: `color-mix(in srgb, ${accent} 18%, ${ink(10)})`,
+          border: `1px solid color-mix(in srgb, ${accent} 35%, ${ink(12)})`,
+          color: 'var(--text-primary)',
           flexShrink: 0,
         }}
       >
@@ -140,7 +140,7 @@ function TransportControls({ widget, onAction, size, accent }: {
         onClick={() => onAction(widget.actions?.next)}
         className="media-skip media-skip-next touchable flex items-center justify-center"
         aria-label="Próxima faixa"
-        style={{ color: 'rgba(255,255,255,0.7)', width: S(side), height: S(side), flexShrink: 0 }}
+        style={{ color: ink(70), width: S(side), height: S(side), flexShrink: 0 }}
       >
         <svg width={icon} height={icon} viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
       </button>
@@ -156,14 +156,13 @@ function Artwork({ thumb, size, radius = 14, fit = 'cover' }: {
 }) {
   return (
     <div
-      className="overflow-hidden flex items-center justify-center relative"
+      className="media-art overflow-hidden flex items-center justify-center relative"
       style={{
         width: size === '100%' ? '100%' : S(size),
         height: size === '100%' ? '100%' : S(size),
         borderRadius: radius,
         background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
-        boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
-        border: '1px solid rgba(255,255,255,0.06)',
+        border: `1px solid ${ink(6)}`,
         flexShrink: 0,
       }}
     >
@@ -179,9 +178,9 @@ function Artwork({ thumb, size, radius = 14, fit = 'cover' }: {
       ) : (
         <>
           <div className="absolute inset-0" style={{
-            background: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(255,255,255,0.04) 0%, transparent 40%)',
+            background: `radial-gradient(circle at 30% 40%, ${ink(8)} 0%, transparent 50%), radial-gradient(circle at 70% 60%, ${ink(4)} 0%, transparent 40%)`,
           }} />
-          <svg className="relative z-10" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5">
+          <svg className="relative z-10" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="1.5">
             <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
           </svg>
         </>
@@ -248,7 +247,7 @@ function MediaPlayerNative({
         <div className="relative z-10 flex flex-col h-full" style={{ padding: '8px 10px', gap: 4 }}>
           <span
             className="truncate"
-            style={{ fontFamily: 'var(--font-sans)', fontSize: S(11), fontWeight: 600, color: '#fff', letterSpacing: '-0.01em' }}
+            style={{ fontFamily: 'var(--font-sans)', fontSize: S(11), fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.01em' }}
           >
             {title}
           </span>
@@ -276,13 +275,13 @@ function MediaPlayerNative({
           <div className="flex-1 flex flex-col justify-center" style={{ minWidth: 0, gap: 3 }}>
             <span
               className="truncate"
-              style={{ fontFamily: 'var(--font-sans)', fontSize: P(14), fontWeight: 600, color: '#fff', lineHeight: 1.2, letterSpacing: '-0.01em' }}
+              style={{ fontFamily: 'var(--font-sans)', fontSize: P(14), fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.2, letterSpacing: '-0.01em' }}
             >
               {title}
             </span>
             <span
               className="truncate"
-              style={{ fontFamily: 'var(--font-sans)', fontSize: S(11), color: 'rgba(255,255,255,0.55)', lineHeight: 1.15 }}
+              style={{ fontFamily: 'var(--font-sans)', fontSize: S(11), color: ink(55), lineHeight: 1.15 }}
             >
               {subtitle}
             </span>
@@ -341,22 +340,22 @@ function MediaPlayerNative({
             <div className="flex flex-col" style={{ gap: roomy ? 6 : 2, minWidth: 0 }}>
               <span
                 className="truncate"
-                style={{ fontSize: P(roomy ? (form.stage ? 30 : 22) : 15), color: '#fff', lineHeight: 1.2, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)', fontWeight: 600 }}
+                style={{ fontSize: P(roomy ? (form.stage ? 30 : 22) : 15), color: 'var(--text-primary)', lineHeight: 1.2, letterSpacing: '-0.01em', fontFamily: 'var(--font-sans)', fontWeight: 600 }}
               >
                 {title}
               </span>
               {hasTrack ? (
                 <>
                   {widget.artist && (
-                    <span className="truncate" style={{ fontSize: S(roomy ? 14 : 12), lineHeight: 1.15, color: 'rgba(255,255,255,0.58)', fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
+                    <span className="truncate" style={{ fontSize: S(roomy ? 14 : 12), lineHeight: 1.15, color: ink(58), fontFamily: 'var(--font-sans)' }}>{widget.artist}</span>
                   )}
                   {widget.album && (
-                    <span className="truncate" style={{ fontSize: S(roomy ? 12 : 11), lineHeight: 1.15, color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
+                    <span className="truncate" style={{ fontSize: S(roomy ? 12 : 11), lineHeight: 1.15, color: ink(30), fontFamily: 'var(--font-sans)' }}>{widget.album}</span>
                   )}
                 </>
               ) : (
                 // Estado ocioso é convite, não vazio: diz o que fazer.
-                <span style={{ fontSize: S(roomy ? 13 : 12), lineHeight: 1.15, color: 'rgba(255,255,255,0.45)', fontFamily: 'var(--font-sans)' }}>
+                <span style={{ fontSize: S(roomy ? 13 : 12), lineHeight: 1.15, color: ink(45), fontFamily: 'var(--font-sans)' }}>
                   {subtitle}
                 </span>
               )}
@@ -381,13 +380,13 @@ function MediaPlayerNative({
             padding: roomy ? '2px 18px 18px' : compactForScale ? '0 14px 8px' : '0 16px 12px',
           }}
         >
-          <svg width={volumeIconSize} height={volumeIconSize} viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
+          <svg width={volumeIconSize} height={volumeIconSize} viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>
           <TouchSlider
             value={displayVolume}
-            trackColor="rgba(255,255,255,0.08)"
-            fillColor="rgba(255,255,255,0.5)"
+            trackColor={ink(8)}
+            fillColor={ink(50)}
             height={roomy ? '6px' : '5px'}
             knob={false}
             cursor={roomy}
@@ -397,10 +396,10 @@ function MediaPlayerNative({
             }}
             onChangeEnd={commitVolume}
           />
-          <svg width={volumeIconSize + 1} height={volumeIconSize + 1} viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" className="shrink-0">
+          <svg width={volumeIconSize + 1} height={volumeIconSize + 1} viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="2" className="shrink-0">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </svg>
-          <span style={{ minWidth: 28, textAlign: 'right', fontSize: S(10), fontFamily: 'var(--font-mono)', color: 'rgba(255,255,255,0.4)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{ minWidth: 28, textAlign: 'right', fontSize: S(10), fontFamily: 'var(--font-mono)', color: ink(40), fontFeatureSettings: '"tnum"' }}>
             {displayVolume}%
           </span>
         </div>
@@ -494,8 +493,8 @@ function MediaProgressSlider({
       ref={progressBarRef}
       onSeek={() => {}}
       onSeekEnd={handleSeekEnd}
-      trackColor="rgba(255,255,255,0.12)"
-      fillColor="rgba(255,255,255,0.9)"
+      trackColor={ink(12)}
+      fillColor={ink(90)}
       height={barHeight}
       compact={compact}
       ticks

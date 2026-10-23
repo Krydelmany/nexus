@@ -5,7 +5,6 @@ from types import ModuleType
 
 import pytest
 
-import chat_service
 import llm
 from scripts.eval_prompt import (
     GOLDEN_SET,
@@ -205,66 +204,39 @@ def test_run_case_does_not_score_terminal_fallback_failure(monkeypatch):
     assert result['retry_count'] == 2
 
 
-def test_orchestrated_mode_scores_the_contract_batch_not_only_model_calls(monkeypatch):
-    observed_kwargs = []
-
+def test_layout_tools_are_scored_by_the_operations_they_expand_to(monkeypatch):
     async def fake_get_action_from_history(history, current_layout=None, **kwargs):
-        observed_kwargs.append(kwargs)
         return {
-            'function_calls': [{
-                'plugin': 'layout',
-                'action': 'apply_skin',
-                'args': {
+            'function_calls': [
+                {'plugin': 'system_stats', 'action': 'get', 'args': {}, 'name': 'system_stats_get'},
+                {'plugin': 'layout', 'action': 'edit_widget', 'name': 'layout_edit_widget', 'args': {
                     'widget_id': '__last_added__',
-                    'skin_brief': 'Quero um monitor do sistema com o tema do Homem de Ferro',
-                },
-            }],
+                    'skin_brief': 'Tema do Homem de Ferro: vermelho e dourado, HUD do Jarvis',
+                }},
+            ],
             'text_response': '',
             'tokens_in': 10,
             'tokens_out': 3,
-            'tools_sent': ['system_stats_get', 'layout_apply_skin'],
+            'tools_sent': ['system_stats_get', 'layout_edit_widget'],
             't_llm_ms': 5,
             'model': 'fake',
         }
 
     monkeypatch.setattr(llm, 'get_action_from_history', fake_get_action_from_history)
-    monkeypatch.setattr(
-        chat_service,
-        'log_event',
-        lambda *args, **kwargs: pytest.fail('a avaliação não deve emitir telemetria de cobertura'),
-    )
     case = {
         'id': 'monitor-theme',
         'category': 'criacao',
-        'history': [{
-            'role': 'user',
-            'content': 'Quero um monitor do sistema com o tema do Homem de Ferro',
-        }],
+        'history': [{'role': 'user', 'content': 'Quero um monitor do sistema com o tema do Homem de Ferro'}],
         'expected_tools': ['system_stats_get', 'layout_apply_skin'],
     }
 
-    result = asyncio.run(run_case(
-        case,
-        {},
-        {'system_stats_get', 'layout_apply_skin'},
-        mode='orchestrated',
-    ))
+    result = asyncio.run(run_case(case, {}, {'system_stats_get', 'layout_edit_widget'}))
 
-    assert observed_kwargs == [{
-        'required_tool_names': {'system_stats_get', 'layout_apply_skin'},
-        'orchestration_context': (
-            'Este é um pedido composto. Execute no mesmo turno todas as ferramentas '
-            'obrigatórias disponíveis: layout_apply_skin, system_stats_get.'
-        ),
-    }]
     assert result['passed'] is True
-    assert result['model_returned'] == ['layout_apply_skin']
+    assert result['model_returned'] == ['system_stats_get', 'layout_edit_widget']
     assert result['returned'] == ['system_stats_get', 'layout_apply_skin']
-    assert result['required_tools'] == ['layout_apply_skin', 'system_stats_get']
-    assert result['remaining_required_tools'] == []
-    assert result['contract_modified_calls'] is True
 
 
-def test_run_case_rejects_both_as_an_individual_mode():
+def test_run_case_rejects_unknown_modes():
     with pytest.raises(ValueError, match='Modo de avaliação inválido'):
-        asyncio.run(run_case({}, {}, mode='both'))
+        asyncio.run(run_case({}, {}, mode='orchestrated'))

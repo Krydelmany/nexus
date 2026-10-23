@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget } from 'shared-types'
-import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE } from 'shared-types'
+import type { Widget, TimerWidget, StatWidget, TextWidget, SliderWidget, MediaPlayerWidget, HtmlWidget, SystemMonitorWidget, PomodoroWidget, ButtonGridWidget, ReminderWidget, WidgetSize, WeatherWidget, WeatherCondition, ClockWidget, StopwatchWidget, BatteryWidget, ActionPanelWidget } from 'shared-types'
+import { DEFAULT_WIDGET_SIZE, getWidgetLayoutMetrics, widgetTitle, MEDIA_IDLE_TITLE, DEVICE_THEME_TOKENS_LIGHT, isThemeAdaptiveHtml } from 'shared-types'
 import { SIZE_HEIGHT, SIZE_COL_SPAN, calcWidth, buildHtmlPreviewSrcDoc } from '../../utils/htmlWidgetPreview'
 import { SkinSurface } from './SkinSurface'
 import { PreviewFrame } from '../shared/PreviewFrame'
@@ -21,16 +21,22 @@ import { skinHtmlOf } from '../../utils/skinPreview'
  * atualizar o espelho correspondente aqui.
  */
 
+// Tinta do card (= `ink` do widgetForm do device): o texto principal do tema numa
+// opacidade, para mídia e clima acompanharem o modo claro em vez de fixar branco.
+const ink = (percent: number) => `color-mix(in srgb, var(--text-primary) ${percent}%, transparent)`
+
 export function DeviceWidget({
   widget,
   onEditConfig,
   currentColumns = 2,
   uiScale = 1,
+  mode = 'dark',
 }: {
   widget: Widget
   onEditConfig?: (widget: HtmlWidget) => void
   currentColumns?: number
   uiScale?: number
+  mode?: 'light' | 'dark'
 }) {
   const metrics = getWidgetLayoutMetrics(widget, currentColumns, uiScale)
   let content: React.ReactNode
@@ -49,7 +55,7 @@ export function DeviceWidget({
       content = <StatWidgetPreview widget={widget} />
       break
     case 'weather':
-      content = <WeatherPreview widget={widget} compactForScale={metrics.compactForScale} />
+      content = <WeatherPreview widget={widget} compactForScale={metrics.compactForScale} mode={mode} />
       break
     case 'text':
       content = <TextWidgetPreview widget={widget} />
@@ -58,7 +64,7 @@ export function DeviceWidget({
       content = <SliderWidgetPreview widget={widget} />
       break
     case 'media_player':
-      content = <MediaPlayerPreview widget={widget} compactForScale={metrics.compactForScale} />
+      content = <MediaPlayerPreview widget={widget} compactForScale={metrics.compactForScale} mode={mode} />
       break
     case 'button_grid':
       content = <ButtonGridPreview widget={widget} />
@@ -67,7 +73,7 @@ export function DeviceWidget({
       content = <ReminderPreview widget={widget} />
       break
     case 'html':
-      content = <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} currentColumns={currentColumns} />
+      content = <HtmlWidgetPreview widget={widget} onEdit={onEditConfig} currentColumns={currentColumns} mode={mode} />
       break
     case 'system_monitor':
       content = <SystemMonitorPreview widget={widget} />
@@ -80,6 +86,9 @@ export function DeviceWidget({
       break
     case 'battery':
       content = <BatteryPreview widget={widget} />
+      break
+    case 'action_panel':
+      content = <ActionPanelPreview widget={widget} />
       break
     default:
       content = (
@@ -560,11 +569,15 @@ const WEATHER_SKY: Record<string, [string, string]> = {
   snow:           ['#7E96AC', '#4E5F6F'],
 }
 
-function weatherGradient(condition: WeatherCondition, isDay: boolean): string {
+function weatherGradient(condition: WeatherCondition, isDay: boolean, mode: 'light' | 'dark'): string {
   const key = (condition === 'clear' || condition === 'clouds')
     ? `${condition}-${isDay ? 'day' : 'night'}`
     : condition
   const [top, bottom] = WEATHER_SKY[key] ?? WEATHER_SKY['clouds-day']
+  // Mesmo céu lavado do device no modo claro.
+  if (mode === 'light') {
+    return `linear-gradient(180deg, color-mix(in srgb, ${top} 30%, var(--surface-1)) 0%, color-mix(in srgb, ${bottom} 42%, var(--surface-1)) 100%)`
+  }
   return `linear-gradient(180deg, ${top} 0%, ${bottom} 100%)`
 }
 
@@ -646,9 +659,11 @@ const WEATHER_TREND_TEXT: Record<WeatherWidget['temp_trend'], string> = {
 function WeatherPreview({
   widget,
   compactForScale = false,
+  mode = 'dark',
 }: {
   widget: WeatherWidget
   compactForScale?: boolean
+  mode?: 'light' | 'dark'
 }) {
   const isLoading = widget.value === '--'
   const isDay = widget.is_day ?? true
@@ -660,24 +675,24 @@ function WeatherPreview({
       display: 'flex', flexDirection: 'column',
       borderRadius: 26,
       padding: compactForScale ? '14px 16px 12px' : '18px 20px 16px',
-      background: weatherGradient(widget.condition, isDay),
+      background: weatherGradient(widget.condition, isDay, mode),
       boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04)',
     }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <span className={isLoading ? 'animate-pulse' : ''} style={{
-            fontFamily: 'var(--font-sans)', fontSize: 'calc(46px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 700, color: '#fff',
+            fontFamily: 'var(--font-sans)', fontSize: 'calc(46px * var(--primary-ui-scale, var(--ui-scale, 1)))', fontWeight: 700, color: 'var(--text-primary)',
             lineHeight: 1, letterSpacing: '-0.02em', fontFeatureSettings: '"tnum"',
           }}>
             {displayTemp}°
           </span>
           {(widget.city ?? '').trim() && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: compactForScale ? 5 : 8 }}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={ink(70)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" />
               </svg>
               <span style={{
-                fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: 'rgba(255,255,255,0.75)',
+                fontFamily: 'var(--font-sans)', fontSize: 'calc(13px * var(--ui-scale, 1))', fontWeight: 500, color: ink(75),
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>
                 {widget.city}
@@ -685,12 +700,16 @@ function WeatherPreview({
             </div>
           )}
         </div>
-        {!isLoading && <div style={{ flexShrink: 0 }}><WeatherConditionIcon condition={widget.condition} isDay={isDay} /></div>}
+        {!isLoading && (
+          <div style={{ flexShrink: 0, filter: mode === 'light' ? 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22))' : undefined }}>
+            <WeatherConditionIcon condition={widget.condition} isDay={isDay} />
+          </div>
+        )}
       </div>
       {!isLoading && (
         <span style={{
           marginTop: 'auto', paddingTop: compactForScale ? 8 : 14,
-          fontSize: 'calc(12px * var(--ui-scale, 1))', color: 'rgba(255,255,255,0.65)',
+          fontSize: 'calc(12px * var(--ui-scale, 1))', color: ink(65),
           lineHeight: 1.35, maxWidth: compactForScale ? '100%' : '75%', fontFamily: 'var(--font-sans)',
         }}>
           {WEATHER_TREND_TEXT[widget.temp_trend ?? 'same']}
@@ -701,11 +720,11 @@ function WeatherPreview({
           {widget.forecast.map(day => (
             <div key={day.label} style={{
               flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
-              borderRadius: 10, background: 'rgba(255,255,255,0.1)',
+              borderRadius: 10, background: ink(10),
               padding: compactForScale ? '4px 2px' : '6px 2px', minWidth: 0,
             }}>
-              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(8px * var(--ui-scale, 1))', color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>{day.label}</span>
-              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>{day.temp}°</span>
+              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(8px * var(--ui-scale, 1))', color: ink(55), letterSpacing: '0.04em' }}>{day.label}</span>
+              <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(12px * var(--ui-scale, 1))', fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>{day.temp}°</span>
             </div>
           ))}
         </div>
@@ -937,7 +956,9 @@ function SystemMonitorPreview({ widget }: { widget: SystemMonitorWidget }) {
 
 // ── HTML — iframe fiel (srcDoc do device) escalado no card ──
 
-function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: HtmlWidget, onEdit?: (w: HtmlWidget) => void, currentColumns?: number }) {
+function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2, mode = 'dark' }: { widget: HtmlWidget, onEdit?: (w: HtmlWidget) => void, currentColumns?: number, mode?: 'light' | 'dark' }) {
+  // Como no HtmlWidget do device: só o HTML que pinta com tokens recebe os tokens claros.
+  const frameTheme = mode === 'light' && isThemeAdaptiveHtml(widget.html) ? DEVICE_THEME_TOKENS_LIGHT : undefined
   const hasConfig = !!widget._config_schema?.length
   const size = (widget.size ?? 'medium') as WidgetSize
   const colSpan = Math.min(SIZE_COL_SPAN[size] ?? 2, currentColumns)
@@ -1001,7 +1022,7 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
       <div ref={containerRef} style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <PreviewFrame
           ref={frameRef}
-          srcDoc={buildHtmlPreviewSrcDoc(widget.html, w, h)}
+          srcDoc={buildHtmlPreviewSrcDoc(widget.html, w, h, frameTheme)}
           title={widget.label ?? 'HTML Widget'}
           width={w}
           height={h}
@@ -1019,9 +1040,11 @@ function HtmlWidgetPreview({ widget, onEdit, currentColumns = 2 }: { widget: Htm
 function MediaPlayerPreview({
   widget,
   compactForScale = false,
+  mode = 'dark',
 }: {
   widget: MediaPlayerWidget
   compactForScale?: boolean
+  mode?: 'light' | 'dark'
 }) {
   const fmtTime = (s: number) => {
     if (!s || s < 0) return '0:00'
@@ -1038,7 +1061,7 @@ function MediaPlayerPreview({
   const primary = (px: number) => `calc(${px}px * var(--primary-ui-scale, var(--ui-scale, 1)))`
   const timeStyle: React.CSSProperties = {
     fontFamily: 'var(--font-sans)', fontSize: scaled(compactForScale ? 9.5 : 10.5),
-    fontWeight: 500, color: 'rgba(255,255,255,0.5)', fontFeatureSettings: '"tnum"',
+    fontWeight: 500, color: ink(50), fontFeatureSettings: '"tnum"',
   }
   // Mesma regra do device: sem faixa não há capa (o layout pode guardar a última).
   const hasTrack = Boolean(widget.title) && widget.title !== MEDIA_IDLE_TITLE
@@ -1047,8 +1070,8 @@ function MediaPlayerPreview({
     <div data-layout={compactForScale ? 'scaled-compact' : 'standard'} style={{
       height: '100%', position: 'relative', overflow: 'hidden',
       borderRadius: 26,
-      background: 'linear-gradient(180deg, rgba(28,28,34,0.88) 0%, rgba(16,16,20,0.94) 100%)',
-      border: '1px solid rgba(255,255,255,0.07)',
+      background: 'var(--surface-1)',
+      border: `1px solid ${ink(7)}`,
     }}>
       {/* Fundo blur da capa */}
       {hasTrack && widget.thumbnail_b64 && (
@@ -1056,12 +1079,14 @@ function MediaPlayerPreview({
           position: 'absolute', inset: 0, pointerEvents: 'none',
           backgroundImage: `url(data:image/jpeg;base64,${widget.thumbnail_b64})`,
           backgroundSize: 'cover', backgroundPosition: 'center',
-          filter: 'blur(44px) brightness(0.30) saturate(1.8)', transform: 'scale(1.4)',
+          filter: mode === 'light' ? 'blur(44px) brightness(1.15) saturate(1.4)' : 'blur(44px) brightness(0.30) saturate(1.8)',
+          transform: 'scale(1.4)',
         }} />
       )}
+      {/* Véu nos tokens (= .media-scrim do device): escuro no escuro, claro no claro. */}
       <div style={{
         position: 'absolute', inset: 0, pointerEvents: 'none',
-        background: 'linear-gradient(180deg, rgba(17,17,19,0.45) 0%, rgba(10,10,14,0.82) 100%)',
+        background: 'linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 58%, transparent) 0%, color-mix(in srgb, var(--bg) 88%, transparent) 100%)',
       }} />
 
       <div style={{ position: 'relative', zIndex: 10, display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -1075,8 +1100,8 @@ function MediaPlayerPreview({
             borderRadius: 14, flexShrink: 0, overflow: 'hidden',
             display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             background: 'linear-gradient(135deg, rgba(60,50,80,0.5) 0%, rgba(30,50,30,0.5) 100%)',
-            boxShadow: '0 10px 32px rgba(0,0,0,0.55)',
-            border: '1px solid rgba(255,255,255,0.06)',
+            boxShadow: mode === 'light' ? '0 6px 18px rgba(0,0,0,0.14)' : '0 10px 32px rgba(0,0,0,0.55)',
+            border: `1px solid ${ink(6)}`,
           }}>
             {hasTrack && widget.thumbnail_b64 ? (
               <img src={`data:image/jpeg;base64,${widget.thumbnail_b64}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -1084,9 +1109,9 @@ function MediaPlayerPreview({
               <>
                 <div style={{
                   position: 'absolute', inset: 0,
-                  background: 'radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 70% 60%, rgba(255,255,255,0.04) 0%, transparent 40%)',
+                  background: `radial-gradient(circle at 30% 40%, ${ink(8)} 0%, transparent 50%), radial-gradient(circle at 70% 60%, ${ink(4)} 0%, transparent 40%)`,
                 }} />
-                <svg style={{ position: 'relative', zIndex: 10 }} width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5">
+                <svg style={{ position: 'relative', zIndex: 10 }} width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="1.5">
                   <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
                 </svg>
               </>
@@ -1096,32 +1121,32 @@ function MediaPlayerPreview({
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '2px 0' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
               <span style={{
-                fontFamily: 'var(--font-sans)', fontSize: primary(15), fontWeight: 600, color: '#fff',
+                fontFamily: 'var(--font-sans)', fontSize: primary(15), fontWeight: 600, color: 'var(--text-primary)',
                 lineHeight: 1.2, letterSpacing: '-0.01em',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>
                 {widget.title || 'Nenhuma mídia'}
               </span>
               {widget.artist && (
-                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(12), lineHeight: 1.15, color: 'rgba(255,255,255,0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(12), lineHeight: 1.15, color: ink(55), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {widget.artist}
                 </span>
               )}
               {widget.album && (
-                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(11), lineHeight: 1.15, color: 'rgba(255,255,255,0.28)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(11), lineHeight: 1.15, color: ink(28), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {widget.album}
                 </span>
               )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: compactForScale ? 12 : 20, marginTop: compactForScale ? 2 : 4 }}>
-              <span style={{ color: 'rgba(255,255,255,0.65)', width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span style={{ color: ink(65), width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
               </span>
               <span style={{
                 width: scaled(compactForScale ? 40 : 44), height: scaled(compactForScale ? 40 : 44), borderRadius: '50%',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff',
+                background: ink(15), border: `1px solid ${ink(10)}`, color: 'var(--text-primary)',
               }}>
                 {widget.playing ? (
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5" /><rect x="14" y="4" width="4" height="16" rx="1.5" /></svg>
@@ -1129,7 +1154,7 @@ function MediaPlayerPreview({
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 4 20 12 8 20" /></svg>
                 )}
               </span>
-              <span style={{ color: 'rgba(255,255,255,0.65)', width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span style={{ color: ink(65), width: scaled(compactForScale ? 34 : 40), height: scaled(compactForScale ? 34 : 40), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
               </span>
             </div>
@@ -1139,8 +1164,8 @@ function MediaPlayerPreview({
         {/* Barra de progresso + tempos */}
         <div style={{ padding: compactForScale ? '0 14px' : '4px 16px 0' }}>
           <div style={{ height: compactForScale ? 20 : 24, display: 'flex', alignItems: 'center' }}>
-            <div style={{ width: '100%', height: 5, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.12)' }}>
-              <div style={{ height: '100%', borderRadius: 3, width: `${progressPct}%`, background: 'rgba(255,255,255,0.9)' }} />
+            <div style={{ width: '100%', height: 5, borderRadius: 3, overflow: 'hidden', background: ink(12) }}>
+              <div style={{ height: '100%', borderRadius: 3, width: `${progressPct}%`, background: ink(90) }} />
             </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, marginBottom: compactForScale ? 2 : 4 }}>
@@ -1154,16 +1179,16 @@ function MediaPlayerPreview({
           display: 'flex', alignItems: 'center', gap: compactForScale ? 8 : 10,
           padding: compactForScale ? '0 14px 8px' : '0 16px 12px',
         }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="2" style={{ flexShrink: 0 }}>
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
           </svg>
-          <div style={{ flex: 1, height: 5, borderRadius: 3, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
-            <div style={{ height: '100%', borderRadius: 3, width: `${volumePct}%`, background: 'rgba(255,255,255,0.45)' }} />
+          <div style={{ flex: 1, height: 5, borderRadius: 3, overflow: 'hidden', background: ink(8) }}>
+            <div style={{ height: '100%', borderRadius: 3, width: `${volumePct}%`, background: ink(45) }} />
           </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" style={{ flexShrink: 0 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={ink(30)} strokeWidth="2" style={{ flexShrink: 0 }}>
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </svg>
-          <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(10), minWidth: 28, textAlign: 'right', color: 'rgba(255,255,255,0.35)', fontFeatureSettings: '"tnum"' }}>
+          <span style={{ fontFamily: 'var(--font-sans)', fontSize: scaled(10), minWidth: 28, textAlign: 'right', color: ink(35), fontFeatureSettings: '"tnum"' }}>
             {volumePct}%
           </span>
         </div>
@@ -1386,6 +1411,72 @@ function BatteryPreview({ widget }: { widget: BatteryWidget }) {
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+// ── Action panel — device ActionPanelWidget.tsx: LED desenhado + botões ─────
+// O estado ao vivo (LED, tempo, ações) chega ao device por action_package_state,
+// fora do layout; o espelho mostra o painel em repouso: LED apagado.
+
+function ActionPanelPreview({ widget }: { widget: ActionPanelWidget }) {
+  const size = sizeOf(widget)
+  const height = SIZE_HEIGHT[size] ?? 100
+  const single = height === 100
+  const ledSize = single ? 22 : 40
+  const body = 'var(--surface-3, #2a2a30)'
+
+  const button = (label: string, primary: boolean) => (
+    <div key={label} style={{
+      flex: 1, minHeight: `calc(${single ? 30 : 40}px * var(--ui-scale, 1))`, borderRadius: 12,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      border: primary ? 'none' : '1px solid var(--border)',
+      background: primary ? 'var(--accent)' : 'var(--surface-2)',
+      color: primary ? '#0c0c0e' : 'var(--text-secondary)',
+      fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: `calc(${single ? 11 : 12.5}px * var(--ui-scale, 1))`,
+    }}>
+      {label}
+    </div>
+  )
+
+  return (
+    <div className="widget-card" style={{
+      ...CARD, display: 'flex', flexDirection: 'column', gap: single ? 4 : 8,
+      padding: single ? '8px 12px' : 14,
+    }}>
+      <span style={{
+        fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', fontWeight: 700,
+        letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
+      }}>
+        {[widgetTitle('action_panel', widget.label), 'Plugin'].filter(Boolean).join(' · ')}
+      </span>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 16, minHeight: 0 }}>
+        <svg viewBox="0 0 40 60" aria-label="LED apagado" style={{
+          width: `calc(${ledSize}px * var(--ui-scale, 1))`, height: `calc(${ledSize * 1.5}px * var(--ui-scale, 1))`, flexShrink: 0,
+        }}>
+          <path d="M8 30V16a12 12 0 0 1 24 0v14z" fill={body} stroke="rgba(255,255,255,0.18)" strokeWidth="1.2" />
+          <rect x="5" y="30" width="30" height="5" rx="1.5" fill={body} stroke="rgba(255,255,255,0.18)" strokeWidth="1.2" />
+          <line x1="15" y1="35" x2="15" y2="58" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" />
+          <line x1="25" y1="35" x2="25" y2="52" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+          <span style={{
+            fontFamily: 'var(--font-mono)', fontSize: `calc(${single ? 30 : 46}px * var(--primary-ui-scale, var(--ui-scale, 1)))`,
+            fontWeight: 600, letterSpacing: '-0.035em', lineHeight: 0.95, color: 'var(--text-primary)',
+          }}>
+            Apagado
+          </span>
+          {!single && (
+            <span style={{ fontFamily: 'var(--font-sans)', fontSize: 'calc(11px * var(--ui-scale, 1))', color: 'var(--text-secondary)' }}>
+              LED apagado. Os botões vêm do plugin.
+            </span>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+        {button('Iniciar', true)}
+        {!single && button('Parar', false)}
+      </div>
     </div>
   )
 }

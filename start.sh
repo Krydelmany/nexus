@@ -189,6 +189,8 @@ DEVICE_PID=$!
 
 if [ -n "$DEVICE_URLS" ]; then
     export VITE_DEVICE_URLS="$DEVICE_URLS"
+    # Desktop aberto por outra máquina deriva o backend do host que o serve.
+    export VITE_BACKEND_URL=
 fi
 npm run dev --workspace=desktop $VITE_HOST_ARGS &
 DESKTOP_PID=$!

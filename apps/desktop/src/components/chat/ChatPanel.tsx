@@ -302,7 +302,7 @@ export function ChatPanel({
           >
             {i === latestNexusLogoMessageIndex && m.role === 'model' && (
               <div className="chat-avatar" title="Nexus" aria-label="Resposta do Nexus">
-                <NexusLogo size={26} thinking={m.isStreaming} />
+                <NexusLogo size={30} thinking={m.isStreaming} />
               </div>
             )}
 
@@ -421,7 +421,7 @@ export function ChatPanel({
         {/* Pensando — só aparece enquanto não há texto em streaming */}
         {isGenerating && !streamingContent && (
           <div className="chat-thinking chat__lane" role="status">
-            <NexusLogo size={26} thinking />
+            <NexusLogo size={30} thinking />
             <div className="chat-thinking__text">
               <span className="chat-thinking__label">Pensando</span>
               {thinkingStep && <span key={thinkingStep} className="chat-thinking__step">{thinkingStep}</span>}

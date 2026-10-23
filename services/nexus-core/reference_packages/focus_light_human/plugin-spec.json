@@ -1,0 +1,50 @@
+{
+  "schema_version": "action-spec/0.1.0",
+  "identity": {
+    "plugin_id": "focus-light",
+    "plugin_version": "0.1.0",
+    "title": "Luz de foco"
+  },
+  "backend": {
+    "runtime": "python",
+    "entrypoint": "plugin.backend:create_plugin"
+  },
+  "capabilities": [
+    {"capability": "actuator:led", "operation": "set"}
+  ],
+  "exposed_actions": [
+    {
+      "action_id": "start_focus",
+      "label": "Iniciar foco",
+      "params": [
+        {"name": "minutes", "type": "integer", "min": 1, "max": 60, "default": 25}
+      ]
+    },
+    {
+      "action_id": "stop_focus",
+      "label": "Parar",
+      "params": []
+    }
+  ],
+  "state_fields": [
+    {"name": "active", "type": "boolean"},
+    {"name": "remaining_s", "type": "integer", "min": 0, "max": 3600},
+    {"name": "blinks_left", "type": "integer", "min": 0, "max": 10}
+  ],
+  "limits": {
+    "min_action_interval_ms": 500,
+    "max_led_on_ms": 3660000,
+    "event_timeout_ms": 2000,
+    "min_wake_ms": 500,
+    "max_wake_ms": 1000
+  },
+  "safe_state": {
+    "capability": "actuator:led",
+    "operation": "set",
+    "arguments": {"on": false}
+  },
+  "ui": {
+    "widget": "action-panel",
+    "show_state": ["active", "remaining_s"]
+  }
+}

@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import './index.css'
 import { DEVICE_THEME_CSS } from 'shared-types'
 import { DeviceScreen } from './components/layout/DeviceScreen'
 import { DeviceStage } from './components/layout/DeviceStage'
 import { DeviceConfigModal } from './components/widgets/DeviceConfigModal'
 import { useDeviceController } from './hooks/useDeviceController'
+import { ActionPackagesProvider } from './hooks/actionPackages'
 import type { HtmlWidget } from 'shared-types'
 
 // CSS vars do design system injetadas no fullscreen modal (espelha HtmlWidget.tsx)
@@ -40,7 +41,14 @@ export default function App() {
     handleAction,
     updateWidgetConfig,
     saveHtmlWidgetState,
+    actionPackages,
+    pressPluginAction,
+    resetPluginAction,
   } = useDeviceController()
+  const actionPackagesValue = useMemo(
+    () => ({ packages: actionPackages, press: pressPluginAction, reset: resetPluginAction }),
+    [actionPackages, pressPluginAction, resetPluginAction],
+  )
   const [configWidget, setConfigWidget] = useState<HtmlWidget | null>(null)
   const [fsHtml, setFsHtml] = useState<string | null>(null)
   const fullscreenIframeRef = useRef<HTMLIFrameElement>(null)
@@ -88,18 +96,20 @@ export default function App() {
   // stage ancora os position:fixed, então em dev os modais cobrem o palco, não a janela.
   return (
     <DeviceStage>
-      <DeviceScreen
-        layout={layout}
-        connection={connection}
-        activeProfile={activeProfile}
-        feedback={feedback}
-        pendingWidget={pendingWidget}
-        activity={activity}
-        display={display}
-        onAction={handleAction}
-        onConfigEdit={setConfigWidget}
-        onHtmlStateSave={saveHtmlWidgetState}
-      />
+      <ActionPackagesProvider value={actionPackagesValue}>
+        <DeviceScreen
+          layout={layout}
+          connection={connection}
+          activeProfile={activeProfile}
+          feedback={feedback}
+          pendingWidget={pendingWidget}
+          activity={activity}
+          display={display}
+          onAction={handleAction}
+          onConfigEdit={setConfigWidget}
+          onHtmlStateSave={saveHtmlWidgetState}
+        />
+      </ActionPackagesProvider>
       {configWidget && (
         <DeviceConfigModal
           widget={configWidget}

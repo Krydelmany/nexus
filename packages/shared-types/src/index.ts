@@ -1,5 +1,5 @@
 import { NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js'
 
 // ==========================================
 // 1. Core Config & Payloads
@@ -50,7 +50,7 @@ export interface ActionPayload {
 // 2. Widget Definitions
 // ==========================================
 
-export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery'
+export type WidgetType = 'button' | 'button_grid' | 'slider' | 'text' | 'timer' | 'stat' | 'media_player' | 'html' | 'system_monitor' | 'pomodoro' | 'reminder' | 'weather' | 'clock' | 'stopwatch' | 'battery' | 'action_panel'
 
 export type WidgetSize = 'small' | 'medium' | 'wide' | 'full' | 'tall' | 'large' | 'big' | 'banner' | 'column' | 'portrait' | 'hero' | 'screen'
 
@@ -297,8 +297,15 @@ export interface BatteryWidget extends BaseWidget {
     time_left_min?: number | null
 }
 
+// Painel de um plugin de botão (action package). O estado ao vivo não fica no
+// layout: chega pelo evento 'action_package_state' (ver ActionPackageSnapshot).
+export interface ActionPanelWidget extends BaseWidget {
+    type: 'action_panel'
+    plugin_id: string
+}
+
 // Union Type for all valid Widgets
-export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget
+export type Widget = ButtonWidget | ButtonGridWidget | SliderWidget | TextWidget | TimerWidget | StatWidget | MediaPlayerWidget | HtmlWidget | SystemMonitorWidget | PomodoroWidget | ReminderWidget | WeatherWidget | ClockWidget | StopwatchWidget | BatteryWidget | ActionPanelWidget
 
 // ==========================================
 // 3. Layout Structure
@@ -394,6 +401,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, WidgetSize> = {
     clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
+    action_panel: 'large',
 }
 
 // ==========================================
@@ -418,6 +426,7 @@ export const GENERIC_WIDGET_LABELS: Record<WidgetType, string[]> = {
     clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
     stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
     battery: ['bateria', 'battery'],
+    action_panel: ['plugin', 'painel do plugin'],
 }
 
 /**
@@ -518,7 +527,7 @@ export interface DeviceLayout {
     theme?: Record<string, string>
 }
 
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError } from './plugins'
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot, ActionPackageOrigin, ActionCandidateStatus, ActionCandidateScenario, ActionCandidateSummary, ActionCandidateAttempt, ActionCandidateDetail } from './plugins'
 
 // ==========================================
 // 4. Design tokens do device — fonte única
@@ -580,8 +589,8 @@ export const DEVICE_THEME_TOKENS: Record<string, string> = {
 }
 
 // Modo claro do device: só o que muda em relação ao escuro. Aplicado no wrapper do
-// DeviceScreen (cascateia para os widgets nativos). Mídia, clima, widgets HTML e
-// skins continuam escuros: pintam a própria imagem/fundo e foram desenhados assim.
+// DeviceScreen (cascateia para os widgets nativos). Skins e HTML gerado com cor fixa
+// continuam escuros (ver keepsDarkSurface): foram desenhados para o fundo escuro.
 // --accent-subtle/--accent-glow são redeclarados para recalcular com o novo acento.
 export const DEVICE_THEME_TOKENS_LIGHT: Record<string, string> = {
     '--bg': '#EEEFF2',
@@ -670,11 +679,25 @@ function autofitScript(w: number, h: number): string {
 </script>`
 }
 
+/** Quem está usando o painel. A skin lê em `window.nexusUser` (ex.: nome no prompt). */
+export interface SkinViewer {
+  firstName?: string | null
+}
+
+// JSON dentro de <script>: escapa "<" para um nome não fechar a tag.
+function viewerScript(viewer?: SkinViewer): string {
+  const firstName = viewer?.firstName?.trim()
+  if (!firstName) return ''
+  const json = JSON.stringify({ firstName }).replace(/</g, '\\u003c')
+  return `<script>window.nexusUser = ${json};</script>`
+}
+
 export function buildSkinSrcDoc(
   html: string,
   w: number,
   h: number,
   theme?: Record<string, string>,
+  viewer?: SkinViewer,
 ): string {
   return `<!DOCTYPE html>
 <html>
@@ -695,6 +718,7 @@ export function buildSkinSrcDoc(
       position: relative;
     }
   </style>
+  ${viewerScript(viewer)}
 </head>
 <body>${html}${autofitScript(w, h)}</body>
 </html>`
@@ -704,11 +728,32 @@ export function buildSkinSrcDoc(
 // Modo claro do device — regra única para o device e as prévias do desktop.
 // ---------------------------------------------------------------------------
 
-// Widgets que pintam a própria imagem (capa do álbum, céu do clima) ou rodam em
-// iframe com cores próprias (HTML gerado pela IA, skins): continuam escuros no
-// modo claro, como um player num app claro.
-const KEEPS_DARK = new Set<Widget['type']>(['media_player', 'weather', 'html'])
+// Qualquer cor escrita à mão: hex (fora de entidade HTML como &#8226;), funções de
+// cor e white/black como valor de propriedade de cor. Um widget com uma delas foi
+// desenhado para UM fundo, então trocar os tokens por baixo dele o quebraria.
+const LITERAL_COLOR = new RegExp([
+  '(?<!&)#[0-9a-f]{3,8}\\b',
+  '\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\(',
+  '(?:color|background|fill|stroke|border|shadow|outline)[\\w-]*\\s*[:=]\\s*["\']?[^;"\'{}<>]*\\b(?:white|black)\\b',
+].join('|'), 'i')
 
+/**
+ * HTML gerado que acompanha o modo claro/escuro: pinta só com os tokens do design
+ * system (var(--surface-*), var(--text-*)...) e nenhuma cor literal. Calculado a
+ * partir do HTML ATIVO (não de uma marca salva), então vale para qualquer origem —
+ * geração, refino, variante de tamanho — e nunca fica desatualizado. Na dúvida,
+ * responde false e o widget continua escuro, como sempre foi.
+ */
+export function isThemeAdaptiveHtml(html: string | undefined): boolean {
+  if (!html?.trim()) return false
+  return /var\(--(?:bg|surface|text)/.test(html) && !LITERAL_COLOR.test(html)
+}
+
+// Quem continua escuro no modo claro: skins (iframe com cores próprias, desenhadas
+// para o escuro) e HTML gerado com cor fixa. Os nativos — mídia e clima inclusive —
+// pintam com os tokens e acompanham o modo.
 export function keepsDarkSurface(widget: Widget): boolean {
-  return KEEPS_DARK.has(widget.type) || Boolean((widget as { _skin_html?: string })._skin_html)
+  if ((widget as { _skin_html?: string })._skin_html) return true
+  if (widget.type === 'html') return !isThemeAdaptiveHtml(widget.html)
+  return false
 }

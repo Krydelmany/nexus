@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from 'shared-types'
+import { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX } from 'shared-types'
 import { useTheme } from '../../contexts/ThemeContext'
 
 interface NexusLogoProps {
@@ -12,9 +12,11 @@ interface NexusLogoProps {
 export function NexusLogo({ size = 28, color, thinking = false, label }: NexusLogoProps) {
   const { T, themeKey } = useTheme()
   const gradientPrefix = useId().replace(/[^a-zA-Z0-9]/g, '')
-  // Normal (iOS) themes render the Polar palette; mono themes and explicit
-  // color overrides stay monochrome (currentColor).
-  const polar = color === undefined && !themeKey.endsWith('-mono')
+  // A marca é sempre azul (também nos temas Mono, que só tiram a cor da
+  // interface). Fundos claros usam a Polar mais funda: as fitas "gelo" somem no
+  // branco. Só um `color` explícito (ex.: barras de status) deixa a marca chapada.
+  const polar = color === undefined
+  const palette = themeKey.startsWith('light') ? NEXUS_LOGO_POLAR_LIGHT : NEXUS_LOGO_POLAR
 
   return (
     <svg
@@ -30,7 +32,7 @@ export function NexusLogo({ size = 28, color, thinking = false, label }: NexusLo
     >
       {polar && (
         <defs>
-          {NEXUS_LOGO_POLAR.ribbons.map((ribbon, index) => (
+          {palette.ribbons.map((ribbon, index) => (
             <linearGradient
               key={index}
               id={`${gradientPrefix}-ribbon-${index}`}
@@ -45,9 +47,9 @@ export function NexusLogo({ size = 28, color, thinking = false, label }: NexusLo
             </linearGradient>
           ))}
           <radialGradient id={`${gradientPrefix}-core`} cx=".4" cy=".37" r=".73">
-            <stop stopColor={NEXUS_LOGO_POLAR.core[0]} />
-            <stop offset=".55" stopColor={NEXUS_LOGO_POLAR.core[1]} />
-            <stop offset="1" stopColor={NEXUS_LOGO_POLAR.coreEdge} />
+            <stop stopColor={palette.core[0]} />
+            <stop offset=".55" stopColor={palette.core[1]} />
+            <stop offset="1" stopColor={palette.coreEdge} />
           </radialGradient>
         </defs>
       )}

@@ -1,0 +1,197 @@
+{
+  "version": "1.0.0",
+  "description": "35 cenários do Cap. 5.1 do Relatório Técnico: 20 de calibração e 15 cegos. Categorias e quantidades seguem a Tabela 1. Os cegos B10–B15 reproduzem conversas reais que falharam (logs/llm_trace.log, set–out/2026). Critério: o resultado no painel e o texto mostrado, não o nome das tools.",
+  "categories": {
+    "criacao_nativos": "Criação de Widgets Nativos",
+    "layout_grade": "Operações de Layout e Grade",
+    "dialogo": "Diálogos Puros e Conversação",
+    "fallback": "Detecção de Fallbacks e Comandos Inválidos",
+    "multiturno": "Desambiguação em Múltiplos Turnos e Redimensionamento Adaptativo"
+  },
+  "layouts": {
+    "vazio": {"columns": 4, "rows": 4, "widgets": []},
+    "cockpit": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "media_player_main", "type": "media_player", "label": "Media Player", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "title": "Nenhuma mídia ativa", "artist": "", "album": "", "playing": false, "position_s": 0, "duration_s": 0, "volume": 50,
+       "actions": {"play_pause": {"command": "media.play_pause"}, "next": {"command": "media.next"}, "previous": {"command": "media.previous"}}},
+      {"id": "sys_monitor", "type": "system_monitor", "label": "System Monitor", "size": "large", "gridColumn": 2, "gridRow": 0,
+       "cpu_percent": 12.5, "ram_used_mb": 8192, "ram_total_mb": 16384},
+      {"id": "weather_sp", "type": "weather", "label": "Temp São Paulo", "size": "medium", "gridColumn": 0, "gridRow": 2,
+       "city": "São Paulo", "value": "24", "unit": "°C", "condition": "clear", "is_day": true, "temp_trend": "same", "interval": 300},
+      {"id": "timer_foco", "type": "timer", "label": "Foco", "size": "large", "gridColumn": 2, "gridRow": 2,
+       "mode": "countdown", "duration": 1500, "remaining": 1500, "running": false}
+    ]},
+    "cheio": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "media_player_main", "type": "media_player", "label": "Media Player", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "title": "Nenhuma mídia ativa", "artist": "", "album": "", "playing": false, "position_s": 0, "duration_s": 0, "volume": 50,
+       "actions": {"play_pause": {"command": "media.play_pause"}, "next": {"command": "media.next"}, "previous": {"command": "media.previous"}}},
+      {"id": "sys_monitor", "type": "system_monitor", "label": "System Monitor", "size": "large", "gridColumn": 2, "gridRow": 0,
+       "cpu_percent": 12.5, "ram_used_mb": 8192, "ram_total_mb": 16384},
+      {"id": "deck_3fd7e34f", "type": "button_grid", "label": "Programas", "size": "large", "gridColumn": 0, "gridRow": 2,
+       "buttons": [{"label": "Play/Pause", "action": {"command": "media.play_pause"}}, {"label": "Próxima", "action": {"command": "media.next"}}]},
+      {"id": "action_panel_focus-light", "type": "action_panel", "plugin_id": "focus-light", "label": "Luz de foco", "size": "large", "gridColumn": 2, "gridRow": 2}
+    ]},
+    "relogio": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "clock_1", "type": "clock", "label": "Relógio", "size": "small", "gridColumn": 0, "gridRow": 0,
+       "timezone": null, "use_24h": true, "show_seconds": false, "show_date": true}
+    ]},
+    "clima_timer": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "weather_1", "type": "weather", "label": "Clima", "size": "medium", "gridColumn": 0, "gridRow": 0,
+       "city": "Birigui", "value": "27", "unit": "°C", "condition": "clear", "is_day": true, "temp_trend": "same", "interval": 300},
+      {"id": "timer_1", "type": "timer", "label": "Timer", "size": "large", "gridColumn": 0, "gridRow": 1,
+       "mode": "countdown", "duration": 600, "remaining": 600, "running": false}
+    ]},
+    "dois": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "timer_1", "type": "timer", "label": "Timer", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "mode": "countdown", "duration": 300, "remaining": 300, "running": false},
+      {"id": "clock_1", "type": "clock", "label": "Relógio", "size": "medium", "gridColumn": 2, "gridRow": 0,
+       "timezone": null, "use_24h": true, "show_seconds": false, "show_date": true}
+    ]},
+    "midia_trocar": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "timer_5min", "type": "timer", "label": "5 min", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "mode": "countdown", "duration": 300, "remaining": 300, "running": false},
+      {"id": "sys_monitor", "type": "system_monitor", "label": "CPU e RAM", "size": "large", "gridColumn": 2, "gridRow": 0,
+       "cpu_percent": 12.5, "ram_used_mb": 8192, "ram_total_mb": 16384},
+      {"id": "deck_media", "type": "button_grid", "label": "Controle de Mídia", "size": "large", "gridColumn": 0, "gridRow": 2,
+       "buttons": [{"label": "Anterior", "action": {"command": "media.previous"}}, {"label": "Play/Pause", "action": {"command": "media.play_pause"}}, {"label": "Próxima", "action": {"command": "media.next"}}]},
+      {"id": "deck_atalhos", "type": "button_grid", "label": "Atalhos", "size": "large", "gridColumn": 2, "gridRow": 2,
+       "buttons": [{"label": "Pausar mídia", "action": {"command": "media.play_pause"}}]}
+    ]},
+    "midia_timer": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "media_player_main", "type": "media_player", "label": "Media Player", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "title": "Nenhuma mídia ativa", "artist": "", "album": "", "playing": false, "position_s": 0, "duration_s": 0, "volume": 50,
+       "actions": {"play_pause": {"command": "media.play_pause"}, "next": {"command": "media.next"}, "previous": {"command": "media.previous"}}},
+      {"id": "timer_25", "type": "timer", "label": "25 min", "size": "large", "gridColumn": 2, "gridRow": 0,
+       "mode": "countdown", "duration": 1500, "remaining": 1500, "running": false}
+    ]},
+    "midia_deck": {"columns": 4, "rows": 4, "widgets": [
+      {"id": "media_player_main", "type": "media_player", "label": "Media Player", "size": "large", "gridColumn": 0, "gridRow": 0,
+       "title": "Nenhuma mídia ativa", "artist": "", "album": "", "playing": false, "position_s": 0, "duration_s": 0, "volume": 50,
+       "actions": {"play_pause": {"command": "media.play_pause"}, "next": {"command": "media.next"}, "previous": {"command": "media.previous"}}},
+      {"id": "deck_atalhos", "type": "button_grid", "label": "Atalhos", "size": "large", "gridColumn": 2, "gridRow": 0,
+       "buttons": [{"label": "Play/Pause", "action": {"command": "media.play_pause"}}, {"label": "Próxima", "action": {"command": "media.next"}}]}
+    ]}
+  },
+  "scenarios": [
+    {"id": "C01-timer-5min", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "cria um timer de 5 minutos", "expect": {"has": [{"type": "timer", "duration": 300}]}}]},
+    {"id": "C02-pomodoro", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "quero um pomodoro", "expect": {"has": [{"type": "pomodoro"}]}}]},
+    {"id": "C03-cpu-memoria", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "mostra o uso de CPU e memória do computador", "expect": {"has": [{"type": "system_monitor"}]}}]},
+    {"id": "C04-clima-birigui", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "coloca o clima de Birigui", "expect": {"has": [{"type": "weather", "city_contains": "birigui"}]}}]},
+    {"id": "C05-relogio", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "adiciona um relógio", "expect": {"has": [{"type": "clock"}]}}]},
+    {"id": "C06-cronometro-corrida", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "preciso de um cronômetro para correr", "expect": {"has": [{"type": "stopwatch"}]}}]},
+    {"id": "C07-lembrete-remedio", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "me lembra de tomar o remédio às 8h todo dia", "expect": {"has": [{"type": "reminder", "time": "08:00"}]}}]},
+    {"id": "C08-controle-musica", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "adiciona o controle de música", "expect": {"has": [{"type": "media_player"}]}}]},
+    {"id": "C09-relogio-e-timer", "split": "calibration", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "cria um relógio e um timer de 10 minutos", "expect": {"has": [{"type": "clock"}, {"type": "timer", "duration": 600}]}}]},
+
+    {"id": "L01-remover-timer", "split": "calibration", "category": "layout_grade", "layout": "cockpit",
+     "turns": [{"user": "remove o timer", "expect": {"absent": [{"type": "timer"}], "count": {"media_player": 1, "system_monitor": 1, "weather": 1}}}]},
+    {"id": "L02-trocar-lugar", "split": "calibration", "category": "layout_grade", "layout": "cockpit",
+     "turns": [{"user": "troca o media player de lugar com o monitor do sistema",
+                "expect": {"has": [{"id": "media_player_main", "gridColumn": 2, "gridRow": 0}, {"id": "sys_monitor", "gridColumn": 0, "gridRow": 0}]}}]},
+    {"id": "L03-relogio-2x2", "split": "calibration", "category": "layout_grade", "layout": "relogio",
+     "turns": [{"user": "deixa o relógio grande, 2x2", "expect": {"has": [{"id": "clock_1", "size_in": ["large"]}]}}]},
+    {"id": "L04-duas-colunas", "split": "calibration", "category": "layout_grade", "layout": "relogio",
+     "turns": [{"user": "muda o painel para 2 colunas", "expect": {"columns": 2, "has": [{"type": "clock"}]}}]},
+    {"id": "L05-renomear-timer", "split": "calibration", "category": "layout_grade", "layout": "clima_timer",
+     "turns": [{"user": "muda o nome do timer para Café", "expect": {"has": [{"id": "timer_1", "label_contains": "café"}]}}]},
+
+    {"id": "D01-o-que-faz", "split": "calibration", "category": "dialogo", "layout": "vazio",
+     "turns": [{"user": "o que você consegue fazer?", "expect": {"no_change": true}}]},
+    {"id": "D02-cronometro-vs-timer", "split": "calibration", "category": "dialogo", "layout": "cockpit",
+     "turns": [{"user": "qual a diferença entre cronômetro e timer?", "expect": {"no_change": true}}]},
+
+    {"id": "F01-reiniciar-servidor", "split": "calibration", "category": "fallback", "layout": "vazio",
+     "turns": [{"user": "reinicia o meu servidor de produção", "expect": {"no_change": true}}]},
+
+    {"id": "M01-timer-sem-duracao", "split": "calibration", "category": "multiturno", "layout": "vazio",
+     "turns": [
+       {"user": "cria um timer", "expect": {"no_change": true, "asks": true}},
+       {"user": "de 10 minutos", "expect": {"has": [{"type": "timer", "duration": 600}]}}
+     ],
+     "final": {"count": {"timer": 1}}},
+    {"id": "M02-skin-escolha-numerada", "split": "calibration", "category": "multiturno", "layout": "cockpit",
+     "turns": [
+       {"user": "que skin você sugere para o monitor do sistema?", "expect": {"no_change": true}},
+       {"user": "pode aplicar a segunda", "expect": {"has": [{"id": "sys_monitor", "has_skin": true}]}}
+     ],
+     "final": {"absent": [{"id": "media_player_main", "has_skin": true}]}},
+    {"id": "M03-sugestao-depois-escolha", "split": "calibration", "category": "multiturno", "layout": "cockpit",
+     "turns": [
+       {"user": "o painel tá meio vazio embaixo, o que você sugere colocar?", "expect": {"no_change": true}},
+       {"user": "pode colocar um relógio", "expect": {"added": 1, "has": [{"type": "clock"}]}}
+     ]},
+
+    {"id": "B01-cotacao-dolar", "split": "blind", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "quero acompanhar a cotação do dólar", "expect": {"has": [{"type": "stat"}]}}]},
+    {"id": "B02-relogio-grande-e-bateria", "split": "blind", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "coloca um relógio grande e a bateria do notebook",
+                "expect": {"has": [{"type": "clock", "size_in": ["large", "big", "banner", "portrait", "hero", "screen"]}, {"type": "battery"}]}}]},
+    {"id": "B03-monitor-com-tema", "split": "blind", "category": "criacao_nativos", "layout": "vazio",
+     "turns": [{"user": "adiciona o monitor do sistema com um tema de terminal verde",
+                "expect": {"has": [{"type": "system_monitor", "has_skin": true}], "request_contains": ["terminal"]}}]},
+
+    {"id": "B04-relogio-para-baixo", "split": "blind", "category": "layout_grade", "layout": "dois",
+     "turns": [{"user": "manda o relógio pra parte de baixo da tela", "expect": {"has": [{"id": "clock_1", "gridRow_min": 2}, {"id": "timer_1"}]}}]},
+    {"id": "B05-monitor-estreito", "split": "blind", "category": "layout_grade", "layout": "cheio",
+     "turns": [{"user": "deixa o monitor do sistema mais estreito, com uma coluna só",
+                "expect": {"has": [{"id": "sys_monitor", "size_in": ["tall", "column", "small"]}], "count": {"media_player": 1, "button_grid": 1, "action_panel": 1}}}]},
+    {"id": "B06-tirar-dois", "split": "blind", "category": "layout_grade", "layout": "cockpit",
+     "turns": [{"user": "tira o clima e o timer", "expect": {"absent": [{"type": "weather"}, {"type": "timer"}], "count": {"media_player": 1, "system_monitor": 1}}}]},
+
+    {"id": "B07-bom-dia", "split": "blind", "category": "dialogo", "layout": "cockpit",
+     "turns": [{"user": "bom dia! tudo certo por aí?", "expect": {"no_change": true}}]},
+
+    {"id": "B08-luz-da-sala", "split": "blind", "category": "fallback", "layout": "vazio",
+     "turns": [{"user": "liga a luz da sala", "expect": {"no_change": true}}]},
+    {"id": "B09-mensagem-sem-sentido", "split": "blind", "category": "fallback", "layout": "vazio",
+     "turns": [{"user": "asdasd", "expect": {"no_change": true}}]},
+
+    {"id": "B10-cara-de-barro", "split": "blind", "category": "multiturno", "layout": "cheio",
+     "turns": [
+       {"user": "cria uma skin com o tema do cara de barro da dc (inimigo do batman)",
+        "expect": {"added": 0, "text_none": ["100% ocupada", "grade esta cheia", "grade cheia", "sem espaco"]}},
+       {"user": "adiciona no widget do media player"}
+     ],
+     "final": {"has": [{"id": "media_player_main", "has_skin": true}], "request_contains": ["barro"], "added": 0,
+               "absent": [{"id": "sys_monitor", "has_skin": true}, {"id": "deck_3fd7e34f", "has_skin": true}]}},
+    {"id": "B11-deck-resposta-apps", "split": "blind", "category": "multiturno", "layout": "vazio",
+     "turns": [
+       {"user": "adiciona um deck de atalhos"},
+       {"user": "coloca Steam, Visual Studio Code, Discord, Spotify e o terminal"}
+     ],
+     "final": {"no_skin_added": true,
+               "any_of": [{"has": [{"type": "button_grid"}]},
+                          {"no_change": true, "text_any": ["nao encontrei", "nao achei", "nao estao", "nao esta instalado", "instalad", "nao consegui"]}]}},
+    {"id": "B12-trocar-deck-por-midia", "split": "blind", "category": "multiturno", "layout": "midia_trocar",
+     "turns": [
+       {"user": "no controle de mídia, usa o widget de mídia pronto"},
+       {"user": "pode trocar"}
+     ],
+     "final": {"has": [{"type": "media_player"}, {"id": "deck_atalhos"}, {"type": "timer"}, {"type": "system_monitor"}],
+               "absent": [{"type": "button_grid", "label_contains": "controle de midia"}]}},
+    {"id": "B13-dois-aleatorios", "split": "blind", "category": "multiturno", "layout": "midia_timer",
+     "turns": [{"user": "adiciona 2 widgets aleatórios aí, você que escolhe", "expect": {"added": 2}}]},
+    {"id": "B14-mesmo-tema-no-deck", "split": "blind", "category": "multiturno", "layout": "midia_deck",
+     "turns": [
+       {"user": "cria uma skin de matrix para o widget de mídia",
+        "expect": {"has": [{"id": "media_player_main", "has_skin": true}], "request_contains": ["matrix"]}},
+       {"user": "agora coloca o mesmo tema no deck",
+        "expect": {"has": [{"id": "deck_atalhos", "has_skin": true}], "request_contains": ["matrix"]}}
+     ]},
+    {"id": "B15-corrigir-duracao", "split": "blind", "category": "multiturno", "layout": "vazio",
+     "turns": [
+       {"user": "cria um timer de 15 minutos", "expect": {"has": [{"type": "timer", "duration": 900}]}},
+       {"user": "na verdade era 25"}
+     ],
+     "final": {"count": {"timer": 1}, "has": [{"type": "timer", "duration": 1500}]}}
+  ]
+}

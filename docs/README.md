@@ -12,6 +12,7 @@ Escolha o documento de acordo com a dúvida:
 
 | Preciso entender... | Leia |
 |---|---|
+| **Onde o projeto está agora, decisões e pendências (sessão nova)** | [`STATUS.md`](STATUS.md) |
 | O que é o Nexus e o que ele demonstra no TCC | [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) |
 | Como backend, frontend, plugins, layout e LLM se conectam | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
@@ -19,6 +20,8 @@ Escolha o documento de acordo com a dúvida:
 | Internals profundos do `ai_dynamic` | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) |
 | Telemetria v1, migração e análise reprodutível | [`ARCHITECTURE.md`](ARCHITECTURE.md#17-métricas-e-observabilidade) |
 | Escopo congelado da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |
+| Plano de recuperação: alinhar experimento e Relatório Técnico | [`RECOVERY_PLAN.md`](RECOVERY_PLAN.md) — plano ativo |
+| Avaliação das conversas (35 cenários, Cap. 5.1) e a Conversa Principal | [`experiments/conversation-eval.md`](experiments/conversation-eval.md) · [desenho](superpowers/specs/2026-10-19-conversa-principal-design.md) |
 | Desenho experimental B1/B2/B3 | [`experiments/policy-drift-preregistration.md`](experiments/policy-drift-preregistration.md) |
 | Contrato técnico PluginSpec v0.2 (#23) | [`experiments/plugin-spec-v0.2.md`](experiments/plugin-spec-v0.2.md) |
 | Capability Broker local v0.1 (#24) | [`experiments/capability-broker-v0.1.md`](experiments/capability-broker-v0.1.md) |
@@ -28,6 +31,7 @@ Escolha o documento de acordo com a dúvida:
 | Verificação automática de contratos e testes (#34) | [`DEVELOPMENT.md#verificação-do-núcleo-experimental`](DEVELOPMENT.md#verificação-do-núcleo-experimental) |
 | Catálogo observacional de Plugins no Desktop | [`experiments/desktop-plugin-catalog.md`](experiments/desktop-plugin-catalog.md) |
 | Próximas etapas após o catálogo: lifecycle, Pi, experimento e chat | [`experiments/plugin-next-steps.md`](experiments/plugin-next-steps.md) — planejamento |
+| Chat consultando o plugin (somente leitura) | [`experiments/chat-plugin-observation.md`](experiments/chat-plugin-observation.md) — proposta para revisão |
 | Aprovação e retirada online pelo owner residente | [`experiments/c5-online-decisions.md`](experiments/c5-online-decisions.md) — implementação local |
 | Avaliações longas, concorrência e recuperação | [`experiments/c5-long-assessments.md`](experiments/c5-long-assessments.md) — implementação local |
 | Artefato instalável e checkpoints do lifecycle (#25) | [`experiments/package-lifecycle-v0.1.md`](experiments/package-lifecycle-v0.1.md) |

@@ -36,6 +36,9 @@ class NexusContext:
     pending_widget_decisions: dict[str, dict] = field(default_factory=dict)
     pending_widget_decision_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    # Nexus Agent do PC (agent_link.AgentHub); None em testes e scripts.
+    agent_hub: object | None = None
+
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
         if not self.current_layout:

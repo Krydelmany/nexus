@@ -1,6 +1,6 @@
 import type { WeatherWidget as WeatherWidgetData, WeatherCondition } from 'shared-types'
 import { Readout } from './InstrumentParts'
-import { S, getWidgetForm } from './widgetForm'
+import { S, getWidgetForm, ink } from './widgetForm'
 
 /**
  * WeatherWidget — estilo "hero card" (referência: Samsung One UI). A cor NÃO é
@@ -160,13 +160,21 @@ const CONDITION_VISUALS: Record<WeatherCondition, ConditionVisual> = {
   snow: { icon: (_isDay, size) => <SnowIcon size={size} /> },
 }
 
-function getGradient(condition: WeatherCondition, isDay: boolean): string {
+function getGradient(condition: WeatherCondition, isDay: boolean, mode: 'light' | 'dark'): string {
   const key = (condition === 'clear' || condition === 'clouds')
     ? `${condition}-${isDay ? 'day' : 'night'}`
     : condition
   const [top, bottom] = SKY[key] ?? SKY['clouds-day']
+  // Modo claro: o mesmo céu, lavado na superfície do painel — a condição continua
+  // reconhecível pela cor e o texto (tokens) fica escuro e legível por cima.
+  if (mode === 'light') {
+    return `linear-gradient(180deg, color-mix(in srgb, ${top} 30%, var(--surface-1)) 0%, color-mix(in srgb, ${bottom} 42%, var(--surface-1)) 100%)`
+  }
   return `linear-gradient(180deg, ${top} 0%, ${bottom} 100%)`
 }
+
+// Nuvens e lua são quase brancas: no céu claro precisam de sombra para não sumir.
+const LIGHT_ICON_SHADOW = 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22))'
 
 const TREND_TEXT: Record<WeatherWidgetData['temp_trend'], string> = {
   up: 'Hoje a temperatura será mais alta que a de ontem',
@@ -183,16 +191,19 @@ const TREND_TAG: Record<WeatherWidgetData['temp_trend'], string> = {
 export function WeatherWidget({
   widget,
   compactForScale = false,
+  mode = 'dark',
 }: {
   widget: WeatherWidgetData
   compactForScale?: boolean
+  mode?: 'light' | 'dark'
 }) {
   const form = getWidgetForm(widget)
   const isLoading = widget.value === '--'
   const numeric = Number.parseFloat(widget.value)
   const hasReading = !isLoading && Number.isFinite(numeric)
   const visual = CONDITION_VISUALS[widget.condition] ?? CONDITION_VISUALS.clouds
-  const gradient = getGradient(widget.condition, widget.is_day ?? true)
+  const gradient = getGradient(widget.condition, widget.is_day ?? true, mode)
+  const iconFilter = mode === 'light' ? LIGHT_ICON_SHADOW : undefined
   const conditionText = isLoading ? 'Sincronizando' : CONDITION_TEXT[widget.condition] ?? 'Clima'
 
   const iconSize = form.stage ? 76 : form.roomy ? 58 : form.single ? 36 : 44
@@ -211,7 +222,7 @@ export function WeatherWidget({
       data-layout={compactForScale ? 'scaled-compact' : 'standard'}
       style={{
         background: gradient,
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04), 0 4px 24px rgba(0,0,0,0.45)',
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.04), 0 4px 24px rgba(0,0,0,${mode === 'light' ? 0.18 : 0.45})`,
         padding: form.single ? '10px 14px' : form.roomy ? '18px 20px 16px' : compactForScale ? '14px 16px 12px' : '18px 20px 16px',
         gap: form.single ? 4 : 8,
         // Sem leitura: céu dessatura — estado de carregamento/erro sem perder o card
@@ -227,7 +238,7 @@ export function WeatherWidget({
             unit={widget.unit}
             valueSize={form.narrow ? 36 : 42}
             unitSize={16}
-            accent="rgba(255,255,255,0.75)"
+            accent={ink(75)}
             loading={!hasReading && isLoading}
             className="weather-readout"
           />
@@ -235,14 +246,14 @@ export function WeatherWidget({
             {place && (
               <span
                 className="truncate"
-                style={{ fontFamily: 'var(--font-sans)', fontSize: S(12), fontWeight: 600, color: '#fff', lineHeight: 1.15 }}
+                style={{ fontFamily: 'var(--font-sans)', fontSize: S(12), fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.15 }}
               >
                 {place}
               </span>
             )}
             <span
               className="truncate"
-              style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'rgba(255,255,255,0.62)', letterSpacing: '0.06em', textTransform: 'uppercase' }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: ink(62), letterSpacing: '0.06em', textTransform: 'uppercase' }}
             >
               {conditionText} · {TREND_TAG[widget.temp_trend ?? 'same']}
             </span>
@@ -254,19 +265,19 @@ export function WeatherWidget({
                 <div
                   key={day.label}
                   className="flex flex-col items-center"
-                  style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 8, padding: '3px 6px', minWidth: S(40) }}
+                  style={{ background: ink(10), borderRadius: 8, padding: '3px 6px', minWidth: S(40) }}
                 >
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: ink(55), letterSpacing: '0.04em' }}>
                     {day.label}
                   </span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(12), fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(12), fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
                     {day.temp}°
                   </span>
                 </div>
               ))}
             </div>
           )}
-          {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
+          {hasReading && <div style={{ flexShrink: 0, filter: iconFilter }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
         </div>
       ) : (
         <>
@@ -278,33 +289,33 @@ export function WeatherWidget({
                 unit={widget.unit}
                 valueSize={form.roomy ? 62 : 46}
                 unitSize={form.roomy ? 22 : 18}
-                accent="rgba(255,255,255,0.75)"
+                accent={ink(75)}
                 loading={!hasReading && isLoading}
                 className="weather-readout"
               />
               <div className="flex items-center" style={{ gap: S(6), marginTop: compactForScale ? 5 : 8, minWidth: 0 }}>
                 {place && (
                   <>
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={ink(70)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
                       <path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" />
                       <circle cx="12" cy="9" r="2.5" />
                     </svg>
                     <span
                       className="truncate"
-                      style={{ fontFamily: 'var(--font-sans)', fontSize: S(13), color: 'rgba(255,255,255,0.78)', fontWeight: 500 }}
+                      style={{ fontFamily: 'var(--font-sans)', fontSize: S(13), color: ink(78), fontWeight: 500 }}
                     >
                       {place}
                     </span>
                   </>
                 )}
                 <span
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.06em', textTransform: 'uppercase', flexShrink: 0 }}
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: S(9), color: ink(55), letterSpacing: '0.06em', textTransform: 'uppercase', flexShrink: 0 }}
                 >
                   {conditionText}
                 </span>
               </div>
             </div>
-            {hasReading && <div style={{ flexShrink: 0 }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
+            {hasReading && <div style={{ flexShrink: 0, filter: iconFilter }}>{visual.icon(widget.is_day ?? true, S(iconSize))}</div>}
           </div>
 
           {/* 3–4 linhas: frase comparativa (contexto qualitativo) */}
@@ -313,7 +324,7 @@ export function WeatherWidget({
               style={{
                 fontFamily: 'var(--font-sans)',
                 fontSize: S(12),
-                color: 'rgba(255,255,255,0.68)',
+                color: ink(68),
                 lineHeight: 1.35,
                 maxWidth: '78%',
               }}
@@ -334,7 +345,7 @@ export function WeatherWidget({
                     key={day.label}
                     className="flex-1 flex flex-col items-center justify-end"
                     style={{
-                      background: 'rgba(255,255,255,0.1)',
+                      background: ink(10),
                       borderRadius: 10,
                       padding: form.roomy ? '6px 2px' : '4px 2px',
                       minWidth: 0,
@@ -342,14 +353,14 @@ export function WeatherWidget({
                       height: S(form.roomy ? 58 : 42),
                     }}
                   >
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: 'rgba(255,255,255,0.55)', letterSpacing: '0.04em' }}>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(8), color: ink(55), letterSpacing: '0.04em' }}>
                       {day.label}
                     </span>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(12), fontWeight: 600, color: '#fff', fontFeatureSettings: '"tnum"' }}>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: S(12), fontWeight: 600, color: 'var(--text-primary)', fontFeatureSettings: '"tnum"' }}>
                       {day.temp}°
                     </span>
-                    <div style={{ width: '54%', height: S(form.roomy ? 18 : 8), borderRadius: 999, background: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'flex-end', overflow: 'hidden' }}>
-                      <div style={{ width: '100%', height: `${barPct}%`, background: 'rgba(255,255,255,0.8)', borderRadius: 999, transition: 'height 400ms cubic-bezier(0.22, 1, 0.36, 1)' }} />
+                    <div style={{ width: '54%', height: S(form.roomy ? 18 : 8), borderRadius: 999, background: ink(16), display: 'flex', alignItems: 'flex-end', overflow: 'hidden' }}>
+                      <div style={{ width: '100%', height: `${barPct}%`, background: ink(80), borderRadius: 999, transition: 'height 400ms cubic-bezier(0.22, 1, 0.36, 1)' }} />
                     </div>
                   </div>
                 )

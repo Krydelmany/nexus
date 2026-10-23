@@ -19,15 +19,41 @@ _DEFAULT_TIMEOUT = 90.0
 
 
 def _normalize_messages(system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Nexus usa role 'model'; OpenAI usa 'assistant'."""
+    """Nexus usa role 'model'; OpenAI usa 'assistant'. Chamadas e resultados de
+    tools seguem o formato nativo (``tool_calls`` + ``role: tool``)."""
     out: list[dict[str, Any]] = []
     if system:
         out.append({"role": "system", "content": system})
     for msg in messages:
         role = msg.get("role", "user")
+        if role == "tool":
+            out.append({
+                "role": "tool",
+                "tool_call_id": msg.get("tool_call_id") or "",
+                "content": msg.get("content", ""),
+            })
+            continue
         if role == "model":
             role = "assistant"
-        out.append({"role": role, "content": msg.get("content", "")})
+        entry: dict[str, Any] = {"role": role, "content": msg.get("content", "")}
+        if role == "assistant" and msg.get("tool_calls"):
+            entry["content"] = msg.get("content") or None
+            entry["tool_calls"] = [
+                {
+                    "id": call.get("id") or "",
+                    "type": "function",
+                    "function": {
+                        "name": call.get("name", ""),
+                        "arguments": json.dumps(call.get("args") or {}, ensure_ascii=False),
+                    },
+                }
+                for call in msg["tool_calls"]
+            ]
+            # Modelos com "thinking" (DeepSeek) pedem o raciocínio de volta dentro
+            # do mesmo turno com tools; sem tools ele não deve ser reenviado.
+            if msg.get("reasoning"):
+                entry["reasoning_content"] = msg["reasoning"]
+        out.append(entry)
     return out
 
 
@@ -160,6 +186,7 @@ class OpenAICompatProvider(LLMProvider):
             ToolCall(
                 name=call["function"]["name"],
                 args=self._parse_args(call["function"].get("arguments")),
+                id=call.get("id") or None,
             )
             for call in (message.get("tool_calls") or [])
         ]
@@ -173,6 +200,7 @@ class OpenAICompatProvider(LLMProvider):
             provider=self.name,
             finish_reason=choices[0].get("finish_reason"),
             raw_usage=usage or None,
+            reasoning=message.get("reasoning_content") or None,
         )
 
     @staticmethod
@@ -204,6 +232,7 @@ class OpenAICompatProvider(LLMProvider):
             model=model,
         )
         text_parts: list[str] = []
+        reasoning_parts: list[str] = []
         tool_acc: dict[int, dict[str, Any]] = {}
         tokens_in = tokens_out = 0
         model_used = model or self.model
@@ -239,6 +268,8 @@ class OpenAICompatProvider(LLMProvider):
                         if choice.get("finish_reason"):
                             finish_reason = choice["finish_reason"]
                         delta = choice.get("delta") or {}
+                        if delta.get("reasoning_content"):
+                            reasoning_parts.append(delta["reasoning_content"])
                         content = delta.get("content")
                         if content:
                             text_parts.append(content)
@@ -252,7 +283,11 @@ class OpenAICompatProvider(LLMProvider):
         for index in sorted(tool_acc):
             entry = tool_acc[index]
             if entry.get("name"):
-                tool_calls.append(ToolCall(name=entry["name"], args=self._parse_args(entry["arguments"])))
+                tool_calls.append(ToolCall(
+                    name=entry["name"],
+                    args=self._parse_args(entry["arguments"]),
+                    id=entry.get("id") or None,
+                ))
 
         yield {
             "type": "complete",
@@ -265,6 +300,7 @@ class OpenAICompatProvider(LLMProvider):
                 provider=self.name,
                 finish_reason=finish_reason,
                 raw_usage=raw_usage,
+                reasoning="".join(reasoning_parts) or None,
             ),
         }
 
@@ -272,7 +308,9 @@ class OpenAICompatProvider(LLMProvider):
     def _accumulate_tool_call(acc: dict[int, dict[str, Any]], call: dict[str, Any]) -> None:
         """OpenAI streama a tool call em deltas: nome no 1º, args fragmentados."""
         index = call.get("index", 0)
-        entry = acc.setdefault(index, {"name": "", "arguments": ""})
+        entry = acc.setdefault(index, {"name": "", "arguments": "", "id": ""})
+        if call.get("id"):
+            entry["id"] = call["id"]
         function = call.get("function") or {}
         if function.get("name"):
             entry["name"] = function["name"]

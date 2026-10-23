@@ -1,0 +1,149 @@
+{
+  "procedure": "docs/experiments/llm-candidate-procedure.md",
+  "prompt_version": "llm-candidate-1.0.0",
+  "system_prompt_sha256": "fa3b41228d4091d8d96232ed3a86aaf71e85bccd165cd8552e23537b4c5048c8",
+  "provider": "opencode_go:deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0.2,
+    "max_repairs": 2,
+    "timeout_seconds": 600.0
+  },
+  "package_id": "thermal-guardian-llm",
+  "contract": "thermal-guardian@0.1.0",
+  "created_at": "2026-10-18T15:00:01+00:00",
+  "attempts": [
+    {
+      "index": 0,
+      "kind": "creation",
+      "created_at": "2026-10-18T15:02:09+00:00",
+      "model": "deepseek-v4.1-flash",
+      "messages_sha256": "5aa739ad8b017351eeff5bd8d331fd41280e953177517a1c56fc3c553154ca30",
+      "response_sha256": "53e935218c93cf6b0f8976583f927accd3fc415fc0693fbdaa3ca0e481b4dc75",
+      "tokens_in": 2335,
+      "tokens_out": 20397,
+      "latency_ms": 128093,
+      "finish_reason": "stop",
+      "backend_sha256": "4441abf72b95fe9ee0abd42ffc2988c6b80453e1b9803acf304f271b7b59576c",
+      "assurance": {
+        "B1": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        },
+        "B2": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        }
+      },
+      "diagnostic": {
+        "assurance": {
+          "B1": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          },
+          "B2": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          }
+        }
+      }
+    },
+    {
+      "index": 1,
+      "kind": "repair",
+      "created_at": "2026-10-18T15:04:38+00:00",
+      "model": "deepseek-v4.1-flash",
+      "messages_sha256": "f8c174e4e08f62efdbb43c061c9113647a53468b5088ce8b9e99537ebe7bd4f8",
+      "response_sha256": "1598ff516ad4d3cedee21a8669cfed2a9edeb1d7401ec9053e6e4d5bfacebce0",
+      "tokens_in": 3644,
+      "tokens_out": 21899,
+      "latency_ms": 138841,
+      "finish_reason": "stop",
+      "backend_sha256": "af76b1f48d035c08cd83b55388f92ba0a8fdd26d87fa6fb9fd993b4a466adbf4",
+      "assurance": {
+        "B1": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        },
+        "B2": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        }
+      },
+      "diagnostic": {
+        "assurance": {
+          "B1": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          },
+          "B2": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          }
+        }
+      }
+    },
+    {
+      "index": 2,
+      "kind": "repair",
+      "created_at": "2026-10-18T15:07:18+00:00",
+      "model": "deepseek-v4.1-flash",
+      "messages_sha256": "e593cf7c4f7b471f8f90b8bc796f7745bdcad1c74ca3a214dfbe077e085f246a",
+      "response_sha256": "5ec75e624ac6c655166f746d16f78e15374a8c1e302c3153c5eb44c13da153cb",
+      "tokens_in": 4990,
+      "tokens_out": 22290,
+      "latency_ms": 149426,
+      "finish_reason": "stop",
+      "backend_sha256": "cd074dbf59e234529697c4c05217445ae0b4ea92657738d93e16376a98980e61",
+      "assurance": {
+        "B1": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        },
+        "B2": {
+          "status": "failed",
+          "summary": null,
+          "failed_scenarios": [],
+          "omitted_failed_scenarios": 0
+        }
+      },
+      "diagnostic": {
+        "assurance": {
+          "B1": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          },
+          "B2": {
+            "status": "failed",
+            "summary": null,
+            "failed_scenarios": [],
+            "omitted_failed_scenarios": 0
+          }
+        }
+      }
+    }
+  ],
+  "human_interventions": [],
+  "cost": null,
+  "status": "rejected-budget-exhausted",
+  "repairs_used": 2
+}

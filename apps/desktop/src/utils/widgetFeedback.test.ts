@@ -45,6 +45,19 @@ describe('widget feedback', () => {
       .toContain('Checklist de estudos com progresso por tópico.')
   })
 
+  it('diz que aplicou o tema, sem a descrição genérica do widget', () => {
+    const media = {
+      id: 'media-1', type: 'media_player', label: 'Media Player', size: 'large', _skin_html: '<div />',
+    } as Widget
+
+    const feedback = buildWidgetUpdateFeedback([media], ['media-1'], 'Skin aplicado', 'updated', 'apply_skin')
+
+    expect(feedback).toContain('Apliquei o tema novo em “Media Player”')
+    expect(feedback).not.toContain('Controle de mídia')
+    expect(buildWidgetUpdateFeedback([{ ...media, _skin_html: undefined } as Widget], ['media-1'], 'x', 'updated', 'apply_skin'))
+      .toContain('Voltou ao visual padrão')
+  })
+
   it('não afirma que uma atualização pendente já foi aplicada', () => {
     const fullscreen = { ...studyWidget, size: 'screen' } as Widget
 
@@ -69,6 +82,30 @@ describe('widget feedback', () => {
     expect(settled[0].content).toBe('Criei “Estudos Data Science” em 2×2.')
     expect(settled[0].pendingId).toBeUndefined()
     expect(settled[0].type).toBe('widget')
+  })
+
+  it('guarda para o modelo o registro da decisão humana', () => {
+    const pending = [{
+      role: 'model',
+      content: 'Preparei a remoção do Relógio.',
+      type: 'widget',
+      pendingId: 'p1',
+      modelContent: '[Registro do Nexus — preparado, aguardando a aprovação da pessoa: Widget removido]',
+    }] as ChatMessage[]
+
+    const approved = settlePendingFeedback(pending, 'p1', {
+      status: 'approved', message: 'Removi o Relógio.',
+      modelContent: '[Registro do Nexus — aprovado pela pessoa e aplicado: Widget removido]',
+    })
+    const rejected = settlePendingFeedback(pending, 'p1', {
+      status: 'rejected', actionName: 'Remover Relógio',
+      modelContent: '[Registro do Nexus — recusado pela pessoa — nada disso foi aplicado: Widget removido]',
+    })
+    const discarded = settlePendingFeedback(pending, 'p1', { status: 'discarded', message: 'O painel mudou.' })
+
+    expect(approved[0].modelContent).toContain('aprovado pela pessoa')
+    expect(rejected[0].modelContent).toContain('recusado pela pessoa')
+    expect(discarded[0].modelContent).toBeUndefined()
   })
 
   it('não transforma ação rejeitada em card de sucesso', () => {

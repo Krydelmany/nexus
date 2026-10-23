@@ -69,7 +69,7 @@ def test_catalog_rejects_unregistered_and_planned_events():
         raise AssertionError("unregistered event must be rejected")
 
     try:
-        validate_event_payload("agent_connected", {})
+        validate_event_payload("telemetry_stale", {})
     except TelemetryValidationError as exc:
         assert "planned" in str(exc)
     else:

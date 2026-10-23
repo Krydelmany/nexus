@@ -302,9 +302,13 @@
   transition: opacity 400ms ease;
 }
 
-.input-focus--processing .chat-composer__aura { opacity: 1; animation: chat-aura 2.4s linear infinite; }
+.input-focus--processing .chat-composer__aura { opacity: 1; animation: chat-aura 1.8s linear infinite; }
 
-@keyframes chat-aura { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+/* O fundo (220% da largura) se repete. O laço anda EXATAMENTE um ladrilho:
+   deslocamento = (100% − 220%) × p, então de 91,667% a −91,667% são 2,2 larguras.
+   Assim o último quadro é igual ao primeiro e a faixa não "pula" ao reiniciar
+   (antes, uma cópia da faixa ainda estava na borda e sumia de uma vez). */
+@keyframes chat-aura { from { background-position: 91.667% 0; } to { background-position: -91.667% 0; } }
 
 .chat-composer__input {
   flex: 1;

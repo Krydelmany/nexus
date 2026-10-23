@@ -1,5 +1,5 @@
 import { NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
-export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
+export { NEXUS_LOGO_CORE, NEXUS_LOGO_POLAR, NEXUS_LOGO_POLAR_LIGHT, NEXUS_LOGO_RIBBONS, NEXUS_LOGO_VIEWBOX, NEXUS_LOGO_WORDMARK, NEXUS_LOGO_WORDMARK_VIEWBOX, NEXUS_POLAR_DEEP, NEXUS_POLAR_MAIN } from './branding.js';
 // Título-sentinela do estado ocioso do media_player (espelha _IDLE_TITLE em
 // services/nexus-core/plugins/media_control/plugin.py). Sem faixa ativa não
 // existe capa: o layout pode guardar a última, e o card não deve exibi-la.
@@ -92,6 +92,7 @@ export const DEFAULT_WIDGET_SIZE = {
     clock: 'medium',
     stopwatch: 'large',
     battery: 'small',
+    action_panel: 'large',
 };
 // ==========================================
 // Rótulos genéricos — quando o card não precisa se apresentar
@@ -115,6 +116,7 @@ export const GENERIC_WIDGET_LABELS = {
     clock: ['relógio', 'relogio', 'clock', 'horário', 'horario'],
     stopwatch: ['cronômetro', 'cronometro', 'stopwatch'],
     battery: ['bateria', 'battery'],
+    action_panel: ['plugin', 'painel do plugin'],
 };
 /**
  * Título visível do widget: devolve '' quando o rótulo é o genérico do tipo
@@ -230,8 +232,8 @@ export const DEVICE_THEME_TOKENS = {
     '--ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
 };
 // Modo claro do device: só o que muda em relação ao escuro. Aplicado no wrapper do
-// DeviceScreen (cascateia para os widgets nativos). Mídia, clima, widgets HTML e
-// skins continuam escuros: pintam a própria imagem/fundo e foram desenhados assim.
+// DeviceScreen (cascateia para os widgets nativos). Skins e HTML gerado com cor fixa
+// continuam escuros (ver keepsDarkSurface): foram desenhados para o fundo escuro.
 // --accent-subtle/--accent-glow são redeclarados para recalcular com o novo acento.
 export const DEVICE_THEME_TOKENS_LIGHT = {
     '--bg': '#EEEFF2',
@@ -311,7 +313,15 @@ function autofitScript(w, h) {
 })();
 </script>`;
 }
-export function buildSkinSrcDoc(html, w, h, theme) {
+// JSON dentro de <script>: escapa "<" para um nome não fechar a tag.
+function viewerScript(viewer) {
+    const firstName = viewer?.firstName?.trim();
+    if (!firstName)
+        return '';
+    const json = JSON.stringify({ firstName }).replace(/</g, '\\u003c');
+    return `<script>window.nexusUser = ${json};</script>`;
+}
+export function buildSkinSrcDoc(html, w, h, theme, viewer) {
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -331,6 +341,7 @@ export function buildSkinSrcDoc(html, w, h, theme) {
       position: relative;
     }
   </style>
+  ${viewerScript(viewer)}
 </head>
 <body>${html}${autofitScript(w, h)}</body>
 </html>`;
@@ -338,10 +349,33 @@ export function buildSkinSrcDoc(html, w, h, theme) {
 // ---------------------------------------------------------------------------
 // Modo claro do device — regra única para o device e as prévias do desktop.
 // ---------------------------------------------------------------------------
-// Widgets que pintam a própria imagem (capa do álbum, céu do clima) ou rodam em
-// iframe com cores próprias (HTML gerado pela IA, skins): continuam escuros no
-// modo claro, como um player num app claro.
-const KEEPS_DARK = new Set(['media_player', 'weather', 'html']);
+// Qualquer cor escrita à mão: hex (fora de entidade HTML como &#8226;), funções de
+// cor e white/black como valor de propriedade de cor. Um widget com uma delas foi
+// desenhado para UM fundo, então trocar os tokens por baixo dele o quebraria.
+const LITERAL_COLOR = new RegExp([
+    '(?<!&)#[0-9a-f]{3,8}\\b',
+    '\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\(',
+    '(?:color|background|fill|stroke|border|shadow|outline)[\\w-]*\\s*[:=]\\s*["\']?[^;"\'{}<>]*\\b(?:white|black)\\b',
+].join('|'), 'i');
+/**
+ * HTML gerado que acompanha o modo claro/escuro: pinta só com os tokens do design
+ * system (var(--surface-*), var(--text-*)...) e nenhuma cor literal. Calculado a
+ * partir do HTML ATIVO (não de uma marca salva), então vale para qualquer origem —
+ * geração, refino, variante de tamanho — e nunca fica desatualizado. Na dúvida,
+ * responde false e o widget continua escuro, como sempre foi.
+ */
+export function isThemeAdaptiveHtml(html) {
+    if (!html?.trim())
+        return false;
+    return /var\(--(?:bg|surface|text)/.test(html) && !LITERAL_COLOR.test(html);
+}
+// Quem continua escuro no modo claro: skins (iframe com cores próprias, desenhadas
+// para o escuro) e HTML gerado com cor fixa. Os nativos — mídia e clima inclusive —
+// pintam com os tokens e acompanham o modo.
 export function keepsDarkSurface(widget) {
-    return KEEPS_DARK.has(widget.type) || Boolean(widget._skin_html);
+    if (widget._skin_html)
+        return true;
+    if (widget.type === 'html')
+        return !isThemeAdaptiveHtml(widget.html);
+    return false;
 }

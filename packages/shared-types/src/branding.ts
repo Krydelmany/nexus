@@ -24,12 +24,8 @@ export const NEXUS_LOGO_WORDMARK =
   'M0 82V2Q0 0 2 0H10Q17 0 25 7L64 43V1Q64 0 65 0H77Q78 0 78 1V83Q78 84 77 84H65Q64 84 64 83V60L14 14V82Q14 84 12 84H2Q0 84 0 82Z M113 0H179Q181 0 181 2V14H131Q122 14 116 6L113 2Z M113 34H181V48H113Z M113 70H180Q181 70 181 71V83Q181 84 180 84H113Z M214 0H230L299 84H282Z M282 0H299L265 42L256 32Z M242 50H255L231 84H214Z M328 0H342V45C342 63 349 71 366 71C383 71 390 63 390 45V0H404V45C404 71 392 84 366 84C340 84 328 71 328 45Z M506 0H468C446 0 435 9 435 25C435 41 446 48 466 48H483C492 48 496 52 496 59C496 67 491 70 482 70H438V84H483C504 84 514 75 514 59C514 44 504 35 485 35H466C455 35 450 33 450 25C450 18 455 14 467 14H506Z'
 
 /**
- * Polar ("ice") palette from the kit's gallery engine. Gradient endpoints and
- * userSpaceOnUse coordinates per ribbon, plus the core and wordmark stops.
- *
- * The kit's strong blues are softened to a single lighter main color (#51AAE5,
- * midpoint between the kit's #3984d6 and #69d0f4) so the mark stays icy on
- * dark themes without going muddy.
+ * Light Polar blue from the original "ice" palette. The mark itself now uses
+ * NEXUS_LOGO_POLAR below; this stays as the interface accent tint.
  */
 export const NEXUS_POLAR_MAIN = '#51AAE5'
 
@@ -40,14 +36,40 @@ export const NEXUS_POLAR_MAIN = '#51AAE5'
  */
 export const NEXUS_POLAR_DEEP = '#2F72BA'
 
+/*
+ * Paleta do símbolo: cada fita vai do ciano, na ponta fina (a "cauda"), ao azul
+ * fundo, na ponta arredondada (a "cabeça"), sempre no sentido horário. Assim as
+ * quatro fitas leem como um único giro, e o salto de valor cauda→cabeça mantém
+ * a forma legível até 18px. Matiz desloca para o frio ao escurecer (ciano →
+ * azul) em vez de clarear para quase branco: a versão "gelo" anterior lavava a
+ * marca no fundo escuro. O núcleo é o ponto mais claro, para puxar o olhar ao centro.
+ *
+ * Coordenadas: x1/y1 = cauda, x2/y2 = cabeça.
+ */
 export const NEXUS_LOGO_POLAR = {
   ribbons: [
-    { from: '#d2f5ff', to: NEXUS_POLAR_MAIN, x1: 116, y1: 29, x2: 183, y2: 111 },
-    { from: '#5bafe8', to: '#a2e9fc', x1: 104, y1: 61, x2: 29, y2: 161 },
-    { from: '#e9fdff', to: '#69b5ea', x1: 229, y1: 101, x2: 148, y2: 196 },
-    { from: NEXUS_POLAR_MAIN, to: '#b0ebfa', x1: 65, y1: 147, x2: 149, y2: 226 },
+    { from: '#5DE0F5', to: '#2F6FEB', x1: 116, y1: 29, x2: 183, y2: 111 },
+    { from: '#5DE0F5', to: '#2F6FEB', x1: 29, y1: 161, x2: 104, y2: 61 },
+    { from: '#5DE0F5', to: '#2F6FEB', x1: 229, y1: 101, x2: 148, y2: 196 },
+    { from: '#5DE0F5', to: '#2F6FEB', x1: 149, y1: 226, x2: 65, y2: 147 },
   ],
-  core: ['#ffffff', '#94defa'],
-  coreEdge: NEXUS_POLAR_MAIN,
-  wordmark: [NEXUS_POLAR_MAIN, '#69d0f4', '#dbf8ff'],
+  core: ['#ffffff', '#9ff0fb'],
+  coreEdge: '#2F6FEB',
+  wordmark: ['#2F6FEB', '#46A8F0', '#5DE0F5'],
+} as const
+
+/**
+ * Mesma marca para fundos claros, um passo mais funda: a cabeça (#1E4FC8) fica
+ * em ~6:1 sobre #F4F4F6 e define a forma; a cauda ciano (~2,3:1) só dá o brilho.
+ */
+export const NEXUS_LOGO_POLAR_LIGHT = {
+  ribbons: [
+    { from: '#33B8E8', to: '#1E4FC8', x1: 116, y1: 29, x2: 183, y2: 111 },
+    { from: '#33B8E8', to: '#1E4FC8', x1: 29, y1: 161, x2: 104, y2: 61 },
+    { from: '#33B8E8', to: '#1E4FC8', x1: 229, y1: 101, x2: 148, y2: 196 },
+    { from: '#33B8E8', to: '#1E4FC8', x1: 149, y1: 226, x2: 65, y2: 147 },
+  ],
+  core: ['#ffffff', '#6fd8f2'],
+  coreEdge: '#1E4FC8',
+  wordmark: ['#1E4FC8', '#2884D8', '#33B8E8'],
 } as const

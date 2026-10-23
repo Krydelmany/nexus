@@ -36,6 +36,19 @@ describe('chat session history', () => {
     ])
   })
 
+  it('keeps the Nexus record that the model reads next turn', () => {
+    const turn: ChatMessage[] = [
+      { role: 'user', content: 'skin do Cara de Barro no media player' },
+      {
+        role: 'model',
+        content: 'Apliquei o tema do Cara de Barro.',
+        modelContent: 'Apliquei o tema do Cara de Barro.\n\n[Registro do Nexus — feito neste turno: Skin aplicado]',
+      },
+    ]
+
+    expect(prepareStoredMessages(turn, 25)[1].modelContent).toContain('Registro do Nexus')
+  })
+
   it('drops a trailing user message without an assistant completion', () => {
     const broken = [...completedTurn, { role: 'user' as const, content: 'Pergunta nova' }]
 

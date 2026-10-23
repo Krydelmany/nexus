@@ -182,8 +182,8 @@ describe('streaming message handoff', () => {
   it.each([
     ['dark-ios', '#2F72BA'],
     ['light-ios', '#2F72BA'],
-    ['dark-mono', '#FFFFFF'],
-    ['light-mono', '#000000'],
+    ['dark-mono', '#F5F5F7'],
+    ['light-mono', '#1C1C1F'],
   ])('paints the user bubble %s with %s and the tail toward the composer', (themeKey, expectedBackground) => {
     vi.stubGlobal('localStorage', {
       getItem: () => themeKey,
@@ -220,8 +220,8 @@ describe('streaming message handoff', () => {
   it.each([
     ['dark-ios', '#2F72BA'],
     ['light-ios', '#2F72BA'],
-    ['dark-mono', '#FFFFFF'],
-    ['light-mono', '#000000'],
+    ['dark-mono', '#F5F5F7'],
+    ['light-mono', '#1C1C1F'],
   ])('paints the send button and input focus %s with %s when sendable', (themeKey, expectedBackground) => {
     vi.stubGlobal('localStorage', {
       getItem: () => themeKey,

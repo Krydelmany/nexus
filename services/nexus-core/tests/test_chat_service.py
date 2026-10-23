@@ -1,11 +1,11 @@
 """
-Testes de _execute_function_calls — validação de fronteira também em EDIÇÕES
-(update_widget via JSON Patch), não só na criação de widgets.
+Testes de _execute_function_calls (conversation/executor.py) — validação de
+fronteira também em EDIÇÕES (update_widget via JSON Patch), não só na criação.
 """
 import asyncio
 import logging
 
-from chat_service import _execute_function_calls, _is_geometry_only_request, _coverage_expectation
+from conversation.executor import _execute_function_calls, _is_geometry_only_request
 from nexus_context import NexusContext
 from command_registry import build_command_registry
 
@@ -278,65 +278,22 @@ def _full_grid_ctx():
     return NexusContext(logger=logging.getLogger('test'), plugins=plugins)
 
 
-def test_geometry_failure_turns_into_a_proposal_and_never_executes_tools(monkeypatch):
-    import chat_service
-
-    calls = {'n': 0}
-
-    async def fake_action(history, **kwargs):
-        calls['n'] += 1
-        return {
-            'status': 'success',
-            'text_response': (
-                'A grade está cheia; posso remover o deck "Controle de Mídia" e colocar o '
-                'Mídia no lugar? Confirma?'
-            ),
-            # Mesmo devolvendo uma tool, o reparo NÃO pode executá-la sem confirmação.
-            'function_calls': [{'plugin': 'media', 'action': 'create', 'args': {}}],
-            't_llm_ms': 40, 'tokens_in': 11, 'tokens_out': 7, 'model': 'fake-model',
-        }
-
-    monkeypatch.setattr(chat_service, 'get_action_from_history', fake_action)
-    ctx = _full_grid_ctx()
-    action_data: dict = {}
+def test_geometry_failure_is_a_fact_for_the_loop_and_never_executes_tools():
+    # A falha de espaço não chama mais o LLM dentro do executor: vira uma entrada
+    # do ops_log que o laço devolve ao modelo, e nada é criado.
     result = asyncio.run(_execute_function_calls(
-        [{'plugin': 'media', 'action': 'create', 'args': {}}],
-        ctx,
-        _full_two_column_layout(),
-        history=[{'role': 'user', 'content': 'muda o controle de midia para o widget de midia pronto'}],
-        orchestration_context='ORQUESTRAÇÃO: foco em mídia.',
-        action_data=action_data,
-    ))
-
-    assert calls['n'] == 1
-    assert result.geometry_blocked is True
-    assert len(result.text_additions) == 1
-    assert 'posso remover' in result.text_additions[0]
-    assert 'não cabe' not in result.text_additions[0]
-    assert result.ops_performed == []
-    assert len(result.working_layout['widgets']) == 2  # nada foi criado
-    assert action_data['geometry_repair_used'] is True
-    assert action_data['t_llm_ms'] == 40
-    assert action_data['model'] == 'fake-model'
-    assert result.ops_log[-1]['action'] == 'geometry_preflight'
-
-
-def test_geometry_repair_failure_keeps_the_deterministic_fallback(monkeypatch):
-    import chat_service
-
-    async def boom(history, **kwargs):
-        raise RuntimeError('provider down')
-
-    monkeypatch.setattr(chat_service, 'get_action_from_history', boom)
-    result = asyncio.run(_execute_function_calls(
-        [{'plugin': 'media', 'action': 'create', 'args': {}}],
+        [{'plugin': 'media', 'action': 'create', 'args': {}, '_origin': 0}],
         _full_grid_ctx(),
         _full_two_column_layout(),
-        history=[{'role': 'user', 'content': 'muda o controle de midia'}],
     ))
 
     assert result.geometry_blocked is True
+    assert result.ops_performed == []
+    assert len(result.working_layout['widgets']) == 2
     assert any('não cabe no espaço livre do painel' in text for text in result.text_additions)
+    preflight = result.ops_log[-1]
+    assert preflight['action'] == 'geometry_preflight' and preflight['status'] == 'error'
+    assert preflight['error']
 
 
 def _incident_layout():
@@ -385,23 +342,6 @@ def test_remove_recreate_same_turn_keeps_removal_and_skips_recreation():
     assert any('mesmo turno' in text for text in result.text_additions)
 
 
-def test_remove_recreate_guard_passes_confirmed_server_plan():
-    # Plano pendente CONFIRMADO no servidor tem consentimento explícito para o
-    # lote remove+cria (ex.: fullscreen) — a guarda não pode quebrar esse fluxo.
-    result = asyncio.run(_execute_function_calls(
-        _incident_calls(), _incident_ctx(), _incident_layout(),
-        user_prompt='sim',
-        orchestration_context=(
-            'O usuário acabou de CONFIRMAR o plano pendente. Tipo do plano: '
-            'create_fullscreen. Ferramentas obrigatórias: stopwatch_create.'
-        ),
-    ))
-
-    types = {w['type'] for w in result.working_layout['widgets']}
-    assert types == {'clock', 'media_player', 'stopwatch'}
-    assert not any(e['status'] == 'skipped' for e in result.ops_log)
-
-
 def test_remove_recreate_guard_ignores_different_types():
     # Troca legítima (remove timer, cria cronômetro) não é recriação: passa.
     plugins = {
@@ -428,9 +368,47 @@ def test_remove_recreate_guard_ignores_different_types():
     assert {w['type'] for w in result.working_layout['widgets']} == {'stopwatch'}
     assert not any(e['status'] == 'skipped' for e in result.ops_log)
 
-def test_skin_request_for_new_widget_warns_instead_of_crashing():
-    """Skin + widget novo (sem tool em _CREATION_TOOL_LABELS) nao pode levantar
-    KeyError — o turno inteiro morria antes de qualquer resposta."""
-    history = [{'role': 'user', 'content': 'cria um cronometro e aplica um tema terminal nele'}]
-    expectation = _coverage_expectation(history, available_tool_names=set())
-    assert any('cronômetro' in w for w in expectation.unsupported_warnings)
+
+def test_ops_log_entries_point_to_the_model_call_that_made_them():
+    plugins = {'weather': _FakeCreatePlugin('weather', 'weather', 'Clima')}
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins=plugins)
+    result = asyncio.run(_execute_function_calls(
+        [
+            {'plugin': 'weather', 'action': 'get', 'args': {'city': 'Birigui'}, '_origin': 0},
+            {'plugin': 'layout', 'action': 'reorder_widget', 'args': {
+                'widget_id': '__last_added__', 'size': 'medium'}, '_origin': 1},
+        ],
+        ctx, {'columns': 4, 'widgets': []},
+    ))
+
+    assert [(e['origin'], e['status']) for e in result.ops_log] == [(0, 'ok'), (1, 'ok')]
+
+
+def test_generator_receives_the_whole_request_not_only_the_last_message(monkeypatch):
+    import llm
+
+    seen = []
+
+    async def fake_generate(request, **kwargs):
+        seen.append(request)
+        return '<div>skin</div>', {'duration_ms': 1, 'tokens': {}, 'model': 'fake'}
+
+    monkeypatch.setattr(llm, 'generate_widget_html', fake_generate)
+    layout = {'columns': 4, 'widgets': [
+        {'id': 'm1', 'type': 'media_player', 'label': 'Media Player', 'size': 'large',
+         'gridColumn': 0, 'gridRow': 0},
+    ]}
+    result = asyncio.run(_execute_function_calls(
+        [{'plugin': 'layout', 'action': 'apply_skin',
+          'args': {'widget_id': 'm1', 'skin_brief': 'argila e âmbar'}}],
+        NexusContext(logger=logging.getLogger('test'), plugins={}),
+        layout,
+        user_prompt='adiciona no widget do media player',
+        request_context=(
+            'adiciona no widget do media player\n\n'
+            '(Falas anteriores: cria uma skin com o tema do cara de barro)'
+        ),
+    ))
+
+    assert result.ops_performed == ['apply_skin']
+    assert 'cara de barro' in seen[0]

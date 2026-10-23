@@ -36,6 +36,7 @@ DEFAULT_WIDGET_SIZES: dict[str, str] = {
     'clock':          'medium',
     'stopwatch':      'large',
     'battery':        'small',
+    'action_panel':   'large',
 }
 
 # Dimensões de cada tamanho (cols, rows).

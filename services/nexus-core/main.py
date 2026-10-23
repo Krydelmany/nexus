@@ -3,6 +3,8 @@ import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from action_routes import create_action_registry, create_candidate_store, register_action_routes
+from agent_link import AgentHub, register_agent_namespace, wrap_plugins
 from api_routes import register_api_routes
 from nexus_context import NexusContext
 from logger import setup_logger
@@ -23,7 +25,13 @@ for PluginClass in AVAILABLE_PLUGINS:
     logger.info('Loaded Plugin: %s', plugin_instance.namespace)
 
 sio = socketio.AsyncServer(cors_allowed_origins=allowed_origins(), async_mode='asgi')
-ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None)
+# Mídia, programas e CPU/RAM do PC vão para o Nexus Agent quando ele está conectado.
+agent_hub = AgentHub()
+wrap_plugins(plugins, agent_hub)
+register_agent_namespace(sio, agent_hub)
+ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None, agent_hub=agent_hub)
+action_store = create_candidate_store()
+action_registry = create_action_registry(sio, action_store)
 
 # Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
 register_plugins(ctx)
@@ -44,7 +52,7 @@ logger.info(f"Command registry: {len(_command_registry)} comandos — {sorted(_c
 # não está definido, ela sempre passa (zero impacto no dev local).
 app = FastAPI(
     title="Nexus Core",
-    lifespan=create_lifespan(sio, ctx),
+    lifespan=create_lifespan(sio, ctx, action_registry=action_registry),
     dependencies=[Depends(require_token)],
 )
 
@@ -62,6 +70,7 @@ socket_app = socketio.ASGIApp(sio, other_asgi_app=app)
 
 register_socket_handlers(sio, ctx)
 register_api_routes(app, sio, ctx)
+register_action_routes(app, action_registry, sio, ctx, store=action_store)
 
 if __name__ == '__main__':
     logger.info("Starting Nexus Core ASGI Server on port 8000...")

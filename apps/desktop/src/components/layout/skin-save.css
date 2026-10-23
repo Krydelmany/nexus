@@ -5,7 +5,6 @@
 .skin-save__row {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   padding: 12px;
   border-radius: var(--nexus-radius-control);
   background: var(--nx-soft);
@@ -31,39 +30,142 @@
   margin: 0;
   font-family: var(--nx-font, inherit);
   font-size: calc(12.5px * var(--ui-scale, 1));
-  line-height: 1.45;
+  line-height: 1.55;
   color: var(--nx-ink);
 }
 
 .skin-save__row strong { font-weight: 600; }
 
-.skin-save__action.nx-btn { height: calc(34px * var(--ui-scale, 1)); width: 100%; }
-.skin-save__fields .skin-save__action.nx-btn { width: auto; flex: 0 0 auto; }
+/* O nome do widget em destaque: uma etiqueta na cor de destaque. */
+.skin-save__widget {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nx-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-accent) 30%, transparent);
+  color: var(--nx-accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: baseline;
+}
 
-.skin-save__form { display: flex; flex-direction: column; gap: 6px; }
-.skin-save__label { font-size: calc(12px * var(--ui-scale, 1)); color: var(--nx-ink-2); font-family: var(--nx-font, inherit); }
-.skin-save__fields { display: flex; gap: 8px; }
+.skin-save__action.nx-btn { height: calc(34px * var(--ui-scale, 1)); width: 100%; }
+
+/* O aviso encolhe (altura → 0) e some quando a pessoa pede para salvar. */
+.skin-save__collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 320ms var(--nexus-ease), opacity 180ms ease, transform 320ms var(--nexus-ease);
+}
+.skin-save__collapse-inner { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.skin-save__row[data-phase='naming'] .skin-save__collapse {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+}
+
+/* A caixa do nome entra logo depois que o aviso saiu. */
+.skin-save__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: skin-save-form-in 380ms 140ms var(--nexus-ease) both;
+}
+
+.skin-save__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--nx-ink);
+  font-family: var(--nx-font, inherit);
+  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-weight: 500;
+  line-height: 1.5;
+}
+.skin-save__title svg { margin-top: 0; }
+.skin-save__title svg circle { fill: var(--nx-accent-text); stroke: none; }
+
+.skin-save__field { position: relative; }
 
 .skin-save__input {
-  flex: 1;
-  min-width: 0;
-  height: calc(34px * var(--ui-scale, 1));
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--nexus-radius-control);
+  width: 100%;
+  height: calc(42px * var(--ui-scale, 1));
+  padding: 0 64px 0 14px;
+  border: 1px solid color-mix(in srgb, var(--nx-accent) 28%, transparent);
+  border-radius: 12px;
   background: var(--nx-fill);
   color: var(--nx-ink);
   font: inherit;
   font-family: var(--nx-font, inherit);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-scale, 1));
+  font-weight: 500;
+  box-sizing: border-box;
+  transition: border-color 200ms ease, box-shadow 240ms var(--nexus-ease), background 200ms ease;
+}
+.skin-save__input::placeholder { color: var(--nx-ink-3); font-weight: 400; }
+.skin-save__input:focus {
+  outline: none;
+  border-color: var(--nx-accent-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nx-accent) 22%, transparent),
+    0 8px 22px -12px color-mix(in srgb, var(--nx-accent) 70%, transparent);
+}
+.skin-save__input:disabled { opacity: 0.7; }
+
+.skin-save__count {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--nx-ink-3);
+  font-family: var(--nx-font, inherit);
+  font-size: calc(11px * var(--ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
-.skin-save__input:focus { outline: none; border-color: var(--nx-accent-text); }
+.skin-save__buttons { display: flex; gap: 8px; }
+.skin-save__buttons .skin-save__action.nx-btn { flex: 1; width: auto; }
+.skin-save__buttons .nx-btn--primary { flex: 1.4; }
+
 .skin-save__error { color: var(--nx-danger) !important; }
+
+/* Salvo: o visto se desenha e dá um pulinho. */
+.skin-save__row[data-saved] svg path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: skin-save-check 420ms 80ms var(--nexus-ease) forwards;
+}
+.skin-save__row[data-saved] svg { animation: skin-save-pop 420ms var(--nexus-ease) both; }
 
 @keyframes skin-save-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (prefers-reduced-motion: reduce) { .skin-save__row { animation: none; } }
+@keyframes skin-save-form-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes skin-save-check { to { stroke-dashoffset: 0; } }
+
+@keyframes skin-save-pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-save__row,
+  .skin-save__form,
+  .skin-save__row[data-saved] svg,
+  .skin-save__row[data-saved] svg path { animation: none; }
+  .skin-save__row[data-saved] svg path { stroke-dashoffset: 0; }
+  .skin-save__collapse,
+  .skin-save__input { transition: none; }
+}

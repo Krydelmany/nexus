@@ -1,7 +1,14 @@
 import { useRef, useState, useEffect } from 'react'
 import type { HtmlWidget as HtmlWidgetData, HtmlWidgetState, WidgetSize } from 'shared-types'
 // Geometria canônica do device (800×480) + tokens do design system — fonte única em shared-types
-import { DEVICE_THEME_CSS, SIZE_HEIGHT, SIZE_COL_SPAN, calcWidgetWidth as calcWidth } from 'shared-types'
+import {
+  DEVICE_THEME_CSS,
+  DEVICE_THEME_TOKENS_LIGHT,
+  SIZE_HEIGHT,
+  SIZE_COL_SPAN,
+  calcWidgetWidth as calcWidth,
+  isThemeAdaptiveHtml,
+} from 'shared-types'
 import { normalizeHtmlWidgetState } from '../../utils/htmlWidgetState'
 import { WidgetEmpty } from './InstrumentParts'
 
@@ -135,6 +142,7 @@ export function HtmlWidget({
   onConfigEdit,
   onStateSave,
   theme,
+  mode = 'dark',
 }: {
   widget: HtmlWidgetData
   effectiveCols?: number
@@ -142,7 +150,13 @@ export function HtmlWidget({
   onConfigEdit?: (w: HtmlWidgetData) => void
   onStateSave?: (widgetId: string, state: HtmlWidgetState) => void
   theme?: Record<string, string>
+  mode?: 'light' | 'dark'
 }) {
+  // Widget que pinta só com tokens acompanha o modo claro: os tokens claros entram
+  // no iframe e o tema do perfil (acessibilidade) continua por cima, como no DeviceScreen.
+  const frameTheme = mode === 'light' && isThemeAdaptiveHtml(widget.html)
+    ? { ...DEVICE_THEME_TOKENS_LIGHT, ...theme }
+    : theme
   const size = (widget.size ?? 'medium') as WidgetSize
   const h = SIZE_HEIGHT[size] ?? 120
   const colSpan = effectiveCols ?? SIZE_COL_SPAN[size] ?? 1
@@ -229,13 +243,16 @@ export function HtmlWidget({
         <div style={{ width: '100%', height: h, borderRadius: 26, overflow: 'hidden', background: 'var(--surface-1)', border: '1px solid rgba(255,255,255,0.07)' }}>
           <iframe
             ref={iframeRef}
-            srcDoc={buildSrcDoc(widget.html, w, h, themeToCss(theme))}
+            srcDoc={buildSrcDoc(widget.html, w, h, themeToCss(frameTheme))}
             onLoad={handleLoad}
             sandbox="allow-scripts"
             width={w}
             height={h}
-            style={{ border: 'none', display: 'block' }}
-            title={widget.label ?? 'HTML Widget'}
+            // O device declara `color-scheme: dark`; o documento do widget não declara nada.
+            // Sem `normal` aqui o navegador pinta um fundo BRANCO opaco atrás do iframe, e um
+            // widget de fundo transparente aparece branco em vez de mostrar o card escuro.
+            style={{ border: 'none', display: 'block', colorScheme: 'normal' }}
+            title={widget.label ?? 'Widget personalizado'}
           />
         </div>
       ) : (

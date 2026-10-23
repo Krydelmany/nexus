@@ -188,6 +188,8 @@ Write-Host "[Frontend] Iniciando Desktop (5174)..." -ForegroundColor Yellow
 if ($lanIps.Count -gt 0) {
     $env:VITE_DEVICE_URLS = $deviceUrls
     Remove-Item Env:VITE_DEVICE_URL -ErrorAction SilentlyContinue
+    # Desktop aberto por outra máquina deriva o backend do host que o serve.
+    $env:VITE_BACKEND_URL = ' '
 }
 
 Write-Host ""

@@ -184,6 +184,19 @@ class TestLayoutStore:
         loaded = layout_store.load_layout()
         assert len(loaded["widgets"]) == 2
 
+    def test_nomes_padrao_em_ingles_viram_portugues_e_os_escolhidos_ficam(self, layout_files):
+        layout = {"columns": 4, "widgets": [
+            {"id": "m", "type": "media_player", "label": "Media Player", "gridColumn": 0, "gridRow": 0},
+            {"id": "s", "type": "system_monitor", "label": "System Monitor", "gridColumn": 2, "gridRow": 0},
+            {"id": "h", "type": "stat", "label": "HTTP Monitor", "gridColumn": 0, "gridRow": 2},
+            {"id": "c", "type": "system_monitor", "label": "Meu PC", "gridColumn": 2, "gridRow": 2},
+        ]}
+        layout_store.save_layout(layout, summary="t")
+
+        labels = {w["id"]: w["label"] for w in layout_store.load_layout()["widgets"]}
+
+        assert labels == {"m": "Mídia", "s": "Monitor do sistema", "h": "Monitor web", "c": "Meu PC"}
+
     def test_save_invalido_recusa(self, layout_files):
         assert layout_store.save_layout({}) is False
         assert layout_store.save_layout({"columns": 2}) is False  # sem 'widgets'

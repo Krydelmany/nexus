@@ -3,3 +3,12 @@
 # chegou a ignorar src/ e docs/). Forçar LF no checkout mata o problema na
 # raiz, em qualquer máquina.
 /.gitignore text eol=lf
+
+# Pacotes são identificados pelo SHA-256 dos bytes. CRLF no checkout do Windows
+# muda o hash (e o resumo de revisão) em relação ao Pi; fixar LF mantém a mesma
+# impressão digital em qualquer máquina.
+/services/nexus-core/reference_packages/** text eol=lf
+
+# O contrato publicado do plugin de botão também é conferido por bytes e hash
+# (spec_sha256 do candidato e o teste contra o pacote de referência).
+/services/nexus-core/action_packages/contracts/** text eol=lf

@@ -73,6 +73,18 @@ _SKIP_PATH_PARTS = (
 _EXEC_FIELD_CODES = re.compile(r'%[fFuUdDnNickvm]')
 
 _cache: dict | None = None
+# Catálogo do PC recebido do Nexus Agent ({slug: {name}}, sem caminhos). Quando
+# definido, substitui a descoberta local; o launch acontece no agente, não aqui.
+_remote_catalog: dict | None = None
+
+
+def set_remote_catalog(catalog: dict | None) -> None:
+    global _remote_catalog
+    _remote_catalog = catalog
+
+
+def has_remote_catalog() -> bool:
+    return _remote_catalog is not None
 
 
 def _slug(name: str) -> str:
@@ -285,6 +297,8 @@ def build_catalog(force: bool = False) -> dict:
     do usuário (add sobrescreve, hide remove).
     """
     global _cache
+    if _remote_catalog is not None:
+        return _remote_catalog
     if _cache is not None and not force:
         return _cache
 

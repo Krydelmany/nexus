@@ -1,4 +1,9 @@
-export const SERVER_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000'
+import { resolveBackendUrl } from './backendUrl'
+
+export const SERVER_URL = resolveBackendUrl(
+  import.meta.env.VITE_BACKEND_URL,
+  typeof window !== 'undefined' ? window.location.hostname : undefined,
+)
 
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 export const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()

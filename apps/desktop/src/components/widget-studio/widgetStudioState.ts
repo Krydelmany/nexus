@@ -80,9 +80,22 @@ export function confirmationStep(armed: boolean): ConfirmationStep {
  * Muda em QUALQUER alteração (mover, redimensionar, skin), não só quando a
  * contagem de widgets muda — usar a contagem deixava o botão "Desfazer" preso
  * em zero depois de um move.
+ *
+ * Só entram campos ESTRUTURAIS. Estado de tick (segundos do relógio, CPU,
+ * cronômetro) chega a cada segundo; com ele na assinatura, o estúdio
+ * reconsultava histórico e prévias de tamanho a cada tick e o inspetor
+ * esvaziava e reanimava sem parar.
  */
+const STRUCTURAL_WIDGET_FIELDS = [
+  'id', 'type', 'size', 'gridColumn', 'gridRow', 'label',
+  'html', '_skin_html', '_config', '_style', '_html_variant_active',
+] as const
+
 export function layoutRevision(widgets: Widget[]): string {
-  return JSON.stringify(widgets)
+  return JSON.stringify(widgets.map(widget => {
+    const fields = widget as unknown as Record<string, unknown>
+    return STRUCTURAL_WIDGET_FIELDS.map(field => fields[field] ?? null)
+  }))
 }
 
 export type PendingLayoutConfirmation = {

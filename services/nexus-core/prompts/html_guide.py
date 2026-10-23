@@ -22,13 +22,13 @@ e na tool schema do ai_dynamic (plugins/ai_dynamic.py).
 CSS_VARS_LIST = (
     "--bg, --surface-1, --surface-2, --surface-3, --border, "
     "--text-primary, --text-secondary, --text-tertiary, --text-disabled, "
-    "--accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green, "
+    "--accent, --on-accent, --success, --error, --timer-orange, --stat-cyan, --spotify-green, "
     "--font-sans, --font-mono"
 )
 
 # Versão independente do prompt do orquestrador. A telemetria de geração HTML
 # precisa comparar o guia visual real usado pelo estágio 2.
-HTML_PROMPT_VERSION = "1.1.0"
+HTML_PROMPT_VERSION = "1.4.0"
 
 HTML_GENERATOR_ROLE = """\
 # PAPEL
@@ -140,7 +140,17 @@ documento inteiro.
 body com margin:0, padding:8px, as dimensões via CSS vars, overflow:hidden,
 box-sizing:border-box, display:flex + a direção da composição acima + a fonte escolhida.
 Background: --surface-1 é o padrão dark, mas use cor sólida ou gradiente temático COM
-propósito se a direção estética pedir. Sub-containers: transparentes por padrão, ou de
+propósito se a direção estética pedir. O background do BODY é SEMPRE opaco (var(--surface-1)
+ou cor sólida): nunca rgba/transparente nem translúcido no body — o fundo atrás do iframe
+não é garantido e o widget some ou aparece branco.
+MODO CLARO/ESCURO: o painel alterna entre os dois e os tokens mudam de valor. Um widget que
+pinta TUDO com tokens (var(--surface-*), var(--text-*), var(--border), var(--accent),
+var(--on-accent) para texto sobre o acento, e tons via color-mix(in srgb, var(--token) N%,
+transparent)) acompanha o modo sozinho. QUALQUER cor literal (#hex, rgb()/rgba(), hsl(),
+white/black) congela o widget no escuro. Portanto: sem direção estética com paleta própria,
+use só tokens. Paleta própria (terminal, universo, marca) é permitida, mas completa — fundo,
+texto e detalhes — nunca hex claro fixo sobre fundo herdado.
+Sub-containers: transparentes por padrão, ou de
 cor DIFERENTE do body para criar profundidade — nunca a mesma cor do body em filhos
 diretos ("card dentro de card" invisível).
 border-radius: 12px em containers externos, 8px em elementos internos.
@@ -178,13 +188,14 @@ A armadilha clássica: "um emoji por botão" → poluído e amador. Escolha UMA 
 aplique em TODOS os botões:
 - Tipografia como elemento principal (recomendado): label 14–18px peso 700 uppercase,
   sublabel mono 9px, sem ícone, borda fina de acento (inferior ou esquerda), hover com
-  rgba(acento, .15) + scale(1.02).
+  color-mix(in srgb, var(--accent) 15%, transparent) + scale(1.02).
 - Sistema de cores por categoria: 3–4 categorias com cor própria SÓ na borda-esquerda
   (3px) + label. O sistema é a beleza.
 - Terminal: fundo #000, fonte mono, cor única (âmbar/verde), botões "[01] LABEL", sem
   cantos arredondados, cursor piscante em CSS.
-- Glassmorphism sutil: rgba(255,255,255,.04) + border 1px rgba(255,255,255,.08) +
-  blur(4px) + radius 10px; hover clareia fundo e borda.
+- Glassmorphism sutil: color-mix(in srgb, var(--text-primary) 4%, transparent) + border 1px
+  color-mix(in srgb, var(--text-primary) 8%, transparent) + blur(4px) + radius 10px; hover
+  aumenta as duas porcentagens.
 
 ## Tipografia — Google Fonts via <link> (nunca só Inter)
 No <head>: <link rel="preconnect" href="https://fonts.googleapis.com"> +
@@ -290,7 +301,7 @@ Regras:
 
 ## Overlay editável (edição inline SEM config_schema)
 position:absolute funciona (o body recebe position:relative automaticamente):
-- medium/small (row, ≤100px de altura): overlay inset:0, fundo rgba(0,0,0,.88),
+- medium/small (row, ≤100px de altura): overlay inset:0, fundo var(--surface-1),
   flex row com inputs compactos + botão ✓.
 - large/tall/big/banner/portrait/hero (column, ≥210px): overlay inset:0, flex column
   centrado, inputs empilhados + botão Salvar.
@@ -318,8 +329,21 @@ Inclua sempre: layout (row/column), direção estética, fonte, cores de acento.
 Aplicar: layout_apply_skin com widget_id + skin_html (HTML completo do tema).
 Remover (voltar ao nativo): layout_apply_skin com skin_html: "".
 NUNCA recrie o widget nem use layout_update_widget para skins.
-Skins seguem TODAS as regras deste guia (estética, fontes, sandbox, dimensões do size
-atual do widget).
+Skins seguem as regras deste guia (sandbox, dimensões do size atual do widget), mas a
+estética parte do PAINEL, não de uma direção livre — a skin troca a cara de um widget
+que continua morando na mesma tela dos outros:
+- Base: fundo var(--surface-1); peças internas em var(--surface-2)/var(--surface-3)
+  com cantos arredondados (12–20px); textos em var(--text-primary/secondary/tertiary);
+  destaque em var(--accent); var(--font-sans) e var(--font-mono) para números.
+- O dado principal é grande (título da música, % de CPU, o nome do botão); legendas
+  pequenas em caixa alta com espaçamento, em var(--text-tertiary).
+- A personalidade vem da composição, da forma e do movimento (disco que gira, anel que
+  enche, tecla que afunda) — não de fundo pintado, neon, vidro ou gradiente colorido.
+- Tema pedido pelo usuário (ex.: "neon", "Star Wars"): aplique a paleta nos elementos
+  (anéis, barras, botão principal, ícones), mantendo o fundo escuro e o texto legível.
+- Nunca escreva a marca "Nexus" na skin. Quando couber um nome (prompt de terminal,
+  saudação), use o de quem usa o painel: window.nexusUser?.firstName, com um texto
+  neutro quando não houver (ex.: "voce").
 
 O iframe do skin recebe dados reais via postMessage a cada segundo:
   let anchor = { pos: 0, ts: Date.now(), playing: false, title: '', artist: '',

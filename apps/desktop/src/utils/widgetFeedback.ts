@@ -100,6 +100,8 @@ function describeWidget(widget: Widget): string {
       return w.present === false
         ? 'Estado da bateria (host sem bateria).'
         : 'Nível da bateria, carregamento e tempo restante.'
+    case 'action_panel':
+      return 'Botões de um plugin com o LED espelhado na tela.'
   }
 }
 
@@ -135,10 +137,22 @@ export function buildWidgetUpdateFeedback(
   changedWidgetIds: string[] = [],
   fallback = 'Widget atualizado.',
   state: 'updated' | 'pending' = 'updated',
+  operation?: string,
 ): string {
   const changed = changedWidgetIds
     .map(id => widgets.find(widget => widget.id === id))
     .filter((widget): widget is Widget => Boolean(widget))
+
+  // A descrição genérica do widget escondia que o pedido era um tema.
+  if (operation === 'apply_skin' && changed.length === 1) {
+    const widget = changed[0]
+    const name = `“${widget.label || widget.type}”`
+    const hasSkin = '_skin_html' in widget && Boolean(widget._skin_html)
+    if (!hasSkin) return state === 'pending' ? `Preparei a volta de ${name} ao visual padrão.` : `Tirei o tema de ${name}. Voltou ao visual padrão.`
+    return state === 'pending'
+      ? `Preparei o tema novo de ${name}.`
+      : `Apliquei o tema novo em ${name}. Posso ajustar o tema ou voltar ao visual padrão.`
+  }
 
   if (changed.length === 1) {
     const widget = changed[0]
@@ -154,9 +168,10 @@ export function buildWidgetUpdateFeedback(
   return fallback
 }
 
+// `modelContent`: o registro que o modelo lê no próximo turno (aprovado ou recusado).
 type PendingOutcome =
-  | { status: 'approved'; message: string }
-  | { status: 'rejected'; actionName: string }
+  | { status: 'approved'; message: string; modelContent?: string }
+  | { status: 'rejected'; actionName: string; modelContent?: string }
   | { status: 'discarded'; message: string }
 
 /**
@@ -175,6 +190,8 @@ export function settlePendingFeedback(
     delete settled.pendingId
     delete settled.layoutUpdate
     delete settled.operation
+    delete settled.modelContent
+    if (outcome.status !== 'discarded' && outcome.modelContent) settled.modelContent = outcome.modelContent
 
     if (outcome.status === 'approved') {
       settled.content = outcome.message

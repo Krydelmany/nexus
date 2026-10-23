@@ -2,9 +2,13 @@
 """Bench latency comparison: fake vs physical adapters (runbook section 5.5).
 
 Measures adapter-level invoke latency for the deterministic fakes and for the
-physical boundary (DHT11 read + GPIO LED write) on the Pi, plus broker request
-latency with the physical adapters on a real clock. The DHT11 is a bench
-stand-in: these numbers do not replace the pre-registered DHT22 study.
+physical boundary (DHT read + GPIO LED write) on the Pi, plus broker request
+latency with the physical adapters on a real clock. ``--sensor dht22`` uses the
+study sensor through the kernel IIO driver; ``--sensor dht11`` (default) is the bench
+stand-in and does not replace the pre-registered DHT22 study.
+
+Each phase is wrapped in a ``ResourceSampler`` and its CPU/RAM usage is reported
+under ``resource_usage``.
 
 Hardware libraries are imported lazily inside the backend factories: importing
 this module (e.g. ``--help``) must not require GPIO.
@@ -42,6 +46,13 @@ from plugin_contracts.validation import (  # noqa: E402
     parse_plugin_spec,
     parse_provider_binding,
 )
+from scripts.physical_backends import (  # noqa: E402
+    MIN_READ_INTERVAL_SECONDS,
+    SENSORS,
+    make_dht_reader,
+    make_led_writer,
+)
+from scripts.resource_usage import ResourceSampler  # noqa: E402
 
 CONTRACT_ROOT = CORE_ROOT / "contracts" / "thermal_guardian" / "0.1.0"
 
@@ -110,46 +121,6 @@ async def _invoke_latencies(
     return durations, failures
 
 
-def _make_dht11_backend(pin: int, retries: int, interval_seconds: float):
-    import RPi.GPIO as GPIO
-    import dht11
-
-    GPIO.setwarnings(False)
-    GPIO.setmode(GPIO.BCM)
-    sensor = dht11.DHT11(pin=pin)
-    stats = {"attempts": 0, "failures": 0}
-
-    def read():
-        for _ in range(retries):
-            stats["attempts"] += 1
-            result = sensor.read()
-            if result.is_valid():
-                return float(result.temperature), float(result.humidity)
-            stats["failures"] += 1
-            time.sleep(interval_seconds)
-        raise RuntimeError("DHT read failed during benchmark")
-
-    return read, stats
-
-
-def _make_led_backend(pin: int):
-    import RPi.GPIO as GPIO
-
-    GPIO.setwarnings(False)
-    GPIO.setmode(GPIO.BCM)
-    GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
-
-    def write(on: bool) -> bool:
-        GPIO.output(pin, GPIO.HIGH if on else GPIO.LOW)
-        return True
-
-    def cleanup():
-        GPIO.output(pin, GPIO.LOW)
-        GPIO.cleanup(pin)
-
-    return write, cleanup
-
-
 def _raw_request(grant, sequence, capability, operation, arguments) -> bytes:
     document = {
         "schema_version": "0.1.0",
@@ -214,21 +185,26 @@ async def _run(args) -> int:
             file=sys.stderr,
         )
     result: dict = {
-        "benchmark": "nexus-physical-adapters-bench-v1",
+        "benchmark": "nexus-physical-adapters-bench-v2",
         "environment_label": args.environment_label,
         "python": platform.python_version(),
         "platform": platform.platform(),
         "machine": platform.machine(),
+        "sensor": args.sensor,
+        "resource_usage": {},
     }
+    resources = result["resource_usage"]
 
     fake_dht = FakeDht22Adapter()
     fake_led = FakeLedAdapter()
-    fake_dht_durations, _ = await _invoke_latencies(
-        fake_dht, "read", {}, samples=args.fake_samples, interval=0
-    )
-    fake_led_durations, _ = await _invoke_latencies(
-        fake_led, "set", {"on": True}, samples=args.fake_samples, interval=0
-    )
+    with ResourceSampler(args.sample_interval) as sampler:
+        fake_dht_durations, _ = await _invoke_latencies(
+            fake_dht, "read", {}, samples=args.fake_samples, interval=0
+        )
+        fake_led_durations, _ = await _invoke_latencies(
+            fake_led, "set", {"on": True}, samples=args.fake_samples, interval=0
+        )
+    resources["fake_adapters"] = sampler.summary()
     result["fake_adapter_latency_ms"] = {
         "sensor:dht22.read": _summary(fake_dht_durations),
         "actuator:led.set": _summary(fake_led_durations),
@@ -237,8 +213,15 @@ async def _run(args) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
 
-    write, cleanup = _make_led_backend(args.led_pin)
-    read, read_stats = _make_dht11_backend(args.dht_pin, args.dht_retries, 1.1)
+    min_interval = MIN_READ_INTERVAL_SECONDS[args.sensor]
+    write, cleanup = make_led_writer(args.led_pin)
+    read, read_stats = make_dht_reader(
+        args.sensor,
+        pin=args.dht_pin,
+        retries=args.dht_retries,
+        interval_seconds=min_interval,
+        iio_device=args.iio_device,
+    )
     try:
         physical_dht = PhysicalDht22Adapter(
             read,
@@ -250,26 +233,28 @@ async def _run(args) -> int:
         )
         try:
             read()
-            await asyncio.sleep(1.1)
+            await asyncio.sleep(min_interval)
         except RuntimeError:
             pass
-        dht_durations, dht_failures = await _invoke_latencies(
-            physical_dht,
-            "read",
-            {},
-            samples=args.dht_samples,
-            interval=args.dht_interval,
-            tolerate_failures=True,
-        )
-        led_durations, _ = await _invoke_latencies(
-            physical_led, "set", {"on": True}, samples=args.led_samples, interval=0
-        )
+        with ResourceSampler(args.sample_interval) as sampler:
+            dht_durations, dht_failures = await _invoke_latencies(
+                physical_dht,
+                "read",
+                {},
+                samples=args.dht_samples,
+                interval=args.dht_interval,
+                tolerate_failures=True,
+            )
+            led_durations, _ = await _invoke_latencies(
+                physical_led, "set", {"on": True}, samples=args.led_samples, interval=0
+            )
+        resources["physical_adapters"] = sampler.summary()
         result["physical_adapter_latency_ms"] = {
             "sensor:dht22.read": _summary(dht_durations),
             "actuator:led.set": _summary(led_durations),
         }
-        result["physical_dht11_read_failures"] = dht_failures
-        result["physical_dht11_attempts"] = read_stats
+        result["physical_sensor_read_failures"] = dht_failures
+        result["physical_sensor_read_stats"] = dict(read_stats)
 
         grant = create_active_grant(
             package_id="thermal-guardian-benchmark",
@@ -287,9 +272,11 @@ async def _run(args) -> int:
             write,
             provider_binding_id=binding.providers["status_led"].provider_binding_id,
         ))
-        broker_durations, broker_read_failures = await _broker_latencies(
-            grant, registry, reads=args.broker_reads, read_interval=args.broker_interval
-        )
+        with ResourceSampler(args.sample_interval) as sampler:
+            broker_durations, broker_read_failures = await _broker_latencies(
+                grant, registry, reads=args.broker_reads, read_interval=args.broker_interval
+            )
+        resources["physical_broker"] = sampler.summary()
         result["physical_broker_request_latency_ms"] = {
             key: _summary(values) for key, values in broker_durations.items()
         }
@@ -303,15 +290,33 @@ async def _run(args) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fake vs physical adapter latency benchmark")
+    parser.add_argument(
+        "--sensor",
+        choices=SENSORS,
+        default="dht11",
+        help="dht22 = study sensor via kernel IIO driver; dht11 = bench stand-in (default)",
+    )
+    parser.add_argument("--iio-device", type=Path, default=None)
     parser.add_argument("--dht-pin", type=int, default=4)
     parser.add_argument("--led-pin", type=int, default=17)
     parser.add_argument("--dht-samples", type=int, default=8)
-    parser.add_argument("--dht-interval", type=float, default=1.2)
+    parser.add_argument(
+        "--dht-interval",
+        type=float,
+        default=None,
+        help="seconds between sensor samples (default: 1.2 for dht11, 2.2 for dht22)",
+    )
     parser.add_argument("--dht-retries", type=int, default=3)
     parser.add_argument("--led-samples", type=int, default=20)
     parser.add_argument("--fake-samples", type=int, default=200)
     parser.add_argument("--broker-reads", type=int, default=5)
-    parser.add_argument("--broker-interval", type=float, default=1.1)
+    parser.add_argument(
+        "--broker-interval",
+        type=float,
+        default=None,
+        help="seconds between broker requests (default: the sensor minimum read interval)",
+    )
+    parser.add_argument("--sample-interval", type=float, default=0.05)
     parser.add_argument("--fake-only", action="store_true")
     parser.add_argument(
         "--threshold",
@@ -323,6 +328,11 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.broker_reads <= 5:
         parser.error("--broker-reads must be between 1 and 5 (3 requests per read, 16 per cycle)")
+    min_interval = MIN_READ_INTERVAL_SECONDS[args.sensor]
+    if args.dht_interval is None:
+        args.dht_interval = round(min_interval + 0.1, 3)
+    if args.broker_interval is None:
+        args.broker_interval = min_interval
     return asyncio.run(_run(args))
 
 
