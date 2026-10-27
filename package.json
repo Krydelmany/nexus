@@ -13,7 +13,7 @@
         "start": "bash start.sh || powershell -ExecutionPolicy Bypass -File start.ps1",
         "start:pair": "bash start.sh --pair || powershell -ExecutionPolicy Bypass -File start.ps1 -Pair",
         "agent": "powershell -ExecutionPolicy Bypass -File agent.ps1",
-        "nexus": "powershell -ExecutionPolicy Bypass -File nexus.ps1"
+        "nexus": "powershell -NoProfile -ExecutionPolicy Bypass -File nexus.ps1"
     },
     "workspaces": [
         "apps/*",
