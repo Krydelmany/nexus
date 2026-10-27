@@ -17,6 +17,7 @@ import { getLatestNexusLogoMessageIndex } from './nexusLogoVisibility'
 import { scheduleClearChatConfirmationExpiry } from './clearChatConfirmation'
 import { closeMenuOnFocusLeave } from './focusBoundary'
 import { canSendChatPrompt, sendChatPrompt } from './sendChatPrompt'
+import { parseSlashCommand, slashPreview, slashSuggestions, type SlashCommand } from './slashCommands'
 import { quickActionsAvailable, triggerQuickActionIfAvailable } from './quickActionAvailability'
 import './chat.css'
 
@@ -38,6 +39,29 @@ type ChatPanelProps = {
   streamingContent: string | null
   streamingMessageId: string | null
   activeProfile?: UserProfile | null
+  /** /plugin no chat: leva o pedido para a tela de Plugins, sem passar pela IA do chat. */
+  onPluginCommand?: (request: string) => void
+  /** /desfazer no chat: volta a última mudança do painel, sem passar pela IA. */
+  onUndoLayout?: () => void
+}
+
+const SLASH_ICONS: Record<string, React.ReactNode> = {
+  '/widget': <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M12 8v8M8 12h8" /></>,
+  '/skin': <><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.6 0-1.3-1-1.6-1-2.6 0-.9.7-1.3 1.6-1.3H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="15" cy="7.5" r="1" /></>,
+  '/organizar': <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+  '/plugin': <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" />,
+  '/desfazer': <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
+  '/limpar': <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
+}
+
+function SlashIcon({ command }: { command: SlashCommand }) {
+  return (
+    <span className="chat-menu__icon" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        {SLASH_ICONS[command.name]}
+      </svg>
+    </span>
+  )
 }
 
 // Ícones das sugestões — chaves semânticas (ver SUGGESTIONS em types/desktop.ts)
@@ -136,6 +160,8 @@ export function ChatPanel({
   streamingContent,
   streamingMessageId,
   activeProfile,
+  onPluginCommand,
+  onUndoLayout,
 }: ChatPanelProps) {
   const { T, themeKey } = useTheme()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -187,6 +213,42 @@ export function ChatPanel({
   const quickActionAvailability = { connected, isGenerating }
   const quickActionsEnabled = quickActionsAvailable(quickActionAvailability)
   const canSend = canSendChatPrompt(promptInput, chatAvailability)
+  // Comandos com "/": os locais não esperam a IA; os pedidos seguem as mesmas regras de envio.
+  const slash = parseSlashCommand(promptInput)
+  const slashHint = slash ? slashPreview(slash) : null
+  const slashOptions = slashSuggestions(promptInput)
+  const [slashIndex, setSlashIndex] = useState(0)
+  const highlighted = slashOptions[Math.min(slashIndex, slashOptions.length - 1)]
+  const slashReady = (): boolean => {
+    if (!slash || slashHint === null) return false
+    const { command, text } = slash
+    if (command.kind === 'plugin') return connected && !!onPluginCommand
+    if (command.kind === 'prompt') return canSendChatPrompt(command.prompt!(text), chatAvailability)
+    if (command.kind === 'undo') return connected && !isGenerating && !!onUndoLayout
+    return !isGenerating
+  }
+  const canSubmit = slash ? slashReady() : canSend
+  const submitPrompt = () => {
+    if (slash) {
+      if (!canSubmit) return
+      const { command, text } = slash
+      if (command.kind === 'prompt') {
+        void handleSend(command.prompt!(text))
+        return
+      }
+      if (command.kind === 'plugin') onPluginCommand?.(text)
+      else if (command.kind === 'undo') onUndoLayout?.()
+      else clearChatHistory()
+      setPromptInput('')
+      return
+    }
+    sendChatPrompt(promptInput, chatAvailability, handleSend)
+  }
+  const completeCommand = (name: string) => {
+    setPromptInput(`${name} `)
+    setSlashIndex(0)
+    inputRef.current?.focus()
+  }
   const [previousQuickActionsEnabled, setPreviousQuickActionsEnabled] = useState(quickActionsEnabled)
   if (previousQuickActionsEnabled !== quickActionsEnabled) {
     setPreviousQuickActionsEnabled(quickActionsEnabled)
@@ -501,6 +563,39 @@ export function ChatPanel({
                 </div>
               )}
             </div>
+            {slashOptions.length > 0 ? (
+              <div className="chat-menu chat-menu--slash" role="listbox" aria-label="Comandos">
+                <div className="chat-menu__title">Atalhos · ↑↓ escolhe, Enter completa</div>
+                {slashOptions.map(command => (
+                  <button
+                    key={command.name}
+                    type="button"
+                    role="option"
+                    aria-selected={command === highlighted}
+                    className="chat-menu__item"
+                    onMouseDown={event => event.preventDefault()}
+                    onMouseEnter={() => setSlashIndex(slashOptions.indexOf(command))}
+                    onClick={() => completeCommand(command.name)}
+                  >
+                    <SlashIcon command={command} />
+                    <span className="chat-menu__command">
+                      <strong>{command.usage}</strong>
+                      <span>{command.description}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : slash && (
+              <div className="chat-menu chat-menu--slash chat-menu--hint" role="status">
+                <div className="chat-menu__item" aria-disabled="true">
+                  <SlashIcon command={slash.command} />
+                  <span className="chat-menu__command">
+                    <strong>{slash.command.name}</strong>
+                    <span>{slashHint ?? `Escreva depois do comando: ${slash.command.usage}`}</span>
+                  </span>
+                </div>
+              </div>
+            )}
             <input
               ref={inputRef}
               className="chat-input chat-composer__input"
@@ -508,17 +603,31 @@ export function ChatPanel({
               aria-label="Mensagem para o assistente"
               autoComplete="off"
               value={promptInput}
-              onChange={e => setPromptInput(e.target.value)}
+              onChange={e => { setPromptInput(e.target.value); setSlashIndex(0) }}
               onKeyDown={e => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSend) {
+                if (slashOptions.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                   e.preventDefault()
-                  sendChatPrompt(promptInput, chatAvailability, handleSend)
+                  const step = e.key === 'ArrowDown' ? 1 : -1
+                  setSlashIndex((slashOptions.indexOf(highlighted) + step + slashOptions.length) % slashOptions.length)
+                  return
+                }
+                // Enter ou Tab completa "/sk" para "/skin " antes de enviar qualquer coisa. Um
+                // comando que precisa de texto também só completa: sozinho ele não faz nada.
+                if ((e.key === 'Enter' || e.key === 'Tab') && highlighted
+                  && (promptInput.toLowerCase() !== highlighted.name || highlighted.needsText)) {
+                  e.preventDefault()
+                  completeCommand(highlighted.name)
+                  return
+                }
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSubmit) {
+                  e.preventDefault()
+                  submitPrompt()
                   // Focus back on the next tick in case anything steals it
                   setTimeout(() => inputRef.current?.focus(), 0)
                 }
               }}
               disabled={!connected}
-              placeholder={connected ? 'Descreva o que deseja no dispositivo…' : 'Aguardando o Nexus Core…'}
+              placeholder={connected ? 'Descreva o que deseja no dispositivo… (digite / para atalhos)' : 'Aguardando o Nexus Core…'}
             />
             <ChatModelPicker connected={connected} />
             {isGenerating ? (
@@ -536,9 +645,9 @@ export function ChatPanel({
             ) : (
               <button
                 type="button"
-                className={`chat-send${canSend ? ' chat-send--ready' : ''}`}
-                onClick={() => sendChatPrompt(promptInput, chatAvailability, handleSend)}
-                disabled={!canSend}
+                className={`chat-send${canSubmit ? ' chat-send--ready' : ''}`}
+                onClick={submitPrompt}
+                disabled={!canSubmit}
                 aria-label="Enviar mensagem"
                 title="Enviar mensagem"
               >

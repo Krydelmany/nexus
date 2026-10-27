@@ -7,6 +7,7 @@ import { RightPanel } from './components/layout/RightPanel'
 import { DialogSkeleton, PageSkeleton } from './components/shared/LoadingShells'
 import { useDesktopController } from './hooks/useDesktopController'
 import type { NavPage } from './types/desktop'
+import type { PluginRequest } from './components/plugins/PluginCreator'
 
 const PluginsPanel = lazy(() => import('./components/plugins/PluginsPanel').then(module => ({ default: module.PluginsPanel })))
 
@@ -33,6 +34,8 @@ function ThemedApp() {
   const { T, themeKey } = useTheme()
   const [activePage, setActivePage] = useState<NavPage>('dashboard')
   const [profileModalOpen, setProfileModalOpen] = useState(false)
+  // /plugin no chat: o pedido abre a tela de Plugins já preenchido (nonce: o mesmo texto de novo também conta).
+  const [pluginRequest, setPluginRequest] = useState<PluginRequest | null>(null)
   const [showPreviewGrid, setShowPreviewGrid] = useState(() => localStorage.getItem('nexus.showPreviewGrid') === 'true')
 
   useEffect(() => {
@@ -159,6 +162,11 @@ function ThemedApp() {
             streamingContent={streamingContent}
             streamingMessageId={streamingMessageId}
             activeProfile={userProfile.activeProfile}
+            onUndoLayout={() => { void undoLayout() }}
+            onPluginCommand={text => {
+              setPluginRequest(previous => ({ text, nonce: (previous?.nonce ?? 0) + 1 }))
+              setActivePage('plugins')
+            }}
           />
 
           <RightPanel
@@ -182,7 +190,7 @@ function ThemedApp() {
           <Suspense fallback={<PageSkeleton />}>
             <div key={activePage} style={{ display: 'flex', flex: 1, minWidth: 0, animation: 'pageIn 220ms var(--nexus-ease) both' }}>
             {activePage === 'plugins' ? (
-              <PluginsPanel />
+              <PluginsPanel pluginRequest={pluginRequest} />
             ) : activePage === 'metrics' ? (
               <div style={{ flex: 1, background: 'transparent', overflow: 'hidden' }}>
                 <MetricsPanel />
