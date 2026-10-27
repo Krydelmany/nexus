@@ -3,6 +3,7 @@ import type { CatalogPackage, PluginCatalog, PluginReview, PluginVersion } from 
 import { Notice } from '../shared/Notice'
 import { Skeleton, SkeletonRegion, SkeletonText } from '../shared/Skeleton'
 import { ActionPackagesSection } from './ActionPackagesSection'
+import type { PluginRequest } from './PluginCreator'
 import { newestVersionFirst, requestPluginCatalog } from './pluginCatalogApi'
 import {
   DEPLOYMENT_LABELS,
@@ -357,7 +358,8 @@ function CatalogSkeleton() {
   )
 }
 
-export function PluginsPanel() {
+/** O experimento do TCC (thermal-guardian): o registro de cada versão, do contrato à segurança. */
+function ExperimentCatalog() {
   const [catalog, setCatalog] = useState<PluginCatalog | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [versionBySelected, setVersionBySelected] = useState<Record<string, string>>({})
@@ -391,62 +393,118 @@ export function PluginsPanel() {
   }, [refresh])
   const pkg = catalog?.packages.find(p => p.package_id === selected)
 
+  return <>
+    <div className="plugins-experiment__intro">
+      <p>
+        Os plugins do experimento seguem o mesmo caminho: um contrato diz o que podem fazer, o host testa o código, uma
+        pessoa aprova e só então eles rodam, sempre atrás do broker. Esta aba mostra o registro de cada versão.
+      </p>
+      <div className="plugins-experiment__refresh">
+        <button type="button" className="nx-btn" onClick={() => void refresh()} disabled={loading}>
+          {loading ? 'Atualizando…' : 'Atualizar'}
+        </button>
+        <span className="plugins-query">
+          {updatedAt ? <>Consultado em <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString('pt-BR')}</time></> : 'Nenhuma consulta concluída.'}
+        </span>
+      </div>
+    </div>
+
+    {error && <Notice kind="error" className="plugins-notice">{catalog && <strong>Dados desatualizados. </strong>}{error}</Notice>}
+
+    {loading && !catalog && <CatalogSkeleton />}
+
+    {catalog?.packages.length === 0 && (
+      <div className="plugins-empty">
+        <strong>Nenhum plugin registrado</strong>
+        <span>Pacotes preparados pela CLI de ciclo de vida aparecem aqui depois de atualizar.</span>
+      </div>
+    )}
+
+    {catalog && catalog.packages.length > 0 && <>
+      <nav className="plugins-packages" aria-label="Pacotes">
+        {catalog.packages.map(entry => {
+          const author = packageAuthor(entry.package_id)
+          return (
+            <button
+              key={entry.package_id}
+              type="button"
+              className="plugins-package"
+              aria-current={selected === entry.package_id ? 'true' : undefined}
+              onClick={() => setSelected(entry.package_id)}
+            >
+              <strong>{packageTitle(entry.package_id)}</strong>
+              <span>{author ? AUTHOR_LABELS[author] : entry.package_id}, {entry.versions.length} {entry.versions.length === 1 ? 'versão' : 'versões'}</span>
+            </button>
+          )
+        })}
+      </nav>
+      {pkg && (
+        <PluginDetails
+          key={pkg.package_id}
+          pkg={pkg}
+          versionId={versionBySelected[pkg.package_id]}
+          onSelectVersion={version => setVersionBySelected(previous => ({ ...previous, [pkg.package_id]: version }))}
+        />
+      )}
+    </>}
+  </>
+}
+
+type PluginsTab = 'led' | 'experiment'
+const TAB_KEY = 'nexus.plugins.tab'
+
+function savedTab(): PluginsTab {
+  try { return window.localStorage.getItem(TAB_KEY) === 'experiment' ? 'experiment' : 'led' } catch { return 'led' }
+}
+
+const TABS: Array<{ id: PluginsTab; label: string }> = [
+  { id: 'led', label: 'Plugins do LED' },
+  { id: 'experiment', label: 'Experimento do TCC' },
+]
+
+export function PluginsPanel({ pluginRequest = null }: { pluginRequest?: PluginRequest | null } = {}) {
+  const [tab, setTab] = useState<PluginsTab>(() => pluginRequest ? 'led' : savedTab())
+  const [seenRequest, setSeenRequest] = useState(pluginRequest?.nonce ?? null)
+  // Um /plugin do chat sempre abre a aba do LED, onde fica a caixa de criação.
+  if (pluginRequest && pluginRequest.nonce !== seenRequest) {
+    setSeenRequest(pluginRequest.nonce)
+    setTab('led')
+  }
+  const choose = (next: PluginsTab) => {
+    setTab(next)
+    try { window.localStorage.setItem(TAB_KEY, next) } catch { /* opcional */ }
+  }
+
   return (
     <main className="nx-page plugins" aria-labelledby="plugins-title">
       <div className="nx-page__inner">
         <header className="nx-page__header">
           <div>
             <h1 id="plugins-title">Plugins</h1>
-            <p>Todo plugin segue o mesmo caminho: um contrato diz o que ele pode fazer, o host testa o código, uma pessoa aprova e só então ele roda, sempre atrás do broker.</p>
+            <p>O que o LED do Nexus faz. Peça um plugin em português ou escreva o seu: nada roda antes de você aprovar.</p>
           </div>
-          <button type="button" className="nx-btn" onClick={() => void refresh()} disabled={loading}>
-            {loading ? 'Atualizando…' : 'Atualizar'}
-          </button>
         </header>
-        <p className="plugins-query">
-          {updatedAt ? <>Última consulta: <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString('pt-BR')}</time></> : 'Nenhuma consulta concluída.'}
-        </p>
 
-        <ActionPackagesSection />
+        <div className="plugins-tabs" role="tablist" aria-label="Tipo de plugin">
+          {TABS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`plugins-tab-${item.id}`}
+              aria-selected={tab === item.id}
+              aria-controls="plugins-tabpanel"
+              className="plugins-tab"
+              onClick={() => choose(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
 
-        {error && <Notice kind="error" className="plugins-notice">{catalog && <strong>Dados desatualizados. </strong>}{error}</Notice>}
-
-        {loading && !catalog && <CatalogSkeleton />}
-
-        {catalog?.packages.length === 0 && (
-          <div className="plugins-empty">
-            <strong>Nenhum plugin registrado</strong>
-            <span>Pacotes preparados pela CLI de ciclo de vida aparecem aqui depois de atualizar.</span>
-          </div>
-        )}
-
-        {catalog && catalog.packages.length > 0 && <>
-          <nav className="plugins-packages" aria-label="Pacotes">
-            {catalog.packages.map(entry => {
-              const author = packageAuthor(entry.package_id)
-              return (
-                <button
-                  key={entry.package_id}
-                  type="button"
-                  className="plugins-package"
-                  aria-current={selected === entry.package_id ? 'true' : undefined}
-                  onClick={() => setSelected(entry.package_id)}
-                >
-                  <strong>{packageTitle(entry.package_id)}</strong>
-                  <span>{author ? AUTHOR_LABELS[author] : entry.package_id} · {entry.versions.length} {entry.versions.length === 1 ? 'versão' : 'versões'}</span>
-                </button>
-              )
-            })}
-          </nav>
-          {pkg && (
-            <PluginDetails
-              key={pkg.package_id}
-              pkg={pkg}
-              versionId={versionBySelected[pkg.package_id]}
-              onSelectVersion={version => setVersionBySelected(previous => ({ ...previous, [pkg.package_id]: version }))}
-            />
-          )}
-        </>}
+        <div className="plugins-tabpanel" id="plugins-tabpanel" role="tabpanel" aria-labelledby={`plugins-tab-${tab}`}>
+          {tab === 'led' ? <ActionPackagesSection pluginRequest={pluginRequest} /> : <ExperimentCatalog />}
+        </div>
       </div>
     </main>
   )

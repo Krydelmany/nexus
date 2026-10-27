@@ -1,7 +1,7 @@
-/* Plugins — a jornada de um pacote. O esqueleto da página é shared/page.css. */
+/* Plugins: a aba do LED (pl-*) e a do experimento (plugins-*). O esqueleto da página é shared/page.css. */
 .plugins .nx-page__inner { max-width: 900px; }
 
-.plugins-query { margin: 10px 0 0; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
+.plugins-query { color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
 .plugins-notice { margin-top: 20px; }
 
 .plugins code {
@@ -313,49 +313,500 @@
   .plugins-cycle__step { grid-template-columns: 1fr; gap: 6px; }
 }
 
-/* Plugins de botão: versões escritas pela IA ---------------------------------- */
-.action-pkgs { margin-top: 28px; }
-.action-pkg { padding: 18px; display: grid; gap: 14px; }
-.action-pkg + .action-pkg { margin-top: 12px; }
-.action-pkg__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
-.action-pkg__head h3 { margin: 0; font-size: calc(17px * var(--ui-scale, 1)); font-weight: 650; }
-.action-pkg__origin { margin: 4px 0 0; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
-.action-pkg__origin strong { color: var(--nx-ink); font-weight: 600; }
-.action-pkg__actions { display: flex; gap: 8px; flex-wrap: wrap; }
-
-.action-pkg__confirm,
-.action-pkg__decision {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
-  padding: 12px 14px; border-radius: 12px;
-  background: var(--nx-soft); color: var(--nx-ink);
-  font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5;
+/* Abas ------------------------------------------------------------------------ */
+.plugins-tabs {
+  display: flex;
+  gap: 24px;
+  margin-top: 28px;
+  box-shadow: inset 0 -1px 0 var(--nx-line);
 }
-.action-pkg__decision > span, .action-pkg__confirm > span { flex: 1 1 260px; }
-.action-pkg__choice { flex: 1 1 100%; display: grid; gap: 6px; }
+
+.plugins-tab {
+  position: relative;
+  padding: 0 0 12px;
+  border: 0;
+  background: none;
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: calc(14px * var(--ui-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--nexus-motion-fast);
+}
+
+.plugins-tab:hover { color: var(--nx-ink); }
+.plugins-tab[aria-selected='true'] { color: var(--nx-ink); font-weight: 600; }
+/* O traço da aba escolhida cresce do meio, em vez de só aparecer. */
+.plugins-tab::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--nx-accent);
+  transform: scaleX(0);
+  transition: transform var(--nexus-motion-normal) var(--nexus-ease);
+}
+.plugins-tab[aria-selected='true']::after { transform: scaleX(1); }
+.plugins-tab:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 4px; border-radius: 4px; }
+
+.plugins-tabpanel { padding-top: 28px; }
+
+.plugins-experiment__intro { display: grid; gap: 14px; }
+.plugins-experiment__intro p { max-width: 64ch; margin: 0; color: var(--nx-ink-2); font-size: calc(13.5px * var(--ui-scale, 1)); line-height: 1.55; }
+.plugins-experiment__refresh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* ==========================================================================
+   Aba do LED, em três lugares: a lista, a página de um plugin (como funciona +
+   linha do tempo) e "Novo plugin" (a linha do tempo do pedido).
+   ========================================================================== */
+.pl-led {
+  --pl-led: #ff9a3c;
+  --pl-led-glow: color-mix(in srgb, var(--pl-led) 55%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+/* Uma linha longa de código rola dentro do bloco, sem alargar a coluna. */
+.pl-detail, .pl-section, .pl-timeline__body, .pl-timeline__content, .pl-form, .pl-proposal, .pl-ask {
+  min-width: 0;
+}
+
+/* O desenho do LED ------------------------------------------------------------ */
+.led-glyph { flex: none; overflow: visible; transition: filter var(--nexus-motion-normal) var(--nexus-ease); }
+.led-glyph__dome { fill: color-mix(in srgb, var(--nx-ink) 14%, transparent); stroke: color-mix(in srgb, var(--nx-ink) 22%, transparent); stroke-width: 1.2; transition: fill var(--nexus-motion-normal); }
+.led-glyph__leg { stroke: var(--nx-ink-3); stroke-width: 2; stroke-linecap: round; }
+.led-glyph__shine { fill: transparent; }
+.led-glyph[data-tone='off'] { opacity: 0.55; }
+.led-glyph[data-tone='lit'] { filter: drop-shadow(0 0 6px var(--pl-led-glow)) drop-shadow(0 0 16px var(--pl-led-glow)); }
+.led-glyph[data-tone='lit'] .led-glyph__dome { fill: var(--pl-led); stroke: color-mix(in srgb, var(--pl-led) 70%, white); }
+.led-glyph[data-tone='lit'] .led-glyph__shine { fill: rgba(255, 255, 255, 0.55); }
+.led-glyph[data-tone='fault'] .led-glyph__dome { fill: color-mix(in srgb, var(--nx-danger) 30%, transparent); stroke: var(--nx-danger); }
+
+/* Cabeçalhos e navegação ------------------------------------------------------- */
+.pl-back {
+  justify-self: start; display: inline-flex; align-items: center; gap: 4px;
+  margin: -6px 0 -4px -6px; padding: 4px 8px 4px 4px; border: 0; border-radius: 8px;
+  background: none; color: var(--nx-ink-2); font: inherit; font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+.pl-back:hover { background: var(--nx-fill); color: var(--nx-ink); }
+.pl-back:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+.pl-page-head h2 { margin: 0; font-size: calc(20px * var(--ui-scale, 1)); font-weight: 650; letter-spacing: -0.015em; }
+.pl-page-head p { max-width: 60ch; margin: 4px 0 0; color: var(--nx-ink-2); font-size: calc(13.5px * var(--ui-scale, 1)); line-height: 1.5; }
+.pl-page-head--row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+
+/* A lista: um quadro por plugin ------------------------------------------------- */
+.pl-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-tiles > li { display: grid; }
+
+.pl-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'led name' 'led desc' 'led status';
+  align-content: start;
+  gap: 4px 14px;
+  padding: 18px 18px 16px;
+  border: 0;
+  border-radius: var(--nexus-radius-panel);
+  background: var(--nx-fill);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--nexus-motion-fast), box-shadow var(--nexus-motion-fast);
+}
+.pl-tile:hover { background: var(--nx-fill-hover); }
+.pl-tile:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+/* O plugin com o LED aceso ganha o brilho do LED atrás do desenho. */
+.pl-tile[data-owner] {
+  background:
+    radial-gradient(circle at 30px 34px, color-mix(in srgb, var(--pl-led) 16%, transparent), transparent 120px),
+    var(--nx-fill);
+}
+.pl-tile--new { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--nx-accent) 60%, transparent); }
+
+.pl-tile__led { grid-area: led; display: grid; place-items: start center; width: 22px; padding-top: 2px; }
+.pl-tile__spark { color: var(--nx-accent-text); }
+.pl-tile__name { grid-area: name; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; color: var(--nx-ink); }
+.pl-tile__desc {
+  grid-area: desc;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--nx-ink-2); font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.45;
+}
+.pl-tile__status { grid-area: status; margin-top: 6px; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); font-weight: 500; }
+.pl-tile__status[data-tone='owner'] { color: color-mix(in srgb, var(--pl-led) 75%, var(--nx-ink)); }
+.pl-tile__status[data-tone='attention'], .pl-tile__status[data-tone='working'] { color: var(--nx-accent-text); font-weight: 600; }
+.pl-tile__status[data-tone='failed'] { color: var(--nx-danger); }
+
+/* A página de um plugin ------------------------------------------------------- */
+.pl-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+
+.pl-detail__head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.pl-detail__led {
+  flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px;
+  background: var(--nx-fill); transition: background var(--nexus-motion-normal);
+}
+.pl-detail__head[data-tone='lit'] .pl-detail__led { background: color-mix(in srgb, var(--pl-led) 14%, var(--nx-fill)); }
+.pl-detail__title { flex: 1 1 240px; min-width: 0; }
+.pl-detail__title h2 { margin: 0; font-size: calc(22px * var(--ui-scale, 1)); font-weight: 650; letter-spacing: -0.015em; }
+.pl-detail__title p { margin: 3px 0 0; color: var(--nx-ink-2); font-size: calc(13.5px * var(--ui-scale, 1)); line-height: 1.45; }
+.pl-detail__title strong { color: var(--nx-ink); font-weight: 600; }
+
+.pl-section { display: grid; gap: 12px; }
+.pl-section > h3 { margin: 0; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; }
+
+/* Como funciona: uma linha por pergunta, como numa automação ------------------- */
+.pl-how { display: grid; margin: 0; border-radius: var(--nexus-radius-panel); background: var(--nx-fill); }
+.pl-how__row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; padding: 14px 18px; }
+.pl-how__row + .pl-how__row { box-shadow: inset 0 1px 0 var(--nx-line); }
+.pl-how dt { display: flex; align-items: center; gap: 8px; align-self: start; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; line-height: 1.55; }
+.pl-how dt svg { flex: none; color: var(--nx-accent-text); }
+.pl-how dd { margin: 0; color: var(--nx-ink); font-size: calc(13.5px * var(--ui-scale, 1)); line-height: 1.55; }
+.pl-how dd ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.pl-how .pl-more > summary { color: var(--nx-ink); font-weight: 400; }
+.pl-how .pl-more ul { margin-top: 6px; color: var(--nx-ink-2); font-size: calc(12.5px * var(--ui-scale, 1)); }
+
+/* Linha do tempo -------------------------------------------------------------- */
+.pl-timeline { margin: 0; padding: 0; list-style: none; display: grid; }
+
+.pl-timeline__item {
+  --pl-tone: var(--nx-ink-3);
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 22px;
+}
+.pl-timeline__item:last-child { padding-bottom: 0; }
+.pl-timeline__item[data-tone='done'] { --pl-tone: var(--nx-success); }
+.pl-timeline__item[data-tone='current'], .pl-timeline__item[data-tone='working'] { --pl-tone: var(--nx-accent-text); }
+.pl-timeline__item[data-tone='failed'] { --pl-tone: var(--nx-danger); }
+.pl-timeline__item[data-tone='warning'] { --pl-tone: var(--nx-warning); }
+
+/* O fio que liga uma etapa à próxima; vira tracejado onde o futuro começa. */
+.pl-timeline__item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 11.5px;
+  top: 26px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--nx-line);
+}
+.pl-timeline__item[data-tone='future']:not(:last-child)::before {
+  background: repeating-linear-gradient(to bottom, var(--nx-line) 0 4px, transparent 4px 8px);
+}
+
+.pl-timeline__dot {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: color-mix(in srgb, var(--pl-tone) 16%, var(--nx-panel, transparent)); color: var(--pl-tone);
+}
+.pl-timeline__item[data-tone='future'] .pl-timeline__dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--nx-line); }
+.pl-timeline__item[data-tone='current'] .pl-timeline__dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--nx-accent) 22%, transparent); }
+.pl-timeline__item[data-tone='working'] .pl-timeline__dot { animation: pluginStepPulse 1.4s var(--nexus-ease) infinite; }
+
+.pl-timeline__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-top: 2px; }
+.pl-timeline__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pl-timeline__title { color: var(--nx-ink); font-size: calc(14px * var(--ui-scale, 1)); font-weight: 600; }
+.pl-timeline__item[data-tone='future'] .pl-timeline__title { color: var(--nx-ink-3); font-weight: 500; }
+.pl-timeline__when { flex: none; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); font-variant-numeric: tabular-nums; }
+.pl-timeline__text { max-width: 64ch; margin: 0; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
+.pl-timeline__item[data-tone='future'] .pl-timeline__text { color: var(--nx-ink-3); }
+.pl-timeline__content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; }
+.pl-timeline__content > * { min-width: 0; }
+
+/* Novo plugin: a caixa do pedido funciona como o campo do chat ------------------ */
+.pl-ask { display: grid; gap: 10px; }
+.pl-ask__box {
+  display: grid; border-radius: var(--nexus-radius-panel); background: var(--nx-fill);
+  box-shadow: inset 0 0 0 1px var(--nx-line); transition: box-shadow var(--nexus-motion-fast);
+}
+.pl-ask__box:focus-within { box-shadow: inset 0 0 0 2px var(--nx-accent); }
+.pl-ask__input {
+  width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical;
+  padding: 14px 16px 6px; border: 0; background: transparent; color: var(--nx-ink);
+  font: inherit; font-size: calc(14.5px * var(--ui-scale, 1)); line-height: 1.5;
+}
+.pl-ask__input:focus { outline: none; }
+.pl-ask__input::placeholder { color: var(--nx-ink-3); }
+.pl-ask__bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 10px; }
+.pl-ask__model {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 6px 10px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--nx-ink-2); font: inherit; font-size: calc(12.5px * var(--ui-scale, 1));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+.pl-ask__model:hover, .pl-ask__model[aria-expanded='true'] { background: var(--nx-fill-hover); color: var(--nx-ink); }
+.pl-ask__model:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+.pl-ask__examples { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.pl-chip {
+  padding: 6px 12px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; box-shadow: inset 0 0 0 1px var(--nx-line); color: var(--nx-ink-2);
+  font: inherit; font-size: calc(12.5px * var(--ui-scale, 1));
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+.pl-chip:hover { background: var(--nx-fill); color: var(--nx-ink); }
+.pl-chip:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+.pl-hint { margin: 0; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; }
+.pl-hint code { padding: 1px 6px; border-radius: 6px; background: var(--nx-fill); color: var(--nx-ink); font-size: 0.95em; }
+.pl-notice { margin: 0; }
+
+/* A proposta da IA ------------------------------------------------------------- */
+.pl-proposal { display: grid; gap: 14px; }
+.pl-proposal__title strong { font-size: calc(16px * var(--ui-scale, 1)); font-weight: 650; }
+.pl-proposal__heading { margin: 0 0 4px; color: var(--nx-ink); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 650; }
+
+.pl-scenarios { margin: 0; padding: 0; list-style: none; display: grid; counter-reset: scenario; }
+.pl-scenarios > li { counter-increment: scenario; padding: 10px 0; font-size: calc(13px * var(--ui-scale, 1)); }
+.pl-scenarios > li + li { box-shadow: inset 0 1px 0 var(--nx-line); }
+.pl-scenarios > li > strong { font-weight: 600; }
+.pl-scenarios > li > strong::before { content: counter(scenario) '. '; color: var(--nx-ink-3); font-variant-numeric: tabular-nums; }
+.pl-scenarios__steps { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.pl-scenarios__steps li {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border-radius: 999px; background: var(--nx-fill);
+  color: var(--nx-ink-2); font-size: calc(12px * var(--ui-scale, 1));
+}
+.pl-scenarios__steps li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--nx-ink-3); }
+.pl-scenarios__steps li[data-kind='press']::before { background: var(--nx-accent-text); }
+.pl-scenarios__steps li[data-kind='signal']::before { background: var(--nx-warning); }
+.pl-scenarios__steps li[data-kind='check'] { color: var(--nx-ink); }
+.pl-scenarios__steps li[data-kind='check']::before { background: var(--nx-success); }
+
+/* Blocos recolhidos: código, regras, situações --------------------------------- */
+/*
+ * No lugar do triângulo do navegador, uma seta que gira; o conteúdo desliza ao
+ * abrir e fechar (::details-content + interpolate-size). Onde o navegador não
+ * tem isso, ele só abre, como antes.
+ */
+.pl-more > summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-left: -6px; padding: 3px 8px 3px 4px; border-radius: 8px;
+  list-style: none; cursor: pointer;
+  color: var(--nx-accent-text); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600;
+  transition: background var(--nexus-motion-fast);
+}
+.pl-more > summary::-webkit-details-marker { display: none; }
+.pl-more > summary::before {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform var(--nexus-motion-normal) var(--nexus-ease);
+}
+.pl-more[open] > summary::before { transform: rotate(90deg); }
+.pl-more > summary:hover { background: var(--nx-soft); }
+.pl-more > summary:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+.pl-led { interpolate-size: allow-keywords; }
+.pl-more::details-content {
+  block-size: 0;
+  overflow: clip;
+  opacity: 0;
+  transition: block-size 280ms var(--nexus-ease), opacity 220ms var(--nexus-ease), content-visibility 280ms allow-discrete;
+}
+.pl-more[open]::details-content { block-size: auto; opacity: 1; }
+.pl-more > ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; color: var(--nx-ink-2); font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.5; }
+.pl-more > .pl-checks { padding-left: 0; }
+
+.pl-code {
+  margin: 10px 0 0; max-height: 420px; overflow: auto;
+  padding: 14px 16px; border-radius: 10px;
+  background: var(--nx-fill); box-shadow: inset 0 0 0 1px var(--nx-line);
+  font-family: var(--font-mono); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.55;
+  white-space: pre; tab-size: 4;
+}
+
+/* O código como no VS Code (tema Dark+), nos dois temas do Desktop: aba, linhas e barra de status. */
+.pl-vscode {
+  --vsc-bg: #1e1e1e;
+  --vsc-bar: #252526;
+  --vsc-line: #2b2b2b;
+  --vsc-ink: #d4d4d4;
+  --vsc-blue: #007acc;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--vsc-bg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #000 40%, var(--nx-line)), 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: var(--vsc-ink);
+}
+
+.pl-vscode__tabs { display: flex; align-items: stretch; justify-content: space-between; background: var(--vsc-bar); box-shadow: inset 0 -1px 0 var(--vsc-line); }
+.pl-vscode__tab {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 14px; background: var(--vsc-bg); box-shadow: inset 0 1px 0 var(--vsc-blue);
+  color: #ffffff; font-family: var(--nx-font, inherit); font-size: calc(12.5px * var(--ui-scale, 1));
+}
+.pl-vscode__copy {
+  margin: 4px 6px; padding: 0 10px; border: 0; border-radius: 6px; cursor: pointer;
+  background: transparent; color: #9d9d9d; font: inherit; font-size: calc(12px * var(--ui-scale, 1));
+  transition: background var(--nexus-motion-fast), color var(--nexus-motion-fast);
+}
+.pl-vscode__copy:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.pl-vscode__copy:focus-visible { outline: 1px solid var(--vsc-blue); outline-offset: -1px; }
+
+.pl-vscode__body { max-height: 460px; overflow: auto; }
+/* `.plugins code` pinta o código com a tinta do tema; no editor vale a cor do Dark+, nos dois temas. */
+.plugins .pl-vscode code { color: var(--vsc-ink); font-size: inherit; }
+/* Quem revisa precisa ver cada caractere: "==" não vira uma ligadura só. */
+.pl-vscode, .pl-editor { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
+/* A biblioteca marca o número da linha também como comentário (verde); no VS Code ele é cinza. */
+.pl-vscode__body .linenumber { color: #6e7681 !important; font-style: normal !important; }
+.pl-vscode__body ::selection { background: #264f78; }
+.pl-vscode__body::-webkit-scrollbar { width: 10px; height: 10px; }
+.pl-vscode__body::-webkit-scrollbar-thumb { background: rgba(121, 121, 121, 0.4); }
+.pl-vscode__body::-webkit-scrollbar-corner { background: var(--vsc-bg); }
+.pl-vscode__plain {
+  margin: 0; padding: 12px 16px; color: var(--vsc-ink); white-space: pre; tab-size: 4;
+  font-family: var(--font-mono); font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.6;
+}
+
+.pl-vscode__status {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 3px 10px; background: var(--vsc-blue); color: #ffffff;
+  font-family: var(--nx-font, inherit); font-size: calc(11.5px * var(--ui-scale, 1));
+}
+.pl-vscode__status-right { display: flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+
+.pl-checks { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-checks li {
+  padding: 3px 10px; border-radius: 999px; font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--nx-success); background: color-mix(in srgb, var(--nx-success) 10%, transparent);
+}
+.pl-checks li[data-tone='failed'] { color: var(--nx-danger); background: color-mix(in srgb, var(--nx-danger) 10%, transparent); }
+
+/* Formulários, decisão e ações ------------------------------------------------- */
+.pl-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pl-actions--end { justify-content: flex-end; }
+
+.pl-link {
+  justify-self: start; padding: 6px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  color: var(--nx-accent-text); font: inherit; font-size: calc(13px * var(--ui-scale, 1)); font-weight: 500;
+  transition: background var(--nexus-motion-fast);
+}
+.pl-link:hover:not(:disabled) { background: var(--nx-soft); }
+.pl-link:disabled { opacity: 0.5; cursor: not-allowed; }
+.pl-link:focus-visible { outline: 2px solid var(--nx-accent-text); outline-offset: 2px; }
+
+.pl-form {
+  display: grid; gap: 12px; padding: 16px; border-radius: var(--nexus-radius-control);
+  background: var(--nx-fill); box-shadow: inset 0 0 0 1px var(--nx-line);
+}
+.pl-form > p { margin: 0; color: var(--nx-ink-2); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5; }
+
+/* A caixa para escrever o código usa o mesmo fundo e as mesmas letras do editor. */
+.pl-editor {
+  width: 100%; min-height: 260px; resize: vertical; box-sizing: border-box;
+  padding: 12px 16px; border: 0; border-radius: 10px;
+  background: #1e1e1e; color: #d4d4d4; caret-color: #aeafad;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #000 40%, var(--nx-line));
+  font-family: var(--font-mono); font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.6;
+  white-space: pre; tab-size: 4;
+}
+.pl-editor::placeholder { color: #6a9955; }
+.pl-editor::selection { background: #264f78; }
+.pl-editor:focus-visible { outline: 2px solid #007acc; outline-offset: 1px; }
+
+.pl-decision {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 12px; background: var(--nx-soft);
+  color: var(--nx-ink); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5;
+}
+.pl-decision > span { flex: 1 1 260px; }
+
+.pl-problems {
+  padding: 12px 14px; border-radius: 10px;
+  background: color-mix(in srgb, var(--nx-danger) 8%, transparent);
+  color: var(--nx-ink); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.5;
+}
+.pl-problems strong { font-weight: 600; }
+.pl-problems ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+.pl-meta { margin: 0; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
+
+/* Provedor e modelo (LlmChoicePicker) */
+.action-pkg__choice { display: grid; gap: 6px; }
 .action-pkg__choice .plugins-versions { margin-top: 0; }
 .action-pkg__choice .plugins-segment:disabled { opacity: 0.5; cursor: not-allowed; }
 .action-pkg__choice-label { color: var(--nx-ink-2); font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; }
 
-.action-pkg__headline { margin: 0; font-size: calc(14px * var(--ui-scale, 1)); font-weight: 600; color: var(--nx-ink); }
-.action-pkg .plugins-track { margin: 0; }
-.plugins-track--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.action-pkg__scenarios { padding: 0; }
-.plugins-chip[data-tone='done'] { color: var(--nx-success); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-success) 35%, transparent); }
-.plugins-chip[data-tone='failed'] { color: var(--nx-danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-danger) 35%, transparent); }
-
-.action-pkg__meta { margin: 0; color: var(--nx-ink-3); font-size: calc(12px * var(--ui-scale, 1)); }
-.action-pkg__notice { margin: 0; }
-
-.action-pkg__code summary { cursor: pointer; color: var(--nx-accent-text); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; }
-.action-pkg__code pre {
-  margin: 10px 0 0; max-height: 420px; overflow: auto;
-  padding: 14px 16px; border-radius: 12px;
-  background: var(--nx-fill); box-shadow: inset 0 0 0 1px var(--nx-line);
-  font-family: var(--nx-mono, 'JetBrains Mono', monospace); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.55;
-  white-space: pre; tab-size: 4;
+@keyframes pluginStepPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pl-tone) 40%, transparent); }
+  60% { box-shadow: 0 0 0 7px transparent; }
 }
 
-@media (max-width: 860px) {
-  .plugins-track--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .plugins-track--four .plugins-track__step:nth-child(2)::after { display: none; }
+@media (max-width: 640px) {
+  .pl-how__row { grid-template-columns: 1fr; gap: 4px; }
+  .pl-detail__head .pl-actions { width: 100%; }
+}
+
+/* Animações -------------------------------------------------------------------
+   Um momento só ao abrir cada tela: ela entra, e a linha do tempo se desenha de
+   cima para baixo (cada etapa com o seu --i). O resto só responde ao clique. */
+.pl-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; animation: plViewIn 300ms var(--nexus-ease) both; }
+
+.pl-timeline__item { animation: plStepIn 360ms var(--nexus-ease) both; animation-delay: calc(var(--i, 0) * 70ms + 80ms); }
+.pl-timeline__item:not(:last-child)::before {
+  transform-origin: top;
+  animation: plLineGrow 320ms var(--nexus-ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 200ms);
+}
+.pl-timeline__item[data-tone='current'] .pl-timeline__dot { animation: plDotPop 420ms var(--nexus-ease) both; animation-delay: calc(var(--i, 0) * 70ms + 120ms); }
+
+.pl-tile { transition: background var(--nexus-motion-fast), box-shadow var(--nexus-motion-fast), transform var(--nexus-motion-normal) var(--nexus-ease); }
+.pl-tile:hover { transform: translateY(-2px); }
+.pl-tile:active { transform: translateY(0) scale(0.99); }
+.pl-tile .led-glyph { transition: filter var(--nexus-motion-normal) var(--nexus-ease), transform var(--nexus-motion-normal) var(--nexus-ease); }
+.pl-tile:hover .led-glyph { transform: translateY(-1px) scale(1.08); }
+.pl-tile[data-owner]:hover .led-glyph[data-tone='lit'] { filter: drop-shadow(0 0 8px var(--pl-led-glow)) drop-shadow(0 0 22px var(--pl-led-glow)); }
+
+.pl-back svg { transition: transform var(--nexus-motion-fast) var(--nexus-ease); }
+.pl-back:hover svg { transform: translateX(-3px); }
+
+.pl-timeline__content { animation: plFadeIn 260ms var(--nexus-ease) both; }
+
+@keyframes plViewIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes plStepIn {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes plLineGrow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes plDotPop {
+  0% { transform: scale(0.4); }
+  70% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+@keyframes plFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-view, .pl-timeline__item, .pl-timeline__item::before, .pl-timeline__dot, .pl-timeline__content { animation: none !important; }
+  .led-glyph, .pl-detail__led, .pl-tile, .pl-tile .led-glyph, .pl-back svg, .plugins-tab::after, .pl-more > summary::before { transition: none !important; }
+  .pl-tile:hover, .pl-tile:hover .led-glyph { transform: none; }
+  .pl-more::details-content { transition: none; }
 }

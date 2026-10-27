@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CatalogPackage, PluginCatalog } from 'shared-types'
-import { PluginDetails } from './PluginsPanel'
+import { PluginDetails, PluginsPanel } from './PluginsPanel'
 import { isPluginCatalog, newestVersionFirst, requestPluginCatalog } from './pluginCatalogApi'
 import { ThemeProvider } from '../../contexts/ThemeContext'
 import { Sidebar } from '../layout/Sidebar'
@@ -28,6 +28,12 @@ describe('Plugin catalog', () => {
     const html = renderToStaticMarkup(<ThemeProvider><Sidebar active="plugins" setActive={vi.fn()} activeProfile={null} onOpenProfile={vi.fn()} /></ThemeProvider>)
     expect(html).toMatch(/<button[^>]*aria-label="Plugins"[^>]*aria-current="page"/)
     expect(html.match(/<button[^>]*aria-label="Plugins"[^>]*>/)?.[0]).not.toContain('disabled')
+  })
+  it('opens on the LED plugins and keeps the experiment in its own tab', () => {
+    const html = renderToStaticMarkup(<PluginsPanel />)
+    expect(html).toMatch(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>Plugins do LED<\/button>/)
+    expect(html).toMatch(/<button[^>]*role="tab"[^>]*aria-selected="false"[^>]*>Experimento do TCC<\/button>/)
+    expect(html).not.toContain('Thermal Guardian')
   })
   it('explains the journey of the selected version in plain Portuguese', () => {
     const html = renderToStaticMarkup(<PluginDetails pkg={pkg} />)

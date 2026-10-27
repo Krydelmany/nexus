@@ -1,4 +1,12 @@
-import type { ActionCandidateDetail, ActionCandidateSummary, ActionPackageSnapshot } from 'shared-types'
+import type {
+  ActionCandidateDetail,
+  ActionCandidateSummary,
+  ActionContract,
+  ActionPackageSnapshot,
+  ActionProposalDetail,
+  ActionProposalSummary,
+  ActionSpecDocument,
+} from 'shared-types'
 import { SERVER_URL } from '../../config'
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -19,6 +27,36 @@ function isSnapshot(v: unknown): v is ActionPackageSnapshot {
   return record(v) && typeof v.plugin_id === 'string' && record(v.origin) && record(v.circuit)
 }
 
+function isSpec(v: unknown): v is ActionSpecDocument {
+  return record(v) && record(v.identity) && Array.isArray(v.exposed_actions) && Array.isArray(v.state_fields) && record(v.limits)
+}
+
+/** Contrato como a tela usa; campos novos ausentes viram vazios em vez de derrubar a lista. */
+function toContract(v: unknown): ActionContract | null {
+  if (!record(v) || typeof v.plugin_id !== 'string' || typeof v.title !== 'string'
+    || typeof v.has_reference !== 'boolean' || !isSpec(v.spec)) return null
+  const titles = record(v.scenario_titles) ? v.scenario_titles : {}
+  return {
+    plugin_id: v.plugin_id,
+    title: v.title,
+    has_reference: v.has_reference,
+    origin: v.origin === 'proposal' ? 'proposal' : 'shipped',
+    request: typeof v.request === 'string' ? v.request : null,
+    description: typeof v.description === 'string' ? v.description : null,
+    scenario_titles: Object.fromEntries(Object.entries(titles).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
+    spec: v.spec,
+  }
+}
+
+function isProposalSummary(v: unknown): v is ActionProposalSummary {
+  return record(v) && typeof v.proposal_id === 'string' && typeof v.request === 'string'
+    && typeof v.status === 'string' && typeof v.attempts === 'number' && sha(v.proposal_sha256)
+}
+
+function isProposalDetail(v: unknown): v is ActionProposalDetail {
+  return isProposalSummary(v) && record(v) && (v.proposal === null || record(v.proposal)) && Array.isArray(v.attempt_log)
+}
+
 async function call(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
   const response = await fetch(`${SERVER_URL}${path}`, { cache: 'no-store', ...init }).catch(() => {
     throw new Error('Não foi possível falar com o Nexus Core. Confira a conexão.')
@@ -37,9 +75,19 @@ const post = (path: string, payload?: unknown) => call(path, {
   body: payload === undefined ? undefined : JSON.stringify(payload),
 })
 
-export async function requestActionPackages(): Promise<ActionPackageSnapshot[]> {
+export interface ActionPackagesState {
+  packages: ActionPackageSnapshot[]
+  contracts: ActionContract[]
+}
+
+export async function requestActionPackages(): Promise<ActionPackagesState> {
   const body = await call('/api/actions')
-  return Array.isArray(body.packages) ? body.packages.filter(isSnapshot) : []
+  return {
+    packages: Array.isArray(body.packages) ? body.packages.filter(isSnapshot) : [],
+    contracts: Array.isArray(body.contracts)
+      ? body.contracts.map(toContract).filter((item): item is ActionContract => item !== null)
+      : [],
+  }
 }
 
 export async function requestCandidates(): Promise<{ candidates: ActionCandidateSummary[]; running: string | null }> {
@@ -92,6 +140,46 @@ export async function requestLlmOptions(): Promise<LlmOptions> {
 export async function startGeneration(pluginId: string, choice: LlmChoice): Promise<string> {
   const body = await post(`/api/actions/${encodeURIComponent(pluginId)}/generate`, choice)
   return String(body.run_id)
+}
+
+export async function requestProposals(): Promise<{ proposals: ActionProposalSummary[]; running: string | null }> {
+  const body = await call('/api/actions/proposals')
+  return {
+    proposals: Array.isArray(body.proposals) ? body.proposals.filter(isProposalSummary) : [],
+    running: typeof body.running === 'string' ? body.running : null,
+  }
+}
+
+export async function requestProposalDetail(proposalId: string): Promise<ActionProposalDetail> {
+  const body = await call(`/api/actions/proposals/${encodeURIComponent(proposalId)}`)
+  if (!isProposalDetail(body.proposal)) throw new Error('Resposta inválida do Nexus Core.')
+  return body.proposal
+}
+
+/** O pedido em português vira uma proposta (chamada real à IA). Nada roda antes da aprovação. */
+export async function startProposal(request: string, choice: LlmChoice): Promise<string> {
+  const body = await post('/api/actions/proposals', { request, ...choice })
+  return String(body.proposal_id)
+}
+
+/** Manda o hash da proposta que a pessoa leu; se ela mudou depois, o backend recusa. */
+export async function approveProposal(proposalId: string, sha256: string): Promise<void> {
+  await post(`/api/actions/proposals/${encodeURIComponent(proposalId)}/approve`, { sha256 })
+}
+
+export async function rejectProposal(proposalId: string): Promise<void> {
+  await post(`/api/actions/proposals/${encodeURIComponent(proposalId)}/reject`)
+}
+
+/** Código escrito pela pessoa: passa pelas mesmas conferências, sem chamar a IA. */
+export async function submitPastedCode(pluginId: string, code: string): Promise<string> {
+  const body = await post(`/api/actions/${encodeURIComponent(pluginId)}/paste`, { code })
+  return String(body.run_id)
+}
+
+/** Passa o LED para este plugin; o que estava com ele apaga antes. */
+export async function activatePlugin(pluginId: string): Promise<void> {
+  await post(`/api/actions/${encodeURIComponent(pluginId)}/activate`)
 }
 
 /** Manda o hash que a pessoa leu: se o código mudou depois, o backend recusa. */
