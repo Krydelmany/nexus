@@ -28,6 +28,7 @@ const FAULT_TEXT: Record<string, string> = {
   'plugin-reported-error': 'avisou que o LED não confirmou',
   'led-unconfirmed': 'o LED não confirmou',
   'led-on-too-long': 'deixou o LED aceso tempo demais',
+  'led-flashing-too-fast': 'piscou o LED rápido demais',
   'package-source-rejected': 'tem código proibido',
   'output-limit': 'mandou dados demais',
   'protocol-violation': 'quebrou o protocolo',
@@ -42,6 +43,11 @@ function formatSeconds(total: number): string {
 
 function describeLed(snapshot: ActionPackageSnapshot): string {
   if (snapshot.fault) return `Bloqueado: o plugin ${FAULT_TEXT[snapshot.fault] ?? snapshot.fault}. LED apagado por segurança.`
+  // Um LED só: sem ele, o plugin não roda até alguém passar o LED na tela de Plugins.
+  if (snapshot.owns_led === false) return 'O LED está com outro plugin. Passe para este na tela de Plugins.'
+  if (snapshot.listens_to?.includes('media')) {
+    return `${snapshot.circuit.led_on ? 'LED aceso' : 'LED apagado'}. Este plugin segue o widget de Mídia.`
+  }
   const { state } = snapshot
   if (state.active === true) return 'LED aceso: você está em foco.'
   if (typeof state.blinks_left === 'number' && state.blinks_left > 0) return 'Tempo acabou: o LED está piscando.'
@@ -116,6 +122,7 @@ export function ActionPanelWidget({ widget }: { widget: ActionPanelWidgetData })
   }
 
   const { circuit, state, fault } = snapshot
+  const withoutLed = snapshot.owns_led === false
   const timeField = Object.keys(state).find(name => name.endsWith('_s') && typeof state[name] === 'number')
   const startAction = snapshot.actions.find(action => action.params.some(param => param.type === 'integer'))
   const minuteParam = startAction?.params.find(param => param.type === 'integer')
@@ -165,6 +172,7 @@ export function ActionPanelWidget({ widget }: { widget: ActionPanelWidgetData })
           circuit.kind === 'gpio' ? `LED real · pino ${circuit.board_pin}` : `Simulado · pino ${circuit.board_pin}`,
           // Só aparece depois que uma pessoa aprovou o código escrito pela IA.
           snapshot.origin?.author === 'llm' ? 'código da IA' : null,
+          withoutLed ? 'sem o LED' : null,
         ].filter(Boolean).join(' · ')}
         metaColor={fault ? 'var(--danger, #f87171)' : 'var(--text-tertiary)'}
       />
@@ -174,7 +182,7 @@ export function ActionPanelWidget({ widget }: { widget: ActionPanelWidgetData })
         <div className="flex flex-col" style={{ gap: S(4), minWidth: 0, flex: 1 }}>
           <div className="flex items-center" style={{ gap: S(8) }}>
             <Readout value={primaryReadout} valueSize={form.single ? 30 : 46} scale="primary" />
-            {!active && !fault && minuteParam && (
+            {!active && !fault && !withoutLed && minuteParam && (
               <div className="flex" style={{ gap: S(6) }}>
                 {smallButton('−', () => stepMinutes(-5), chosenMinutes <= (minuteParam.type === 'integer' ? minuteParam.min : 0))}
                 {smallButton('+', () => stepMinutes(5), chosenMinutes >= (minuteParam.type === 'integer' ? minuteParam.max : 0))}
@@ -192,7 +200,7 @@ export function ActionPanelWidget({ widget }: { widget: ActionPanelWidgetData })
       <div className="flex" style={{ gap: S(8), flexShrink: 0 }}>
         {fault ? (
           <ActionButton label="Reiniciar plugin" primary onClick={() => reset(widget.plugin_id)} />
-        ) : (
+        ) : withoutLed ? null : (
           snapshot.actions.map(action => {
             const isStart = action === startAction
             return (

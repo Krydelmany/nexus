@@ -21,6 +21,8 @@ const snapshot = (overrides: Partial<ActionPackageSnapshot> = {}): ActionPackage
   origin: { author: 'human' },
   state: { active: false, remaining_s: 0, blinks_left: 0 },
   fault: null,
+  owns_led: true,
+  listens_to: [],
   actions: [
     { action_id: 'start_focus', label: 'Iniciar foco', params: [{ name: 'minutes', type: 'integer', min: 1, max: 60, default: 25 }] },
     { action_id: 'stop_focus', label: 'Parar', params: [] },
@@ -80,5 +82,24 @@ describe('ActionPanelWidget', () => {
 
   it('says when the plugin is not installed', () => {
     expect(render(null)).toContain('Plugin indisponível')
+  })
+
+  it('runs nothing without the LED and says where to hand it over', () => {
+    const html = render(snapshot({ owns_led: false }))
+
+    expect(html).toContain('O LED está com outro plugin')
+    expect(html).toContain('sem o LED')
+    expect(html).not.toContain('Iniciar foco')
+  })
+
+  it('a plugin that follows the media shows the LED, not buttons', () => {
+    const html = render(snapshot({
+      actions: [], listens_to: ['media'], state: { paused: true },
+      circuit: { kind: 'gpio', pin: 'GPIO17', board_pin: 11, led_on: true },
+    }))
+
+    expect(html).toContain('LED aceso. Este plugin segue o widget de Mídia.')
+    expect(html).toContain('Aceso')
+    expect(html).toContain('LED real · pino 11')
   })
 })
