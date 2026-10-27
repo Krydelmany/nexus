@@ -16,6 +16,19 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
   [desenho](superpowers/specs/2026-10-19-conversa-principal-design.md).
 - **Demo do plugin de botão** ("luz de foco", LED na tela): a IA escreve o código e a
   pessoa aprova na tela de Plugins. É paralela ao experimento e não pode atrasá-lo.
+  Direção nova (2026-10-26): a pessoa escolhe entre colar o próprio código ou pedir em
+  português, e o primeiro gatilho além do botão é o widget de Mídia (ex.: LED aceso
+  enquanto a mídia está pausada). Passo 1 feito: ActionSpec v0.2 com
+  `listens_to: ["media"]` (o plugin recebe só `playing`/`paused`/`none`) e limite fixo
+  do host de 3 piscadas por segundo. Passo 2 feito: contrato `media-light` (7 situações),
+  "Escrever meu código" na tela de Plugins com as mesmas conferências e a mesma aprovação
+  por hash do código da IA (`action_packages/pasted.py`), e um LED com um dono só
+  (`/activate`; a escolha fica em `led-owner.json`). Passo 3 feito: "Criar um plugin
+  novo" na tela de Plugins (e `/plugin <pedido>` no chat, que só abre essa caixa
+  preenchida). A IA propõe ficha + texto para a IA programadora + situações de teste,
+  sem código (`action_packages/proposal.py`, prompt `action-proposal-1.0.0`); o host
+  confere e a pessoa aprova pelo hash; vira contrato em `<root>/contracts/`. Falta:
+  rodar uma proposta com a IA de verdade (custo) e testar no Pi com a mídia real.
 - **Relatório Técnico**: v2.4 (`~/Desktop/Relatório Técnico_EGC-2026-10-17_v2.4.docx`,
   fora do repositório). Os números do Cap. 5.1 precisam ser trocados pelos medidos (#64).
 
@@ -31,10 +44,18 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 
 ## Como rodar hoje
 
-- **Atalho no Windows:** `npm run nexus` abre um menu (setas + Enter) com os modos
-  Raspberry Pi, Este PC e Este PC + celular; o mais usado sobe e o último vem marcado.
-  Direto: `npm run nexus -- pi | local | local-pair | pi-parar | pi-log | status`. O IP do
-  Pi vem de `~/.nexus/agent.env`. Na primeira vez: `npm run nexus -- pi-chave` (chave SSH).
+- **Atalho no Windows:** `npm run nexus` abre um menu (setas + Enter, ou a tecla de cada item).
+  - **Modos de subir:** Raspberry Pi, Este PC e Este PC + celular (teclas 1 a 3; o mais usado sobe).
+  - **Ferramentas:**
+    - `r` reinicia o que estiver ligado;
+    - `p` puxa alterações: `git pull` aqui e no Pi, instala só as dependências que mudaram e reinicia;
+    - `e` envia ao Pi o que mudou aqui e ainda não tem commit, conferindo arquivo por arquivo;
+    - `a` abre o Desktop;
+    - `s` mostra o que está ligado;
+    - `l` mostra o log do Pi;
+    - `d` desliga tudo.
+  - **Direto:** `npm run nexus -- pi | local | local-pair | reiniciar | atualizar | enviar | abrir | desligar | parar | pi-parar | pi-log | status`.
+  - O IP do Pi vem de `~/.nexus/agent.env`. Na primeira vez: `npm run nexus -- pi-chave` (chave SSH).
 - **Backend no Windows** (`npm run start`): mídia e atalhos funcionam; o executor de
   pacotes (plugin do LED, lifecycle) não roda no Windows.
 - **Backend no Linux (WSL)**, venv em `~/nexus-venv`, porta 8000:

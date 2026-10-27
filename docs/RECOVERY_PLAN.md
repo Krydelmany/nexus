@@ -45,7 +45,7 @@ roteador TypeSafe, o failover de providers e o modelo/versão de prompt atuais.
 | D1 | Candidato LLM (#27): gerar um candidato congelado ou cortar por emenda | **Gerar** (2026-10-17), via OpenCode Go. O L recebe o PluginSpec congelado e gera só o backend ([emenda no procedimento](experiments/llm-candidate-procedure.md)). Se reprovar após 2 reparos, o resultado negativo entra no relatório; RQ1 não depende de L |
 | D2 | Sensor do estudo | **DHT22 em compra** (2026-10-17). Preferir o módulo de 3 pinos, com pull-up embutido, e comprar também jumpers fêmea-macho |
 | D3 | Prazo da versão corrigida do relatório e da defesa | Aberta (o relatório cita banca em dezembro de 2026) |
-| D4 | Origem dos números do Cap. 5.1 | Aberta: documentar a fonte ou regenerar com `eval_prompt.py` (chama LLM real, só com autorização) |
+| D4 | Origem dos números do Cap. 5.1 | **Regenerados** (2026-10-21): os números vêm de [`conversation-eval.md`](experiments/conversation-eval.md). O teste cego do relatório é o da 4.0.0 (77,8%); a 4.1.0 (97,1%) entra como desempenho após ajuste. Aplicado na v2.5 do relatório; 15 cegos novos ficam como melhoria |
 | D5 | Divisão do trabalho (hardware/experimento × texto) | Aberta |
 
 ## Fases
@@ -86,6 +86,8 @@ uma a uma no Controle de Alterações.
 ### Fase 3 — Hardware com DHT22 (quando o sensor chegar)
 
 Montagem conforme o runbook: DATA em GPIO4 (pino 7), 3,3 V no pino 1, GND, e LED em GPIO17 (pino 11).
+Passo a passo, preparação antes do sensor e Fases 4 a 6: [plano do DHT22](experiments/dht22-phase-plan.md).
+O Core do Pi também usa o GPIO17 (plugins do LED): desligá-lo antes de cada ensaio.
 
 - [ ] Registrar Pi, OS, kernel, Python, libs, pinos e hashes (runbook §2)
 - [ ] Repetir o runbook §8.2 (nominal), §8.3 (safe-state), §8.4 (falhas de pacote) e §8.5 (benchmark fake × físico) com o **DHT22**
