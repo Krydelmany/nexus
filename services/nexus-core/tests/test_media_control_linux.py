@@ -450,13 +450,13 @@ def test_on_tick_limpa_thumbnail_obsoleto_apos_restart(monkeypatch):
     """Bug real: com _last_sent_thumb vazio (backend recém-reiniciado), o branch
     "mantém o que já tem" preservava para sempre a capa da sessão anterior —
     o device dizia "Nenhuma mídia ativa" exibindo a arte antiga."""
-    from plugins.media_control.plugin import _IDLE_TITLE, MediaControlPlugin
+    from plugins.media_control.plugin import IDLE_TITLE, MediaControlPlugin
 
     plugin = MediaControlPlugin()
 
     async def fake_read_state():
         return {
-            'title': _IDLE_TITLE, 'artist': '', 'album': '',
+            'title': IDLE_TITLE, 'artist': '', 'album': '',
             'playing': False, 'position_s': 0, 'duration_s': 0,
             'thumbnail_b64': None,
         }
@@ -466,7 +466,7 @@ def test_on_tick_limpa_thumbnail_obsoleto_apos_restart(monkeypatch):
 
     widget = {
         'type': 'media_player', 'id': 'media_player_main',
-        'title': _IDLE_TITLE, 'artist': '', 'album': '', 'playing': False,
+        'title': IDLE_TITLE, 'artist': '', 'album': '', 'playing': False,
         'position_s': 0, 'duration_s': 0, 'volume': 40,
         'thumbnail_b64': 'AAABBBBCCCC',
     }

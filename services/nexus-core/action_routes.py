@@ -3,13 +3,27 @@
 Live updates go out as the Socket.IO event ``action_package_state`` with the
 host snapshot; the Device mirrors the LED from ``snapshot.circuit.led_on``.
 
-LLM-written versions: ``/generate`` asks the LLM (cost, explicit request only),
-the host checks the result, and it waits in ``/candidates`` until a person calls
-``/approve`` with the sha256 they reviewed. Progress goes out as
-``action_candidate_state``. No chat tool reaches these routes.
+New plugins: ``/proposals`` sends a person's request (in Portuguese) to the LLM,
+which drafts the contract: spec, requirement and test scenarios, no code. The
+host checks it and it waits until a person approves it by hash; only then does
+the plugin exist (progress: ``action_proposal_state``).
+
+New versions: ``/generate`` asks the LLM (cost, explicit request only) and
+``/paste`` takes code a person wrote. Either way the host checks it, and it waits
+in ``/candidates`` until a person calls ``/approve`` with the sha256 they
+reviewed. Progress goes out as ``action_candidate_state``. No chat tool reaches
+these routes: the chat's ``/plugin`` only opens the Plugins screen.
+
+One LED: one plugin drives it at a time. Approving a version gives the LED to
+that plugin; ``/activate`` hands it over without new code.
+
+Host signals: a plugin whose spec lists ``media`` in ``listens_to`` is told when
+the media widget on screen changes to playing, paused or none (see
+``media_status``).
 """
 
 import copy
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -20,9 +34,14 @@ from pydantic import BaseModel, Field
 
 from action_packages.candidates import DEFAULT_ROOT, ActionCandidateStore, CandidateError
 from action_packages.generation import GenerationRunner
+from action_packages.pasted import MAX_PASTED_BYTES
+from action_packages.proposal import MAX_REQUEST_CHARS, MIN_REQUEST_CHARS
 from action_packages.registry import ActionRegistry, approval_origin
+from action_packages.spec import parse_action_spec
+from agent_link import OFFLINE_MEDIA_TITLE
 from api_routes import _apply_layout_locked
 from layout_ops import GridFullError, auto_position_widget
+from plugins.media_control.plugin import IDLE_TITLE
 
 
 class ActionPressRequest(BaseModel):
@@ -38,8 +57,21 @@ class CandidateApproveRequest(BaseModel):
   sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
 
 
+class PasteRequest(BaseModel):
+  code: str = Field(min_length=1, max_length=MAX_PASTED_BYTES)
+
+
+class ProposalRequest(BaseModel):
+  request: str = Field(max_length=MAX_REQUEST_CHARS)
+  provider: str | None = Field(default=None, max_length=64)
+  model: str | None = Field(default=None, max_length=128)
+
+
 _CANDIDATE_STATUS = {
   'unknown-candidate': 404,
+  'unknown-proposal': 404,
+  'contract-exists': 409,
+  'request-too-short': 400,
   'unreadable-candidate': 500,
   'unknown-contract': 404,
   'not-awaiting-review': 409,
@@ -81,16 +113,70 @@ def _check_choice(provider: str | None, model: str | None) -> None:
     raise CandidateError('invalid-model', 'Esse modelo não é desse provedor.')
 
 
+def _json_file(path: Path) -> dict[str, Any]:
+  try:
+    value = json.loads(path.read_text(encoding='utf-8'))
+  except (OSError, ValueError):
+    return {}
+  return value if isinstance(value, dict) else {}
+
+
+def contract_summary(folder: Path) -> dict[str, Any] | None:
+  """Um contrato como a tela de Plugins mostra: nome, frase, situações e a ficha."""
+  raw = (folder / 'plugin-spec.json').read_bytes()
+  parsed = parse_action_spec(raw)
+  if parsed.status != 'ok':
+    return None
+  labels = _json_file(folder / 'labels.json')
+  approval = _json_file(folder / 'approval.json')
+  titles = labels.get('scenario_titles')
+  plugin_id = parsed.spec.identity.plugin_id
+  return {
+    'plugin_id': plugin_id,
+    'title': parsed.spec.identity.title,
+    'has_reference': ActionRegistry.has_reference(plugin_id),
+    # 'proposal': nasceu de um pedido em português que uma pessoa aprovou.
+    'origin': 'proposal' if approval else 'shipped',
+    'request': approval.get('request') if isinstance(approval.get('request'), str) else None,
+    'description': labels.get('summary_pt') if isinstance(labels.get('summary_pt'), str) else None,
+    'scenario_titles': {key: value for key, value in titles.items() if isinstance(value, str)}
+    if isinstance(titles, dict) else {},
+    'spec': json.loads(raw),
+  }
+
+
+def contract_summaries(store: ActionCandidateStore) -> list[dict[str, Any]]:
+  """Os plugins que dá para escrever (colando ou pedindo à IA): um por contrato."""
+  return [summary for folder in store.contract_folders() if (summary := contract_summary(folder)) is not None]
+
+
 def create_candidate_store() -> ActionCandidateStore:
   root = os.getenv('NEXUS_ACTION_ROOT')
   return ActionCandidateStore(Path(root) if root else DEFAULT_ROOT)
 
 
-def create_action_registry(sio, store: ActionCandidateStore | None = None) -> ActionRegistry:
+_NO_MEDIA_TITLES = frozenset({IDLE_TITLE, OFFLINE_MEDIA_TITLE})
+
+
+def media_status(layout: dict[str, Any] | None) -> str:
+  """O widget de mídia da tela reduzido a playing, paused ou none.
+
+  Só o status sai do Core: o plugin nunca vê título nem artista. "none" cobre
+  sem widget na tela, sem mídia tocando e PC desconectado.
+  """
+  widgets = (layout or {}).get('widgets') or []
+  media = next((w for w in widgets if isinstance(w, dict) and w.get('type') == 'media_player'), None)
+  if media is None or media.get('title') in _NO_MEDIA_TITLES:
+    return 'none'
+  return 'playing' if media.get('playing') is True else 'paused'
+
+
+def create_action_registry(sio, store: ActionCandidateStore | None = None, ctx=None) -> ActionRegistry:
   async def broadcast(snapshot: dict[str, Any]) -> None:
     await sio.emit('action_package_state', snapshot)
 
-  return ActionRegistry.from_packages(broadcast, store)
+  sources = {'media': lambda: media_status(ctx.current_layout)} if ctx is not None else None
+  return ActionRegistry.from_packages(broadcast, store, sources)
 
 
 def _candidate_error(error: CandidateError) -> JSONResponse:
@@ -115,11 +201,65 @@ def register_action_routes(app: FastAPI, registry: ActionRegistry, sio, ctx,
   async def broadcast_candidate(summary: dict[str, Any]) -> None:
     await sio.emit('action_candidate_state', summary)
 
-  runner = runner or GenerationRunner(store, broadcast_candidate)
+  async def broadcast_proposal(summary: dict[str, Any]) -> None:
+    await sio.emit('action_proposal_state', summary)
+
+  runner = runner or GenerationRunner(store, broadcast_candidate, proposal_broadcast=broadcast_proposal)
+
+  def resolve_choice(provider: str | None, model: str | None) -> tuple[str | None, str | None]:
+    if provider is None and model is None:
+      # Sem escolha na tela: o mesmo provedor/modelo do chat (llm_settings), não o do .env.
+      default = llm_options()['default']
+      provider, model = default['provider'], default['model']
+    _check_choice(provider, model)
+    return provider, model
 
   @app.get('/api/actions')
   async def list_action_packages():
-    return {'status': 'ok', 'packages': registry.snapshots()}
+    return {'status': 'ok', 'packages': registry.snapshots(), 'contracts': contract_summaries(store)}
+
+  @app.get('/api/actions/proposals')
+  async def list_action_proposals():
+    return {'status': 'ok', 'proposals': store.list_proposals(), 'running': runner.running_run_id}
+
+  @app.get('/api/actions/proposals/{proposal_id}')
+  async def get_action_proposal(proposal_id: str):
+    try:
+      return {'status': 'ok', 'proposal': store.proposal_detail(proposal_id)}
+    except CandidateError as error:
+      return _candidate_error(error)
+
+  @app.post('/api/actions/proposals')
+  async def create_action_proposal(req: ProposalRequest):
+    """Pede à IA a proposta de um plugin novo (chamada real ao LLM). Nada roda: a pessoa aprova antes."""
+    try:
+      if len(req.request.strip()) < MIN_REQUEST_CHARS:
+        raise CandidateError('request-too-short', 'Descreva um pouco mais o que o LED deve fazer.')
+      provider, model = resolve_choice(req.provider, req.model)
+      proposal_id = runner.start_proposal(req.request, provider, model)
+    except CandidateError as error:
+      return _candidate_error(error)
+    return {'status': 'ok', 'proposal_id': proposal_id}
+
+  @app.post('/api/actions/proposals/{proposal_id}/approve')
+  async def approve_action_proposal(proposal_id: str, req: CandidateApproveRequest):
+    """Só uma pessoa, pelo Desktop: a proposta revisada vira um plugin (ainda sem código)."""
+    try:
+      folder = store.approve_proposal(proposal_id, req.sha256)
+    except CandidateError as error:
+      return _candidate_error(error)
+    summary = store.proposal_summary(store.proposal(proposal_id))
+    await broadcast_proposal(summary)
+    return {'status': 'ok', 'proposal': summary, 'contract': contract_summary(folder)}
+
+  @app.post('/api/actions/proposals/{proposal_id}/reject')
+  async def reject_action_proposal(proposal_id: str):
+    try:
+      summary = store.reject_proposal(proposal_id)
+    except CandidateError as error:
+      return _candidate_error(error)
+    await broadcast_proposal(summary)
+    return {'status': 'ok', 'proposal': summary}
 
   # Declaradas antes de /api/actions/{plugin_id} para "candidates" não virar um plugin_id.
   @app.get('/api/actions/candidates')
@@ -135,12 +275,13 @@ def register_action_routes(app: FastAPI, registry: ActionRegistry, sio, ctx,
 
   @app.post('/api/actions/candidates/{run_id}/approve')
   async def approve_action_candidate(run_id: str, req: CandidateApproveRequest):
-    """Só uma pessoa, pelo Desktop: instala o código revisado e troca o que roda."""
+    """Só uma pessoa, pelo Desktop: instala o código revisado, troca o que roda e dá o LED a ele."""
     try:
       spec, source, approval = store.approve(run_id, req.sha256)
     except CandidateError as error:
       return _candidate_error(error)
-    snapshot = await registry.install(spec, source, approval['backend_sha256'], approval_origin(approval))
+    await registry.install(spec, source, approval['backend_sha256'], approval_origin(approval))
+    snapshot = await registry.activate(spec.identity.plugin_id)
     summary = store.summary(store.provenance(run_id))
     await broadcast_candidate(summary)
     return {'status': 'ok', 'candidate': summary, 'snapshot': snapshot}
@@ -162,20 +303,36 @@ def register_action_routes(app: FastAPI, registry: ActionRegistry, sio, ctx,
   async def generate_action_candidate(plugin_id: str, req: GenerateRequest | None = None):
     """Pede à IA uma versão nova (chamada real ao LLM). Só começa por pedido explícito."""
     choice = req or GenerateRequest()
-    if choice.provider is None and choice.model is None:
-      # Sem escolha na tela: o mesmo provedor/modelo do chat (llm_settings), não o do .env.
-      default = llm_options()['default']
-      choice = GenerateRequest(provider=default['provider'], model=default['model'])
     try:
-      _check_choice(choice.provider, choice.model)
-      run_id = runner.start(plugin_id, choice.provider, choice.model)
+      provider, model = resolve_choice(choice.provider, choice.model)
+      run_id = runner.start(plugin_id, provider, model)
     except CandidateError as error:
       return _candidate_error(error)
     return {'status': 'ok', 'run_id': run_id}
 
+  @app.post('/api/actions/{plugin_id}/paste')
+  async def paste_action_code(plugin_id: str, req: PasteRequest):
+    """Código que a pessoa escreveu: as mesmas conferências da IA, sem chamar IA nenhuma."""
+    try:
+      run_id = runner.start_pasted(plugin_id, req.code)
+    except CandidateError as error:
+      return _candidate_error(error)
+    return {'status': 'ok', 'run_id': run_id}
+
+  @app.post('/api/actions/{plugin_id}/activate')
+  async def activate_action_package(plugin_id: str):
+    """Passa o LED para este plugin; o que estava com ele apaga antes."""
+    snapshot = await registry.activate(plugin_id)
+    return {'status': 'ok', 'snapshot': snapshot} if snapshot is not None else _not_found(plugin_id)
+
   @app.post('/api/actions/{plugin_id}/use-reference')
   async def use_reference_package(plugin_id: str):
-    """Volta ao código escrito por pessoa (desinstala a versão aprovada da IA)."""
+    """Volta ao código original do Nexus (desinstala a versão aprovada)."""
+    if not registry.has_reference(plugin_id):
+      return JSONResponse(
+        {'status': 'error', 'code': 'no-reference', 'message': 'Esse plugin não tem código original para voltar.'},
+        status_code=404,
+      )
     store.uninstall(plugin_id)
     snapshot = await registry.install_reference(plugin_id)
     if snapshot is None:

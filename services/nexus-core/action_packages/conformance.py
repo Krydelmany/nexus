@@ -2,8 +2,9 @@
 
 Each scenario runs the package in the real ``ActionHost`` (same subprocess,
 source policy and limits as production) against a ``FakeLed`` and a fake clock
-the suite advances by hand. A step either presses an action, advances time (and
-lets the host deliver the wake-up it owes) or checks what the host observed.
+the suite advances by hand. A step either presses an action, sends a host signal
+(``{"signal": "media", "status": "paused"}``), advances time (and lets the host
+deliver the wake-up it owes) or checks what the host observed.
 
 Failures are reported as facts only (scenario, step, field, expected, actual).
 That is what a generator may see when asked to repair a candidate: never the
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,7 +24,11 @@ from .host import ActionHost, FakeLed
 from .spec import ActionSpecV01
 
 
+# Contracts shipped with Nexus. Contracts a person approved from an LLM proposal
+# live under the host-owned root (``<root>/contracts/<plugin_id>/``, never versioned).
 CONTRACTS_ROOT = Path(__file__).resolve().with_name("contracts")
+APPROVED_CONTRACTS_DIR = "contracts"
+CONTRACT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MAX_REPORTED_FAILURES = 16
 
 
@@ -34,8 +40,35 @@ class _Clock:
         return self.now
 
 
-def load_suite(plugin_id: str) -> dict[str, Any]:
-    return json.loads((CONTRACTS_ROOT / plugin_id / "conformance.json").read_text(encoding="utf-8"))
+def find_contract(plugin_id: str, store_root: Path | None = None) -> Path | None:
+    """The folder of a contract: shipped with Nexus first, then approved by a person."""
+    if not CONTRACT_ID.match(plugin_id):
+        return None
+    shipped = CONTRACTS_ROOT / plugin_id
+    if (shipped / "plugin-spec.json").is_file():
+        return shipped
+    if store_root is not None:
+        approved = Path(store_root) / APPROVED_CONTRACTS_DIR / plugin_id
+        if (approved / "approval.json").is_file() and (approved / "plugin-spec.json").is_file():
+            return approved
+    return None
+
+
+def contract_folders(store_root: Path | None = None) -> list[Path]:
+    """Every contract, shipped ones first; an approved one never shadows a shipped one."""
+    folders = [path for path in sorted(CONTRACTS_ROOT.iterdir()) if (path / "plugin-spec.json").is_file()]
+    approved_root = Path(store_root) / APPROVED_CONTRACTS_DIR if store_root is not None else None
+    if approved_root is not None and approved_root.is_dir():
+        folders += [
+            path for path in sorted(approved_root.iterdir())
+            if find_contract(path.name, store_root) == path
+        ]
+    return folders
+
+
+def load_suite(plugin_id: str, contract: Path | None = None) -> dict[str, Any]:
+    folder = contract or CONTRACTS_ROOT / plugin_id
+    return json.loads((folder / "conformance.json").read_text(encoding="utf-8"))
 
 
 def _observed(host: ActionHost) -> dict[str, Any]:
@@ -66,10 +99,13 @@ async def _run_scenario(spec: ActionSpecV01, source: bytes, scenario: dict[str, 
     clock = _Clock()
     host = ActionHost(spec, source, hashlib.sha256(source).hexdigest(), FakeLed(), clock=clock)
     for index, step in enumerate(scenario["steps"]):
-        if "press" in step:
-            result = await host.dispatch_action(step["press"], step.get("params", {}))
+        if "press" in step or "signal" in step:
+            if "press" in step:
+                result = await host.dispatch_action(step["press"], step.get("params", {}))
+            else:
+                result = await host.dispatch_event(step["signal"], step["status"])
             if result.get("code") is not None:
-                # A host-side refusal (rate limit, params) is a suite bug, not the plugin's.
+                # A host-side refusal (rate limit, params, unknown signal) is a suite bug, not the plugin's.
                 return {"scenario_id": scenario["scenario_id"], "status": "error", "step": index,
                         "code": result["code"]}
         elif "advance_ms" in step:
@@ -95,6 +131,8 @@ def _describe_prefix(steps: list[dict[str, Any]]) -> list[str]:
         if "press" in step:
             params = step.get("params") or {}
             described.append(f"press {step['press']}" + (f" {json.dumps(params)}" if params else ""))
+        elif "signal" in step:
+            described.append(f"{step['signal']} {step['status']}")
         elif "advance_ms" in step:
             described.append(f"advance {step['advance_ms']} ms")
     return described

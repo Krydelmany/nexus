@@ -1,8 +1,11 @@
-"""ActionSpec v0.1: the contract of a plugin triggered by widget buttons.
+"""ActionSpec: the contract of a plugin triggered by widget buttons.
 
 The spec says what the plugin may do (capabilities), which buttons it offers
 (exposed actions), what state it keeps and which limits the host enforces. The
 physical pin is never here: the host binds ``actuator:led`` to its own GPIO.
+
+v0.2 adds ``listens_to``: host signals that also wake the plugin, such as the
+media widget being paused. v0.1 specs keep their bytes and hashes.
 """
 
 from __future__ import annotations
@@ -23,12 +26,21 @@ from plugin_contracts.validation import _issue, _parse_json_object, _validation_
 
 
 ACTION_SPEC_SCHEMA_VERSION = "action-spec/0.1.0"
+ACTION_SPEC_V02_SCHEMA_VERSION = "action-spec/0.2.0"
 
 # Capabilities this host knows how to broker. A spec asking for anything else
 # is rejected instead of inventing a new capability.
 KNOWN_CAPABILITIES: frozenset[tuple[str, str]] = frozenset({
     ("actuator:led", "set"),
 })
+
+# Signals the host can deliver, with every status each one may carry. The
+# plugin gets only the sources its spec lists, and only the status: never the
+# track title or the artist. A source name is also the event ``type`` the
+# plugin receives, so it must never be "action" or "wake".
+EVENT_SOURCES: dict[str, tuple[str, ...]] = {
+    "media": ("playing", "paused", "none"),
+}
 
 # Host ceilings. A spec may be stricter, never looser.
 MIN_ACTION_INTERVAL_FLOOR_MS = 200
@@ -190,6 +202,36 @@ class ActionSpecV01(StrictFrozenModel):
             raise ValueError("safe_state must use a declared capability")
         return self
 
+    def event_sources(self) -> tuple[str, ...]:
+        return ()
+
+
+class ActionSpecV02(ActionSpecV01):
+    schema_version: Literal["action-spec/0.2.0"]
+    # A plugin that only reacts to a signal ("LED on while the media is paused")
+    # needs no button.
+    exposed_actions: tuple[ExposedAction, ...] = Field(max_length=4)
+    listens_to: tuple[Name, ...] = Field(max_length=4)
+
+    _listens_to_from_array = field_validator("listens_to", mode="before")(_array_as_tuple)
+
+    @model_validator(mode="after")
+    def has_an_input(self):
+        if len(self.listens_to) != len(set(self.listens_to)):
+            raise ValueError("listens_to must be unique")
+        if not self.exposed_actions and not self.listens_to:
+            raise ValueError("a plugin needs at least one exposed action or one source in listens_to")
+        return self
+
+    def event_sources(self) -> tuple[str, ...]:
+        return self.listens_to
+
+
+SPEC_MODELS: dict[str, type[ActionSpecV01]] = {
+    ACTION_SPEC_SCHEMA_VERSION: ActionSpecV01,
+    ACTION_SPEC_V02_SCHEMA_VERSION: ActionSpecV02,
+}
+
 
 @dataclass(frozen=True)
 class ActionSpecValidationSuccess:
@@ -219,6 +261,13 @@ def _host_issues(spec: ActionSpecV01) -> tuple[ContractIssue, ...]:
                 "this host has no curated adapter for the requested capability",
                 f"/capabilities/{index}",
             ))
+    for index, source in enumerate(spec.event_sources()):
+        if source not in EVENT_SOURCES:
+            issues.append(_issue(
+                "unknown-event-source",
+                "this host has no signal with that name",
+                f"/listens_to/{index}",
+            ))
     return tuple(issues)
 
 
@@ -227,16 +276,18 @@ def parse_action_spec(raw: bytes) -> ActionSpecValidationResult:
     if parse_issues:
         return ActionSpecValidationFailure("error", input_hash, parse_issues)
     assert value is not None
-    if value.get("schema_version") != ACTION_SPEC_SCHEMA_VERSION:
+    version = value.get("schema_version")
+    model = SPEC_MODELS.get(version) if isinstance(version, str) else None
+    if model is None:
         return ActionSpecValidationFailure("error", input_hash, (
             _issue(
                 "unsupported-schema-version",
-                f"supported ActionSpec schema version is {ACTION_SPEC_SCHEMA_VERSION}",
+                f"supported ActionSpec schema versions are {', '.join(SPEC_MODELS)}",
                 "/schema_version",
             ),
         ))
     try:
-        spec = ActionSpecV01.model_validate(value, strict=True)
+        spec = model.model_validate(value, strict=True)
         canonical = canonical_bytes(spec)
     except ValidationError as exc:
         return ActionSpecValidationFailure("error", input_hash, _validation_issues(exc))

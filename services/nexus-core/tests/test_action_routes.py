@@ -35,7 +35,8 @@ def _app(monkeypatch, current_layout=None, tmp_path=None, provider=None):
         chosen.append((provider_id, model))
         return provider
 
-    runner = GenerationRunner(store, socket_broadcast(socket), factory) if store else None
+    runner = GenerationRunner(store, socket_broadcast(socket), factory,
+                              proposal_broadcast=socket_broadcast(socket, 'action_proposal_state')) if store else None
     app = FastAPI()
     action_routes.register_action_routes(app, registry, socket, ctx, store=store, runner=runner)
     endpoints = {(route.path, next(iter(route.methods))): route.endpoint for route in app.routes}
@@ -46,9 +47,9 @@ def _app(monkeypatch, current_layout=None, tmp_path=None, provider=None):
     return endpoints, socket, ctx
 
 
-def socket_broadcast(socket):
+def socket_broadcast(socket, event='action_candidate_state'):
     async def broadcast(summary):
-        await socket.emit('action_candidate_state', summary)
+        await socket.emit(event, summary)
     return broadcast
 
 
@@ -221,3 +222,163 @@ def test_without_a_choice_it_follows_the_chat_provider_not_the_env_default(monke
     asyncio.run(flow())
 
     assert endpoints['chosen'] == [('opencode_go', 'd-1')]
+
+
+MEDIA_LIGHT = '''
+def handle_event(client, event, state):
+    paused = event["status"] == "paused"
+    response = client.call("actuator:led", "set", {"on": paused})
+    if response.get("status") != "ok":
+        return {"status": "error", "message": "led did not confirm"}
+    return {"status": "ok", "state": {"paused": paused}, "wake_after_ms": None}
+
+
+def create_plugin():
+    return handle_event
+'''
+
+
+def test_pasted_code_waits_for_a_person_then_takes_the_led(monkeypatch, tmp_path):
+    provider = _FakeProvider()
+    endpoints, socket, _ = _app(monkeypatch, tmp_path=tmp_path, provider=provider)
+
+    async def flow():
+        listed_before = await endpoints['/api/actions']()
+        started = await endpoints['/api/actions/{plugin_id}/paste'](
+            'media-light', action_routes.PasteRequest(code=MEDIA_LIGHT))
+        await endpoints['runner'].wait()
+        detail = await endpoints['/api/actions/candidates/{run_id}'](started['run_id'])
+        approved = await endpoints['/api/actions/candidates/{run_id}/approve'](
+            started['run_id'], action_routes.CandidateApproveRequest(sha256=detail['candidate']['candidate_sha256']))
+        listed_after = await endpoints['/api/actions']()
+        return listed_before, detail, approved, listed_after
+
+    before, detail, approved, after = asyncio.run(flow())
+
+    assert provider.calls == 0  # no LLM involved
+    assert [p['plugin_id'] for p in before['packages']] == ['focus-light']
+    assert [(c['plugin_id'], c['title'], c['has_reference'], c['origin']) for c in before['contracts']] == [
+        ('focus-light', 'Luz de foco', True, 'shipped'),
+        ('media-light', 'Luz da mídia', False, 'shipped'),
+    ]
+    media = before['contracts'][1]
+    assert media['scenario_titles']['pause-turns-led-on'] == 'Pausar acende o LED'
+    assert media['spec']['listens_to'] == ['media']
+    assert detail['candidate']['author'] == 'human'
+    assert detail['candidate']['status'] == 'awaiting-human-review'
+    assert approved['snapshot']['origin']['author'] == 'human'
+    assert approved['snapshot']['owns_led'] is True
+    assert {p['plugin_id']: p['owns_led'] for p in after['packages']} == {'focus-light': False, 'media-light': True}
+    stages = [p['status'] for e, p in socket.events if e == 'action_candidate_state']
+    assert stages == ['checking', 'testing', 'awaiting-human-review', 'approved']
+
+
+def test_activate_hands_the_led_back_and_unknown_plugins_are_404(monkeypatch, tmp_path):
+    endpoints, _, _ = _app(monkeypatch, tmp_path=tmp_path, provider=_FakeProvider())
+    activate = endpoints['/api/actions/{plugin_id}/activate']
+
+    async def flow():
+        missing = await activate('media-light')  # nothing installed yet
+        same = await activate('focus-light')
+        return missing, same
+
+    missing, same = asyncio.run(flow())
+
+    assert missing.status_code == 404
+    assert same['snapshot']['owns_led'] is True
+
+
+def test_a_plugin_without_original_code_cannot_go_back_to_it(monkeypatch, tmp_path):
+    endpoints, _, _ = _app(monkeypatch, tmp_path=tmp_path, provider=_FakeProvider())
+
+    async def flow():
+        started = await endpoints['/api/actions/{plugin_id}/paste'](
+            'media-light', action_routes.PasteRequest(code=MEDIA_LIGHT))
+        await endpoints['runner'].wait()
+        detail = await endpoints['/api/actions/candidates/{run_id}'](started['run_id'])
+        await endpoints['/api/actions/candidates/{run_id}/approve'](
+            started['run_id'], action_routes.CandidateApproveRequest(sha256=detail['candidate']['candidate_sha256']))
+        return await endpoints['/api/actions/{plugin_id}/use-reference']('media-light')
+
+    response = asyncio.run(flow())
+
+    assert response.status_code == 404
+    assert (tmp_path / 'installed' / 'media-light' / 'approval.json').is_file()
+
+
+def test_paste_waits_its_turn_and_needs_a_contract(monkeypatch, tmp_path):
+    endpoints, _, _ = _app(monkeypatch, tmp_path=tmp_path, provider=_FakeProvider())
+    paste = endpoints['/api/actions/{plugin_id}/paste']
+
+    async def flow():
+        first = await paste('media-light', action_routes.PasteRequest(code=MEDIA_LIGHT))
+        busy = await paste('media-light', action_routes.PasteRequest(code=MEDIA_LIGHT))
+        await endpoints['runner'].wait()
+        unknown = await paste('relay-bomb', action_routes.PasteRequest(code=MEDIA_LIGHT))
+        return first, busy, unknown
+
+    first, busy, unknown = asyncio.run(flow())
+
+    assert first['status'] == 'ok'
+    assert busy.status_code == 409
+    assert unknown.status_code == 404
+
+
+class _ScriptedProvider(_FakeProvider):
+    """Stands in for the LLM: one proposal answer, then the code for it."""
+
+    def __init__(self, *texts):
+        super().__init__()
+        self.texts = list(texts)
+
+    async def generate(self, *, system, messages, temperature):
+        self.calls += 1
+        return SimpleNamespace(text=self.texts.pop(0), model='fake-model', tokens_in=10, tokens_out=20,
+                               finish_reason='stop')
+
+
+def test_a_request_becomes_a_plugin_only_after_the_person_approves_it(monkeypatch, tmp_path):
+    from tests.test_action_proposal import TOGGLE, TOGGLE_CODE, answer
+
+    provider = _ScriptedProvider(answer(TOGGLE), f'```python\n{TOGGLE_CODE}```')
+    endpoints, socket, _ = _app(monkeypatch, tmp_path=tmp_path, provider=provider)
+    monkeypatch.setattr(action_routes, 'llm_options', lambda: OPTIONS)
+
+    async def flow():
+        started = await endpoints[('/api/actions/proposals', 'POST')](
+            action_routes.ProposalRequest(request='um botão que liga e desliga o LED'))
+        await endpoints['runner'].wait()
+        listed = await endpoints[('/api/actions/proposals', 'GET')]()
+        detail = await endpoints['/api/actions/proposals/{proposal_id}'](started['proposal_id'])
+        before = await endpoints['/api/actions']()
+        approved = await endpoints['/api/actions/proposals/{proposal_id}/approve'](
+            started['proposal_id'], action_routes.CandidateApproveRequest(sha256=detail['proposal']['proposal_sha256']))
+        after = await endpoints['/api/actions']()
+        generated = await endpoints['/api/actions/{plugin_id}/generate']('toggle-light')
+        await endpoints['runner'].wait()
+        candidate = await endpoints['/api/actions/candidates/{run_id}'](generated['run_id'])
+        return listed, detail, before, approved, after, candidate
+
+    listed, detail, before, approved, after, candidate = asyncio.run(flow())
+
+    assert listed['proposals'][0]['status'] == 'awaiting-human-review'
+    assert detail['proposal']['proposal']['scenario_titles']['toggle-turns-on'] == 'Um toque acende'
+    assert 'toggle-light' not in [c['plugin_id'] for c in before['contracts']]
+    assert approved['contract']['origin'] == 'proposal'
+    assert approved['contract']['request'] == 'um botão que liga e desliga o LED'
+    new = next(c for c in after['contracts'] if c['plugin_id'] == 'toggle-light')
+    assert new['description'] == 'Um botão liga e desliga o LED.'
+    assert candidate['candidate']['status'] == 'awaiting-human-review'
+    stages = [p['status'] for e, p in socket.events if e == 'action_proposal_state']
+    assert stages == ['writing', 'checking', 'awaiting-human-review', 'approved']
+
+
+def test_a_request_too_short_never_reaches_the_llm(monkeypatch, tmp_path):
+    provider = _ScriptedProvider()
+    endpoints, _, _ = _app(monkeypatch, tmp_path=tmp_path, provider=provider)
+    monkeypatch.setattr(action_routes, 'llm_options', lambda: OPTIONS)
+
+    response = asyncio.run(endpoints[('/api/actions/proposals', 'POST')](action_routes.ProposalRequest(request='  led ')))
+
+    assert response.status_code == 400
+    assert provider.calls == 0

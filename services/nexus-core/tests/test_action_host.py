@@ -225,7 +225,7 @@ def test_registry_shutdown_turns_a_lit_led_off():
         async def broadcast(snapshot):
             sent.append(snapshot)
 
-        registry = ActionRegistry({"focus-light": host}, broadcast, {"focus-light": led})
+        registry = ActionRegistry({"focus-light": host}, broadcast, led)
         await host.dispatch_action("start_focus", {"minutes": 25})
         lit = led.history[-1]
         await registry.shutdown()

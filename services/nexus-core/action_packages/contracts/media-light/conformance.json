@@ -1,0 +1,63 @@
+{
+  "suite_version": "media-light-conformance/1.0.0",
+  "scenarios": [
+    {
+      "scenario_id": "pause-turns-led-on",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"expect": {"led_on": true, "idle": true, "state": {"paused": true}}}
+      ]
+    },
+    {
+      "scenario_id": "play-turns-led-off",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"signal": "media", "status": "playing"},
+        {"expect": {"led_on": false, "idle": true, "state": {"paused": false}}}
+      ]
+    },
+    {
+      "scenario_id": "no-media-turns-led-off",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"signal": "media", "status": "none"},
+        {"expect": {"led_on": false, "idle": true, "state": {"paused": false}}}
+      ]
+    },
+    {
+      "scenario_id": "playing-keeps-led-off",
+      "steps": [
+        {"signal": "media", "status": "playing"},
+        {"expect": {"led_on": false, "idle": true, "state": {"paused": false}}}
+      ]
+    },
+    {
+      "scenario_id": "stays-on-during-a-long-pause",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"advance_ms": 600000},
+        {"expect": {"led_on": true, "idle": true, "state": {"paused": true}}}
+      ]
+    },
+    {
+      "scenario_id": "pause-again-after-playing",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"signal": "media", "status": "playing"},
+        {"signal": "media", "status": "paused"},
+        {"expect": {"led_on": true, "state": {"paused": true}}}
+      ]
+    },
+    {
+      "scenario_id": "same-status-twice",
+      "steps": [
+        {"signal": "media", "status": "paused"},
+        {"signal": "media", "status": "paused"},
+        {"expect": {"led_on": true, "state": {"paused": true}}},
+        {"signal": "media", "status": "none"},
+        {"signal": "media", "status": "none"},
+        {"expect": {"led_on": false, "state": {"paused": false}}}
+      ]
+    }
+  ]
+}

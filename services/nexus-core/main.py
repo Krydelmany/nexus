@@ -31,7 +31,7 @@ wrap_plugins(plugins, agent_hub)
 register_agent_namespace(sio, agent_hub)
 ctx = NexusContext(logger=logger, plugins=plugins, current_layout=None, agent_hub=agent_hub)
 action_store = create_candidate_store()
-action_registry = create_action_registry(sio, action_store)
+action_registry = create_action_registry(sio, action_store, ctx)
 
 # Popula ctx.widget_type_to_plugin e ctx.singleton_namespaces a partir dos plugins carregados
 register_plugins(ctx)

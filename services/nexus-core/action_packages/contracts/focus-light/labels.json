@@ -1,0 +1,13 @@
+{
+  "summary_pt": "Um botão no painel acende o LED enquanto você está em foco. No fim, ele pisca 3 vezes e apaga.",
+  "scenario_titles": {
+    "start-turns-led-on": "Iniciar acende o LED",
+    "countdown-uses-elapsed-time": "A contagem usa o tempo real",
+    "end-blinks-three-times-then-off": "No fim pisca 3 vezes e apaga",
+    "stop-turns-led-off": "Parar apaga o LED",
+    "restart-while-active": "Iniciar de novo no meio do foco",
+    "stop-while-blinking": "Parar enquanto pisca",
+    "stop-when-idle": "Parar com tudo apagado",
+    "longest-focus": "Foco máximo de 60 min"
+  }
+}

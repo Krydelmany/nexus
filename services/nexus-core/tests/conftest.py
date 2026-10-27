@@ -1,7 +1,14 @@
 import pytest
 
 import activity_log
+from action_packages import gpio_led
 from llm_health import provider_health
+
+
+@pytest.fixture(autouse=True)
+def _simulated_action_led(monkeypatch):
+    """`llm.py` carrega o .env ao ser importado; no Pi ele liga o LED real e os testes passariam a mexer no pino."""
+    monkeypatch.delenv(gpio_led.ENV_VAR, raising=False)
 
 
 @pytest.fixture(autouse=True)

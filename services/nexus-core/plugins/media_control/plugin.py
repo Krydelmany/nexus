@@ -18,7 +18,7 @@ else:
 # Título-sentinela do estado ocioso. O frontend espelha este literal em
 # shared-types/MEDIA_IDLE_TITLE (device e previews usam para não exibir capa
 # de sessão encerrada).
-_IDLE_TITLE = 'Nenhuma mídia ativa'
+IDLE_TITLE = 'Nenhuma mídia ativa'
 
 
 class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, BasePlugin):
@@ -60,7 +60,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         self._last_sent_thumb: str | None = None
         self._last_state: dict = {
             "playing": False,
-            "title": _IDLE_TITLE,
+            "title": IDLE_TITLE,
             "artist": "",
             "album": "",
             "position_s": 0,
@@ -242,7 +242,7 @@ class MediaControlPlugin(StateMixin, ThumbnailMixin, VolumeMixin, SessionMixin, 
         volume = self._get_current_volume()
 
         # Mantém thumbnail anterior apenas se há mídia ativa (evita mostrar capa de sessão encerrada)
-        has_active_media = state["title"] != _IDLE_TITLE
+        has_active_media = state["title"] != IDLE_TITLE
         thumbnail = state["thumbnail_b64"] or (widget.get("thumbnail_b64") if has_active_media else None)
 
         # Só envia thumbnail_b64 quando mudou (evita ~200KB/s redundante).

@@ -120,9 +120,15 @@ export interface ActionPackageTraceStep {
     step: 'trigger' | 'host-check' | 'sandbox' | 'request' | 'broker' | 'gpio' | 'result' | 'safe-state';
     [field: string]: unknown;
 }
-/** Quem escreveu o código que roda: pessoa, ou IA com aprovação humana registrada. */
+/**
+ * Quem escreveu o código que roda. Sem `run_id`, é o código original do Nexus;
+ * com ele, uma versão que uma pessoa aprovou (colada por ela ou escrita pela IA).
+ */
 export type ActionPackageOrigin = {
     author: 'human';
+    model?: null;
+    run_id?: string;
+    approved_at?: string;
 } | {
     author: 'llm';
     model: string | null;
@@ -141,11 +147,130 @@ export interface ActionPackageSnapshot {
     origin: ActionPackageOrigin;
     state: Record<string, boolean | number>;
     fault: string | null;
+    /** Só um plugin manda no LED por vez; os outros não rodam código. */
+    owns_led: boolean;
+    /** Sinais do host que acordam o plugin (ex.: 'media'). */
+    listens_to: string[];
     actions: ActionPackageAction[];
     circuit: ActionPackageCircuit;
 }
-/** Etapas de uma versão escrita pela IA, do pedido à decisão humana. */
-export type ActionCandidateStatus = 'writing' | 'checking' | 'testing' | 'awaiting-human-review' | 'rejected-budget-exhausted' | 'aborted-provider-error' | 'approved' | 'rejected-by-human';
+export type ActionStateField = {
+    name: string;
+    type: 'boolean';
+} | {
+    name: string;
+    type: 'integer';
+    min: number;
+    max: number;
+};
+/** A ficha (ActionSpec) de um plugin do LED: o que o host deixa ele fazer. */
+export interface ActionSpecDocument {
+    schema_version: string;
+    identity: {
+        plugin_id: string;
+        plugin_version: string;
+        title: string;
+    };
+    exposed_actions: ActionPackageAction[];
+    listens_to?: string[];
+    state_fields: ActionStateField[];
+    limits: {
+        min_action_interval_ms: number;
+        max_led_on_ms: number;
+        event_timeout_ms: number;
+        min_wake_ms: number;
+        max_wake_ms: number;
+    };
+}
+/** Um plugin que dá para escrever (colando o código ou pedindo à IA). */
+export interface ActionContract {
+    plugin_id: string;
+    title: string;
+    /** Tem código original do Nexus para voltar. */
+    has_reference: boolean;
+    /** 'proposal': nasceu de um pedido em português que uma pessoa aprovou. */
+    origin: 'shipped' | 'proposal';
+    /** O pedido original, quando nasceu de uma proposta. */
+    request: string | null;
+    description: string | null;
+    scenario_titles: Record<string, string>;
+    /** null só para um plugin rodando cujo contrato sumiu. */
+    spec: ActionSpecDocument | null;
+}
+/** Um passo de uma situação de teste, como o host roda no simulador. */
+export type ActionScenarioStep = {
+    press: string;
+    params?: Record<string, number | boolean>;
+} | {
+    signal: string;
+    status: string;
+} | {
+    advance_ms: number;
+} | {
+    expect: {
+        led_on?: boolean;
+        idle?: boolean;
+        state?: Record<string, number | boolean>;
+    };
+};
+export interface ActionScenario {
+    scenario_id: string;
+    steps: ActionScenarioStep[];
+}
+/** Etapas de um pedido em português até virar um plugin (ainda sem código). */
+export type ActionProposalStatus = 'writing' | 'checking' | 'awaiting-human-review' | 'rejected-budget-exhausted' | 'unsupported' | 'aborted-provider-error' | 'approved' | 'rejected-by-human';
+export interface ActionProposalSummary {
+    proposal_id: string;
+    request: string;
+    status: ActionProposalStatus;
+    created_at: string;
+    provider: string | null;
+    model: string | null;
+    attempts: number;
+    tokens_in: number;
+    tokens_out: number;
+    proposal_sha256: string | null;
+    plugin_id: string | null;
+    title: string | null;
+    summary_pt: string | null;
+    unsupported_reason: string | null;
+    provider_error: string | null;
+    review: {
+        decision: 'approved' | 'rejected-by-human';
+        decided_at: string;
+        by: string;
+    } | null;
+}
+export interface ActionProposal {
+    summary_pt: string;
+    plugin_spec: ActionSpecDocument;
+    spec_sha256: string;
+    requirement: string;
+    suite: {
+        suite_version: string;
+        scenarios: ActionScenario[];
+    };
+    scenario_titles: Record<string, string>;
+}
+export interface ActionProposalDetail extends ActionProposalSummary {
+    proposal: ActionProposal | null;
+    attempt_log: {
+        index: number;
+        kind: 'creation' | 'repair';
+        model: string | null;
+        tokens_in: number | null;
+        tokens_out: number | null;
+        latency_ms: number | null;
+        provider_error: string | null;
+        issues: {
+            code: string;
+            path: string;
+            message: string;
+        }[] | null;
+    }[];
+}
+/** Etapas de uma versão (escrita pela IA ou colada por uma pessoa), do pedido à decisão humana. */
+export type ActionCandidateStatus = 'writing' | 'checking' | 'testing' | 'awaiting-human-review' | 'rejected-budget-exhausted' | 'rejected-checks-failed' | 'aborted-provider-error' | 'aborted-host-error' | 'approved' | 'rejected-by-human';
 export interface ActionCandidateScenario {
     scenario_id: string;
     status: 'passed' | 'failed' | 'error';
@@ -153,6 +278,8 @@ export interface ActionCandidateScenario {
 export interface ActionCandidateSummary {
     run_id: string;
     plugin_id: string;
+    /** 'human' quando a pessoa colou o código. */
+    author: 'llm' | 'human';
     status: ActionCandidateStatus;
     created_at: string;
     provider: string | null;
@@ -180,7 +307,7 @@ export interface ActionCandidateSummary {
 }
 export interface ActionCandidateAttempt {
     index: number;
-    kind: 'creation' | 'repair';
+    kind: 'creation' | 'repair' | 'pasted';
     model: string | null;
     tokens_in: number | null;
     tokens_out: number | null;

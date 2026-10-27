@@ -258,7 +258,7 @@ export interface DeviceLayout {
     rows?: number;
     theme?: Record<string, string>;
 }
-export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot, ActionPackageOrigin, ActionCandidateStatus, ActionCandidateScenario, ActionCandidateSummary, ActionCandidateAttempt, ActionCandidateDetail } from './plugins';
+export type { PluginVersionState, PluginDeploymentState, PluginAssessment, PluginReviewCapability, PluginReviewProvider, PluginReviewPolicy, PluginReviewEvidence, PluginReview, PluginVersion, PluginDeployment, CatalogPackage, PluginCatalog, PluginCatalogError, ActionPackageParam, ActionPackageAction, ActionPackageCircuit, ActionPackageTraceStep, ActionPackageSnapshot, ActionPackageOrigin, ActionContract, ActionStateField, ActionSpecDocument, ActionScenarioStep, ActionScenario, ActionProposalStatus, ActionProposalSummary, ActionProposal, ActionProposalDetail, ActionCandidateStatus, ActionCandidateScenario, ActionCandidateSummary, ActionCandidateAttempt, ActionCandidateDetail } from './plugins';
 export declare const DEVICE_THEME_TOKENS: Record<string, string>;
 export declare const DEVICE_THEME_TOKENS_LIGHT: Record<string, string>;
 export declare const DEVICE_THEME_CSS: string;

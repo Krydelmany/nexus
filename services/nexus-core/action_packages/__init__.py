@@ -7,7 +7,9 @@ is frozen for the B1×B2 experiment; this track reuses the same safety pieces
 
 from .spec import (
     ACTION_SPEC_SCHEMA_VERSION,
+    ACTION_SPEC_V02_SCHEMA_VERSION,
     ActionSpecV01,
+    ActionSpecV02,
     ActionSpecValidationFailure,
     ActionSpecValidationSuccess,
     parse_action_spec,
@@ -15,7 +17,9 @@ from .spec import (
 
 __all__ = [
     "ACTION_SPEC_SCHEMA_VERSION",
+    "ACTION_SPEC_V02_SCHEMA_VERSION",
     "ActionSpecV01",
+    "ActionSpecV02",
     "ActionSpecValidationFailure",
     "ActionSpecValidationSuccess",
     "parse_action_spec",

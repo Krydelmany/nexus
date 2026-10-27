@@ -29,13 +29,14 @@ from .conformance import CONTRACTS_ROOT, load_suite, run_conformance
 from .spec import parse_action_spec
 
 
-PROMPT_VERSION = "action-candidate-1.0.0"
+PROMPT_VERSION = "action-candidate-1.1.0"
 MAX_REPAIRS = 2
 
 SYSTEM_PROMPT = """\
-You implement the backend of a Nexus action package: a plugin whose buttons appear on
-a touch screen and which drives one LED. The host executes the file in an isolated
-subprocess, once per event, and talks to hardware only through a capability broker.
+You implement the backend of a Nexus action package: a plugin woken by buttons on a
+touch screen or by host signals (such as the media being paused), which drives one
+LED. The host executes the file in an isolated subprocess, once per event, and talks
+to hardware only through a capability broker.
 
 Reply with exactly one fenced ```python block containing the complete file.
 
@@ -58,14 +59,17 @@ Host interface:
 - `event` is one of:
   {"type": "action", "action_id": <id from exposed_actions>, "params": {<name>: <value>}}
     (params already validated by the host, defaults filled in), or
-  {"type": "wake", "elapsed_ms": <int, real time since the previous event>}.
+  {"type": "wake", "elapsed_ms": <int, real time since the previous event>}, or
+  {"type": <a source from listens_to>, "status": <status>} for a host signal (the
+    requirement lists its statuses).
 - `state` is the dict your previous event returned (the host starts it with every
   boolean field false and every integer field at its minimum).
 - `capability_client.call(capability, operation, arguments)` sends one request to the
   broker and returns a dict with "status" ("ok" when done) and "result". The only
   request allowed is ("actuator:led", "set", {"on": <bool>}); result
   {"on": <bool>, "confirmed": true}. At most 4 requests per event. Any request
-  outside the contract makes the host stop the plugin and turn the LED off.
+  outside the contract makes the host stop the plugin and turn the LED off, and so
+  does changing the LED more than 6 times in any second.
 
 Event result (the dict handle_event returns):
 - {"status": "ok", "state": <dict with exactly the spec's state_fields, each within
@@ -75,8 +79,8 @@ Event result (the dict handle_event returns):
 """
 
 
-def build_creation_message(plugin_id: str) -> str:
-    contract = CONTRACTS_ROOT / plugin_id
+def build_creation_message(plugin_id: str, contract: Path | None = None) -> str:
+    contract = contract or CONTRACTS_ROOT / plugin_id
     requirement = (contract / "requirement.md").read_text(encoding="utf-8").strip()
     spec = (contract / "plugin-spec.json").read_text(encoding="utf-8")
     return (
@@ -122,15 +126,17 @@ async def synthesize(
     params: dict[str, Any],
     max_repairs: int = MAX_REPAIRS,
     progress: Progress | None = None,
+    contract: Path | None = None,
 ) -> dict[str, Any]:
     """Run creation + repairs into ``run_dir``; return the provenance record."""
-    parsed = parse_action_spec((CONTRACTS_ROOT / plugin_id / "plugin-spec.json").read_bytes())
+    contract = contract or CONTRACTS_ROOT / plugin_id
+    parsed = parse_action_spec((contract / "plugin-spec.json").read_bytes())
     if parsed.status != "ok":
         raise ValueError(f"contract spec of {plugin_id} is invalid")
     spec = parsed.spec
-    suite = load_suite(plugin_id)
+    suite = load_suite(plugin_id, contract)
     run_dir.mkdir(parents=True, exist_ok=False)
-    messages = [{"role": "user", "content": build_creation_message(plugin_id)}]
+    messages = [{"role": "user", "content": build_creation_message(plugin_id, contract)}]
     provenance: dict[str, Any] = {
         "run_id": run_dir.name,
         "plugin_id": plugin_id,

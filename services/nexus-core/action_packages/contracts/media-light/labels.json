@@ -1,0 +1,12 @@
+{
+  "summary_pt": "O LED acende quando você pausa a mídia e apaga quando ela volta a tocar. Não tem botão.",
+  "scenario_titles": {
+    "pause-turns-led-on": "Pausar acende o LED",
+    "play-turns-led-off": "Voltar a tocar apaga o LED",
+    "no-media-turns-led-off": "Sem mídia, o LED apaga",
+    "playing-keeps-led-off": "Tocando, o LED fica apagado",
+    "stays-on-during-a-long-pause": "Fica aceso numa pausa longa",
+    "pause-again-after-playing": "Pausar de novo acende outra vez",
+    "same-status-twice": "O mesmo aviso duas vezes"
+  }
+}

@@ -207,7 +207,7 @@ def test_swapping_code_turns_the_led_off_first(tmp_path):
     snapshot = asyncio.run(registry.install(spec, source, sha, {"author": "llm"}))
 
     assert snapshot["circuit"]["led_on"] is False
-    assert registry._leds["focus-light"].history[-1] is False
+    assert registry._led.history[-1] is False
 
 
 def test_rejection_is_final_and_reference_code_can_come_back(tmp_path):

@@ -1,10 +1,11 @@
 """Host-owned execution of an approved action package.
 
-One subprocess per event (a button press or a requested wake-up). The host
-validates every capability request and every returned state against the spec,
-owns the LED and its pin, and applies the spec's safe state on any failure.
-Limits the plugin cannot override: click rate, maximum LED-on time, event
-deadline and wake-up range.
+One subprocess per event (a button press, a requested wake-up or a host signal
+the spec listens to, such as the media being paused). The host validates every
+capability request and every returned state against the spec, owns the LED and
+its pin, and applies the spec's safe state on any failure. Limits the plugin
+cannot override: click rate, maximum LED-on time, how fast the LED may flash,
+event deadline and wake-up range.
 
 Each event leaves a ``trace``: the real steps the host took (checks, sandbox,
 capability request, broker decision, GPIO write, result, safe state). The
@@ -19,6 +20,7 @@ import json
 import sys
 import tempfile
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +29,7 @@ from typing import Any, Protocol
 from package_runtime.runner import _minimal_child_environment, _strict_json_object
 from package_runtime.source_policy import validate_package_source
 
-from .spec import KNOWN_CAPABILITIES, ActionSpecV01, BooleanField, BooleanParam
+from .spec import EVENT_SOURCES, KNOWN_CAPABILITIES, ActionSpecV01, BooleanField, BooleanParam
 
 
 _CHILD_PATH = Path(__file__).with_name("child.py")
@@ -35,6 +37,9 @@ MAX_REQUESTS_PER_EVENT = 4
 MAX_FRAME_BYTES = 65_536
 CHILD_MEMORY_LIMIT_MB = 128
 MAX_TRACE_STEPS = 24
+# At most 3 flashes (6 changes) in any second, whatever the spec says: faster
+# flicker is the range photosensitivity guidelines (WCAG 2.3.1) warn about.
+MAX_LED_CHANGES_PER_SECOND = 6
 
 
 def _traceable(arguments: Any) -> dict[str, Any] | str:
@@ -122,11 +127,15 @@ class ActionHost:
         self._clock = clock
         # Who wrote the running code and who approved it; shown on the screens.
         self._origin = dict(origin) if origin else {"author": "human"}
+        # One pin, one driver: the registry hands the LED to a single plugin. A
+        # host without it runs no code and never writes the pin.
+        self.owns_led = True
         self._lock = asyncio.Lock()
         self.state = _initial_state(spec)
         self.fault: str | None = None
         self.led_on: bool | None = False
         self._led_on_since: float | None = None
+        self._led_changes: deque[float] = deque()
         self._last_action_at: float | None = None
         self._last_event_at = clock()
         self._wake_at: float | None = None
@@ -138,6 +147,8 @@ class ActionHost:
     async def dispatch_action(self, action_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         async with self._lock:
             self._begin("action", action_id)
+            if not self.owns_led:
+                return self._reject("led-in-use", "Another plugin is using the LED")
             if self.fault is not None:
                 return self._reject("plugin-faulted", "The host stopped this plugin; reset it first")
             action = next((a for a in self._spec.exposed_actions if a.action_id == action_id), None)
@@ -155,9 +166,26 @@ class ActionHost:
             await self._run({"type": "action", "action_id": action_id, "params": clean})
             return self.snapshot()
 
+    async def dispatch_event(self, source: str, status: str) -> dict[str, Any]:
+        """A host signal the spec listens to; the plugin sees only the status."""
+        async with self._lock:
+            self._begin(source, status)
+            if not self.owns_led:
+                return self._reject("led-in-use", "Another plugin is using the LED")
+            if self.fault is not None:
+                return self._reject("plugin-faulted", "The host stopped this plugin; reset it first")
+            if source not in self._spec.event_sources():
+                return self._reject("unknown-source", "This plugin does not listen to that source")
+            if status not in EVENT_SOURCES[source]:
+                return self._reject("invalid-status", "The host has no such status for this source")
+            self._step("host-check", ok=True)
+            await self._run({"type": source, "status": status})
+            return self.snapshot()
+
     async def wake_if_due(self) -> bool:
         async with self._lock:
-            if self.fault is not None or self._wake_at is None or self._clock() < self._wake_at:
+            if (not self.owns_led or self.fault is not None or self._wake_at is None
+                    or self._clock() < self._wake_at):
                 return False
             elapsed_ms = int((self._clock() - self._last_event_at) * 1_000)
             self._begin("wake", None)
@@ -176,18 +204,35 @@ class ActionHost:
             return True
 
     async def reset(self) -> dict[str, Any]:
-        """Host-owned recovery: LED off, initial state, fault cleared."""
+        """Host-owned recovery: initial state, fault cleared, LED off if this plugin has it."""
         async with self._lock:
             self._begin("reset", None)
-            await self._apply_safe_state()
-            self.state = _initial_state(self._spec)
-            self.fault = None
-            self._wake_at = None
+            self._clear()
+            if self.owns_led:
+                await self._apply_safe_state()
             return self.snapshot()
+
+    async def release_led(self) -> None:
+        """Safe state, then hand the pin over: another plugin drives it from now on."""
+        async with self._lock:
+            self._begin("release", None)
+            self._clear()
+            if self.owns_led:
+                await self._apply_safe_state()
+            self.owns_led = False
+
+    def _clear(self) -> None:
+        self.state = _initial_state(self._spec)
+        self.fault = None
+        self._wake_at = None
 
     @property
     def title(self) -> str:
         return self._spec.identity.title
+
+    @property
+    def event_sources(self) -> tuple[str, ...]:
+        return self._spec.event_sources()
 
     def seconds_until_wake(self) -> float | None:
         if self.fault is not None or self._wake_at is None:
@@ -206,6 +251,8 @@ class ActionHost:
             "origin": dict(self._origin),
             "state": dict(self.state),
             "fault": self.fault,
+            "owns_led": self.owns_led,
+            "listens_to": list(self._spec.event_sources()),
             "actions": [
                 {"action_id": a.action_id, "label": a.label,
                  "params": [p.model_dump(mode="json") for p in a.params]}
@@ -350,6 +397,9 @@ class ActionHost:
         if not isinstance(arguments, dict) or set(arguments) != {"on"} or not isinstance(arguments["on"], bool):
             self._step("broker", ok=False, code="invalid-arguments")
             raise _Violation("invalid-arguments")
+        if arguments["on"] != self.led_on and not self._may_change_led():
+            self._step("broker", ok=False, code="led-flashing-too-fast")
+            raise _Violation("led-flashing-too-fast")
         self._step("broker", ok=True)
         confirmed = await self._set_led(arguments["on"])
         if not confirmed:
@@ -357,6 +407,15 @@ class ActionHost:
         return {"sequence": frame.get("sequence"), "status": "ok", "result": {"on": arguments["on"], "confirmed": True}}
 
     # ── LED ownership and safe state ─────────────────────────────────────────
+
+    def _may_change_led(self) -> bool:
+        now = self._clock()
+        while self._led_changes and now - self._led_changes[0] >= 1.0:
+            self._led_changes.popleft()
+        if len(self._led_changes) >= MAX_LED_CHANGES_PER_SECOND:
+            return False
+        self._led_changes.append(now)
+        return True
 
     async def _set_led(self, on: bool) -> bool:
         confirmed = await self._led.set(on)
