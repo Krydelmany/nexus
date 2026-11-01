@@ -70,7 +70,7 @@ export function DeviceIdlePanel({
               fontVariantNumeric: 'tabular-nums',
               color: 'var(--text-primary)',
             }}
-          >ADSASDASDASDASDDA
+          >
             {formatClock(clock)}
           </span>
           <span style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--text-tertiary)' }}>
