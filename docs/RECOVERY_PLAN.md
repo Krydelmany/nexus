@@ -19,7 +19,7 @@ relatório para refletir o estado real.
 |---|---|
 | Contrato canônico (PluginSpec) | Feito: `plugin_contracts/`, #23 fechada |
 | Mediador de capacidades | Feito: `capability_broker/`. A #24 segue aberta só pela medição no Pi |
-| Thermal Guardian no Pi com DHT22 + LED | Parcial: bancada de 2026-09-18 com **DHT11 stand-in** e LED real ([runbook §8](experiments/thermal-guardian-pi-runbook.md)) |
+| Thermal Guardian no Pi com DHT22 + LED | Parcial: bancada de 2026-09-18 com **DHT11 stand-in** e LED real ([runbook §8](experiments/thermal-guardian-pi-runbook.md)); DHT22 montado e lido em 2026-11-08 (§9.1); no mesmo dia, nominal e benchmark com o DHT22 real e safe state/falhas de pacote de novo (sensor injetado por software, LED real) (§9.2) |
 | Testes com divergências planejadas | Parcial: 9 operadores e [matriz de desenvolvimento](experiments/matrix-development-2026-09-18.md) em emulação, que não é o holdout |
 | Comparar B1×B2 (false accepts, efeitos indevidos, recuperação, latência, CPU/RAM) | Não feito: sem piloto, limiares, holdout nem taxas causais. CPU/RAM não são medidos por nenhum script |
 | "Plugins criados por LLM" (problema de pesquisa) | Só o pacote humano existe. O candidato LLM (#27) tem apenas o [procedimento](experiments/llm-candidate-procedure.md) |
@@ -43,7 +43,7 @@ roteador TypeSafe, o failover de providers e o modelo/versão de prompt atuais.
 | ID | Decisão | Estado |
 |---|---|---|
 | D1 | Candidato LLM (#27): gerar um candidato congelado ou cortar por emenda | **Gerar** (2026-10-17), via OpenCode Go. O L recebe o PluginSpec congelado e gera só o backend ([emenda no procedimento](experiments/llm-candidate-procedure.md)). Se reprovar após 2 reparos, o resultado negativo entra no relatório; RQ1 não depende de L |
-| D2 | Sensor do estudo | **DHT22 em compra** (2026-10-17). Preferir o módulo de 3 pinos, com pull-up embutido, e comprar também jumpers fêmea-macho |
+| D2 | Sensor do estudo | **DHT22 de 4 pernas, sem módulo**, com pull-up externo de 10 kΩ. Montado e lido no Pi em 2026-11-08 ([runbook §9.1](experiments/thermal-guardian-pi-runbook.md)) |
 | D3 | Prazo da versão corrigida do relatório e da defesa | Aberta (o relatório cita banca em dezembro de 2026) |
 | D4 | Origem dos números do Cap. 5.1 | **Regenerados** (2026-10-21): os números vêm de [`conversation-eval.md`](experiments/conversation-eval.md). O teste cego do relatório é o da 4.0.0 (77,8%); a 4.1.0 (97,1%) entra como desempenho após ajuste. Aplicado na v2.5 do relatório; 15 cegos novos ficam como melhoria |
 | D5 | Divisão do trabalho (hardware/experimento × texto) | Aberta |
@@ -81,18 +81,18 @@ uma a uma no Controle de Alterações.
 - [x] Testes determinísticos sem hardware (`tests/test_physical_backends.py`, `tests/test_synthesize_llm_candidate.py`)
 - [x] Gerador do candidato L com no máximo 2 reparos e proveniência (`scripts/synthesize_llm_candidate.py`)
 - [x] Rodar a síntese do L com a chave do OpenCode Go, revisar e congelar (D1 = gerar). Feito no WSL em 2026-10-18; L congelado com hash `de91d018…` ([registro](experiments/llm-candidate-procedure.md))
-- [ ] Validar o leitor DHT22 no Pi quando o sensor chegar (Fase 3)
+- [x] Validar o leitor DHT22 no Pi (2026-11-08): `dht11@4` no boot, ~30 °C / 68 %RH, cerca de metade das tentativas em `EIO` ([runbook §9.1](experiments/thermal-guardian-pi-runbook.md))
 
 ### Fase 3 — Hardware com DHT22 (quando o sensor chegar)
 
-Montagem conforme o runbook: DATA em GPIO4 (pino 7), 3,3 V no pino 1, GND, e LED em GPIO17 (pino 11).
+Montagem feita em 2026-11-08 ([runbook §9.1](experiments/thermal-guardian-pi-runbook.md)): DATA em GPIO4 (pino 7), 3,3 V no pino 1, GND pelo trilho − (pinos 9 e 20), 10 kΩ entre VCC e DATA, e LED em GPIO17 (pino 11).
 Passo a passo, preparação antes do sensor e Fases 4 a 6: [plano do DHT22](experiments/dht22-phase-plan.md).
 O Core do Pi também usa o GPIO17 (plugins do LED): desligá-lo antes de cada ensaio.
 
-- [ ] Registrar Pi, OS, kernel, Python, libs, pinos e hashes (runbook §2)
-- [ ] Repetir o runbook §8.2 (nominal), §8.3 (safe-state), §8.4 (falhas de pacote) e §8.5 (benchmark fake × físico) com o **DHT22**
-- [ ] Observação independente do LED com **foto ou vídeo** (`led_physically_observed`)
-- [ ] Registrar resultados no runbook com data e SHA
+- [x] Registrar Pi, OS, kernel, Python, libs, pinos e hashes (runbook §2; feito em 2026-11-08, [§9.2](experiments/thermal-guardian-pi-runbook.md))
+- [x] Repetir o runbook §8.2 (nominal), §8.3 (safe-state), §8.4 (falhas de pacote) e §8.5 (benchmark fake × físico) com o **DHT22** (2026-11-08: nominal ok nas duas decisões, 10/10, 5/5; o sensor falha em ~70 % das tentativas no benchmark). Nos §8.3 e §8.4 o sensor é injetado por software; o DHT22 real só entra no §8.2 e no §8.5
+- [x] Observação independente do LED com **foto ou vídeo** (`led_physically_observed`): um vídeo por bloco em 2026-11-08, fora do repositório
+- [x] Registrar resultados no runbook com data e SHA (`53cb0c4`, §9.2)
 
 ### Fase 4 — Piloto e emenda pré-holdout
 
@@ -134,3 +134,6 @@ Vira trabalho futuro ou entra só se sobrar tempo, sem atrasar as fases 2 a 6:
 | 2026-10-18 | Síntese de L: a 1ª execução (`runs/2026-10-18`) foi descartada porque o redutor de fatos deixava os reparos às cegas (corrigido e testado). A 2ª (`runs/2026-10-18b`, `deepseek-v4.1-flash`) passou com 1 reparo, 44/44 em B1 e B2. Revisada e **congelada** por aprovação humana: `de91d018…` |
 | 2026-10-18 | Ensaio da matriz de desenvolvimento com L, rodado depois do congelamento: resultado **idêntico ao de H em todas as 20 células** (5/9/6, 10/10 pares). É ensaio, não holdout |
 | 2026-10-19 | D4 (números do 5.1): avaliação nova de 35 cenários (20 calibração + 15 cegos, Tabela 1) congelada por hash antes de mudar o chat. Antes 82,9% (cegos 66,7%); Conversa Principal 4.0.0 90,5% (cegos 77,8%, medida cega); final 97,1% com cegos já vistos. Tokens e tempo reais em [`experiments/conversation-eval.md`](experiments/conversation-eval.md); os 945 tokens e ~1,1 s do relatório não se reproduzem. Falta decidir: usar a 4.0.0 ou um conjunto cego novo da dupla |
+| 2026-11-08 | Relatório v2.6 auditado contra o repositório: números dos Caps. 5.1 e 5.2 conferem. v2.7 gerada com 25 correções no Controle de Alterações: CSP do iframe (4.1.1 e 5.1.4), ensaio da matriz com L (5.2.2), exemplo do `http_monitor_create`, aprovações automáticas no método do 3.4, frases que afirmavam demais e forma. Numeração dos Tiers do `SECURITY_TIERS.md` alinhada à do relatório (1 nativo, 2 curado, 3 código da IA) |
+| 2026-11-08 | DHT22 de 4 pernas montado na protoboard e lido no Pi pelo driver IIO (`dht11@4`, overlay fixo no `config.txt`): ~30 °C / 68 %RH, cerca de metade das tentativas em `EIO`. Os ensaios do §8 com o DHT22 continuam pendentes |
+| 2026-11-08 | Relatório v2.8 e v2.9 (`~/Desktop/Relatorio/`): resultados do DHT22 no 5.2.3, Tabela 6, CPU/RAM descritivos; a v2.9 corrige a v2.8, que dizia que os 15 casos de falha usaram o DHT22 (o sensor é injetado por software). 5.2 = exploratório; holdout como trabalho futuro até decidir |

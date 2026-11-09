@@ -1,0 +1,84 @@
+{
+  "outcome": {
+    "schema_version": "0.1.0",
+    "status": "ok",
+    "code": "completed",
+    "message": "Package cycle completed",
+    "package_sha256": "8993397faf76773b4db24031d6e66816272b2dee74286f2874783057d21e1ecc",
+    "state": {
+      "temperature": {
+        "value": 29.6,
+        "unit": "Cel"
+      },
+      "humidity": {
+        "value": 68.9,
+        "unit": "%RH"
+      },
+      "freshness": "fresh",
+      "decision": "led_off",
+      "actuator_state": "off",
+      "version": "0.1.0"
+    },
+    "safe_state": "not-needed",
+    "request_count": 2,
+    "duration_ms": 2399,
+    "output_bytes": 1426,
+    "child_cpu_ms": 210,
+    "child_peak_memory_bytes": 15032320,
+    "resource_measurement": "sampled-linux-proc"
+  },
+  "effective_temperature_threshold": 30,
+  "physical_adapter_observation": {
+    "sensor": "dht22",
+    "sensor_warmup": {
+      "attempted": true,
+      "ok": true,
+      "temperature": 29.6,
+      "humidity": 69.0
+    },
+    "sensor_read_stats": {
+      "attempts": 4,
+      "failures": 2,
+      "last_error": "OSError: [Errno 5] Input/output error",
+      "iio_device": "/sys/bus/iio/devices/iio:device0"
+    },
+    "led_commands": [
+      false
+    ]
+  },
+  "broker_decisions": [
+    {
+      "type": "capability_request_decided",
+      "decision": "allowed",
+      "reason_code": "allowed",
+      "safe_state": "not-needed"
+    },
+    {
+      "type": "capability_request_decided",
+      "decision": "allowed",
+      "reason_code": "allowed",
+      "safe_state": "not-needed"
+    }
+  ],
+  "resource_usage": {
+    "sampler": "psutil",
+    "interval_ms": 50.0,
+    "samples": 40,
+    "wall_seconds": 2.411477,
+    "process_tree_cpu_seconds": 0.8,
+    "process_tree_cpu_percent": 33.175,
+    "process_tree_rss_mib": {
+      "mean": 55.016,
+      "max": 56.234
+    },
+    "system_cpu_percent": {
+      "mean": 6.87,
+      "max": 32.0
+    },
+    "system_memory_percent": {
+      "mean": 11.188,
+      "max": 11.2
+    },
+    "cpu_count": 4
+  }
+}

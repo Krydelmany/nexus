@@ -298,12 +298,12 @@ o `led.set` físico paga ~0,4 ms de GPIO + hop de thread sobre o fake
 
 ### 8.6 Ainda pendente para §6
 
-- DHT22 (módulo de 3 pinos) para os números pré-registrados; repetir
-  §8.2–§8.5 com o sensor do estudo (preparação em §9).
+- DHT22 para os números pré-registrados: montado e lido em 2026-11-08 (§9.1). Falta
+  repetir §8.2–§8.5 com ele.
 - Observação independente do LED com artefato (foto/vídeo) para
   `led_physically_observed`.
 
-## 9. DHT22 pelo driver do kernel (preparado em 2026-10-17, ainda não executado no Pi)
+## 9. DHT22 pelo driver do kernel (preparado em 2026-10-17, lido no Pi em 2026-11-08)
 
 O DHT22 é lido pelo driver IIO `dht11` do kernel, que decodifica DHT11 e DHT22 e mede
 os pulsos por interrupção, em vez do bit-bang em Python usado com o DHT11. Não há lib
@@ -330,3 +330,96 @@ Notas:
   subprocessos do pacote, CPU e memória do sistema, via `psutil`). As saídas antigas
   usavam `dht11_*`; os campos passaram a ser `sensor`, `sensor_warmup` e
   `sensor_read_stats` (benchmark: `physical_sensor_*`, versão `bench-v2`).
+
+### 9.1 Montagem e primeira leitura (2026-11-08)
+
+Sensor usado: **DHT22 de 4 pernas, sem módulo**. O pull-up de 10 kΩ é externo.
+
+| Perna do DHT22 | Furo | Liga em |
+|---|---|---|
+| 1 VCC | f13 | pino 1 (3,3 V), fio direto em j13 |
+| 2 DATA | f14 | pino 7 (GPIO4), fio em j14; 10 kΩ entre h13 e h14 (VCC↔DATA) |
+| 3 NC | f15 | nada |
+| 4 GND | f16 | j16 → trilho −; trilho − no pino 20 (GND) e no pino 9 (GND, fio do LED) |
+
+Os trilhos da protoboard são divididos no meio. O LED continua em GPIO17 (pino 11) →
+resistor → LED → trilho −. A ventoinha usa os pinos de 5 V do topo do header.
+
+Procedimento e resultado:
+
+1. Antes de carregar o overlay, `pinctrl get 4` lia `ip pu | hi`: o pull-up segura DATA em
+   nível alto, como esperado.
+2. `sudo dtoverlay dht11 gpiopin=4` em runtime criou `iio:device0` com nome `dht11@4`.
+3. Leituras de `in_temp_input` a cada 2,5 s: **10 válidas em 20** tentativas, entre 29,9 e
+   30,2 °C. Umidade de 67,6 a 68,9 %RH. Os valores válidos são estáveis; as falhas são
+   `EIO` isolados, sem sequência longa.
+4. `dtoverlay=dht11,gpiopin=4` adicionado ao fim de `/boot/firmware/config.txt` (seção
+   `[all]`; cópia em `config.txt.bak-2026-11-08`). Depois do reboot o `dht11@4` voltou
+   sozinho: 5 válidas em 8, 29,7 °C / 68,6–68,9 %RH.
+
+Efeito esperado nas medidas: com cerca de metade das tentativas em `EIO`, a leitura do
+adapter físico fica bimodal (a 1ª tentativa ou o retry de 2,1 s), como já aconteceu com o
+DHT11 no §8.5. Isso aparece no p95 do benchmark. O critério de troca do sensor
+([plano do DHT22](dht22-phase-plan.md)) é falha constante, o que não é o caso. Fios mais
+curtos entre o Pi e a protoboard podem reduzir as falhas; registrar a taxa
+(`sensor_read_stats`) em cada ensaio.
+
+### 9.2 Ensaio §8.2–§8.5 com o DHT22 (2026-11-08)
+
+Registro (§2):
+
+- Pi 4 Model B Rev 1.5, Debian GNU/Linux 13 (trixie), kernel 6.18.34+rpt-rpi-v8,
+  Python 3.13.5 (venv do serviço), psutil 6.1.1, RPi.GPIO 0.7.2 do sistema exposto por
+  staging (`PYTHONPATH=/tmp/gpio-stage`, só `RPi`, `lgpio.py` e `_lgpio*.so`).
+- Código no Pi: `53cb0c4`, o mesmo commit do PC e do `origin`. Só `apps/*/.env` e
+  `package-lock.json` diferem localmente. Backup do estado anterior do Pi em
+  `~/nexus-backup-2026-11-08.tgz`.
+- Hashes: `backend.py` do pacote H `8993397f…1ecc`; PluginSpec canônico `2e265e54…bcc5`;
+  binding físico canônico `d87c0574…e469`. Os três são iguais aos do §8.1.
+- Pinos: §9.1. Core do Pi desligado durante todo o ensaio (porta 8000 sem resposta).
+- Observação do LED: vídeo de celular por bloco, com o placar do ensaio
+  (`tail -f /tmp/bancada.log` no PC) ao fundo, para casar horário e caso. Os vídeos ficam
+  fora do repositório.
+- Saídas brutas: `services/nexus-core/runs/2026-11-08-dht22/` (JSON por bloco e o placar
+  completo).
+
+Resultados (no §8.3 e no §8.4 o sensor é injetado por software, e só o LED é físico; o DHT22 real entra no §8.2 e no §8.5):
+
+| Bloco | Resultado |
+|---|---|
+| §8.2 nominal, limiar versionado 30 °C | 29,6 °C / 68,9 %RH → `led_off`, LED apagado; `status: ok`, 2 requests `allowed`, 2399 ms; sensor 2 falhas em 4 tentativas |
+| §8.2 nominal, limiar de bancada 25 °C | 29,6 °C → `led_on`, LED aceso 5 s e apagado no cleanup; `status: ok`, 2414 ms; 2 falhas em 4 |
+| §8.3 safe state | **10/10**, mesmos códigos do §8.3, `safe_state=confirmed` e LED final apagado em todos |
+| §8.4 falhas de pacote | **5/5**, mesmos códigos do §8.4; quarentena nos 3 casos esperados; LED final apagado |
+
+Rodada inválida do §8.3: a primeira execução usou `--settle-seconds 2.5` para facilitar o
+vídeo. Isso espaçou as tentativas da rajada em 1,25 s, acima do
+`min_actuation_interval_ms` de 1000 ms, e o caso `led-rate-burst` não chegou a ser uma
+rajada (3× `allowed`). O defeito foi do parâmetro de bancada, não do broker. A rodada foi
+guardada como `safe-state-INVALIDO-settle2.5.txt` e repetida com o padrão (0,6 s): 10/10.
+Não usar `--settle-seconds` acima de ~1,6 s nessa matriz.
+
+§8.5 benchmark (`--sensor dht22 --threshold 25`, rótulo `pi4-dht22-4pernas-2026-11-08`):
+
+| Medida | p50 (ms) | p95 (ms) |
+|---|---|---|
+| adapter fake `sensor:dht22.read` | 0,003 | 0,003 |
+| adapter fake `actuator:led.set` | 0,002 | 0,003 |
+| adapter físico `sensor:dht22.read` (DHT22) | 2149,4 | 2152,7 |
+| adapter físico `actuator:led.set` (GPIO) | 0,53 | 0,71 |
+| broker físico `sensor:dht22.read` | 2151,6 | 3006,2 |
+| broker físico `actuator:led.set` | 1,95 | 2,58 |
+
+CPU e RAM (`psutil`): processo ~41 MiB de RSS; CPU média do sistema ~6,8 % nos blocos
+físicos.
+
+Notas:
+
+- O sensor falhou em **14 de 20** tentativas no benchmark. Por isso a mediana da leitura
+  física é o retry de 2,1 s, e não a primeira tentativa. 3 leituras do adapter falharam
+  mesmo depois dos retries, e 1 request do broker terminou em erro. No experimento, uma
+  leitura que falha vira `provider-error` com safe state. Antes do piloto, tentar reduzir as
+  falhas (fios mais curtos ou outro sensor) e medir de novo, porque elas inflam o p95 de H4
+  e podem aparecer como bloqueio sem defeito no pacote.
+- O ambiente estava a ~29,7 °C, perto do limiar versionado de 30 °C. A decisão nominal pode
+  virar com 0,3 °C de diferença; o piloto deve registrar a temperatura de cada ciclo.

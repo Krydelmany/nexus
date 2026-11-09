@@ -1,7 +1,8 @@
 # Nexus — Segurança e Modelo de Confiança em Camadas
 
 > Documento de trabalho. Captura o threat model, as correções aplicadas e o
-> desenho dos **dois tiers de confiança**. A Fase 2 (ações reais / Tier 2, Seção 5)
+> desenho dos **três tiers de confiança** (numeração igual à do Relatório Técnico, 4.5.1).
+> A Fase 2 (ações reais / Tier 2, Seção 5)
 > **já está implementada** — o texto ali foi atualizado de plano para retrospecto.
 > As demais seções continuam válidas como referência de threat model.
 
@@ -10,10 +11,12 @@
 A tese do Nexus é "LLM orquestra ações reais no hardware". Isso cria uma tensão
 inevitável: **um painel que faz coisas de verdade é um painel que pode fazer coisas
 ruins**. A resposta não é "trancar tudo" (aí os widgets viram inúteis/genéricos) nem
-"liberar tudo" (aí vira um vetor de ataque). É separar em **dois níveis de confiança**:
+"liberar tudo" (aí vira um vetor de ataque). É separar em **três níveis de confiança**:
 
-- **Tier 1 — código NÃO confiável (gerado pelo LLM):** isolamento estrito.
+- **Tier 1 — catálogo nativo pré-validado:** componentes React do Device; o LLM só preenche
+  argumentos validados pelo backend, sem produzir código.
 - **Tier 2 — capacidades confiáveis (curadas por você):** allow-list explícita.
+- **Tier 3 — código NÃO confiável (gerado pelo LLM):** isolamento estrito.
 
 O sandbox não limita o projeto; ele tranca o caminho *errado* (código arbitrário).
 A capacidade real vem da whitelist do Tier 2, que é segura **porque é curada**.
@@ -33,7 +36,7 @@ código ao sandbox. *O cofre (sandbox) estava blindado; a porta da frente, abert
 
 **Risco residual aceito (TCC):** o sandbox limita *tempo e memória*, não é fronteira de
 privilégio de SO (sem cgroups/seccomp/container). A **aprovação humana** é a defesa final
-para Tier 1 — e só vale se você revisar de fato.
+para Tier 3 — e só vale se você revisar de fato.
 
 ## 3. Correções aplicadas (este round)
 
@@ -46,12 +49,31 @@ para Tier 1 — e só vale se você revisar de fato.
 **Design (não-quebra):** token **OFF por padrão** — sem `NEXUS_API_TOKEN`, tudo funciona
 como antes. Para proteger em rede, define-se o token no backend e o MESMO valor nos apps.
 
-## 4. Os dois tiers (o coração do desenho)
+## 4. Os três tiers (o coração do desenho)
 
-### Tier 1 — Código/HTML gerado pelo LLM (NÃO confiável)
+> Até 2026-11-08 este documento numerava só dois tiers, com o código do LLM como Tier 1.
+> A numeração foi alinhada ao Relatório Técnico: o código do LLM passou a ser o Tier 3.
+
+### Tier 1 — Catálogo nativo pré-validado
+- **O que é:** os widgets nativos pré-compilados no Device (relógio, timer, mídia, clima…).
+- **Como o LLM acessa:** pelas tools dos plugins; o modelo só preenche argumentos, que o
+  backend valida (`validate_widget`, coerção de tamanho por `intent`). Nenhum código gerado.
+- **Governança:** Risk Engine marca adição de widget nativo como MEDIUM (auto + log).
+
+### Tier 2 — Ações reais whitelisted (CONFIÁVEL, explícito)
+- **O que é:** um conjunto FIXO de ações que *você* declara e implementa — não código
+  arbitrário. Ex.: abrir um app de uma lista, disparar um webhook conhecido, trocar perfil,
+  acionar um GPIO/LED, rodar uma macro ("modo foco").
+- **Por que é seguro:** é uma allow-list auditável escrita por humano, com parâmetros
+  validados — não uma superfície de execução genérica. Princípio do menor privilégio.
+- **Como o LLM acessa:** via o **command registry** (já construído na Fase 1). Cada ação do
+  Tier 2 é declarada por um plugin em `get_actions()` → entra no registro → fica deck-ável e
+  validável. O LLM só consegue *referenciar* ações que existem; nunca inventa nem injeta código.
+
+### Tier 3 — Código/HTML gerado pelo LLM (NÃO confiável)
 - **Enforcement técnico:** sandbox AST + RestrictedPython + subprocesso morto no timeout
   (`ast_sandbox.py`, `sandbox_child.py`) + limite de memória; iframe `allow-scripts` sem
-  `allow-same-origin`; validação de comandos do HTML contra o registro. Estado interativo
+  `allow-same-origin`, com CSP `default-src 'none'` no documento do widget (bloqueia fetch/XHR/WebSocket); validação de comandos do HTML contra o registro. Estado interativo
   cruza a fronteira somente como objeto JSON via `postMessage`: o device confere o iframe
   de origem e o backend revalida tipo, profundidade e limite de 128 KiB.
 - **Governança:** Risk Engine marca `ai_dynamic` como HIGH → **aprovação humana obrigatória**.
@@ -67,18 +89,8 @@ sua precedência é **limitada às diretrizes de adaptação** — o texto do pr
 explicitamente que elas nunca anulam regras de segurança, sandbox, lista de comandos
 válidos nem a escada de decisão.
 
-### Tier 2 — Ações reais whitelisted (CONFIÁVEL, explícito)
-- **O que é:** um conjunto FIXO de ações que *você* declara e implementa — não código
-  arbitrário. Ex.: abrir um app de uma lista, disparar um webhook conhecido, trocar perfil,
-  acionar um GPIO/LED, rodar uma macro ("modo foco").
-- **Por que é seguro:** é uma allow-list auditável escrita por humano, com parâmetros
-  validados — não uma superfície de execução genérica. Princípio do menor privilégio.
-- **Como o LLM acessa:** via o **command registry** (já construído na Fase 1). Cada ação do
-  Tier 2 é declarada por um plugin em `get_actions()` → entra no registro → fica deck-ável e
-  validável. O LLM só consegue *referenciar* ações que existem; nunca inventa nem injeta código.
-
 **Vantagem central:** o LLM ganha "poder real" sem nunca executar código que ele mesmo
-escreveu. O caminho perigoso (Tier 1) continua trancado; o caminho útil (Tier 2) é curado.
+escreveu. O caminho perigoso (Tier 3) continua trancado; o caminho útil (Tier 2) é curado.
 
 ## 5. Implementação do Tier 2 — CONCLUÍDA
 
@@ -141,5 +153,5 @@ estão em
 
 Isto vira um **capítulo de segurança forte**: threat model explícito + defesa em
 profundidade + human-in-the-loop + **limitações honestas** (o código já diz "limita tempo,
-não é fronteira de privilégio"). O modelo de dois tiers é o argumento central: como dar
+não é fronteira de privilégio"). O modelo de três tiers é o argumento central: como dar
 capacidade real a um agente LLM sem lhe dar execução arbitrária.

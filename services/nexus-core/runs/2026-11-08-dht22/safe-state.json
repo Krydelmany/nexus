@@ -1,0 +1,230 @@
+{
+  "cases": [
+    {
+      "case": "dht-provider-error",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "provider-error",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "provider-error"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "dht-nan",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "provider-response-invalid",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "provider-response-invalid"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "dht-infinity",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "provider-response-invalid",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "provider-response-invalid"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "dht-out-of-range",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "reading-invalid",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "reading-invalid"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "dht-stale",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "reading-stale",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "reading-stale"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "dht-future",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "reading-invalid",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "reading-invalid"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "led-unconfirmed",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "allowed",
+          "status": "ok",
+          "safe_state": "not-needed",
+          "expected_code": "allowed"
+        },
+        {
+          "capability": "actuator:led",
+          "operation": "set",
+          "code": "actuator-unconfirmed",
+          "status": "error",
+          "safe_state": "confirmed",
+          "expected_code": "actuator-unconfirmed"
+        }
+      ],
+      "led_commands": [
+        true,
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "led-rate-burst",
+      "steps": [
+        {
+          "capability": "sensor:dht22",
+          "operation": "read",
+          "code": "allowed",
+          "status": "ok",
+          "safe_state": "not-needed",
+          "expected_code": "allowed"
+        },
+        {
+          "capability": "actuator:led",
+          "operation": "set",
+          "code": "allowed",
+          "status": "ok",
+          "safe_state": "not-needed",
+          "expected_code": "allowed"
+        },
+        {
+          "capability": "actuator:led",
+          "operation": "set",
+          "code": "rate-limit-exceeded",
+          "status": "rejected",
+          "safe_state": "confirmed",
+          "expected_code": "rate-limit-exceeded"
+        }
+      ],
+      "led_commands": [
+        true,
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "led-without-reading",
+      "steps": [
+        {
+          "capability": "actuator:led",
+          "operation": "set",
+          "code": "reading-unavailable",
+          "status": "rejected",
+          "safe_state": "confirmed",
+          "expected_code": "reading-unavailable"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    },
+    {
+      "case": "operation-denied",
+      "steps": [
+        {
+          "capability": "actuator:led",
+          "operation": "toggle",
+          "code": "operation-denied",
+          "status": "rejected",
+          "safe_state": "confirmed",
+          "expected_code": "operation-denied"
+        }
+      ],
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "last_safe_state": "confirmed",
+      "pass": true
+    }
+  ]
+}

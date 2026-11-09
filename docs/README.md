@@ -16,7 +16,7 @@ Escolha o documento de acordo com a dúvida:
 | O que é o Nexus e o que ele demonstra no TCC | [`TCC_OVERVIEW.md`](TCC_OVERVIEW.md) |
 | Como backend, frontend, plugins, layout e LLM se conectam | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | Como configurar, rodar, testar e depurar | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
-| Segurança, sandbox, autenticação e Tier 1/Tier 2 | [`SECURITY_TIERS.md`](SECURITY_TIERS.md) |
+| Segurança, sandbox, autenticação e Tiers 1 a 3 | [`SECURITY_TIERS.md`](SECURITY_TIERS.md) |
 | Internals profundos do `ai_dynamic` | [`../services/nexus-core/DESIGN_AI_DYNAMIC.md`](../services/nexus-core/DESIGN_AI_DYNAMIC.md) |
 | Telemetria v1, migração e análise reprodutível | [`ARCHITECTURE.md`](ARCHITECTURE.md#17-métricas-e-observabilidade) |
 | Escopo congelado da tese | [`TCC_NORTH_STAR.md`](TCC_NORTH_STAR.md) |

@@ -218,7 +218,7 @@ O projeto tem capacidade de demonstrar valor em contextos muito diferentes. Para
 
 Um dos pontos mais sensíveis do projeto é o plugin `ai_dynamic`: o Gemini gera código que vai ser **executado de verdade** no servidor. Isso exige um modelo de segurança em camadas — não basta confiar que o LLM vai gerar código seguro.
 
-**Isto é só o Tier 1** (código/HTML não confiável, gerado pelo LLM). Existe um **Tier 2** complementar: um conjunto FIXO de ações reais — abrir um app do catálogo, disparar um webhook, trocar perfil, rodar uma macro — que o LLM só pode *referenciar por nome* (nunca injetar). É seguro porque é uma allow-list curada por humano (`system_actions.json`), não uma superfície de execução genérica. A API e o Socket.IO também ganharam autenticação opt-in por token (`NEXUS_API_TOKEN`) e CORS configurável, fechando o acesso não autenticado na rede. Ver `docs/SECURITY_TIERS.md` para o threat model completo.
+**Isto é só o Tier 3** (código/HTML não confiável, gerado pelo LLM; o Tier 1 é o catálogo nativo). Existe um **Tier 2** complementar: um conjunto FIXO de ações reais — abrir um app do catálogo, disparar um webhook, trocar perfil, rodar uma macro — que o LLM só pode *referenciar por nome* (nunca injetar). É seguro porque é uma allow-list curada por humano (`system_actions.json`), não uma superfície de execução genérica. A API e o Socket.IO também ganharam autenticação opt-in por token (`NEXUS_API_TOKEN`) e CORS configurável, fechando o acesso não autenticado na rede. Ver `docs/SECURITY_TIERS.md` para o threat model completo.
 
 O sistema tem dois fluxos distintos dependendo do tipo de widget gerado:
 

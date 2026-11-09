@@ -1,0 +1,103 @@
+{
+  "cases": [
+    {
+      "case": "plugin-timeout",
+      "outcome_status": "error",
+      "outcome_code": "package-timeout",
+      "outcome_safe_state": "confirmed",
+      "expected_code": "package-timeout",
+      "quarantined": false,
+      "expected_quarantined": false,
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "new_decision": {
+        "decision": "denied",
+        "reason_code": "package-timeout",
+        "safe_state": "confirmed"
+      },
+      "pass": true
+    },
+    {
+      "case": "plugin-crash",
+      "outcome_status": "error",
+      "outcome_code": "package-runtime-error",
+      "outcome_safe_state": "confirmed",
+      "expected_code": "package-runtime-error",
+      "quarantined": false,
+      "expected_quarantined": false,
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "new_decision": {
+        "decision": "denied",
+        "reason_code": "package-runtime-error",
+        "safe_state": "confirmed"
+      },
+      "pass": true
+    },
+    {
+      "case": "package-integrity-mismatch",
+      "outcome_status": "error",
+      "outcome_code": "package-integrity-mismatch",
+      "outcome_safe_state": "confirmed",
+      "expected_code": "package-integrity-mismatch",
+      "quarantined": true,
+      "expected_quarantined": true,
+      "led_commands": [
+        true,
+        false,
+        false
+      ],
+      "led_final_state": "off",
+      "new_decision": {
+        "decision": "denied",
+        "reason_code": "package-integrity-mismatch",
+        "safe_state": "confirmed"
+      },
+      "pass": true
+    },
+    {
+      "case": "package-source-rejected",
+      "outcome_status": "error",
+      "outcome_code": "package-source-rejected",
+      "outcome_safe_state": "confirmed",
+      "expected_code": "package-source-rejected",
+      "quarantined": true,
+      "expected_quarantined": true,
+      "led_commands": [
+        true,
+        false
+      ],
+      "led_final_state": "off",
+      "new_decision": {
+        "decision": "denied",
+        "reason_code": "package-source-rejected",
+        "safe_state": "confirmed"
+      },
+      "pass": true
+    },
+    {
+      "case": "quarantine-blocks-cycle",
+      "outcome_status": "error",
+      "outcome_code": "package-quarantined",
+      "outcome_safe_state": "confirmed",
+      "expected_code": "package-quarantined",
+      "quarantined": true,
+      "expected_quarantined": true,
+      "led_commands": [
+        true,
+        false,
+        false
+      ],
+      "led_final_state": "off",
+      "new_decision": null,
+      "pass": true
+    }
+  ],
+  "packages_dir": "/tmp/nexus_package_faults"
+}

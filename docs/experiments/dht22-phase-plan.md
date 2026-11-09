@@ -8,6 +8,12 @@ Estado de partida: a Fase 2 está pronta em software (leitor DHT22 pelo driver I
 com `psutil`, candidato L congelado `de91d018…`). A bancada de 2026-09-18 usou DHT11 e não
 vale para os números do estudo. A banca é citada para dezembro de 2026 (D3 aberta).
 
+**Atualização 2026-11-08:** o sensor chegou na versão de 4 pernas, sem módulo, e precisou de
+um pull-up externo de 10 kΩ. Os passos 1 e 2 do dia estão feitos: montagem e overlay fixo no
+`config.txt`, com leitura conferida antes e depois do reboot ([runbook §9.1](thermal-guardian-pi-runbook.md)).
+Os itens 1 a 3 abaixo não viraram script. O prazo do relatório final é 2026-11-11, e a
+bancada roda os comandos por SSH, à mão, na ordem do runbook.
+
 ## O que fazer antes de o sensor chegar
 
 1. **Conflito no GPIO17.** O LED do experimento e o LED dos plugins de botão estão no mesmo

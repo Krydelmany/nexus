@@ -1,0 +1,37 @@
+
+=== BANCADA DHT22 — 14:17:34 ===
+Aguardando o primeiro teste...
+14:21:54  TESTE DA FIACAO DO LED → aceso por 8 s
+14:22:02  LED apagado
+
+=== BLOCO 1: CICLO NORMAL ===
+14:23:30  RODADA 1 de 2 — limite real 30 °C → o LED deve ficar APAGADO
+14:23:38  rodada 1 terminou
+14:23:41  RODADA 2 de 2 — limite de bancada 25 °C → o LED deve ACENDER por 5 s e apagar
+14:23:54  rodada 2 terminou — FIM DO BLOCO 1
+
+=== BLOCO 2: SAFE STATE (10 casos) ===
+Em cada caso: LED ACENDE ~2,5 s → falha → LED APAGA
+   caso 1: sensor não responde
+   caso 2: valor NaN
+   caso 3: valor infinito
+   caso 4: 150 °C (fora da faixa)
+   caso 5: leitura velha
+   caso 6: leitura do futuro
+   caso 7: LED não confirma
+   caso 8: LED rápido demais
+   caso 9: acender sem ler
+   caso 10: operação sem permissão
+14:28:01  COMEÇANDO em 3 s...
+14:28:09  [ok] dht-provider-error: provider-error(confirmed); LED final=off
+14:28:12  [ok] dht-nan: provider-response-invalid(confirmed); LED final=off
+14:28:16  [ok] dht-infinity: provider-response-invalid(confirmed); LED final=off
+14:28:20  [ok] dht-out-of-range: reading-invalid(confirmed); LED final=off
+14:28:24  [ok] dht-stale: reading-stale(confirmed); LED final=off
+14:28:28  [ok] dht-future: reading-invalid(confirmed); LED final=off
+14:28:33  [ok] led-unconfirmed: allowed(not-needed) -> actuator-unconfirmed(confirmed); LED final=off
+14:28:39  [FAIL] led-rate-burst: allowed(not-needed) -> allowed(not-needed) -> allowed(not-needed); LED final=on
+14:28:43  [ok] led-without-reading: reading-unavailable(confirmed); LED final=off
+14:28:46  [ok] operation-denied: operation-denied(confirmed); LED final=off
+14:28:48  FIM DO BLOCO 2
+14:29:11  (tentativa acima INVALIDA: ritmo lento demais quebrou o caso 8; vai rodar de novo)
