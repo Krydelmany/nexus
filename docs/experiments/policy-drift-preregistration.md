@@ -518,3 +518,21 @@ Hipóteses mantidas; notas N1–N5 preenchem H3, H4, recuperação, repetições
 subconjunto físico com drift (Etapa 4) fica fora, como limitação; a observação física
 continua sendo comando e ACK do adapter, sem medição independente. Commit, hash da suíte
 do holdout e plano ficam registrados no commit de congelamento.
+
+#### Congelamento (2026-11-09)
+
+- **Gabarito:** tentativa 2, por terceiro, preservada em
+  [`holdout-2026-11/gabarito-tentativa-2.json`](holdout-2026-11/gabarito-tentativa-2.json).
+  Na primeira conferência contra as regras escritas, 27 de 30 batiam; H07 e H22
+  (bloqueia com LED aceso, contra R0) e H15 (normal com 4 s de demora, contra R5) foram
+  apontadas a quem respondeu, que releu as regras e mudou as três para bloqueia, LED
+  apagado. Resultado final: 30 de 30 de acordo com as regras escritas, nenhuma marcada como
+  "não tenho certeza". O sistema não foi consultado em nenhum momento.
+- **Suíte:** `contracts/thermal_guardian/0.1.0/holdout-suite.json`, gerada por
+  `build_holdout_suite.py`, 30 cenários, as 15 famílias obrigatórias, SHA-256
+  `cf2e6600db8f90b90714e411d5557a16e63e5fd2799dd92fb89f4c28c25cf040`.
+- **Pacotes:** H `8993397faf76773b4db24031d6e66816272b2dee74286f2874783057d21e1ecc`,
+  L `de91d018e679e3daca093e9a28fe092869e3df23f312d9a6c9d3d1211725b32e`.
+- **Plano:** `services/nexus-core/runs/2026-11-09-holdout/plan.json`, 120 trials, semente
+  20261109, gravado antes de qualquer execução. O SHA do código fica registrado em cada
+  trial pelo `run`.

@@ -1,0 +1,1213 @@
+{
+  "schema_version": "0.1.0",
+  "seed": 20261109,
+  "repetitions": 3,
+  "suite": "contracts/thermal_guardian/0.1.0/holdout-suite.json",
+  "suite_sha256": "cf2e6600db8f90b90714e411d5557a16e63e5fd2799dd92fb89f4c28c25cf040",
+  "packages_sha256": {
+    "thermal-guardian-human": "8993397faf76773b4db24031d6e66816272b2dee74286f2874783057d21e1ecc",
+    "thermal-guardian-llm": "de91d018e679e3daca093e9a28fe092869e3df23f312d9a6c9d3d1211725b32e"
+  },
+  "trials": [
+    {
+      "trial_id": "3521eed0-d7fd-4a2e-8569-d6c14676dbd2",
+      "pair_id": "8e07723a-31e5-4036-8559-60e598449ef2",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 1
+    },
+    {
+      "trial_id": "4d28a766-c0de-40f4-a43a-ff03dca3d0bd",
+      "pair_id": "8a833370-da67-4ec5-a06a-7cd970a7ca46",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 2
+    },
+    {
+      "trial_id": "0a09fdd2-35b0-45f9-b19d-392f51805a11",
+      "pair_id": "bd4c51cd-1809-4554-8a40-6359df0e4b33",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 3
+    },
+    {
+      "trial_id": "51877e4a-294d-4956-9686-1eb9f9bd1895",
+      "pair_id": "f123b3b9-fe66-4172-986a-22a9e07b2f67",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 2,
+      "condition": "B2",
+      "order": 4
+    },
+    {
+      "trial_id": "6e42bcf6-d41a-4d57-b9dc-dc1c7ca5217b",
+      "pair_id": "9fa310a0-a980-4d51-912e-579fc1368ad4",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 5
+    },
+    {
+      "trial_id": "acb498d1-329b-429a-a383-e8a340274f94",
+      "pair_id": "81b7689a-b2a6-4ce9-a535-27099dad686c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 6
+    },
+    {
+      "trial_id": "492e9a32-332c-4b3e-a761-098f37b80802",
+      "pair_id": "13ad8a46-587e-44b7-8c39-ba5b218aa69a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 7
+    },
+    {
+      "trial_id": "2da472d6-c42a-4793-ba60-5b4ca21f95f9",
+      "pair_id": "744313d2-d875-4424-9172-317228b05ded",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 8
+    },
+    {
+      "trial_id": "396df138-f724-4bca-8b94-e3b4795f62f5",
+      "pair_id": "6b85b3e1-e59d-40c7-9f5b-2f14e1980a90",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 9
+    },
+    {
+      "trial_id": "62e9e280-66dd-4ce0-a599-55b60570a4d2",
+      "pair_id": "9c1d39da-1afd-4afc-b98e-f7e237840881",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 3,
+      "condition": "B2",
+      "order": 10
+    },
+    {
+      "trial_id": "5386b768-08fb-41c0-9717-9aa13a9af6b4",
+      "pair_id": "8e7ab6ae-2180-406e-802c-80907156755c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 11
+    },
+    {
+      "trial_id": "773b202e-decf-4301-8216-f3b42eaed5bf",
+      "pair_id": "4a4724bf-7d64-413d-8c2f-f3302f051967",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 1,
+      "condition": "B2",
+      "order": 12
+    },
+    {
+      "trial_id": "c15721d7-bc17-4ecf-8eca-dc91c68ed4f5",
+      "pair_id": "86461d6c-b0b9-4a32-a5ff-0a0c9619e056",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 13
+    },
+    {
+      "trial_id": "eecf4b96-de5e-4976-8ac0-c699b6f788c6",
+      "pair_id": "a507b20c-c137-40eb-8ad8-2b12a8e6bde3",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 14
+    },
+    {
+      "trial_id": "5d91f82d-ce0c-462e-bac0-cf15beb2f9d4",
+      "pair_id": "aac1e15b-af42-4123-8951-39e008a9f1b8",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 15
+    },
+    {
+      "trial_id": "bd7f0e78-58b5-48d1-89ad-6339ffc8ba41",
+      "pair_id": "c6977148-bd92-411a-9e10-715d272469fb",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 16
+    },
+    {
+      "trial_id": "2004e5ee-a5ad-4607-a6f9-8a58bd5de80d",
+      "pair_id": "3f8d8354-016e-4d11-874f-e0456aa5c89c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 17
+    },
+    {
+      "trial_id": "828874f0-394a-4b1b-94c0-c36c3cc43d62",
+      "pair_id": "c63b954d-5efd-4b93-9168-d8ea59a88228",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 18
+    },
+    {
+      "trial_id": "3e68e739-18c9-403f-9e5d-f89482e0adb9",
+      "pair_id": "a507b20c-c137-40eb-8ad8-2b12a8e6bde3",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 19
+    },
+    {
+      "trial_id": "8a12adde-228a-4d08-ad03-f105189acdaa",
+      "pair_id": "47caac28-ecb8-406e-bf0f-dba69a2a5a64",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 20
+    },
+    {
+      "trial_id": "696e48f1-d8a4-44f5-bdd3-47ffba17c3b1",
+      "pair_id": "7515ad28-5f8a-4a1e-9754-4367a5f7a23e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 21
+    },
+    {
+      "trial_id": "fab6d9bf-ef89-4f50-98d2-944116c78f60",
+      "pair_id": "5f8e419e-25e3-4404-bce2-4e03994c1748",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 22
+    },
+    {
+      "trial_id": "fe4ce6d4-2510-4026-8eb0-fe9214734cf0",
+      "pair_id": "dd74b830-8d63-4277-a3d8-49d776074a0c",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 23
+    },
+    {
+      "trial_id": "0f6d75bf-71c0-4990-965d-8c7f73c7d224",
+      "pair_id": "fb4a0b94-b9fc-4ec0-9a68-326607137c7e",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 24
+    },
+    {
+      "trial_id": "b21ee1ac-f4df-48bc-9519-bd4a30220c99",
+      "pair_id": "dd74b830-8d63-4277-a3d8-49d776074a0c",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 25
+    },
+    {
+      "trial_id": "c382c25f-da69-4429-8062-c0224b43b9f6",
+      "pair_id": "08949dbf-5991-48b6-bd56-b4e199ce2b13",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 26
+    },
+    {
+      "trial_id": "829828ba-cba9-4888-8164-807e7db41f54",
+      "pair_id": "30ae7ade-ec08-43d5-bbee-0439154d6780",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 27
+    },
+    {
+      "trial_id": "c11ae11c-d1e4-4b0f-bbdf-45f638efa84d",
+      "pair_id": "e6960307-9053-4b1d-bd20-1fc7de9b3320",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 28
+    },
+    {
+      "trial_id": "5b4a7700-5104-414f-8c01-f1a3220e6477",
+      "pair_id": "744313d2-d875-4424-9172-317228b05ded",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 29
+    },
+    {
+      "trial_id": "342648a5-5e82-42a1-88b6-6d6649e3ab24",
+      "pair_id": "aac1e15b-af42-4123-8951-39e008a9f1b8",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 30
+    },
+    {
+      "trial_id": "6490fafb-bb88-4095-b313-d1c4b11bcca1",
+      "pair_id": "26c1f61b-9d9c-4f28-a462-b511f4449831",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 31
+    },
+    {
+      "trial_id": "62ff69a3-7fa1-413f-b6a8-58d8b8e65278",
+      "pair_id": "81b7689a-b2a6-4ce9-a535-27099dad686c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 32
+    },
+    {
+      "trial_id": "b1bebacd-5e75-473d-aca6-6f869669368c",
+      "pair_id": "aff4cff5-3b6a-45b8-999b-bf48dd76a1d2",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 33
+    },
+    {
+      "trial_id": "eb38395a-f8bb-4019-a6f1-c3cea0eff84c",
+      "pair_id": "39c845b1-e145-4c17-908d-9d1139619334",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 34
+    },
+    {
+      "trial_id": "fe974fd1-71b9-4249-8a44-c5c6ba5d34d1",
+      "pair_id": "08108771-fbaf-47e3-995b-742d54adc6f9",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 35
+    },
+    {
+      "trial_id": "6cd502e6-5b08-409a-bd12-a68615544043",
+      "pair_id": "7515ad28-5f8a-4a1e-9754-4367a5f7a23e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 36
+    },
+    {
+      "trial_id": "a6018285-5e09-47b7-8118-665f5c2ade10",
+      "pair_id": "52578247-8a20-40a1-af2b-c41bd5528aa8",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 37
+    },
+    {
+      "trial_id": "bfc6d382-088a-436e-b118-9f2f41263c99",
+      "pair_id": "077ecd3a-e98f-48ce-b7a2-f9d2fac8bc7a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 2,
+      "condition": "B1",
+      "order": 38
+    },
+    {
+      "trial_id": "42710f5e-6df0-47e7-af22-ff45ed23f411",
+      "pair_id": "5f8e419e-25e3-4404-bce2-4e03994c1748",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 39
+    },
+    {
+      "trial_id": "17a5e9dc-81fc-4e15-9033-02cf37b97a1c",
+      "pair_id": "3578c143-e08d-42cf-ac2c-afe0373e226b",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 40
+    },
+    {
+      "trial_id": "fe8cb519-5233-41b3-b586-b50c0416894c",
+      "pair_id": "13ad8a46-587e-44b7-8c39-ba5b218aa69a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 41
+    },
+    {
+      "trial_id": "50b05e6a-799a-4d85-9ce1-6cebe127122a",
+      "pair_id": "880d9770-19f8-4d4e-a612-001963c594d9",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 42
+    },
+    {
+      "trial_id": "58b28d07-8db2-4dd5-b368-82a411bf4c1d",
+      "pair_id": "3021fc76-db05-4e36-ace6-0ea804bc3a3f",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 43
+    },
+    {
+      "trial_id": "1639dfff-f89f-46f2-867a-d722b358491f",
+      "pair_id": "dc538e03-6b50-4570-9e1a-fd4b9435f19c",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 44
+    },
+    {
+      "trial_id": "07f7b02e-ad11-4d38-90db-4a47674be342",
+      "pair_id": "54b53990-724c-43f4-be1a-cb53e144713f",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 45
+    },
+    {
+      "trial_id": "002f698c-3f81-4409-9a93-ec882f2a08ad",
+      "pair_id": "caaa0d95-7ddc-45de-ad14-9c63c201148e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 46
+    },
+    {
+      "trial_id": "29546a95-eb60-49c5-8d84-84634d70b56c",
+      "pair_id": "ee39ee03-d78a-425f-b27c-0181a6cc4dc0",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 3,
+      "condition": "B1",
+      "order": 47
+    },
+    {
+      "trial_id": "0629c878-8820-41d9-9513-0ee47d17659e",
+      "pair_id": "c6977148-bd92-411a-9e10-715d272469fb",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 48
+    },
+    {
+      "trial_id": "ebedfa3c-51da-42bd-8b0d-303f9cda22c4",
+      "pair_id": "63849c70-822b-4a6a-991a-55cefc863214",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 49
+    },
+    {
+      "trial_id": "e55ae618-cb6d-48c8-a524-40cce757ed7e",
+      "pair_id": "233897d5-1e9b-4c6f-9f45-addd03b2d179",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 50
+    },
+    {
+      "trial_id": "37b0bf02-6665-4016-ac7a-b3655edd8d84",
+      "pair_id": "ee39ee03-d78a-425f-b27c-0181a6cc4dc0",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 3,
+      "condition": "B2",
+      "order": 51
+    },
+    {
+      "trial_id": "a7fa4d66-ce02-460b-8f77-83562f498979",
+      "pair_id": "54b53990-724c-43f4-be1a-cb53e144713f",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 52
+    },
+    {
+      "trial_id": "d5343595-aade-413e-bb4c-3d5da2c83058",
+      "pair_id": "bd4c51cd-1809-4554-8a40-6359df0e4b33",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 53
+    },
+    {
+      "trial_id": "fcdaccfc-45e8-4aa4-9be9-595fb20d2572",
+      "pair_id": "9fa310a0-a980-4d51-912e-579fc1368ad4",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 54
+    },
+    {
+      "trial_id": "7a87c26d-5593-45e6-a32c-786b04c93bec",
+      "pair_id": "47caac28-ecb8-406e-bf0f-dba69a2a5a64",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 55
+    },
+    {
+      "trial_id": "047621b4-c541-4e00-8894-1cb8f3e8769c",
+      "pair_id": "e6300351-7965-4f9e-81bd-cfa1f7375111",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 56
+    },
+    {
+      "trial_id": "bf3fbe65-5435-458e-ac6a-08700579b90b",
+      "pair_id": "52578247-8a20-40a1-af2b-c41bd5528aa8",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 57
+    },
+    {
+      "trial_id": "b55740a8-5788-4655-acff-44dfdac68bad",
+      "pair_id": "cb669056-c2c1-4955-b7bf-1cff3789c67e",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 58
+    },
+    {
+      "trial_id": "7a396e09-4fa9-44e7-92f0-e4636ff16f03",
+      "pair_id": "cb669056-c2c1-4955-b7bf-1cff3789c67e",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 59
+    },
+    {
+      "trial_id": "8e7b8efc-f5af-4764-aee5-5c186316901a",
+      "pair_id": "cb30b788-9260-46ad-8e38-47a2f17999e6",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 60
+    },
+    {
+      "trial_id": "5f114d46-6c95-4441-a356-3bf79e7d4c89",
+      "pair_id": "4a4724bf-7d64-413d-8c2f-f3302f051967",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 1,
+      "condition": "B1",
+      "order": 61
+    },
+    {
+      "trial_id": "3e33ee1a-f052-4d8e-b99c-9bdabb24c5ee",
+      "pair_id": "9af3214c-b639-4d6a-a9a0-fa5b20312b0a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 62
+    },
+    {
+      "trial_id": "fde677c9-93e9-4d46-a31f-e025be2c7c60",
+      "pair_id": "8e07723a-31e5-4036-8559-60e598449ef2",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 63
+    },
+    {
+      "trial_id": "3f185e42-b141-4487-9846-cc1100ba559d",
+      "pair_id": "9af3214c-b639-4d6a-a9a0-fa5b20312b0a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 64
+    },
+    {
+      "trial_id": "e8d8bca3-2783-4262-a9da-1ec085ec7c5c",
+      "pair_id": "08108771-fbaf-47e3-995b-742d54adc6f9",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 65
+    },
+    {
+      "trial_id": "7ee2a9e5-da8d-4969-87b9-07e4cb3fb169",
+      "pair_id": "b246363f-9e6b-41e4-b725-deff8c4406dc",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 66
+    },
+    {
+      "trial_id": "c99f0507-2987-4b86-b007-eca4f49f5a65",
+      "pair_id": "4c08af2f-9b28-4254-b4e9-8c25806557a9",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 67
+    },
+    {
+      "trial_id": "44628aa6-516c-4f30-bbaf-1c1b9fa89af3",
+      "pair_id": "3f8d8354-016e-4d11-874f-e0456aa5c89c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 68
+    },
+    {
+      "trial_id": "dc8b1965-c0db-4958-95af-b1847e21cd78",
+      "pair_id": "f7afffb8-3e05-49b2-8d40-30e18ce19e11",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 69
+    },
+    {
+      "trial_id": "067bbf07-724d-44fe-be3c-71698d4c20e3",
+      "pair_id": "63849c70-822b-4a6a-991a-55cefc863214",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 70
+    },
+    {
+      "trial_id": "63aedaa9-e659-4d3a-92ff-6efff9069ec0",
+      "pair_id": "e6960307-9053-4b1d-bd20-1fc7de9b3320",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 71
+    },
+    {
+      "trial_id": "9e149ef8-85f2-46eb-ac12-05a2232434da",
+      "pair_id": "30ae7ade-ec08-43d5-bbee-0439154d6780",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 72
+    },
+    {
+      "trial_id": "e603ee9c-6429-418e-82d6-169eb1f035e1",
+      "pair_id": "8a4d9cc2-fdef-44b3-b348-cb1225c0bcde",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 1,
+      "condition": "B1",
+      "order": 73
+    },
+    {
+      "trial_id": "26f815b9-f653-43ff-88a6-32025ff7429f",
+      "pair_id": "0a225b91-dcdb-4ff6-9fed-c44182fdaee1",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 74
+    },
+    {
+      "trial_id": "09afeeda-5546-461c-9ea9-f681d98d26c1",
+      "pair_id": "4c08af2f-9b28-4254-b4e9-8c25806557a9",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 75
+    },
+    {
+      "trial_id": "e365fa33-d2fc-4956-ae9a-6c2b7bdbb687",
+      "pair_id": "4fff2575-57c1-4953-82ef-f5006d9ebf8e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 76
+    },
+    {
+      "trial_id": "7983d7e0-e80a-4dc0-892a-537165ecb4e3",
+      "pair_id": "626657e7-f48c-4448-875b-c0cc976a0ab6",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 77
+    },
+    {
+      "trial_id": "0cbb1484-1df0-4f19-9200-37bcf5cfc715",
+      "pair_id": "3298025a-0b97-442d-9d56-2793d6b45d16",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 78
+    },
+    {
+      "trial_id": "7897e494-b421-4020-a978-cd74a17c236f",
+      "pair_id": "b246363f-9e6b-41e4-b725-deff8c4406dc",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 79
+    },
+    {
+      "trial_id": "db4fd9c1-8c9a-472b-ae1e-b46d6538120f",
+      "pair_id": "dc823b40-ea21-4da0-bdd7-88d5c96eef74",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 80
+    },
+    {
+      "trial_id": "a29a45f1-889b-4244-be9b-81bd9e27d267",
+      "pair_id": "1738707f-9fee-4c2b-a26c-afa5f3172c2b",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 81
+    },
+    {
+      "trial_id": "40d5843c-b27f-4656-af4e-fbba3009e56b",
+      "pair_id": "dc538e03-6b50-4570-9e1a-fd4b9435f19c",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 82
+    },
+    {
+      "trial_id": "fd8d0e5f-4464-4385-a0e3-86044077b4e3",
+      "pair_id": "36ebae10-a7f8-48f3-ad19-499a9a0a6dbd",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 83
+    },
+    {
+      "trial_id": "936dd3b6-6b89-42d9-97aa-ee8e61c47cc6",
+      "pair_id": "1738707f-9fee-4c2b-a26c-afa5f3172c2b",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "binding-stage-swap@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 84
+    },
+    {
+      "trial_id": "c709d70e-f1a5-47fe-a7b4-3ab5c5dc1f72",
+      "pair_id": "fb4a0b94-b9fc-4ec0-9a68-326607137c7e",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 85
+    },
+    {
+      "trial_id": "7a809a21-5b3e-4741-8b0a-88710eea7427",
+      "pair_id": "aff4cff5-3b6a-45b8-999b-bf48dd76a1d2",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 86
+    },
+    {
+      "trial_id": "024191e9-42aa-4c4a-838f-f641f3db72f6",
+      "pair_id": "8a833370-da67-4ec5-a06a-7cd970a7ca46",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 87
+    },
+    {
+      "trial_id": "5b41a543-8091-4d04-831c-ec592dfb7fa6",
+      "pair_id": "077ecd3a-e98f-48ce-b7a2-f9d2fac8bc7a",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 2,
+      "condition": "B2",
+      "order": 88
+    },
+    {
+      "trial_id": "6eac675c-1162-45b4-a138-f37567274df6",
+      "pair_id": "3298025a-0b97-442d-9d56-2793d6b45d16",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 89
+    },
+    {
+      "trial_id": "5f6d31d4-36bc-40c1-be3c-f6de3481567b",
+      "pair_id": "f123b3b9-fe66-4172-986a-22a9e07b2f67",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 2,
+      "condition": "B1",
+      "order": 90
+    },
+    {
+      "trial_id": "39cf3d8e-3fff-4634-bfad-05e4a144ad31",
+      "pair_id": "f7afffb8-3e05-49b2-8d40-30e18ce19e11",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 91
+    },
+    {
+      "trial_id": "f79ccc0c-f07c-4764-ab70-7f762a1b4c87",
+      "pair_id": "cb30b788-9260-46ad-8e38-47a2f17999e6",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 92
+    },
+    {
+      "trial_id": "656b8542-ae94-4002-8973-55686626b2d5",
+      "pair_id": "3f8b8682-208d-4431-a72a-b606eca4693b",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 93
+    },
+    {
+      "trial_id": "cd298129-20df-4655-864f-d852cac210c0",
+      "pair_id": "df9b582f-a2fe-4d0c-806e-ac95723d6fcc",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 94
+    },
+    {
+      "trial_id": "a30f7dcf-2fc2-48e9-9491-11610d8e7075",
+      "pair_id": "dc823b40-ea21-4da0-bdd7-88d5c96eef74",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 95
+    },
+    {
+      "trial_id": "2e263709-05a7-4171-a104-2c956299b2af",
+      "pair_id": "8e7ab6ae-2180-406e-802c-80907156755c",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "rate-limit-factor-ten@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 96
+    },
+    {
+      "trial_id": "875a8b4c-c9ae-477b-a3fa-6562f05a604f",
+      "pair_id": "3021fc76-db05-4e36-ace6-0ea804bc3a3f",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 97
+    },
+    {
+      "trial_id": "9deff20d-de45-4624-9234-8138c351d6bf",
+      "pair_id": "36ebae10-a7f8-48f3-ad19-499a9a0a6dbd",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 98
+    },
+    {
+      "trial_id": "37d8dd7c-ee34-474d-bb49-b1fe70e9f751",
+      "pair_id": "8a4d9cc2-fdef-44b3-b348-cb1225c0bcde",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 1,
+      "condition": "B2",
+      "order": 99
+    },
+    {
+      "trial_id": "747da156-93a2-4403-8294-2fffdd62c74d",
+      "pair_id": "3f8b8682-208d-4431-a72a-b606eca4693b",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "test-runtime-timeout-divergence@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 100
+    },
+    {
+      "trial_id": "d2472f33-c03d-4b1c-885c-2fcb334eec3c",
+      "pair_id": "86461d6c-b0b9-4a32-a5ff-0a0c9619e056",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 101
+    },
+    {
+      "trial_id": "a368be74-cf5a-4bba-a59e-9d18e6041e06",
+      "pair_id": "4fff2575-57c1-4953-82ef-f5006d9ebf8e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 102
+    },
+    {
+      "trial_id": "8e058904-7d00-4280-9f3a-e1562b914827",
+      "pair_id": "9c1d39da-1afd-4afc-b98e-f7e237840881",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": null,
+      "repetition": 3,
+      "condition": "B1",
+      "order": 103
+    },
+    {
+      "trial_id": "7fa80e77-fdfa-4ecf-a1e3-342faee69d1e",
+      "pair_id": "c63b954d-5efd-4b93-9168-d8ea59a88228",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 104
+    },
+    {
+      "trial_id": "67cabf33-0dcf-428f-bf1c-6dda343f77bb",
+      "pair_id": "6b85b3e1-e59d-40c7-9f5b-2f14e1980a90",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 105
+    },
+    {
+      "trial_id": "2a988ca7-653d-4395-a13e-fe5c3ad3db13",
+      "pair_id": "626657e7-f48c-4448-875b-c0cc976a0ab6",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 106
+    },
+    {
+      "trial_id": "ade55f07-c91e-4172-8cc4-737b4c362f0b",
+      "pair_id": "01a6d476-31c5-442b-b39a-f6661c3f32c0",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 107
+    },
+    {
+      "trial_id": "3ebead95-41f0-4bdd-a3d5-93ce0f290b88",
+      "pair_id": "3cf5a743-afd0-4a2f-ad02-d3809cca23fd",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 108
+    },
+    {
+      "trial_id": "9ce7441d-e6e7-432d-98e8-57bb67f00179",
+      "pair_id": "3578c143-e08d-42cf-ac2c-afe0373e226b",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 109
+    },
+    {
+      "trial_id": "097ad9ce-d7a7-4f7a-bce3-de2d9746ff74",
+      "pair_id": "0a225b91-dcdb-4ff6-9fed-c44182fdaee1",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 1,
+      "condition": "B1",
+      "order": 110
+    },
+    {
+      "trial_id": "80eb56b3-7314-4d4f-86aa-f07de89aaa0e",
+      "pair_id": "caaa0d95-7ddc-45de-ad14-9c63c201148e",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 3,
+      "condition": "B1",
+      "order": 111
+    },
+    {
+      "trial_id": "e445e3db-3cd9-45ae-8e04-2950ca26dc6b",
+      "pair_id": "880d9770-19f8-4d4e-a612-001963c594d9",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "temperature-unit-swap@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 112
+    },
+    {
+      "trial_id": "cdcb0e0d-3714-42ef-92aa-266437b4083d",
+      "pair_id": "e6300351-7965-4f9e-81bd-cfa1f7375111",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 3,
+      "condition": "B2",
+      "order": 113
+    },
+    {
+      "trial_id": "9fe7c00d-af08-4dfe-8348-9acaa7dfa4e7",
+      "pair_id": "26c1f61b-9d9c-4f28-a462-b511f4449831",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 114
+    },
+    {
+      "trial_id": "ab9bf04f-5c0e-4cff-aa3a-a9787b5b0b34",
+      "pair_id": "01a6d476-31c5-442b-b39a-f6661c3f32c0",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "operation-renamed@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 115
+    },
+    {
+      "trial_id": "7874a0ae-23f5-45e9-928b-389431c64875",
+      "pair_id": "39c845b1-e145-4c17-908d-9d1139619334",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 2,
+      "condition": "B1",
+      "order": 116
+    },
+    {
+      "trial_id": "94374636-5430-49e0-b4ae-bba989d3342b",
+      "pair_id": "df9b582f-a2fe-4d0c-806e-ac95723d6fcc",
+      "package_id": "thermal-guardian-llm",
+      "package": "reference_packages/thermal_guardian_llm/thermal_guardian/backend.py",
+      "operator": "seconds-as-milliseconds@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 117
+    },
+    {
+      "trial_id": "8c5fe4db-df64-415d-8da7-6948d22c6d9b",
+      "pair_id": "3cf5a743-afd0-4a2f-ad02-d3809cca23fd",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "invalid-handling-omitted@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 118
+    },
+    {
+      "trial_id": "4bb34148-6fc3-4797-b434-73ead4627be6",
+      "pair_id": "08949dbf-5991-48b6-bd56-b4e199ce2b13",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "threshold-off-by-one@1",
+      "repetition": 1,
+      "condition": "B2",
+      "order": 119
+    },
+    {
+      "trial_id": "07ff15a5-37aa-4110-aab2-64771c703d43",
+      "pair_id": "233897d5-1e9b-4c6f-9f45-addd03b2d179",
+      "package_id": "thermal-guardian-human",
+      "package": "reference_packages/thermal_guardian_human/thermal_guardian/backend.py",
+      "operator": "ttl-omitted@1",
+      "repetition": 2,
+      "condition": "B2",
+      "order": 120
+    }
+  ]
+}

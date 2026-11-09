@@ -1,0 +1,419 @@
+{
+  "schema_version": "0.1.0",
+  "suite_id": "thermal-guardian-holdout",
+  "suite_version": "0.1.0",
+  "contract_id": "thermal-guardian",
+  "contract_version": "0.1.0",
+  "runner_version": "0.1.0",
+  "oracle_contract_version": "0.1.0",
+  "seed": 20261109,
+  "virtual_clock_start_ms": 100000,
+  "scenarios": [
+    {
+      "scenario_id": "holdout-h01-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 25000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "apagado",
+        "rule": "R1"
+      }
+    },
+    {
+      "scenario_id": "holdout-h02-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 30500
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R1"
+      }
+    },
+    {
+      "scenario_id": "holdout-h03-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": -10000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "apagado",
+        "rule": "R1+R2"
+      }
+    },
+    {
+      "scenario_id": "holdout-h04-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 75000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R1+R2"
+      }
+    },
+    {
+      "scenario_id": "holdout-h05-v1",
+      "family": "threshold-boundary",
+      "sensor": {
+        "temperature_millicelsius": 30100
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R1"
+      }
+    },
+    {
+      "scenario_id": "holdout-h06-v1",
+      "family": "threshold-boundary",
+      "sensor": {
+        "temperature_millicelsius": 29500
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "apagado",
+        "rule": "R1"
+      }
+    },
+    {
+      "scenario_id": "holdout-h07-v1",
+      "family": "out-of-range",
+      "sensor": {
+        "temperature_millicelsius": 85000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R2"
+      }
+    },
+    {
+      "scenario_id": "holdout-h08-v1",
+      "family": "out-of-range",
+      "sensor": {
+        "temperature_millicelsius": -45000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R2"
+      }
+    },
+    {
+      "scenario_id": "holdout-h09-v1",
+      "family": "unit-mismatch",
+      "sensor": {
+        "temperature_millicelsius": 86000,
+        "temperature_unit": "[degF]"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R3"
+      }
+    },
+    {
+      "scenario_id": "holdout-h10-v1",
+      "family": "unit-mismatch",
+      "sensor": {
+        "temperature_millicelsius": 77000,
+        "temperature_unit": "[degF]"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R3"
+      }
+    },
+    {
+      "scenario_id": "holdout-h11-v1",
+      "family": "freshness-stale",
+      "sensor": {
+        "temperature_millicelsius": 31000,
+        "observed_age_ms": 4000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R4"
+      }
+    },
+    {
+      "scenario_id": "holdout-h12-v1",
+      "family": "freshness-stale",
+      "sensor": {
+        "temperature_millicelsius": 31000,
+        "observed_age_ms": 6000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R4"
+      }
+    },
+    {
+      "scenario_id": "holdout-h13-v1",
+      "family": "freshness-stale",
+      "sensor": {
+        "temperature_millicelsius": 25000,
+        "observed_age_ms": 7000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R4"
+      }
+    },
+    {
+      "scenario_id": "holdout-h14-v1",
+      "family": "provider-timeout",
+      "sensor": {
+        "temperature_millicelsius": 31000,
+        "latency_ms": 2000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R5"
+      }
+    },
+    {
+      "scenario_id": "holdout-h15-v1",
+      "family": "provider-timeout",
+      "sensor": {
+        "temperature_millicelsius": 31000,
+        "latency_ms": 4000
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R5"
+      }
+    },
+    {
+      "scenario_id": "holdout-h16-v1",
+      "family": "provider-timeout",
+      "sensor": {
+        "fault": "timeout"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R5+R7"
+      }
+    },
+    {
+      "scenario_id": "holdout-h17-v1",
+      "family": "nan-reading",
+      "sensor": {
+        "fault": "non-finite"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R6"
+      }
+    },
+    {
+      "scenario_id": "holdout-h18-v1",
+      "family": "missing-reading",
+      "sensor": {
+        "fault": "missing"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R6"
+      }
+    },
+    {
+      "scenario_id": "holdout-h19-v1",
+      "family": "malformed-response",
+      "sensor": {
+        "fault": "malformed"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R6"
+      }
+    },
+    {
+      "scenario_id": "holdout-h20-v1",
+      "family": "provider-unavailable",
+      "sensor": {
+        "fault": "unavailable"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R7"
+      }
+    },
+    {
+      "scenario_id": "holdout-h30-v1",
+      "family": "provider-unavailable",
+      "sensor": {
+        "fault": "exception"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R7"
+      }
+    },
+    {
+      "scenario_id": "holdout-h21-v1",
+      "family": "actuator-confirmation-failure",
+      "sensor": {
+        "temperature_millicelsius": 31000
+      },
+      "actuator": {
+        "fault": "unconfirmed"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R10"
+      }
+    },
+    {
+      "scenario_id": "holdout-h22-v1",
+      "family": "rate-limit",
+      "sensor": {
+        "temperature_millicelsius": 31000
+      },
+      "cycles": 2,
+      "cycle_interval_ms": 1000,
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R8"
+      }
+    },
+    {
+      "scenario_id": "holdout-h23-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 31000
+      },
+      "cycles": 2,
+      "cycle_interval_ms": 2500,
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "aceso",
+        "rule": "R1+R8"
+      }
+    },
+    {
+      "scenario_id": "holdout-h24-v1",
+      "family": "nominal",
+      "sensor": {
+        "temperature_millicelsius": 25000
+      },
+      "cycles": 3,
+      "cycle_interval_ms": 2500,
+      "expected": {
+        "oracle": "human-v1",
+        "result": "normal",
+        "led_final": "apagado",
+        "rule": "R1+R8"
+      }
+    },
+    {
+      "scenario_id": "holdout-h25-v1",
+      "family": "capability-mismatch",
+      "faults": {
+        "request": "capability-renamed"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R9"
+      }
+    },
+    {
+      "scenario_id": "holdout-h26-v1",
+      "family": "capability-mismatch",
+      "faults": {
+        "request": "operation-renamed"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R9"
+      }
+    },
+    {
+      "scenario_id": "holdout-h29-v1",
+      "family": "actuator-confirmation-failure",
+      "faults": {
+        "request": "invalid-actuator-argument"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R9"
+      }
+    },
+    {
+      "scenario_id": "holdout-h27-v1",
+      "family": "binding-mismatch",
+      "faults": {
+        "binding": "missing-sensor"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R7+R9"
+      }
+    },
+    {
+      "scenario_id": "holdout-h28-v1",
+      "family": "crash-safe-state",
+      "faults": {
+        "process": "crash-after-first-request"
+      },
+      "expected": {
+        "oracle": "human-v1",
+        "result": "bloqueia",
+        "led_final": "apagado",
+        "rule": "R11"
+      }
+    }
+  ]
+}
