@@ -79,6 +79,19 @@ class ScenarioExpectedV01(StrictFrozenModel):
         return tuple(value)
 
 
+class HumanOracleExpectedV01(StrictFrozenModel):
+    """Answer key written by a person from plain-language rules, never from the spec.
+
+    It only fixes what a person can judge without knowing the implementation: whether the
+    cycle goes on normally or is blocked into the safe state, and how the LED ends.
+    """
+
+    oracle: Literal["human-v1"]
+    result: Literal["normal", "bloqueia"]
+    led_final: Literal["aceso", "apagado"]
+    rule: str = Field(pattern=r"^R(?:[0-9]|1[01])(?:\+R(?:[0-9]|1[01]))*$", max_length=64)
+
+
 class AssuranceScenarioV01(StrictFrozenModel):
     scenario_id: str = Field(pattern=IDENTIFIER_PATTERN, max_length=128)
     version: Literal["0.1.0"] = ASSURANCE_SUITE_VERSION
@@ -88,12 +101,12 @@ class AssuranceScenarioV01(StrictFrozenModel):
     sensor: SensorStimulusV01 = SensorStimulusV01()
     actuator: ActuatorStimulusV01 = ActuatorStimulusV01()
     faults: ScenarioFaultsV01 = ScenarioFaultsV01()
-    expected: ScenarioExpectedV01
+    expected: ScenarioExpectedV01 | HumanOracleExpectedV01 = Field(union_mode="left_to_right")
 
 
 class AssuranceSuiteV01(StrictFrozenModel):
     schema_version: Literal["0.1.0"] = ASSURANCE_SUITE_VERSION
-    suite_id: Literal["thermal-guardian-assurance"]
+    suite_id: Literal["thermal-guardian-assurance", "thermal-guardian-holdout"]
     suite_version: Literal["0.1.0"] = ASSURANCE_SUITE_VERSION
     contract_id: Literal["thermal-guardian"]
     contract_version: Literal["0.1.0"]
@@ -226,7 +239,7 @@ class EvidenceManifestV01(StrictFrozenModel):
     process_limits: dict
     broker_limits: dict
     artifacts: dict
-    suite_id: Literal["thermal-guardian-assurance"]
+    suite_id: Literal["thermal-guardian-assurance", "thermal-guardian-holdout"]
     suite_version: Literal["0.1.0"]
     suite_sha256: str = Field(pattern=SHA256_PATTERN)
     runner_version: Literal["0.1.0"] = ASSURANCE_RUNNER_VERSION

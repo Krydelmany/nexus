@@ -41,7 +41,15 @@
           "type": "integer"
         },
         "expected": {
-          "$ref": "#/$defs/ScenarioExpectedV01"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioExpectedV01"
+            },
+            {
+              "$ref": "#/$defs/HumanOracleExpectedV01"
+            }
+          ],
+          "title": "Expected"
         },
         "family": {
           "enum": [
@@ -104,6 +112,47 @@
         "expected"
       ],
       "title": "AssuranceScenarioV01",
+      "type": "object"
+    },
+    "HumanOracleExpectedV01": {
+      "additionalProperties": false,
+      "description": "Answer key written by a person from plain-language rules, never from the spec.\n\nIt only fixes what a person can judge without knowing the implementation: whether the\ncycle goes on normally or is blocked into the safe state, and how the LED ends.",
+      "properties": {
+        "led_final": {
+          "enum": [
+            "aceso",
+            "apagado"
+          ],
+          "title": "Led Final",
+          "type": "string"
+        },
+        "oracle": {
+          "const": "human-v1",
+          "title": "Oracle",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "normal",
+            "bloqueia"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "rule": {
+          "maxLength": 64,
+          "pattern": "^R(?:[0-9]|1[01])(?:\\+R(?:[0-9]|1[01]))*$",
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "oracle",
+        "result",
+        "led_final",
+        "rule"
+      ],
+      "title": "HumanOracleExpectedV01",
       "type": "object"
     },
     "ScenarioExpectedV01": {
@@ -321,7 +370,10 @@
       "type": "integer"
     },
     "suite_id": {
-      "const": "thermal-guardian-assurance",
+      "enum": [
+        "thermal-guardian-assurance",
+        "thermal-guardian-holdout"
+      ],
       "title": "Suite Id",
       "type": "string"
     },

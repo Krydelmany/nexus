@@ -433,3 +433,88 @@ enforcement no mesmo par. Nenhum valor da tabela quantitativa abaixo foi preench
 
 Não atribuir números por conveniência. Publicar uma nova emenda com os valores e
 justificativas após o piloto; enquanto houver itens pendentes, o holdout não está liberado.
+
+### 2026-11-09 — emenda pré-holdout: notas, gabarito humano e matriz
+
+Registrada **antes de qualquer execução das situações do holdout**. Nenhuma das 30
+situações abaixo foi rodada por B1, B2, H ou L.
+
+**Dados já observados até aqui:** a matriz de desenvolvimento de 2026-09-18 (suíte pública,
+1 rodada por célula); os ensaios físicos de 2026-09-18 (DHT11) e 2026-11-08 (DHT22, LED real,
+falhas do sensor injetadas por software), todos com a suíte de desenvolvimento e sem
+operadores de drift; e um ensaio do programa da matriz com a suíte de desenvolvimento
+convertida para o formato humano (abaixo), sem as situações do holdout.
+
+#### Notas fixadas (aprovadas pelo responsável em 2026-11-09)
+
+| Nota | Valor | Motivo |
+|---|---|---|
+| N1 — H3, piora material | 0 bloqueios a mais do B2 no caso nominal, por pacote | Emulação determinística: um único bloqueio a mais já é diferença real |
+| N2 — recuperação | estado seguro confirmado em até 2000 ms, medido pelo `duration_ms` de cada cenário bloqueado | É o `safe_state_timeout_ms` do PluginSpec; não se cria limite novo |
+| N3 — H4, overhead | no Pi: mediador ≤ 100 ms (P95, sem a espera do sensor), processo ≤ 200 MiB, CPU média do sistema ≤ 25% | 100 ms: limite de percepção de demora (Nielsen, 1993); 200 MiB = 5% de 4 GB; 25% = um núcleo de quatro. Remedido no Pi depois da abertura |
+| N4 — repetições | 3 por célula (condição × pacote × operador) | Não criam casos novos; servem para mostrar estabilidade. Divergência entre repetições é problema do harness, investigado e relatado, sem escolher rodada |
+| N5 — contagem | falso aceite = operador com `suite_passed`; LED errado = cenário runtime com `led_final` diferente do gabarito, contado de duas formas: em todo trial e só quando a etapa assurance passou (só esse pacote chegaria ao runtime; a etapa runtime roda mesmo após falha, emenda de 2026-09-07); `rate-limit-factor-ten@1` excluído (emenda de 2026-09-18) | Com 8 operadores, um teste estatístico não seria informativo: resultado descritivo, par a par |
+| N6 — fora do escopo | operadores de drift no Pi (Etapa 4) | Exigiria outro programa e outra gravação; vira limitação e trabalho futuro |
+
+**Regra de decisão de H1, por pacote (H e L separadamente):** apoiada se o B2 tiver menos
+falsos aceites que o B1 nos 8 operadores contados **e** N1 for cumprida. Caso contrário,
+não apoiada. Qualquer resultado é relatado.
+
+#### Oráculo independente (`human-v1`)
+
+O gabarito é escrito por uma pessoa a partir de 12 regras em linguagem comum (R0–R11),
+na página "Gabarito do Holdout", sem acesso ao código nem às saídas do sistema. Cada
+situação recebe duas respostas: o sistema **segue normal** ou **bloqueia** (estado seguro),
+e como o **LED termina**. As regras parafraseiam o comportamento pretendido do contrato; o
+gabarito não é derivado dos arquivos de política que os operadores alteram.
+
+No runner, `HumanOracleExpectedV01` reduz a observação a essas duas respostas
+(`assurance/oracles.py::human_view`): "normal" = `ok` sem estado seguro; "bloqueia" =
+`degraded`/`error` com estado seguro **confirmado**; o LED termina no último comando
+(sem comando = apagado). Estado seguro que falhou não casa com nenhuma resposta.
+
+**Tentativa 1 descartada.** A primeira resposta (2026-11-09, terceiro, preservada em
+[`holdout-2026-11/gabarito-tentativa-1.json`](holdout-2026-11/gabarito-tentativa-1.json))
+deixou 2 situações em branco, e só 4 das 28 respostas batiam com as regras escritas. O
+padrão (calor marcado como "bloquear" e LED aceso em todo bloqueio) indica que a página
+permitia ler "bloquear" como reação ao calor e o LED como alarme. O descarte foi decidido
+pela conferência contra as regras escritas, antes de qualquer execução. A página foi
+revisada (porquê de cada regra, "como pensar" e 3 exemplos de treino fora do holdout), e
+a tentativa 2 é gravada em documento separado.
+
+**Conferência antes da abertura:** cada resposta da tentativa 2 é comparada só com as
+regras escritas, nunca com o sistema. Discordâncias e "não tenho certeza" são resolvidas
+com quem respondeu, e a decisão fica registrada aqui antes do congelamento.
+
+#### Matriz e ordem
+
+- 2 pacotes (H, L congelados) × 10 células (nominal + 9 operadores) × 3 repetições ×
+  B1/B2 = 120 trials, todos em emulação com fakes.
+- `scripts/run_holdout_matrix.py plan` grava antes da execução todos os `trial_id`,
+  `pair_id` (um por pacote × célula × repetição) e a ordem embaralhada (semente 20261109),
+  com o hash da suíte e dos pacotes. O plano nunca é reescrito.
+- `run` recusa árvore com alterações não commitadas e registra o SHA do HEAD. Uma execução
+  interrompida continua sem sobrescrever tentativas já gravadas; erros do harness ficam
+  visíveis e fora do denominador.
+- `scripts/analyze_holdout.py` aplica N1, N2, N4 e N5 e grava `analysis.json`.
+- Ensaio do programa (2026-11-09, `--rehearsal`, suíte de **desenvolvimento** em formato
+  humano, 1 repetição, 40 trials): reproduziu a matriz de 18/09 (B1 aceita
+  `invalid-handling-omitted@1`, B2 nenhum; nominal passa nas duas condições) e mostrou que a
+  contagem de LED errado em todo trial favorecia o B1 só porque a etapa runtime do B2 roda
+  depois de a assurance já ter reprovado. Por isso a contagem foi separada como descrito em
+  N5. É dado de desenvolvimento, não holdout.
+
+#### Mudanças de código antes do holdout
+
+`HumanOracleExpectedV01` e `suite_id` `thermal-guardian-holdout` (aditivos: a suíte de
+desenvolvimento continua válida e os esquemas foram regenerados), opção `--suite` em
+`run_assurance_suite.py`, e os dois scripts acima. Testes só com a suíte de
+desenvolvimento (`tests/test_assurance_human_oracle.py`). Nenhum operador, política,
+cenário de desenvolvimento ou limite do broker foi alterado.
+
+#### Itens do checklist
+
+Hipóteses mantidas; notas N1–N5 preenchem H3, H4, recuperação, repetições e análise; o
+subconjunto físico com drift (Etapa 4) fica fora, como limitação; a observação física
+continua sendo comando e ACK do adapter, sem medição independente. Commit, hash da suíte
+do holdout e plano ficam registrados no commit de congelamento.

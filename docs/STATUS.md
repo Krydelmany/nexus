@@ -1,13 +1,19 @@
 # Estado do projeto — comece por aqui
 
-Atualizado em 2026-10-19. Leia este arquivo ao abrir uma sessão nova: ele diz o que vale
+Atualizado em 2026-11-08. Leia este arquivo ao abrir uma sessão nova: ele diz o que vale
 agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 
 ## Onde estamos
 
 - **Experimento do TCC** (B1×B2, thermal-guardian, DHT22 + LED no Raspberry Pi): software
-  pronto e ensaiado com fakes; o candidato da IA (L) foi gerado e congelado. Falta o
-  **DHT22 chegar** para a fase física, o piloto e o holdout. Plano vivo:
+  pronto e ensaiado com fakes; o candidato da IA (L) foi gerado e congelado. O **DHT22 foi
+  montado e lido no Pi em 2026-11-08** ([runbook §9.1](experiments/thermal-guardian-pi-runbook.md)).
+  No mesmo dia passaram o ciclo nominal e o benchmark com o DHT22 real e as matrizes de safe state (10/10) e de falhas de pacote (5/5), que usam o LED real e falhas do sensor injetadas por software ([§9.2](experiments/thermal-guardian-pi-runbook.md)).
+  **Holdout (2026-11-09):** notas N1–N6 aprovadas e emenda pré-holdout escrita
+  ([pré-registro](experiments/policy-drift-preregistration.md)); a tentativa 1 do gabarito
+  humano foi descartada antes de rodar, e a página foi revisada para a tentativa 2. O runner
+  aceita o gabarito humano (`human-v1`) e há `run_holdout_matrix.py`, `build_holdout_suite.py`
+  e `analyze_holdout.py`. Nenhuma situação do holdout rodou. Plano vivo:
   [`RECOVERY_PLAN.md`](RECOVERY_PLAN.md).
 - **Chat ("Conversa Principal")**: reescrito em 2026-10-19 — a IA vê todas as ferramentas,
   confere o resultado de cada ação antes de responder e o roteador por palavras saiu.
@@ -29,8 +35,15 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
   sem código (`action_packages/proposal.py`, prompt `action-proposal-1.0.0`); o host
   confere e a pessoa aprova pelo hash; vira contrato em `<root>/contracts/`. Falta:
   rodar uma proposta com a IA de verdade (custo) e testar no Pi com a mídia real.
-- **Relatório Técnico**: v2.4 (`~/Desktop/Relatório Técnico_EGC-2026-10-17_v2.4.docx`,
-  fora do repositório). Os números do Cap. 5.1 precisam ser trocados pelos medidos (#64).
+- **Relatório Técnico**: v2.9 (`~/Desktop/Relatorio/Relatório Técnico_EGC-2026-11-08_v2.9.docx`,
+  fora do repositório) = v2.8 aceita pelo usuário + 25 alterações rastreadas (autor "Claude")
+  vindas de uma revisão independente: os 15 casos de falha usam sensor injetado por
+  software (só o LED é físico), contribuição 4, objetivos parciais no 6.1, 56 MiB no ciclo
+  nominal, siglas. 5.2 = exploratório; holdout como trabalho futuro até decidir. Os números dos Caps. 5.1 e 5.2 já são os medidos e
+  conferem com os artefatos. Falta: nomes da banca, grau oficial, estilo de alguns títulos
+  de 3º nível (Título 4 → Título 3) e atualizar o sumário (F9). A numeração dos Tiers em
+  [`SECURITY_TIERS.md`](SECURITY_TIERS.md) foi alinhada à do relatório (1 nativo, 2 curado,
+  3 código da IA).
 
 ## Decisões que valem
 
@@ -84,7 +97,7 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
 |---|---|---|
 | DHT22 no Pi e fase física (safe state, falhas, overhead) | #19 | P1 |
 | Piloto, emenda pré-holdout, holdout B1×B2 e análise | #28 | P3 (depois do #19) |
-| Números do Cap. 5.1 e conjunto cego novo do chat (D4) | #64 | P1 |
+| Conjunto cego novo do chat (D4; os números do 5.1 já estão no relatório) | #64 | P2 |
 | Correções do relatório que não dependem de dados (Fase 1) | [`RECOVERY_PLAN.md`](RECOVERY_PLAN.md) | P1 |
 | Rede USB CDC-NCM entre Pi e PC | #69 | P1 |
 | Nexus Agent no Windows (mídia, abrir programas, CPU/RAM do PC) — em andamento desde 2026-10-21 enquanto o DHT22 não chega; [desenho](superpowers/specs/2026-10-21-nexus-agent-design.md) | #31 | P2 |

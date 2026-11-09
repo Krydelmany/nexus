@@ -50,11 +50,11 @@ def _read_contract_input(path, limit):
 async def run(args, trial):
     # Capture planned input digests before validation so early rejections remain pairable.
     raw = {}
-    for name, filename in (("spec", "plugin-spec.json"), ("binding", "bindings/fake.json"),
-                           ("suite", "assurance-suite.json")):
+    for name, path in (("spec", CONTRACT_ROOT / "plugin-spec.json"), ("binding", CONTRACT_ROOT / "bindings/fake.json"),
+                       ("suite", args.suite or CONTRACT_ROOT / "assurance-suite.json")):
         trial.stage = name
         limit = MAX_ASSURANCE_DOCUMENT_BYTES if name == "suite" else MAX_CONTRACT_DOCUMENT_BYTES
-        raw[name] = _read_contract_input(CONTRACT_ROOT / filename, limit)
+        raw[name] = _read_contract_input(path, limit)
         setattr(trial.provenance, f"{name}_bytes_sha256", hashlib.sha256(raw[name]).hexdigest())
     trial.stage = "package"
     trial.provenance.backend_sha256 = package_file_sha256(args.package)
@@ -177,6 +177,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--condition", choices=("B1", "B2"), default="B2")
     parser.add_argument("--package", type=Path, default=DEFAULT_PACKAGE)
+    parser.add_argument("--suite", type=Path,
+                        help="assurance suite JSON (default: the development suite of the contract)")
     parser.add_argument("--package-id", type=_package_id)
     parser.add_argument("--metrics-output", type=Path, default=CORE_ROOT / "logs/assurance.v1.jsonl")
     parser.add_argument("--trial-id", type=_uuid, help="unique UUID for this attempt; generated when omitted")

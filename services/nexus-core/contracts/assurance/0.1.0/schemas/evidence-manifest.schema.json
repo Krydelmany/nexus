@@ -580,7 +580,10 @@
       "type": "string"
     },
     "suite_id": {
-      "const": "thermal-guardian-assurance",
+      "enum": [
+        "thermal-guardian-assurance",
+        "thermal-guardian-holdout"
+      ],
       "title": "Suite Id",
       "type": "string"
     },

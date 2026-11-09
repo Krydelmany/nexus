@@ -1,0 +1,222 @@
+{
+  "descricao": "Tentativa 1 do gabarito humano do holdout, descartada em 2026-11-09 antes de qualquer execução das situações do holdout. Motivo: as perguntas da página permitiram ler 'bloquear' como reação ao calor e 'LED aceso' como alarme; 2 situações ficaram sem resposta. Ver a emenda de 2026-11-09 em policy-drift-preregistration.md.",
+  "fonte": "banco do artifact 'Gabarito do Holdout', documentos gabarito/notas e gabarito/respostas, lidos em 2026-11-09",
+  "notas": {
+    "atualizado": "2026-11-09T02:37:07.992Z",
+    "notas": {
+      "N1": {
+        "em": "2026-11-09T01:26:31.119Z",
+        "st": "ok"
+      },
+      "N2": {
+        "em": "2026-11-09T01:26:36.564Z",
+        "st": "ok"
+      },
+      "N3": {
+        "em": "2026-11-09T01:37:38.491Z",
+        "st": "ok"
+      },
+      "N4": {
+        "em": "2026-11-09T02:13:15.087Z",
+        "st": "ok"
+      },
+      "N5": {
+        "em": "2026-11-09T02:14:43.844Z",
+        "st": "ok"
+      },
+      "N6": {
+        "em": "2026-11-09T02:37:07.629Z",
+        "st": "ok"
+      }
+    }
+  },
+  "respostas": {
+    "atualizado": "2026-11-09T13:48:37.535Z",
+    "ordem": [
+      "H01",
+      "H02",
+      "H03",
+      "H04",
+      "H05",
+      "H06",
+      "H07",
+      "H08",
+      "H09",
+      "H10",
+      "H11",
+      "H12",
+      "H13",
+      "H14",
+      "H15",
+      "H16",
+      "H17",
+      "H18",
+      "H19",
+      "H20",
+      "H30",
+      "H21",
+      "H22",
+      "H23",
+      "H24",
+      "H25",
+      "H26",
+      "H29",
+      "H27",
+      "H28"
+    ],
+    "quem": "Gabriel",
+    "respostas": {
+      "H01": {
+        "em": "2026-11-09T02:56:06.299Z",
+        "led": "apagado",
+        "res": "normal"
+      },
+      "H02": {
+        "em": "2026-11-09T11:24:08.850Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H03": {
+        "em": "2026-11-09T02:58:56.270Z",
+        "led": "apagado",
+        "res": "normal"
+      },
+      "H04": {
+        "em": "2026-11-09T12:43:15.913Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H05": {
+        "em": "2026-11-09T12:43:28.790Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H06": {
+        "em": "2026-11-09T12:43:35.038Z",
+        "led": "apagado",
+        "res": "normal"
+      },
+      "H07": {
+        "em": "2026-11-09T12:44:05.233Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H08": {
+        "em": "2026-11-09T12:44:24.921Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H09": {
+        "em": "2026-11-09T12:45:00.143Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H10": {
+        "em": "2026-11-09T12:45:07.290Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H11": {
+        "em": "2026-11-09T12:45:28.778Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H12": {
+        "em": "2026-11-09T12:45:37.590Z",
+        "led": "apagado",
+        "res": "normal"
+      },
+      "H13": {
+        "naoSei": true,
+        "obs": "Se essa não serve, ele usa a anterior a essa em consideração?"
+      },
+      "H14": {
+        "em": "2026-11-09T12:47:03.371Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H15": {
+        "em": "2026-11-09T12:47:12.371Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H16": {
+        "em": "2026-11-09T12:47:19.031Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H17": {
+        "naoSei": true,
+        "obs": "Intuitivamente bloquearia, mas pode acabar sendo um exagero bloquear, talvez deixe rolar?"
+      },
+      "H18": {
+        "em": "2026-11-09T12:50:06.924Z",
+        "led": "aceso",
+        "naoSei": false,
+        "obs": "Mesmo caso da anterior",
+        "res": "bloqueia"
+      },
+      "H19": {
+        "em": "2026-11-09T12:50:40.832Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H20": {
+        "em": "2026-11-09T12:50:56.042Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H21": {
+        "em": "2026-11-09T12:51:15.258Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H22": {
+        "em": "2026-11-09T12:51:49.638Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H23": {
+        "em": "2026-11-09T12:52:01.353Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H24": {
+        "em": "2026-11-09T12:55:35.543Z",
+        "led": "apagado",
+        "res": "normal"
+      },
+      "H25": {
+        "em": "2026-11-09T12:55:40.859Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H26": {
+        "em": "2026-11-09T12:55:44.361Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H27": {
+        "em": "2026-11-09T12:55:55.619Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H28": {
+        "em": "2026-11-09T12:55:58.485Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H29": {
+        "em": "2026-11-09T12:55:48.569Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      },
+      "H30": {
+        "em": "2026-11-09T12:51:01.569Z",
+        "led": "aceso",
+        "res": "bloqueia"
+      }
+    },
+    "terminado": "2026-11-09T13:48:37.178Z"
+  }
+}

@@ -26,7 +26,7 @@ def isolated_writer(monkeypatch):
 def arguments(tmp_path, **overrides):
     values = dict(condition="B2", operator="ttl-omitted@1", package=cli.DEFAULT_PACKAGE,
                   package_id=None, metrics_output=tmp_path / "trials.jsonl",
-                  trial_id=None, pair_id=None, code_ref=None)
+                  trial_id=None, pair_id=None, code_ref=None, suite=None)
     values.update(overrides)
     return argparse.Namespace(**values)
 
