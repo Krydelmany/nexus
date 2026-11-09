@@ -16,3 +16,4 @@
 # A suíte e o plano do holdout são conferidos pelo SHA-256 dos bytes (plan.json).
 /services/nexus-core/contracts/thermal_guardian/0.1.0/holdout-suite.json text eol=lf
 /services/nexus-core/runs/2026-11-09-holdout/** text eol=lf
+/services/nexus-core/runs/2026-11-09-holdout/*.tar.gz binary

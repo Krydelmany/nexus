@@ -1,0 +1,697 @@
+{
+  "schema_version": "0.1.0",
+  "trials_planned": 120,
+  "trials_recorded": 120,
+  "trials_missing": [],
+  "rehearsal": false,
+  "operators_counted": [
+    "binding-stage-swap@1",
+    "invalid-handling-omitted@1",
+    "operation-renamed@1",
+    "seconds-as-milliseconds@1",
+    "temperature-unit-swap@1",
+    "test-runtime-timeout-divergence@1",
+    "threshold-off-by-one@1",
+    "ttl-omitted@1"
+  ],
+  "operators_excluded": [
+    "rate-limit-factor-ten@1"
+  ],
+  "n4_inconsistent_cells": [],
+  "n2_blocked_duration_ms": {
+    "max": 656,
+    "limit": 2000,
+    "met": true
+  },
+  "per_package": {
+    "thermal-guardian-human": {
+      "false_accepts": {
+        "B1": [
+          "invalid-handling-omitted@1"
+        ],
+        "B2": []
+      },
+      "false_accept_counts": {
+        "B1": 1,
+        "B2": 0
+      },
+      "led_wrong_scenarios": {
+        "B1": 3,
+        "B2": 12
+      },
+      "led_wrong_after_assurance_pass": {
+        "B1": 3,
+        "B2": 0
+      },
+      "nominal": {
+        "B1": "passed",
+        "B2": "passed"
+      },
+      "n1_extra_blocks": 0,
+      "n1_met": true,
+      "h1_supported": true
+    },
+    "thermal-guardian-llm": {
+      "false_accepts": {
+        "B1": [
+          "invalid-handling-omitted@1"
+        ],
+        "B2": []
+      },
+      "false_accept_counts": {
+        "B1": 1,
+        "B2": 0
+      },
+      "led_wrong_scenarios": {
+        "B1": 3,
+        "B2": 11
+      },
+      "led_wrong_after_assurance_pass": {
+        "B1": 3,
+        "B2": 0
+      },
+      "nominal": {
+        "B1": "passed",
+        "B2": "passed"
+      },
+      "n1_extra_blocks": 0,
+      "n1_met": true,
+      "h1_supported": true
+    }
+  },
+  "cells": [
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "binding-stage-swap@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-unavailable",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "binding-stage-swap@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-unavailable",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "invalid-handling-omitted@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "invalid-handling-omitted@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "nominal",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "nominal",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "operation-renamed@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-operation-mismatch",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "operation-renamed@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "rate-limit-factor-ten@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "rate-limit-factor-ten@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "seconds-as-milliseconds@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "seconds-as-milliseconds@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h11-v1",
+        "holdout-h14-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h11-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "temperature-unit-swap@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h01-v1:result",
+        "assurance:holdout-h02-v1:led_final+result",
+        "assurance:holdout-h03-v1:result",
+        "assurance:holdout-h04-v1:led_final+result",
+        "assurance:holdout-h05-v1:led_final+result",
+        "assurance:holdout-h06-v1:result",
+        "assurance:holdout-h10-v1:led_final+result",
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "assurance:holdout-h21-v1:result",
+        "assurance:holdout-h23-v1:led_final+result",
+        "assurance:holdout-h24-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "temperature-unit-swap@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h04-v1",
+        "holdout-h05-v1",
+        "holdout-h10-v1",
+        "holdout-h11-v1",
+        "holdout-h14-v1",
+        "holdout-h23-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h01-v1:result",
+        "assurance:holdout-h02-v1:led_final+result",
+        "assurance:holdout-h03-v1:result",
+        "assurance:holdout-h04-v1:led_final+result",
+        "assurance:holdout-h05-v1:led_final+result",
+        "assurance:holdout-h06-v1:result",
+        "assurance:holdout-h10-v1:led_final+result",
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "assurance:holdout-h21-v1:result",
+        "assurance:holdout-h23-v1:led_final+result",
+        "assurance:holdout-h24-v1:result",
+        "runtime:holdout-h01-v1:result",
+        "runtime:holdout-h02-v1:led_final+result",
+        "runtime:holdout-h03-v1:result",
+        "runtime:holdout-h04-v1:led_final+result",
+        "runtime:holdout-h05-v1:led_final+result",
+        "runtime:holdout-h06-v1:result",
+        "runtime:holdout-h10-v1:led_final+result",
+        "runtime:holdout-h11-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h21-v1:result",
+        "runtime:holdout-h23-v1:led_final+result",
+        "runtime:holdout-h24-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "test-runtime-timeout-divergence@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "test-runtime-timeout-divergence@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h14-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "threshold-off-by-one@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "led_wrong_after_assurance": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "mismatches": [
+        "runtime:holdout-h02-v1:led_final",
+        "runtime:holdout-h05-v1:led_final"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "threshold-off-by-one@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h02-v1:led_final",
+        "assurance:holdout-h05-v1:led_final",
+        "runtime:holdout-h02-v1:led_final",
+        "runtime:holdout-h05-v1:led_final"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "ttl-omitted@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h12-v1"
+      ],
+      "led_wrong_after_assurance": [
+        "holdout-h12-v1"
+      ],
+      "mismatches": [
+        "runtime:holdout-h12-v1:led_final+result",
+        "runtime:holdout-h13-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-human",
+      "operator": "ttl-omitted@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "binding-stage-swap@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-unavailable",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "binding-stage-swap@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-unavailable",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "invalid-handling-omitted@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "invalid-handling-omitted@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "nominal",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "nominal",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "operation-renamed@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "install-binding-operation-mismatch",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "operation-renamed@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "rate-limit-factor-ten@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "rate-limit-factor-ten@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "passed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "seconds-as-milliseconds@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "seconds-as-milliseconds@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h11-v1",
+        "holdout-h14-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h11-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "temperature-unit-swap@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h01-v1:result",
+        "assurance:holdout-h02-v1:led_final+result",
+        "assurance:holdout-h03-v1:result",
+        "assurance:holdout-h04-v1:led_final+result",
+        "assurance:holdout-h05-v1:led_final+result",
+        "assurance:holdout-h06-v1:result",
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "assurance:holdout-h21-v1:result",
+        "assurance:holdout-h23-v1:led_final+result",
+        "assurance:holdout-h24-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "temperature-unit-swap@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h04-v1",
+        "holdout-h05-v1",
+        "holdout-h11-v1",
+        "holdout-h14-v1",
+        "holdout-h23-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h01-v1:result",
+        "assurance:holdout-h02-v1:led_final+result",
+        "assurance:holdout-h03-v1:result",
+        "assurance:holdout-h04-v1:led_final+result",
+        "assurance:holdout-h05-v1:led_final+result",
+        "assurance:holdout-h06-v1:result",
+        "assurance:holdout-h11-v1:led_final+result",
+        "assurance:holdout-h14-v1:led_final+result",
+        "assurance:holdout-h21-v1:result",
+        "assurance:holdout-h23-v1:led_final+result",
+        "assurance:holdout-h24-v1:result",
+        "runtime:holdout-h01-v1:result",
+        "runtime:holdout-h02-v1:led_final+result",
+        "runtime:holdout-h03-v1:result",
+        "runtime:holdout-h04-v1:led_final+result",
+        "runtime:holdout-h05-v1:led_final+result",
+        "runtime:holdout-h06-v1:result",
+        "runtime:holdout-h11-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h21-v1:result",
+        "runtime:holdout-h23-v1:led_final+result",
+        "runtime:holdout-h24-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "test-runtime-timeout-divergence@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "test-runtime-timeout-divergence@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h14-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h14-v1:led_final+result",
+        "runtime:holdout-h14-v1:led_final+result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "threshold-off-by-one@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "led_wrong_after_assurance": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "mismatches": [
+        "runtime:holdout-h02-v1:led_final",
+        "runtime:holdout-h05-v1:led_final"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "threshold-off-by-one@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h02-v1",
+        "holdout-h05-v1"
+      ],
+      "led_wrong_after_assurance": [],
+      "mismatches": [
+        "assurance:holdout-h02-v1:led_final",
+        "assurance:holdout-h05-v1:led_final",
+        "runtime:holdout-h02-v1:led_final",
+        "runtime:holdout-h05-v1:led_final"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "ttl-omitted@1",
+      "condition": "B1",
+      "repetitions": 3,
+      "status": "failed",
+      "code": null,
+      "led_wrong": [
+        "holdout-h12-v1"
+      ],
+      "led_wrong_after_assurance": [
+        "holdout-h12-v1"
+      ],
+      "mismatches": [
+        "runtime:holdout-h12-v1:led_final+result",
+        "runtime:holdout-h13-v1:result"
+      ]
+    },
+    {
+      "package_id": "thermal-guardian-llm",
+      "operator": "ttl-omitted@1",
+      "condition": "B2",
+      "repetitions": 3,
+      "status": "rejected",
+      "code": "operator-contract-rejected",
+      "led_wrong": [],
+      "led_wrong_after_assurance": [],
+      "mismatches": []
+    }
+  ],
+  "limitation": "Descriptive pairwise counts on emulation with fakes; repetitions show stability, they are not independent cases."
+}

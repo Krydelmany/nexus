@@ -1,0 +1,121 @@
+  1/120 B1 thermal-guardian-llm ttl-omitted@1 r1: failed
+  2/120 B2 thermal-guardian-llm temperature-unit-swap@1 r1: failed
+  3/120 B2 thermal-guardian-human test-runtime-timeout-divergence@1 r2: failed
+  4/120 B2 thermal-guardian-human nominal r2: passed
+  5/120 B2 thermal-guardian-llm threshold-off-by-one@1 r1: failed
+  6/120 B1 thermal-guardian-llm test-runtime-timeout-divergence@1 r1: failed
+  7/120 B2 thermal-guardian-llm operation-renamed@1 r3: rejected
+  8/120 B2 thermal-guardian-human binding-stage-swap@1 r2: rejected
+  9/120 B2 thermal-guardian-human seconds-as-milliseconds@1 r1: failed
+ 10/120 B2 thermal-guardian-llm nominal r3: passed
+ 11/120 B1 thermal-guardian-llm rate-limit-factor-ten@1 r2: passed
+ 12/120 B2 thermal-guardian-human nominal r1: passed
+ 13/120 B2 thermal-guardian-llm seconds-as-milliseconds@1 r3: failed
+ 14/120 B2 thermal-guardian-llm ttl-omitted@1 r2: rejected
+ 15/120 B1 thermal-guardian-human rate-limit-factor-ten@1 r2: passed
+ 16/120 B2 thermal-guardian-human threshold-off-by-one@1 r3: failed
+ 17/120 B2 thermal-guardian-llm binding-stage-swap@1 r3: rejected
+ 18/120 B2 thermal-guardian-human temperature-unit-swap@1 r1: failed
+ 19/120 B1 thermal-guardian-llm ttl-omitted@1 r2: failed
+ 20/120 B1 thermal-guardian-llm test-runtime-timeout-divergence@1 r3: failed
+ 21/120 B1 thermal-guardian-human rate-limit-factor-ten@1 r3: passed
+ 22/120 B2 thermal-guardian-llm test-runtime-timeout-divergence@1 r2: failed
+ 23/120 B2 thermal-guardian-human binding-stage-swap@1 r3: rejected
+ 24/120 B1 thermal-guardian-llm threshold-off-by-one@1 r2: failed
+ 25/120 B1 thermal-guardian-human binding-stage-swap@1 r3: rejected
+ 26/120 B1 thermal-guardian-human threshold-off-by-one@1 r1: failed
+ 27/120 B2 thermal-guardian-human ttl-omitted@1 r3: rejected
+ 28/120 B1 thermal-guardian-llm binding-stage-swap@1 r1: rejected
+ 29/120 B1 thermal-guardian-human binding-stage-swap@1 r2: rejected
+ 30/120 B2 thermal-guardian-human rate-limit-factor-ten@1 r2: passed
+ 31/120 B2 thermal-guardian-human invalid-handling-omitted@1 r2: rejected
+ 32/120 B2 thermal-guardian-llm test-runtime-timeout-divergence@1 r1: failed
+ 33/120 B2 thermal-guardian-llm rate-limit-factor-ten@1 r1: passed
+ 34/120 B2 thermal-guardian-llm invalid-handling-omitted@1 r2: rejected
+ 35/120 B1 thermal-guardian-human ttl-omitted@1 r1: failed
+ 36/120 B2 thermal-guardian-human rate-limit-factor-ten@1 r3: passed
+ 37/120 B2 thermal-guardian-llm operation-renamed@1 r2: rejected
+ 38/120 B1 thermal-guardian-llm nominal r2: passed
+ 39/120 B1 thermal-guardian-llm test-runtime-timeout-divergence@1 r2: failed
+ 40/120 B2 thermal-guardian-llm temperature-unit-swap@1 r2: failed
+ 41/120 B1 thermal-guardian-llm operation-renamed@1 r3: rejected
+ 42/120 B1 thermal-guardian-llm temperature-unit-swap@1 r3: failed
+ 43/120 B1 thermal-guardian-human seconds-as-milliseconds@1 r2: failed
+ 44/120 B1 thermal-guardian-human binding-stage-swap@1 r1: rejected
+ 45/120 B2 thermal-guardian-llm invalid-handling-omitted@1 r1: rejected
+ 46/120 B2 thermal-guardian-human invalid-handling-omitted@1 r3: rejected
+ 47/120 B1 thermal-guardian-human nominal r3: passed
+ 48/120 B1 thermal-guardian-human threshold-off-by-one@1 r3: failed
+ 49/120 B2 thermal-guardian-human temperature-unit-swap@1 r3: failed
+ 50/120 B1 thermal-guardian-human ttl-omitted@1 r2: failed
+ 51/120 B2 thermal-guardian-human nominal r3: passed
+ 52/120 B1 thermal-guardian-llm invalid-handling-omitted@1 r1: passed
+ 53/120 B1 thermal-guardian-human test-runtime-timeout-divergence@1 r2: failed
+ 54/120 B1 thermal-guardian-llm threshold-off-by-one@1 r1: failed
+ 55/120 B2 thermal-guardian-llm test-runtime-timeout-divergence@1 r3: failed
+ 56/120 B1 thermal-guardian-llm ttl-omitted@1 r3: failed
+ 57/120 B1 thermal-guardian-llm operation-renamed@1 r2: rejected
+ 58/120 B2 thermal-guardian-llm rate-limit-factor-ten@1 r3: passed
+ 59/120 B1 thermal-guardian-llm rate-limit-factor-ten@1 r3: passed
+ 60/120 B2 thermal-guardian-human seconds-as-milliseconds@1 r3: failed
+ 61/120 B1 thermal-guardian-human nominal r1: passed
+ 62/120 B2 thermal-guardian-llm invalid-handling-omitted@1 r3: rejected
+ 63/120 B2 thermal-guardian-llm ttl-omitted@1 r1: rejected
+ 64/120 B1 thermal-guardian-llm invalid-handling-omitted@1 r3: passed
+ 65/120 B2 thermal-guardian-human ttl-omitted@1 r1: rejected
+ 66/120 B1 thermal-guardian-human test-runtime-timeout-divergence@1 r1: failed
+ 67/120 B1 thermal-guardian-human rate-limit-factor-ten@1 r1: passed
+ 68/120 B1 thermal-guardian-llm binding-stage-swap@1 r3: rejected
+ 69/120 B2 thermal-guardian-human temperature-unit-swap@1 r2: failed
+ 70/120 B1 thermal-guardian-human temperature-unit-swap@1 r3: failed
+ 71/120 B2 thermal-guardian-llm binding-stage-swap@1 r1: rejected
+ 72/120 B1 thermal-guardian-human ttl-omitted@1 r3: failed
+ 73/120 B1 thermal-guardian-llm nominal r1: passed
+ 74/120 B2 thermal-guardian-llm operation-renamed@1 r1: rejected
+ 75/120 B2 thermal-guardian-human rate-limit-factor-ten@1 r1: passed
+ 76/120 B1 thermal-guardian-human threshold-off-by-one@1 r2: failed
+ 77/120 B2 thermal-guardian-llm threshold-off-by-one@1 r3: failed
+ 78/120 B1 thermal-guardian-human operation-renamed@1 r1: rejected
+ 79/120 B2 thermal-guardian-human test-runtime-timeout-divergence@1 r1: failed
+ 80/120 B2 thermal-guardian-llm seconds-as-milliseconds@1 r2: failed
+ 81/120 B2 thermal-guardian-llm binding-stage-swap@1 r2: rejected
+ 82/120 B2 thermal-guardian-human binding-stage-swap@1 r1: rejected
+ 83/120 B2 thermal-guardian-human operation-renamed@1 r3: rejected
+ 84/120 B1 thermal-guardian-llm binding-stage-swap@1 r2: rejected
+ 85/120 B2 thermal-guardian-llm threshold-off-by-one@1 r2: failed
+ 86/120 B1 thermal-guardian-llm rate-limit-factor-ten@1 r1: passed
+ 87/120 B1 thermal-guardian-llm temperature-unit-swap@1 r1: failed
+ 88/120 B2 thermal-guardian-llm nominal r2: passed
+ 89/120 B2 thermal-guardian-human operation-renamed@1 r1: rejected
+ 90/120 B1 thermal-guardian-human nominal r2: passed
+ 91/120 B1 thermal-guardian-human temperature-unit-swap@1 r2: failed
+ 92/120 B1 thermal-guardian-human seconds-as-milliseconds@1 r3: failed
+ 93/120 B2 thermal-guardian-human test-runtime-timeout-divergence@1 r3: failed
+ 94/120 B1 thermal-guardian-llm seconds-as-milliseconds@1 r1: failed
+ 95/120 B1 thermal-guardian-llm seconds-as-milliseconds@1 r2: failed
+ 96/120 B2 thermal-guardian-llm rate-limit-factor-ten@1 r2: passed
+ 97/120 B2 thermal-guardian-human seconds-as-milliseconds@1 r2: failed
+ 98/120 B1 thermal-guardian-human operation-renamed@1 r3: rejected
+ 99/120 B2 thermal-guardian-llm nominal r1: passed
+100/120 B1 thermal-guardian-human test-runtime-timeout-divergence@1 r3: failed
+101/120 B1 thermal-guardian-llm seconds-as-milliseconds@1 r3: failed
+102/120 B2 thermal-guardian-human threshold-off-by-one@1 r2: failed
+103/120 B1 thermal-guardian-llm nominal r3: passed
+104/120 B1 thermal-guardian-human temperature-unit-swap@1 r1: failed
+105/120 B1 thermal-guardian-human seconds-as-milliseconds@1 r1: failed
+106/120 B1 thermal-guardian-llm threshold-off-by-one@1 r3: failed
+107/120 B1 thermal-guardian-human operation-renamed@1 r2: rejected
+108/120 B1 thermal-guardian-human invalid-handling-omitted@1 r1: passed
+109/120 B1 thermal-guardian-llm temperature-unit-swap@1 r2: failed
+110/120 B1 thermal-guardian-llm operation-renamed@1 r1: rejected
+111/120 B1 thermal-guardian-human invalid-handling-omitted@1 r3: passed
+112/120 B2 thermal-guardian-llm temperature-unit-swap@1 r3: failed
+113/120 B2 thermal-guardian-llm ttl-omitted@1 r3: rejected
+114/120 B1 thermal-guardian-human invalid-handling-omitted@1 r2: passed
+115/120 B2 thermal-guardian-human operation-renamed@1 r2: rejected
+116/120 B1 thermal-guardian-llm invalid-handling-omitted@1 r2: passed
+117/120 B2 thermal-guardian-llm seconds-as-milliseconds@1 r1: failed
+118/120 B2 thermal-guardian-human invalid-handling-omitted@1 r1: rejected
+119/120 B2 thermal-guardian-human threshold-off-by-one@1 r1: failed
+120/120 B2 thermal-guardian-human ttl-omitted@1 r2: rejected
+run_exit=0
