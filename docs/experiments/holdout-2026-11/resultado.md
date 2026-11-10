@@ -34,8 +34,8 @@ sem teste estatístico (nota N5).
 | **H1** pela regra pré-registrada | **apoiada** | **apoiada** |
 
 No caminho nominal, B1 e B2 concordaram com o gabarito humano nas 30 situações e nas duas
-etapas, com os dois pacotes. Com as regras certas, o sistema faz o que uma pessoa
-independente previu a partir das regras escritas.
+etapas, com os dois pacotes. Com as regras certas, o sistema faz o que uma pessoa previu
+só a partir das regras escritas, sem ver o código nem o sistema.
 
 ## Por operador (iguais nos dois pacotes, salvo nota)
 
@@ -58,7 +58,9 @@ Nota H×L: em `temperature-unit-swap`, a situação H10 (77 °F) só diverge com
 
 1. **Pela definição pré-registrada (N5), H1 é apoiada nos dois pacotes.** O B1 aceitou 1
    divergência e o B2, nenhuma, sem bloqueio a mais no nominal. É o mesmo padrão da matriz de
-   desenvolvimento de 18/09, agora com 30 situações novas e um gabarito escrito por terceiro.
+   desenvolvimento de 18/09, agora com 30 situações novas e um gabarito escrito por um
+   integrante do grupo só a partir das regras escritas, sem acesso ao código nem às saídas
+   do sistema (ver a correção de 2026-11-10 no pré-registro).
 2. **O falso aceite do B1 não acendeu o LED errado nas 30 situações.** Sem as regras de
    NaN/ausência na cópia de runtime, as leituras inválidas (H17–H19) ainda foram barradas
    por uma defesa comum às duas condições: o schema que o mediador aplica à resposta do
@@ -84,6 +86,10 @@ Nota H×L: em `temperature-unit-swap`, a situação H10 (77 °F) só diverge com
 - Emulação com fakes: a aplicação dos operadores no Raspberry Pi ficou de fora (N6).
 - Um contrato, um tipo de plugin e 8 operadores contados: o resultado é descritivo e não
   autoriza generalização.
+- O gabarito foi escrito por uma pessoa só, que é integrante do grupo, e não por um
+  avaliador externo. A independência vem do procedimento: as respostas saíram só das regras
+  escritas, sem acesso ao código nem às saídas do sistema, e foram conferidas só contra
+  essas regras.
 - O gabarito humano julga só "segue normal ou bloqueia" e "como o LED termina"; quarentena,
   códigos e contagem de chamadas não fazem parte dele.
 
@@ -106,8 +112,13 @@ Core desligado (porta 8000 sem resposta), ambiente a ~26 °C. Brutos em
 **Os três limites foram cumpridos nas três repetições.** P95 com 10 amostras por repetição
 (é o maior valor). O bloco dos adaptadores *fake*, que dura ~12 ms, tem uma única amostra
 de CPU do sistema (0%, 25% e 40% nas três repetições); com uma amostra não há média, e esse
-bloco não usa hardware, então não entra na N3. O sensor falhou em 1 de 7 leituras por
-repetição (3 de 21), contra 14 de 20 em 08/11.
+bloco não usa hardware, então não entra na N3. Tentativas de leitura do DHT22 que falharam:
+10 de 18, 13 de 21 e 10 de 18 nas três repetições (33 de 57), contra 14 de 20 em 08/11.
+Depois das novas tentativas, ficaram sem leitura 1 de 7 leituras por repetição (3 de 21),
+contra 3 em 08/11. *(Corrigido em 2026-11-10: a versão anterior comparava leituras finais de
+09/11 com tentativas de 08/11. Fonte: `physical_sensor_read_stats` e
+`physical_sensor_read_failures` em `runs/2026-11-08-dht22/benchmark.json` e
+`runs/2026-11-09-n3/benchmark-r*.json`.)*
 
 A medição não separa B1 e B2: com as regras corretas, o mediador executa as mesmas
 verificações com os mesmos valores nas duas condições (equivalência nominal); a diferença

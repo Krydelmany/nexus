@@ -9,8 +9,8 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
   pronto e ensaiado com fakes; o candidato da IA (L) foi gerado e congelado. O **DHT22 foi
   montado e lido no Pi em 2026-11-08** ([runbook §9.1](experiments/thermal-guardian-pi-runbook.md)).
   No mesmo dia passaram o ciclo nominal e o benchmark com o DHT22 real e as matrizes de safe state (10/10) e de falhas de pacote (5/5), que usam o LED real e falhas do sensor injetadas por software ([§9.2](experiments/thermal-guardian-pi-runbook.md)).
-  **Holdout feito em 2026-11-09** (emulação, H e L, 120 trials, gabarito humano de
-  terceiro): H1 apoiada nos dois pacotes. B1 teve 1 falso aceite e B2 nenhum, sem bloqueio a
+  **Holdout feito em 2026-11-09** (emulação, H e L, 120 trials, gabarito humano de um
+  integrante do grupo, escrito só pelas regras, sem ver o código): H1 apoiada nos dois pacotes. B1 teve 1 falso aceite e B2 nenhum, sem bloqueio a
   mais no nominal; depois de a assurance passar, B1 teve 3 LEDs errados e B2 nenhum
   ([resultado](experiments/holdout-2026-11/resultado.md)). Falta: drift no Pi (fora, N6),
   N3 no Pi e levar ao relatório. Plano vivo:

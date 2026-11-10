@@ -66,7 +66,7 @@ validação de engenharia, não uma célula de H1–H3.
 
 Fiação default (ajustável por flags):
 
-- LED: `GPIO17` → resistor 220–330 Ω → LED → GND
+- LED: `GPIO17` → resistor 220 Ω (valor da bancada, confirmado em 2026-11-10) → LED → GND
 - PIR: `VCC` 5 V (HC-SR501) ou 3,3 V (AM312), `GND` comum, `OUT` → `GPIO27` (saída 3,3 V)
 
 ```bash

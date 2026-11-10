@@ -486,6 +486,14 @@ a tentativa 2 é gravada em documento separado.
 regras escritas, nunca com o sistema. Discordâncias e "não tenho certeza" são resolvidas
 com quem respondeu, e a decisão fica registrada aqui antes do congelamento.
 
+**Correção (2026-11-10, depois da abertura).** Este registro e o de congelamento chamam quem
+respondeu de "terceiro", e o mesmo vale para a descrição dentro de `gabarito-tentativa-2.json`.
+Isso está errado: as duas tentativas foram escritas por Gabriel de Almeida Cerqueira,
+coautor do TCC. O procedimento continua o mesmo: as respostas saíram só das regras escritas,
+sem acesso ao código nem às saídas do sistema, e foram conferidas só contra essas regras. O
+que muda é a descrição. O gabarito é de um integrante do grupo, não de um avaliador externo,
+e isso entra nas limitações. Os arquivos congelados não foram alterados.
+
 #### Matriz e ordem
 
 - 2 pacotes (H, L congelados) × 10 células (nominal + 9 operadores) × 3 repetições ×
