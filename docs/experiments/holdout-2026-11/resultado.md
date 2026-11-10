@@ -86,4 +86,29 @@ Nota H×L: em `temperature-unit-swap`, a situação H10 (77 °F) só diverge com
   autoriza generalização.
 - O gabarito humano julga só "segue normal ou bloqueia" e "como o LED termina"; quarentena,
   códigos e contagem de chamadas não fazem parte dele.
-- N3 (custo no Pi) não é medida aqui; depende de nova medição no Raspberry Pi.
+
+## N3 — custo no Raspberry Pi (2026-11-09, depois da abertura)
+
+Medido como a N3 manda, depois de abrir o holdout, com `benchmark_physical_adapters.py
+--sensor dht22 --threshold 25` (mesmos parâmetros de 08/11) repetido 3 vezes, e os dois ciclos
+nominais (`run_thermal_guardian_physical.py --sensor dht22 --hold-seconds 5`, limiar 30 e 25).
+Pi 4 no commit `53cb0c4`; o código de medição (broker, contratos, runtime, pacotes e scripts)
+é idêntico ao do commit do holdout (`git diff 53cb0c4 2b15ff3` vazio nesses caminhos). Nexus
+Core desligado (porta 8000 sem resposta), ambiente a ~26 °C. Brutos em
+`services/nexus-core/runs/2026-11-09-n3/`.
+
+| Medida (limite N3) | r1 | r2 | r3 | Nominal 30 °C / 25 °C |
+|---|---|---|---|---|
+| Mediador com o LED, P95 (≤ 100 ms) | 2,41 ms | 2,42 ms | 2,51 ms | — |
+| Memória do processo, máx. (≤ 200 MiB) | 41,5 MiB | 41,5 MiB | 41,5 MiB | 55,6 / 55,6 MiB (com subprocesso) |
+| CPU média do sistema (≤ 25%) | 6,74% | 6,69% | 6,79% | 7,0% / 7,0% (picos 32% e 35%) |
+
+**Os três limites foram cumpridos nas três repetições.** P95 com 10 amostras por repetição
+(é o maior valor). O bloco dos adaptadores *fake*, que dura ~12 ms, tem uma única amostra
+de CPU do sistema (0%, 25% e 40% nas três repetições); com uma amostra não há média, e esse
+bloco não usa hardware, então não entra na N3. O sensor falhou em 1 de 7 leituras por
+repetição (3 de 21), contra 14 de 20 em 08/11.
+
+A medição não separa B1 e B2: com as regras corretas, o mediador executa as mesmas
+verificações com os mesmos valores nas duas condições (equivalência nominal); a diferença
+entre elas é a origem das regras, não o custo de conferi-las.

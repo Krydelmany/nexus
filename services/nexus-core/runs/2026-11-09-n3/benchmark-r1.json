@@ -1,0 +1,129 @@
+{
+  "benchmark": "nexus-physical-adapters-bench-v2",
+  "environment_label": "pi4-dht22-n3-2026-11-09-r1",
+  "fake_adapter_latency_ms": {
+    "actuator:led.set": {
+      "max": 0.014944,
+      "mean": 0.002322,
+      "p50": 0.002129,
+      "p95": 0.002778,
+      "samples": 200
+    },
+    "sensor:dht22.read": {
+      "max": 0.023407,
+      "mean": 0.003261,
+      "p50": 0.003074,
+      "p95": 0.003537,
+      "samples": 200
+    }
+  },
+  "machine": "aarch64",
+  "physical_adapter_latency_ms": {
+    "actuator:led.set": {
+      "max": 1.059731,
+      "mean": 0.383863,
+      "p50": 0.303053,
+      "p95": 0.588772,
+      "samples": 20
+    },
+    "sensor:dht22.read": {
+      "max": 4274.223796,
+      "mean": 1846.373339,
+      "p50": 2149.610162,
+      "p95": 4274.223796,
+      "samples": 7
+    }
+  },
+  "physical_broker_read_failures": 0,
+  "physical_broker_request_latency_ms": {
+    "actuator:led.set": {
+      "max": 2.411902,
+      "mean": 2.127555,
+      "p50": 2.137646,
+      "p95": 2.411902,
+      "samples": 10
+    },
+    "sensor:dht22.read": {
+      "max": 2152.10847,
+      "mean": 2151.40984,
+      "p50": 2151.350189,
+      "p95": 2152.10847,
+      "samples": 5
+    }
+  },
+  "physical_sensor_read_failures": 1,
+  "physical_sensor_read_stats": {
+    "attempts": 18,
+    "failures": 10,
+    "iio_device": "/sys/bus/iio/devices/iio:device0",
+    "last_error": "OSError: [Errno 5] Input/output error"
+  },
+  "platform": "Linux-6.18.34+rpt-rpi-v8-aarch64-with-glibc2.41",
+  "python": "3.13.5",
+  "resource_usage": {
+    "fake_adapters": {
+      "cpu_count": 4,
+      "interval_ms": 50.0,
+      "process_tree_cpu_percent": 81.156,
+      "process_tree_cpu_seconds": 0.01,
+      "process_tree_rss_mib": {
+        "max": 40.18,
+        "mean": 40.18
+      },
+      "sampler": "psutil",
+      "samples": 1,
+      "system_cpu_percent": {
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "system_memory_percent": {
+        "max": 11.1,
+        "mean": 11.1
+      },
+      "wall_seconds": 0.012322
+    },
+    "physical_adapters": {
+      "cpu_count": 4,
+      "interval_ms": 50.0,
+      "process_tree_cpu_percent": 26.896,
+      "process_tree_cpu_seconds": 9.94,
+      "process_tree_rss_mib": {
+        "max": 41.16,
+        "mean": 41.062
+      },
+      "sampler": "psutil",
+      "samples": 542,
+      "system_cpu_percent": {
+        "max": 11.1,
+        "mean": 6.59
+      },
+      "system_memory_percent": {
+        "max": 11.1,
+        "mean": 11.1
+      },
+      "wall_seconds": 36.956516
+    },
+    "physical_broker": {
+      "cpu_count": 4,
+      "interval_ms": 50.0,
+      "process_tree_cpu_percent": 27.024,
+      "process_tree_cpu_seconds": 8.6,
+      "process_tree_rss_mib": {
+        "max": 41.527,
+        "mean": 41.442
+      },
+      "sampler": "psutil",
+      "samples": 466,
+      "system_cpu_percent": {
+        "max": 13.5,
+        "mean": 6.74
+      },
+      "system_memory_percent": {
+        "max": 11.1,
+        "mean": 11.1
+      },
+      "wall_seconds": 31.823608
+    }
+  },
+  "sensor": "dht22"
+}
