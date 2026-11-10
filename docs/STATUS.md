@@ -35,15 +35,13 @@ agora, onde está cada coisa e o que falta. Detalhes ficam nos links.
   sem código (`action_packages/proposal.py`, prompt `action-proposal-1.0.0`); o host
   confere e a pessoa aprova pelo hash; vira contrato em `<root>/contracts/`. Falta:
   rodar uma proposta com a IA de verdade (custo) e testar no Pi com a mídia real.
-- **Relatório Técnico**: v2.9 (`~/Desktop/Relatorio/Relatório Técnico_EGC-2026-11-08_v2.9.docx`,
-  fora do repositório) = v2.8 aceita pelo usuário + 25 alterações rastreadas (autor "Claude")
-  vindas de uma revisão independente: os 15 casos de falha usam sensor injetado por
-  software (só o LED é físico), contribuição 4, objetivos parciais no 6.1, 56 MiB no ciclo
-  nominal, siglas. 5.2 = exploratório; holdout como trabalho futuro até decidir. Os números dos Caps. 5.1 e 5.2 já são os medidos e
-  conferem com os artefatos. Falta: nomes da banca, grau oficial, estilo de alguns títulos
-  de 3º nível (Título 4 → Título 3) e atualizar o sumário (F9). A numeração dos Tiers em
-  [`SECURITY_TIERS.md`](SECURITY_TIERS.md) foi alinhada à do relatório (1 nativo, 2 curado,
-  3 código da IA).
+- **Relatório Técnico**: v2.10 (`~/Desktop/Relatorio/Relatório Técnico_EGC-2026-11-09_v2.10.docx`,
+  fora do repositório) = v2.9 com as alterações aceitas + alterações rastreadas (autor "Claude")
+  do holdout: resumo, contribuição 4, 3.6 (desenho do holdout e gabarito), nova subseção
+  "Holdout em emulação" com a Tabela 7, limitações, 6.1 e trabalhos futuros. As páginas da
+  lista de ilustrações e de tabelas foram corrigidas pelas páginas reais medidas no Word.
+  Falta: o usuário aceitar as alterações, F9 no sumário, nomes da banca e grau oficial. A
+  numeração dos Tiers em [`SECURITY_TIERS.md`](SECURITY_TIERS.md) segue a do relatório.
 
 ## Decisões que valem
 
