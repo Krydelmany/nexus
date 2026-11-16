@@ -125,12 +125,19 @@ def _fallback_provider_model() -> str | None:
 
 # --- Modelo ativo ---
 GEMINI_MODELS: dict[str, str] = {
+    # Geração 4 (lista oficial da API em 15/11/2026). Sem preço cadastrado em
+    # telemetry_pricing: o custo aparece como desconhecido até a tabela oficial.
+    'gemini-4-hydrogen': '4 Hydrogen',
+    'gemini-4-carbon': '4 Carbon',
+    'gemini-4-argon': '4 Argon',
     'gemini-3.8-flash': '3.8 Flash',
     'gemini-3.7-flash': '3.7 Flash',
     'gemini-3.6-flash': '3.6 Flash',
     'gemini-3.5-flash': '3.5 Flash',
+    'gemini-3.5-flash-lite': '3.5 Flash Lite',
     'gemini-3.1-pro-preview': '3.1 Pro',
-    'gemini-3.1-flash-lite-preview': '3.1 Flash Lite',
+    'gemini-3.1-flash-lite': '3.1 Flash Lite',
+    'gemini-3.1-flash-lite-preview': '3.1 Flash Lite (preview)',
     'gemini-3-flash-preview': '3.0 Flash',
     'gemini-2.5-pro': '2.5 Pro',
     'gemini-2.5-flash': '2.5 Flash',
