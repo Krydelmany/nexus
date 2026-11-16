@@ -197,6 +197,33 @@ def test_stream_accumulates_text_and_fragmented_tool_args():
     assert complete.tokens_out == 30
 
 
+def test_stream_reports_reasoning_before_the_text():
+    # DeepSeek "pensa" antes de escrever: o raciocínio vira evento próprio (sinal de
+    # vida para os prazos e para o andamento na tela), e o texto continua só o texto.
+    sse = "\n".join([
+        'data: {"choices":[{"delta":{"reasoning_content":"Vou usar verde"}}]}',
+        'data: {"choices":[{"delta":{"reasoning_content":" e marrom."}}]}',
+        'data: {"choices":[{"delta":{"content":"<div>grama</div>"}}]}',
+        "data: [DONE]",
+        "",
+    ])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=sse.encode("utf-8"), headers={"content-type": "text/event-stream"})
+
+    provider = _provider_with(handler)
+
+    async def collect():
+        return [event async for event in provider.stream(system="sys", messages=[{"role": "user", "content": "skin"}])]
+
+    events = _run(collect())
+
+    assert [e["type"] for e in events] == ["reasoning", "reasoning", "text", "complete"]
+    complete = events[-1]["response"]
+    assert complete.text == "<div>grama</div>"
+    assert complete.reasoning == "Vou usar verde e marrom."
+
+
 def test_stream_raises_normalized_error_on_http_failure():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": {"message": "bad key"}})

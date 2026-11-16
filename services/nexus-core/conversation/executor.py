@@ -16,6 +16,7 @@ import copy
 import re
 import time
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from command_registry import find_invalid_commands
@@ -296,6 +297,13 @@ def _compute_columns_override(fc_list: list[dict]) -> int | None:
     )
 
 
+# Estado de UM pedido do chat (o pipeline cria um por turno). Depois que uma geração
+# de HTML falha, as próximas do mesmo pedido nem começam: o modelo costuma pedir de
+# novo, e cada tentativa fazia a pessoa esperar mais um prazo inteiro. O aviso que a
+# pessoa vê continua sendo o da falha verdadeira.
+HTML_TURN_STATE: ContextVar[dict | None] = ContextVar('nexus_html_turn_state', default=None)
+
+
 async def _generate_html_from_brief(
     *, request: str, brief_for_examples: str, kind: str, label: str | None,
     profile: dict | None, working_layout: dict, columns_override: int | None,
@@ -312,10 +320,20 @@ async def _generate_html_from_brief(
     gerado achando que o alvo era sempre media_player.
     """
     from llm import generate_widget_html  # lazy: evita custo/ciclo no import do módulo
+    turn = HTML_TURN_STATE.get()
+    if turn is not None and turn.get('html_failed'):
+        log_event('html_generation_skipped', reason='earlier_failure_in_turn', kind=kind)
+        skipped: dict = {'model': None, 'skipped_after_failure': True}
+        if turn.get('failure_message'):
+            skipped['failure_message'] = turn['failure_message']
+        return None, skipped
     html, tele = await generate_widget_html(
         request, current_layout=working_layout, user_profile=profile,
         columns_override=columns_override, brief_for_examples=brief_for_examples,
     )
+    if not html and turn is not None:
+        turn['html_failed'] = True
+        turn['failure_message'] = tele.get('failure_message')
     return html or None, tele
 
 

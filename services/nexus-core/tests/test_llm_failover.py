@@ -416,19 +416,39 @@ def test_stream_error_reports_the_active_provider_when_both_fail(monkeypatch):
 # Geração/refino de HTML (chamadas sem tools)
 # ---------------------------------------------------------------------------
 
+def _html_stream(html: str, *, reasoning: tuple[str, ...] = ()):
+    """Stream falso de uma geração de HTML: raciocínio (opcional), o HTML e o final."""
+    async def stream_fn(**_kwargs):
+        for part in reasoning:
+            yield {"type": "reasoning", "content": part}
+        yield {"type": "text", "content": html}
+        yield {"type": "complete", "response": _ok(html)}
+
+    return stream_fn
+
+
+async def _pause(seconds: float) -> None:
+    # Espera real sem asyncio.sleep (que a fixture troca por um gravador).
+    loop = asyncio.get_running_loop()
+    done = loop.create_future()
+    loop.call_later(seconds, done.set_result, None)
+    await done
+
+
 def test_html_generation_falls_back_to_the_reserve_provider(monkeypatch):
-    async def primary_generate(**_kwargs):
+    async def primary_stream(**_kwargs):
         raise LLMProviderError("Gemini falhou: 503 UNAVAILABLE")
+        yield  # pragma: no cover
 
     models: list[str] = []
 
-    async def fallback_generate(**kwargs):
+    async def fallback_stream(**kwargs):
         models.append(kwargs["model"])
-        return _ok("<div>ok</div>")
+        yield {"type": "complete", "response": _ok("<div>ok</div>")}
 
-    primary = FakeProvider(generate_fn=primary_generate)
+    primary = FakeProvider(stream_fn=primary_stream)
     monkeypatch.setattr(llm, "_provider", primary)
-    _with_fallback(monkeypatch, FakeProvider(generate_fn=fallback_generate))
+    _with_fallback(monkeypatch, FakeProvider(stream_fn=fallback_stream))
 
     html, telemetry = _run(llm.generate_widget_html("faça um relógio"))
 
@@ -442,15 +462,13 @@ def test_html_generation_skips_the_primary_while_its_circuit_is_open(monkeypatch
     provider_health.record_failure("gemini")
     provider_health.record_failure("gemini")
 
-    async def primary_generate(**_kwargs):
+    async def primary_stream(**_kwargs):
         raise AssertionError("o primário não deveria ser chamado")
+        yield  # pragma: no cover
 
-    async def fallback_generate(**_kwargs):
-        return _ok("<div>reserva</div>")
-
-    primary = FakeProvider(generate_fn=primary_generate)
+    primary = FakeProvider(stream_fn=primary_stream)
     monkeypatch.setattr(llm, "_provider", primary)
-    _with_fallback(monkeypatch, FakeProvider(generate_fn=fallback_generate))
+    _with_fallback(monkeypatch, FakeProvider(stream_fn=_html_stream("<div>reserva</div>")))
 
     html, _telemetry = _run(llm.generate_widget_html("faça um relógio"))
 
@@ -459,10 +477,11 @@ def test_html_generation_skips_the_primary_while_its_circuit_is_open(monkeypatch
 
 
 def test_html_generation_reports_account_failures_instead_of_a_generic_retry_hint(monkeypatch):
-    async def generate_fn(**_kwargs):
+    async def stream_fn(**_kwargs):
         raise LLMProviderError("HTTP 402: credits are depleted")
+        yield  # pragma: no cover
 
-    monkeypatch.setattr(llm, "_provider", FakeProvider(generate_fn=generate_fn))
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=stream_fn))
 
     html, telemetry = _run(llm.generate_widget_html("faça um relógio"))
 
@@ -471,14 +490,89 @@ def test_html_generation_reports_account_failures_instead_of_a_generic_retry_hin
     assert "créditos" in telemetry["failure_message"]
 
 
-def test_html_generation_timeout_has_no_account_message(monkeypatch):
-    monkeypatch.setattr(llm, "_HTML_GEN_TIMEOUT", 0.05)
-    monkeypatch.setattr(llm, "_provider", FakeProvider(generate_fn=lambda **_k: asyncio.Event().wait()))
+def test_html_generation_silence_times_out_without_an_account_message(monkeypatch):
+    monkeypatch.setattr(llm, "_HTML_GEN_IDLE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=_hang))
 
     html, telemetry = _run(llm.generate_widget_html("faça um relógio"))
 
     assert html is None
     assert "failure_message" not in telemetry
+
+
+def test_html_generation_is_not_cut_while_the_model_keeps_thinking(monkeypatch):
+    # O raciocínio inteiro (0,5 s) passa do prazo de silêncio (0,2 s), mas cada parte
+    # chega antes dele: a geração não é interrompida.
+    monkeypatch.setattr(llm, "_HTML_GEN_IDLE_TIMEOUT_S", 0.2)
+
+    async def slow_thinker(**_kwargs):
+        for _ in range(5):
+            await _pause(0.1)
+            yield {"type": "reasoning", "content": "pensando"}
+        yield {"type": "text", "content": "<div>pronto</div>"}
+        yield {"type": "complete", "response": _ok("<div>pronto</div>")}
+
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=slow_thinker))
+
+    html, _telemetry = _run(llm.generate_widget_html("faça um relógio"))
+
+    assert html == "<div>pronto</div>"
+
+
+def test_html_generation_ceiling_stops_an_endless_stream(monkeypatch):
+    monkeypatch.setattr(llm, "_HTML_GEN_IDLE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(llm, "_HTML_GEN_MAX_S", 0.3)
+
+    async def never_ends(**_kwargs):
+        while True:
+            await _pause(0.05)
+            yield {"type": "reasoning", "content": "..."}
+
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=never_ends))
+
+    html, _telemetry = _run(llm.generate_widget_html("faça um relógio"))
+
+    assert html is None
+
+
+def test_html_generation_tells_the_listener_what_the_model_is_doing(monkeypatch):
+    stream = _html_stream("<div>grama</div>", reasoning=("verde", "marrom", "pixels"))
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=stream))
+    messages: list[str] = []
+    token = llm.HTML_PROGRESS.set(messages.append)
+    try:
+        html, _telemetry = _run(llm.generate_widget_html("skin de minecraft"))
+    finally:
+        llm.HTML_PROGRESS.reset(token)
+
+    assert html == "<div>grama</div>"
+    # Uma frase por fase (as outras partes caem no intervalo mínimo entre avisos).
+    assert len(messages) == 2
+    assert messages[0].startswith("Pensando no visual... ")
+    assert messages[1] == "Escrevendo o código... 16 caracteres"
+
+
+def test_progress_phrases_read_naturally():
+    assert llm._format_elapsed(35) == "35 s"
+    assert llm._format_elapsed(80) == "1 min 20 s"
+    assert llm._format_elapsed(120) == "2 min"
+    assert llm._format_chars(950) == "950 caracteres"
+    assert llm._format_chars(4300) == "4 mil caracteres"
+
+
+def test_a_failing_progress_listener_does_not_break_the_generation(monkeypatch):
+    monkeypatch.setattr(llm, "_provider", FakeProvider(stream_fn=_html_stream("<div>ok</div>", reasoning=("x",))))
+
+    def broken(_message):
+        raise RuntimeError("tela fechou")
+
+    token = llm.HTML_PROGRESS.set(broken)
+    try:
+        html, _telemetry = _run(llm.generate_widget_html("faça um relógio"))
+    finally:
+        llm.HTML_PROGRESS.reset(token)
+
+    assert html == "<div>ok</div>"
 
 
 def test_refine_uses_the_same_model_routing_as_the_generator(monkeypatch):

@@ -13,13 +13,15 @@ na frente e atrás do modelo. Agora:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import copy
 import json
 import re
 from typing import AsyncIterator
 
 from layout_grid import layout_structure_signature
-from llm import get_action_from_history, stream_llm_response
+from llm import HTML_PROGRESS, get_action_from_history, stream_llm_response
 from nexus_context import NexusContext
 from risk import classify_risk, is_auto_approved
 from user_profile_store import get_active_profile
@@ -35,6 +37,7 @@ from .agent import (
 )
 from .executor import (
     _HTML_BRIEF_KEYS,
+    HTML_TURN_STATE,
     _attach_pending_widget_decision,
     _execute_function_calls,
     _risk_plugin_namespace,
@@ -165,15 +168,45 @@ async def chat_turn(history: list[dict], ctx: NexusContext, *, stream: bool, rou
             last_added['id'] = result.all_new_widgets[-1].get('id')
         return result
 
+    # O laço roda numa tarefa à parte para que o andamento da geração de HTML
+    # ("Pensando no visual... 40 s") chegue à pessoa enquanto a tool ainda executa.
+    events: asyncio.Queue = asyncio.Queue()
+    finished = object()
+
+    async def run_loop() -> None:
+        # ContextVars valem só dentro desta tarefa: um estado por pedido.
+        HTML_PROGRESS.set(lambda message: events.put_nowait({'type': 'thinking', 'content': message}))
+        HTML_TURN_STATE.set({'html_failed': False})
+        try:
+            async for agent_event in run_agent(
+                history, current_layout=ctx.current_layout,
+                model_stream=model_stream, execute=execute, merge=merge_results,
+                approval_note=lambda result: _APPROVAL_NOTE if _needs_approval(result) else None,
+            ):
+                events.put_nowait(agent_event)
+        except Exception as exc:  # a falha volta para quem consome a fila
+            events.put_nowait({'type': '__raise__', 'error': exc})
+        finally:
+            events.put_nowait(finished)
+
+    async def agent_events():
+        task = asyncio.create_task(run_loop())
+        try:
+            while (item := await events.get()) is not finished:
+                if item['type'] == '__raise__':
+                    raise item['error']
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
     outcome: AgentOutcome | None = None
     announced_drawing = False
     rounds_announced = 0
-    async for event in run_agent(
-        history, current_layout=ctx.current_layout,
-        model_stream=model_stream, execute=execute, merge=merge_results,
-        approval_note=lambda result: _APPROVAL_NOTE if _needs_approval(result) else None,
-    ):
-        if event['type'] == 'text':
+    async for event in agent_events():
+        if event['type'] in ('text', 'thinking'):
             yield event
         elif event['type'] == 'tool_calls':
             rounds_announced += 1

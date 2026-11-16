@@ -402,6 +402,91 @@ def test_skin_on_a_full_panel_uses_the_whole_request_and_is_remembered(monkeypat
     assert len(records) == 1 and records[0]['llm_calls'] == 2 and records[0]['agent_rounds'] == 2
 
 
+def _skin_call(brief: str, call_id: str = 'c1') -> dict:
+    return {'plugin': 'layout', 'action': 'edit_widget', 'id': call_id, 'name': EDIT_WIDGET,
+            'args': {'widget_id': 'media_player_main', 'skin_brief': brief}}
+
+
+def _collect_turn(history, ctx):
+    async def collect():
+        return [event async for event in pipeline.chat_turn(history, ctx, stream=False, route='chat')]
+    return _run(collect())
+
+
+def test_html_generation_progress_reaches_the_person_as_thinking_steps(monkeypatch):
+    _quiet(monkeypatch)
+
+    async def fake_generate(request, **kwargs):
+        report = llm.HTML_PROGRESS.get()
+        report('Pensando no visual... 40 s')
+        report('Escrevendo o código... 3 mil caracteres')
+        return '<div>grama</div>', {'duration_ms': 1, 'tokens': {}, 'model': 'gen'}
+
+    monkeypatch.setattr(llm, 'generate_widget_html', fake_generate)
+    _scripted_llm(monkeypatch,
+                  {'text_response': None, 'function_calls': [_skin_call('bloco de grama do Minecraft')]},
+                  {'text_response': 'Pronto, o player ficou com o bloco de grama.', 'function_calls': []})
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=_full_layout())
+
+    events = _collect_turn([{'role': 'user', 'content': 'skin de minecraft no player'}], ctx)
+
+    steps = [e['content'] for e in events if e['type'] == 'thinking']
+    assert 'Pensando no visual... 40 s' in steps
+    assert 'Escrevendo o código... 3 mil caracteres' in steps
+    assert steps.index('Pensando no visual... 40 s') < steps.index('Escrevendo o código... 3 mil caracteres')
+    assert events[-1]['type'] == 'complete'
+
+
+def test_a_failed_html_generation_is_not_retried_in_the_same_request(monkeypatch):
+    _quiet(monkeypatch)
+    calls = []
+
+    async def failing_generate(request, **kwargs):
+        calls.append(request)
+        return None, {'duration_ms': 90_000, 'tokens': {}, 'model': 'gen'}
+
+    monkeypatch.setattr(llm, 'generate_widget_html', failing_generate)
+    seen = _scripted_llm(
+        monkeypatch,
+        {'text_response': None, 'function_calls': [_skin_call('bloco de grama detalhado')]},
+        {'text_response': None, 'function_calls': [_skin_call('bloco de grama simples', 'c2')]},
+        {'text_response': 'Não consegui desenhar o tema agora.', 'function_calls': []},
+    )
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=_full_layout())
+
+    payload = _run(pipeline.process_chat_request([{'role': 'user', 'content': 'skin de minecraft no player'}], ctx))
+
+    assert len(calls) == 1  # a segunda tentativa do modelo nem chegou ao gerador
+    assert payload['text_response'] == 'Não consegui desenhar o tema agora.'
+    # O modelo soube da falha pela tentativa pulada, com o motivo verdadeiro.
+    assert len(seen) == 3
+    assert 'desenhar o tema' in seen[2][0][-1]['content']
+
+
+def test_each_request_gets_a_fresh_chance_to_generate(monkeypatch):
+    _quiet(monkeypatch)
+    calls = []
+
+    async def failing_generate(request, **kwargs):
+        calls.append(request)
+        return None, {'duration_ms': 1, 'tokens': {}, 'model': 'gen'}
+
+    monkeypatch.setattr(llm, 'generate_widget_html', failing_generate)
+    _scripted_llm(
+        monkeypatch,
+        {'text_response': None, 'function_calls': [_skin_call('grama')]},
+        {'text_response': 'Falhou.', 'function_calls': []},
+        {'text_response': None, 'function_calls': [_skin_call('grama', 'c2')]},
+        {'text_response': 'Falhou de novo.', 'function_calls': []},
+    )
+    ctx = NexusContext(logger=logging.getLogger('test'), plugins={}, current_layout=_full_layout())
+
+    _run(pipeline.process_chat_request([{'role': 'user', 'content': 'skin de minecraft'}], ctx))
+    _run(pipeline.process_chat_request([{'role': 'user', 'content': 'tenta de novo'}], ctx))
+
+    assert len(calls) == 2  # a trava vale só dentro de um pedido
+
+
 def test_removal_still_waits_for_a_person(monkeypatch):
     _quiet(monkeypatch)
     seen = _scripted_llm(monkeypatch, {

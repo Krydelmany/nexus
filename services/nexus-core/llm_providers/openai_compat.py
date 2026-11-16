@@ -270,6 +270,9 @@ class OpenAICompatProvider(LLMProvider):
                         delta = choice.get("delta") or {}
                         if delta.get("reasoning_content"):
                             reasoning_parts.append(delta["reasoning_content"])
+                            # Sinal de vida: modelos que "pensam" (DeepSeek) passam
+                            # minutos aqui antes do primeiro texto.
+                            yield {"type": "reasoning", "content": delta["reasoning_content"]}
                         content = delta.get("content")
                         if content:
                             text_parts.append(content)

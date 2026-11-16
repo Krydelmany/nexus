@@ -52,6 +52,7 @@ class LLMResponse:
 # `stream_llm_response` atual já entrega ao chat_service.
 StreamEvent = dict[str, Any]
 # {"type": "text", "content": str}
+# {"type": "reasoning", "content": str}  (só providers com raciocínio visível; quem não usa ignora)
 # {"type": "complete", "response": LLMResponse}
 
 

@@ -3,6 +3,8 @@ import re
 import sys
 import time
 import asyncio
+from contextvars import ContextVar
+from typing import Callable
 import activity_log
 from logger import get_logger, setup_logger
 from dotenv import load_dotenv
@@ -492,16 +494,50 @@ def _note_attempt(provider_name: str, result: dict) -> None:
         _note_outcome(provider_name, ok=True)
 
 
+async def _collect_stream(
+    provider: LLMProvider, model: str, *, system: str, messages: list[dict], temperature: float,
+    on_event: Callable[[dict], None] | None = None,
+) -> LLMResponse:
+    """Chamada sem tools em streaming, até o evento final.
+
+    O prazo é por silêncio (`_HTML_GEN_IDLE_TIMEOUT_S` sem nenhum evento) e por teto
+    (`_HTML_GEN_MAX_S`): um modelo que está pensando ou escrevendo não é interrompido.
+    Cada evento intermediário (raciocínio ou texto) vai para `on_event`.
+    """
+    final: LLMResponse | None = None
+    async for event in _with_stream_deadlines(
+        provider.stream(model=model, system=system, messages=messages, temperature=temperature),
+        event_timeout=_HTML_GEN_IDLE_TIMEOUT_S,
+        total_timeout=_HTML_GEN_MAX_S,
+    ):
+        if event.get('type') == 'complete':
+            final = event['response']
+        elif on_event is not None:
+            on_event(event)
+    if final is None:
+        raise LLMProviderError('o stream terminou sem a resposta final')
+    return final
+
+
 async def _generate_plain(
     *, model: str, system: str, messages: list[dict], temperature: float, timeout: float,
+    stream: bool = False, on_event: Callable[[dict], None] | None = None,
 ) -> tuple[LLMResponse, str]:
     """Chamada sem tools (geração/refino de HTML) com o mesmo failover do orquestrador.
 
     Tenta o provider ativo e, se falhar, o de reserva (ordem invertida com o circuito
     aberto). Devolve (resposta, modelo usado); quando nada funciona levanta a exceção
     do provider ativo (ou a última, se ele nem chegou a ser tentado).
+
+    Com ``stream=True`` a resposta chega aos poucos (ver `_collect_stream`) e
+    ``timeout`` não se aplica: valem os prazos por silêncio e por teto.
     """
     async def attempt(provider: LLMProvider, call_model: str) -> LLMResponse:
+        if stream:
+            return await _collect_stream(
+                provider, call_model, system=system, messages=messages,
+                temperature=temperature, on_event=on_event,
+            )
         return await asyncio.wait_for(
             provider.generate(
                 model=call_model, system=system, messages=messages, temperature=temperature,
@@ -596,7 +632,59 @@ async def refine_html_widget(
 # ---------------------------------------------------------------------------
 
 _HTML_GEN_TEMPERATURE = 0.75  # criativo — o orquestrador segue em 0.3 (determinístico)
-_HTML_GEN_TIMEOUT = 90.0
+# Os prazos da geração (por silêncio e teto) ficam junto dos outros prazos, abaixo.
+
+# Quem quiser acompanhar a geração (o chat) põe aqui uma função que recebe frases
+# curtas de andamento ("Pensando no visual... 40 s"). Sem ninguém ouvindo, nada muda.
+HTML_PROGRESS: ContextVar[Callable[[str], None] | None] = ContextVar('nexus_html_progress', default=None)
+
+
+def _format_elapsed(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 60:
+        return f'{seconds} s'
+    minutes, rest = divmod(seconds, 60)
+    return f'{minutes} min {rest} s' if rest else f'{minutes} min'
+
+
+def _format_chars(count: int) -> str:
+    return f'{count // 1000} mil caracteres' if count >= 1000 else f'{count} caracteres'
+
+
+class _HtmlProgress:
+    """Transforma os eventos do stream em frases de andamento, no máximo uma a cada
+    `interval` segundos (e sempre na troca de fase: pensando → escrevendo)."""
+
+    def __init__(self, sink: Callable[[str], None], *, interval: float = 1.5, clock=time.monotonic):
+        self._sink = sink
+        self._clock = clock
+        self._interval = interval
+        self._t0 = clock()
+        self._last = float('-inf')
+        self._phase: str | None = None
+        self.code_chars = 0
+
+    def on_event(self, event: dict) -> None:
+        kind = event.get('type')
+        if kind == 'reasoning':
+            phase = 'pensando'
+        elif kind == 'text':
+            phase = 'escrevendo'
+            self.code_chars += len(event.get('content') or '')
+        else:
+            return
+        now = self._clock()
+        if phase == self._phase and now - self._last < self._interval:
+            return
+        self._phase, self._last = phase, now
+        if phase == 'pensando':
+            message = f'Pensando no visual... {_format_elapsed(now - self._t0)}'
+        else:
+            message = f'Escrevendo o código... {_format_chars(self.code_chars)}'
+        try:
+            self._sink(message)
+        except Exception:  # o andamento nunca derruba a geração
+            logger.debug('falha ao publicar andamento da geração de HTML', exc_info=True)
 
 
 def _html_generation_model() -> str:
@@ -650,6 +738,9 @@ async def generate_widget_html(
         columns_override=columns_override,
     )
 
+    sink = HTML_PROGRESS.get()
+    progress = _HtmlProgress(sink) if sink is not None else None
+
     t0 = time.perf_counter()
     try:
         resp, telemetry['model'] = await _generate_plain(
@@ -657,7 +748,9 @@ async def generate_widget_html(
             system=system,
             messages=[{'role': 'user', 'content': request}],
             temperature=_HTML_GEN_TEMPERATURE,
-            timeout=_HTML_GEN_TIMEOUT,
+            timeout=_HTML_GEN_MAX_S,
+            stream=True,
+            on_event=progress.on_event if progress is not None else None,
         )
     except Exception as exc:
         telemetry['duration_ms'] = int((time.perf_counter() - t0) * 1000)
@@ -776,6 +869,11 @@ _LLM_TIMEOUT = 90.0  # por tentativa, sem streaming — com o flash GA é folga 
 _TURN_BUDGET_S = _seconds_from_env('NEXUS_LLM_TURN_BUDGET_S', 150.0)
 # Máximo de espera por qualquer evento do stream (inclui o primeiro token).
 _EVENT_TIMEOUT_S = _seconds_from_env('NEXUS_LLM_EVENT_TIMEOUT_S', 45.0)
+# Geração de HTML (skins e widgets da IA): o modelo pode "pensar" por minutos antes de
+# escrever. Só desiste depois de um silêncio — enquanto chega raciocínio ou código, a
+# geração segue — e nunca passa do teto.
+_HTML_GEN_IDLE_TIMEOUT_S = _seconds_from_env('NEXUS_HTML_IDLE_TIMEOUT_S', 45.0)
+_HTML_GEN_MAX_S = _seconds_from_env('NEXUS_HTML_MAX_S', 300.0)
 _RETRY_BACKOFF_BASE_S = 1.0
 _RETRY_BACKOFF_MAX_S = 4.0
 _MIN_ATTEMPT_WINDOW_S = 1.0  # menos que isto de orçamento restante não vale uma nova tentativa
