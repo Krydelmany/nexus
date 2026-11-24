@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import uuid
 from typing import Literal
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -41,6 +41,9 @@ from user_profile_store import (
 from profile_theme import with_profile_theme, derive_theme_tokens
 from profile_events import broadcast_profile_state
 from html_widget_state import preserve_server_widget_states
+from layout_latency import register_layout_trace
+from nexus_auth import get_current_operator, normalize_operator
+from plugins.http_monitor import validate_layout_http_monitor_urls, validate_public_url
 from widget_decisions import begin_widget_decision, complete_widget_decision
 
 
@@ -68,7 +71,8 @@ async def _apply_layout_locked(
   # emitido depois deste layout e fazer os clientes regredirem visualmente.
   # Tema do perfil ativo é injetado só no payload (nunca persistido).
   themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
-  await sio.emit('config_update', {'layout': themed})
+  trace = register_layout_trace(ctx, operation=operation, widget_count=len(layout.get('widgets', [])))
+  await sio.emit('config_update', {'layout': themed, **trace})
   return True
 
 
@@ -218,6 +222,15 @@ def register_api_routes(app: FastAPI, sio, ctx):
     NEXUS_API_TOKEN sempre passa; em rede, exige X-Nexus-Token como as demais.
     """
     return {'status': 'ok'}
+
+  @app.get('/api/metrics/e2e')
+  async def get_e2e_metrics(trace_id: str | None = None):
+    """Retorna medições recentes de latência ponta a ponta até o paint no Device."""
+    recent = list(getattr(ctx, 'recent_e2e_latencies', []) or [])
+    if trace_id:
+      matches = [item for item in recent if item.get('trace_id') == trace_id]
+      return {'status': 'ok', 'trace_id': trace_id, 'measurement': matches[-1] if matches else None}
+    return {'status': 'ok', 'measurements': recent}
 
   @app.get("/api/plugins")
   async def plugins_catalog():
@@ -379,8 +392,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
     return {'status': 'ok'}
 
   @app.post('/api/widget-decisions/{proposal_id}')
-  async def post_widget_decision(proposal_id: str, req: WidgetDecisionRequest):
+  async def post_widget_decision(
+    proposal_id: str,
+    req: WidgetDecisionRequest,
+    operator_id: str = Depends(get_current_operator),
+  ):
     """Registra a decisão humana e aplica somente a proposta guardada no servidor."""
+    operator = normalize_operator(operator_id)
     try:
       uuid.UUID(proposal_id)
     except ValueError:
@@ -419,17 +437,28 @@ def register_api_routes(app: FastAPI, sio, ctx):
       binding_id=None,
       reason_code=None,
       decision_latency_ms=record['decision_latency_ms'],
+      operator_id=operator,
     )
 
     if req.decision == 'rejected':
-      activity_log.record('assistant_rejected', 'Você recusou a proposta do assistente',
-                          category='assistant', actor='user')
-      response = {'status': 'ok', 'proposal_id': proposal_id, 'decision': 'rejected'}
+      activity_log.record(
+        'assistant_rejected',
+        'Você recusou a proposta do assistente',
+        category='assistant',
+        actor='user',
+        meta={'operator_id': operator, 'proposal_id': proposal_id},
+      )
+      response = {'status': 'ok', 'proposal_id': proposal_id, 'decision': 'rejected', 'operator_id': operator}
       await complete_widget_decision(ctx, proposal_id, response=response, http_status=200)
       return response
 
-    activity_log.record('assistant_approved', 'Você aprovou a proposta do assistente',
-                        category='assistant', actor='user')
+    activity_log.record(
+      'assistant_approved',
+      'Você aprovou a proposta do assistente',
+      category='assistant',
+      actor='user',
+      meta={'operator_id': operator, 'proposal_id': proposal_id},
+    )
     try:
       # A mudança em si foi ideia do assistente; quem aprovou já ficou registrado acima.
       with activity_log.acting_as('assistant'):
@@ -491,6 +520,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
       'status': 'ok',
       'proposal_id': proposal_id,
       'decision': 'approved',
+      'operator_id': operator,
       'layout': record['layout'],
     }
     await complete_widget_decision(ctx, proposal_id, response=response, http_status=200)
@@ -500,6 +530,10 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def update_config(payload: UpdateConfigRequest):
     ctx.logger.info('Broadcasting config_update to devices...')
     layout = payload.layout
+    try:
+      validate_layout_http_monitor_urls(layout)
+    except ValueError as exc:
+      raise HTTPException(status_code=400, detail=str(exc)) from exc
     applied = await _apply_layout(
       ctx,
       sio,
@@ -520,7 +554,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
       )
     log_event('layout_applied',
               widget_count=len(layout.get('widgets', [])))
-    return {'status': 'ok', 'message': 'Broadcast sent'}
+    trace = getattr(ctx, 'last_layout_trace', None) or {}
+    return {
+      'status': 'ok',
+      'message': 'Broadcast sent',
+      'trace_id': trace.get('trace_id'),
+      't_server_emit_ms': trace.get('t_server_emit_ms'),
+    }
 
   @app.get('/api/layout/history')
   async def get_layout_history():
@@ -841,6 +881,13 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/widget/config')
   async def update_widget_config(req: UpdateWidgetConfigRequest):
     """Atualiza a configuração de uma instância sem reenviar um layout possivelmente antigo."""
+    if isinstance(req.config, dict):
+      for url_key in ('_url', 'url'):
+        if url_key in req.config and req.config[url_key] is not None:
+          try:
+            validate_public_url(req.config[url_key])
+          except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     async with ctx.layout_lock:
       layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
       result = apply_layout_operation(

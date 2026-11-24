@@ -155,15 +155,21 @@ class ActionCandidateStore:
 
     # ── human decision ───────────────────────────────────────────────────────
 
-    def _decide(self, run_id: str, decision: str) -> tuple[Path, dict[str, Any]]:
+    def _decide(self, run_id: str, decision: str, *, operator_id: str | None = None) -> tuple[Path, dict[str, Any]]:
         record = self.provenance(run_id)
         if record.get("status") != "awaiting-human-review":
             raise CandidateError("not-awaiting-review", "Essa versão não está esperando aprovação.")
+        reviewer = operator_id or "human (Desktop)"
         record["status"] = decision
-        record["review"] = {"decision": decision, "decided_at": _now(), "by": "human (Desktop)"}
+        record["review"] = {
+            "decision": decision,
+            "decided_at": _now(),
+            "by": reviewer,
+            "operator_id": operator_id or "local-dev",
+        }
         return self._run_dir(run_id), record
 
-    def approve(self, run_id: str, reviewed_sha256: str) -> tuple[ActionSpecV01, bytes, dict[str, Any]]:
+    def approve(self, run_id: str, reviewed_sha256: str, *, operator_id: str | None = None) -> tuple[ActionSpecV01, bytes, dict[str, Any]]:
         record = self.provenance(run_id)
         candidate = record.get("candidate") or {}
         if record.get("status") != "awaiting-human-review" or not candidate:
@@ -184,7 +190,9 @@ class ActionCandidateStore:
 
         approval = {"run_id": run_id, "backend_sha256": actual, "approved_at": _now(),
                     "author": record.get("author", "llm"),
-                    "model": (record.get("attempts") or [{}])[-1].get("model")}
+                    "model": (record.get("attempts") or [{}])[-1].get("model"),
+                    "by": operator_id or "human (Desktop)",
+                    "operator_id": operator_id or "local-dev"}
         target = self.installed_dir / plugin_id
         staging = self.installed_dir / f".{plugin_id}.staging"
         shutil.rmtree(staging, ignore_errors=True)
@@ -195,12 +203,12 @@ class ActionCandidateStore:
         shutil.rmtree(target, ignore_errors=True)
         staging.rename(target)
 
-        _, record = self._decide(run_id, "approved")
+        _, record = self._decide(run_id, "approved", operator_id=operator_id)
         (run_dir / "provenance.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return parsed.spec, source, approval
 
-    def reject(self, run_id: str) -> dict[str, Any]:
-        run_dir, record = self._decide(run_id, "rejected-by-human")
+    def reject(self, run_id: str, *, operator_id: str | None = None) -> dict[str, Any]:
+        run_dir, record = self._decide(run_id, "rejected-by-human", operator_id=operator_id)
         (run_dir / "provenance.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return self.summary(record)
 
@@ -304,7 +312,7 @@ class ActionCandidateStore:
         ]
         return {**self.proposal_summary(record), "proposal": record.get("proposal"), "attempt_log": attempts}
 
-    def approve_proposal(self, proposal_id: str, reviewed_sha256: str) -> Path:
+    def approve_proposal(self, proposal_id: str, reviewed_sha256: str, *, operator_id: str | None = None) -> Path:
         """The reviewed proposal becomes a contract; code can be written for it from now on."""
         record = self.proposal(proposal_id)
         proposal = record.get("proposal")
@@ -316,7 +324,8 @@ class ActionCandidateStore:
         if plugin_id in self.taken_contract_ids():
             raise CandidateError("contract-exists", "Já existe um plugin com esse nome. Peça de novo.")
         approval = {"proposal_id": proposal_id, "proposal_sha256": reviewed_sha256, "approved_at": _now(),
-                    "request": record.get("request"), "by": "human (Desktop)"}
+                    "request": record.get("request"), "by": operator_id or "human (Desktop)",
+                    "operator_id": operator_id or "local-dev"}
         contracts = self.root / APPROVED_CONTRACTS_DIR
         staging = contracts / f".{plugin_id}.staging"
         shutil.rmtree(staging, ignore_errors=True)
@@ -331,16 +340,26 @@ class ActionCandidateStore:
         shutil.rmtree(contracts / plugin_id, ignore_errors=True)
         staging.rename(contracts / plugin_id)
         record["status"] = "approved"
-        record["review"] = {"decision": "approved", "decided_at": _now(), "by": "human (Desktop)"}
+        record["review"] = {
+            "decision": "approved",
+            "decided_at": _now(),
+            "by": operator_id or "human (Desktop)",
+            "operator_id": operator_id or "local-dev",
+        }
         write_record(self._proposal_dir(proposal_id), record)
         return contracts / plugin_id
 
-    def reject_proposal(self, proposal_id: str) -> dict[str, Any]:
+    def reject_proposal(self, proposal_id: str, *, operator_id: str | None = None) -> dict[str, Any]:
         record = self.proposal(proposal_id)
         if record.get("status") != "awaiting-human-review":
             raise CandidateError("not-awaiting-review", "Essa proposta não está esperando aprovação.")
         record["status"] = "rejected-by-human"
-        record["review"] = {"decision": "rejected-by-human", "decided_at": _now(), "by": "human (Desktop)"}
+        record["review"] = {
+            "decision": "rejected-by-human",
+            "decided_at": _now(),
+            "by": operator_id or "human (Desktop)",
+            "operator_id": operator_id or "local-dev",
+        }
         write_record(self._proposal_dir(proposal_id), record)
         return self.proposal_summary(record)
 

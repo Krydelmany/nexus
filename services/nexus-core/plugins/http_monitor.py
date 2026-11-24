@@ -1,11 +1,103 @@
 from .base import BasePlugin
-import uuid
-import re
-import time
-import requests
 import asyncio
+import ipaddress
+import re
+import socket
+import time
+import urllib.parse
+import uuid
 from datetime import datetime
+import requests
 from metrics import log_event
+
+
+def _is_global_ip(raw_ip: str) -> bool:
+    """Return True only for globally routable unicast IPs (blocks RFC 1918, loopback, link-local, CGNAT, etc.)."""
+    ip = ipaddress.ip_address(raw_ip)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def validate_public_url(url: str) -> str:
+    """Validate that a URL uses http/https and resolves exclusively to public global IPs."""
+    if not isinstance(url, str):
+        raise ValueError("URL inválida: esperado texto.")
+    cleaned = url.strip()
+    if not cleaned or any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise ValueError("URL inválida.")
+
+    parsed = urllib.parse.urlsplit(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Esquema de URL não permitido: use apenas http:// ou https://.")
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise ValueError("URL sem hostname válido.")
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        raise ValueError("URL bloqueada: acesso a localhost não é permitido.")
+
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("Porta de URL inválida.") from exc
+
+    # Direct IP literal check before DNS resolution
+    try:
+        ip_literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        ip_literal = None
+
+    if ip_literal is not None:
+        if not _is_global_ip(str(ip_literal)):
+            raise ValueError("URL bloqueada: endereços locais, privados ou não públicos não são permitidos.")
+        return cleaned
+
+    try:
+        addrinfos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"Não foi possível resolver o host '{hostname}'.") from exc
+
+    if not addrinfos:
+        raise ValueError(f"Nenhum endereço IP encontrado para '{hostname}'.")
+
+    for _family, _socktype, _proto, _canonname, sockaddr in addrinfos:
+        ip_str = sockaddr[0]
+        if "%" in ip_str:
+            ip_str = ip_str.split("%", 1)[0]
+        try:
+            allowed = _is_global_ip(ip_str)
+        except ValueError as exc:
+            raise ValueError("URL bloqueada: endereço IP inválido.") from exc
+        if not allowed:
+            raise ValueError("URL bloqueada: endereços locais, privados ou não públicos não são permitidos.")
+
+    return cleaned
+
+
+def validate_layout_http_monitor_urls(layout: dict | None) -> None:
+    """Validate any HTTP monitor URL present in a layout before saving or broadcasting."""
+    if not isinstance(layout, dict):
+        return
+    widgets = layout.get("widgets")
+    if not isinstance(widgets, list):
+        return
+    for widget in widgets:
+        if not isinstance(widget, dict):
+            continue
+        if "_url" in widget and widget.get("_url") is not None:
+            validate_public_url(widget.get("_url"))
+        elif widget.get("_source_plugin") == "http_monitor" and "_url" in widget:
+            raise ValueError("URL inválida no widget Monitor HTTP.")
 
 
 def _resolve_path(data, path: str):
@@ -132,7 +224,7 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 'openweathermap.org': 'Experimente Open-Meteo (sem API key): https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true com json_path "current_weather.temperature"',
                 'wttr.in': 'Experimente Open-Meteo: https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true com json_path "current_weather.temperature"'
             }
-            
+
             for dead_domain, suggestion in dead_apis.items():
                 if dead_domain in url:
                     self.logger.warning('Blocked dead API: %s', url)
@@ -141,20 +233,35 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                         "message": f"A API '{dead_domain}' não funciona mais. {suggestion}"
                     }
 
-            # Pre-flight check: test if the URL actually works
+            # Guard: SSRF protection (strict http/https + public global IP resolution)
             try:
-                test_response = await asyncio.to_thread(requests.get, url, timeout=8)
+                url = validate_public_url(url)
+            except ValueError as exc:
+                self.logger.warning('Blocked unsafe HTTP monitor URL (%s): %s', url, exc)
+                return {"status": "error", "message": str(exc)}
+
+            # Pre-flight check: test if the URL actually works (no redirects allowed)
+            try:
+                test_response = await asyncio.to_thread(
+                    requests.get, url, timeout=8, allow_redirects=False
+                )
+                if 300 <= test_response.status_code < 400 or test_response.is_redirect or test_response.is_permanent_redirect:
+                    self.logger.warning('Blocked HTTP redirect during pre-flight for %s (status=%s)', url, test_response.status_code)
+                    return {
+                        "status": "error",
+                        "message": "Redirecionamentos HTTP não são permitidos no Monitor HTTP por segurança."
+                    }
                 test_response.raise_for_status()
                 test_data = test_response.json()
                 test_value = _resolve_path(test_data, json_path)
                 if test_value is None:
                     self.logger.warning("Pre-flight: json_path '%s' returned None for %s", json_path, url)
-                    
+
                     # Mostra a estrutura real para debugging
                     import json as json_lib
                     actual_structure = json_lib.dumps(test_data, indent=2, ensure_ascii=False)[:500]
                     self.logger.info('Estrutura real da API (primeiros 500 chars):\n%s', actual_structure)
-                    
+
                     return {
                         "status": "error",
                         "message": f"O caminho '{json_path}' não encontrou dados na resposta da API. Tente um caminho diferente ou use outra API pública de clima como 'https://api.open-meteo.com/v1/forecast?latitude=-21.21&longitude=-50.43&current_weather=true' com json_path 'current_weather.temperature'."
@@ -176,39 +283,32 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
                 "value": initial_value,
                 "unit": unit,
                 "last_updated": datetime.now().strftime('%H:%M:%S'),
-                "interval": interval,
-                "_tick_counter": 0,
+                "_source_plugin": "http_monitor",
                 "_url": url,
-                "_json_path": json_path
+                "_json_path": json_path,
+                "_interval": interval,
+                "_tick_counter": 0
             }
 
-            self.logger.info(
-                'Widget criado id=%s label=%r url=%s json_path=%s interval_s=%s value=%s',
-                widget['id'], label, url, json_path, interval, initial_value,
-            )
-            return {"status": "success", "widget": widget}
+            return {
+                "status": "success",
+                "message": f"Monitor '{label}' criado! Valor atual: {initial_value} {unit}".strip(),
+                "widget": widget
+            }
 
-        else:
-            self.logger.warning("HttpMonitorPlugin: Unknown action '%s'", action)
-            return {"status": "error", "message": f"Unknown action '{action}' in namespace '{self.namespace}'"}
+        return {"status": "error", "message": f"Unknown action: {action}"}
 
-    async def on_tick(self, widget_state: dict) -> dict:
+    async def tick(self, widget_state: dict) -> dict:
         """
-        Fetches data from the configured URL at the configured interval.
-        Uses asyncio.to_thread to avoid blocking the event loop.
+        Called every 1s by the background loop in main.py.
+        Only performs the HTTP request when _tick_counter >= _interval.
         """
         new_state = widget_state.copy()
-        interval = new_state.get('interval', 60)
-        tick_counter = new_state.get('_tick_counter', 0)
+        counter = new_state.get('_tick_counter', 0) + 1
+        interval = new_state.get('_interval', 60)
+        new_state['_tick_counter'] = counter
 
-        # Only fetch on the correct interval (tick_loop runs every 1s)
-        tick_counter += 1
-        new_state['_tick_counter'] = tick_counter
-
-        if tick_counter < interval and new_state.get('value', '--') != '--':
-            # O runtime aplica bookkeeping interno sem transmitir ao device. Antes
-            # retornávamos o objeto original e o contador nunca avançava, então o
-            # monitor podia deixar de atualizar para sempre após o pre-flight.
+        if counter < interval:
             return new_state
 
         # Reset counter
@@ -222,12 +322,29 @@ BLOCKED APIs (do NOT use): wttr.in, openweathermap.org, api.coindesk.com""",
             return new_state
 
         try:
+            url = validate_public_url(url)
+        except ValueError as exc:
+            self.logger.warning('HTTP Monitor blocked unsafe URL on refresh (%s): %s', url, exc)
+            log_event('api_health', url=str(url), t_response_ms=0, success=False, error='ssrf_blocked')
+            new_state['value'] = 'URL bloqueada'
+            new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+            return new_state
+
+        try:
             # Run the blocking HTTP request in a thread to not block asyncio
             _t0 = time.perf_counter()
             response = await asyncio.to_thread(
-                requests.get, url, timeout=10
+                requests.get, url, timeout=10, allow_redirects=False
             )
             t_response_ms = int((time.perf_counter() - _t0) * 1000)
+            if 300 <= response.status_code < 400 or response.is_redirect or response.is_permanent_redirect:
+                self.logger.warning('HTTP Monitor blocked redirect for %s (status=%s)', url, response.status_code)
+                log_event('api_health', url=url, status_code=response.status_code,
+                          t_response_ms=t_response_ms, success=False, error='redirect_blocked')
+                new_state['value'] = 'Redirect bloqueado'
+                new_state['last_updated'] = datetime.now().strftime('%H:%M:%S')
+                return new_state
+
             response.raise_for_status()
             data = response.json()
 

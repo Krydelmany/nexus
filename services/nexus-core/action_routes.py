@@ -28,11 +28,13 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+import activity_log
 from action_packages.candidates import DEFAULT_ROOT, ActionCandidateStore, CandidateError
+from nexus_auth import get_current_operator, normalize_operator
 from action_packages.generation import GenerationRunner
 from action_packages.pasted import MAX_PASTED_BYTES
 from action_packages.proposal import MAX_REQUEST_CHARS, MIN_REQUEST_CHARS
@@ -242,24 +244,47 @@ def register_action_routes(app: FastAPI, registry: ActionRegistry, sio, ctx,
     return {'status': 'ok', 'proposal_id': proposal_id}
 
   @app.post('/api/actions/proposals/{proposal_id}/approve')
-  async def approve_action_proposal(proposal_id: str, req: CandidateApproveRequest):
+  async def approve_action_proposal(
+    proposal_id: str,
+    req: CandidateApproveRequest,
+    operator_id: str = Depends(get_current_operator),
+  ):
     """Só uma pessoa, pelo Desktop: a proposta revisada vira um plugin (ainda sem código)."""
+    operator = normalize_operator(operator_id)
     try:
-      folder = store.approve_proposal(proposal_id, req.sha256)
+      folder = store.approve_proposal(proposal_id, req.sha256, operator_id=operator)
     except CandidateError as error:
       return _candidate_error(error)
     summary = store.proposal_summary(store.proposal(proposal_id))
+    activity_log.record(
+      'action_proposal_approved',
+      'Proposta de plugin aprovada',
+      category='system',
+      actor='user',
+      meta={'operator_id': operator, 'proposal_id': proposal_id},
+    )
     await broadcast_proposal(summary)
-    return {'status': 'ok', 'proposal': summary, 'contract': contract_summary(folder)}
+    return {'status': 'ok', 'proposal': summary, 'contract': contract_summary(folder), 'operator_id': operator}
 
   @app.post('/api/actions/proposals/{proposal_id}/reject')
-  async def reject_action_proposal(proposal_id: str):
+  async def reject_action_proposal(
+    proposal_id: str,
+    operator_id: str = Depends(get_current_operator),
+  ):
+    operator = normalize_operator(operator_id)
     try:
-      summary = store.reject_proposal(proposal_id)
+      summary = store.reject_proposal(proposal_id, operator_id=operator)
     except CandidateError as error:
       return _candidate_error(error)
+    activity_log.record(
+      'action_proposal_rejected',
+      'Proposta de plugin recusada',
+      category='system',
+      actor='user',
+      meta={'operator_id': operator, 'proposal_id': proposal_id},
+    )
     await broadcast_proposal(summary)
-    return {'status': 'ok', 'proposal': summary}
+    return {'status': 'ok', 'proposal': summary, 'operator_id': operator}
 
   # Declaradas antes de /api/actions/{plugin_id} para "candidates" não virar um plugin_id.
   @app.get('/api/actions/candidates')
@@ -274,26 +299,49 @@ def register_action_routes(app: FastAPI, registry: ActionRegistry, sio, ctx,
       return _candidate_error(error)
 
   @app.post('/api/actions/candidates/{run_id}/approve')
-  async def approve_action_candidate(run_id: str, req: CandidateApproveRequest):
+  async def approve_action_candidate(
+    run_id: str,
+    req: CandidateApproveRequest,
+    operator_id: str = Depends(get_current_operator),
+  ):
     """Só uma pessoa, pelo Desktop: instala o código revisado, troca o que roda e dá o LED a ele."""
+    operator = normalize_operator(operator_id)
     try:
-      spec, source, approval = store.approve(run_id, req.sha256)
+      spec, source, approval = store.approve(run_id, req.sha256, operator_id=operator)
     except CandidateError as error:
       return _candidate_error(error)
     await registry.install(spec, source, approval['backend_sha256'], approval_origin(approval))
     snapshot = await registry.activate(spec.identity.plugin_id)
     summary = store.summary(store.provenance(run_id))
+    activity_log.record(
+      'action_candidate_approved',
+      'Código de plugin aprovado',
+      category='system',
+      actor='user',
+      meta={'operator_id': operator, 'run_id': run_id, 'plugin_id': spec.identity.plugin_id},
+    )
     await broadcast_candidate(summary)
-    return {'status': 'ok', 'candidate': summary, 'snapshot': snapshot}
+    return {'status': 'ok', 'candidate': summary, 'snapshot': snapshot, 'operator_id': operator}
 
   @app.post('/api/actions/candidates/{run_id}/reject')
-  async def reject_action_candidate(run_id: str):
+  async def reject_action_candidate(
+    run_id: str,
+    operator_id: str = Depends(get_current_operator),
+  ):
+    operator = normalize_operator(operator_id)
     try:
-      summary = store.reject(run_id)
+      summary = store.reject(run_id, operator_id=operator)
     except CandidateError as error:
       return _candidate_error(error)
+    activity_log.record(
+      'action_candidate_rejected',
+      'Código de plugin recusado',
+      category='system',
+      actor='user',
+      meta={'operator_id': operator, 'run_id': run_id},
+    )
     await broadcast_candidate(summary)
-    return {'status': 'ok', 'candidate': summary}
+    return {'status': 'ok', 'candidate': summary, 'operator_id': operator}
 
   @app.get('/api/actions/llm-options')
   async def list_llm_options():

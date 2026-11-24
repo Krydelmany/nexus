@@ -11,6 +11,14 @@ export interface ConfigUpdatePayload {
     // Propostas do chat carregam a base estável; o backend rejeita apply obsoleto
     // se outro cliente mudou estrutura ou configuração nesse intervalo.
     expected_layout_signature?: string
+    // Metadados opcionais do Core para medir latência ponta a ponta até o paint.
+    trace_id?: string
+    t_server_emit_ms?: number
+}
+
+export interface LayoutRenderAckPayload {
+    trace_id: string
+    t_server_emit_ms: number
 }
 
 // O backend avisa o device quando algo está sendo processado (o assistente pensando,

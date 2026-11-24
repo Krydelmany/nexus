@@ -4,7 +4,8 @@ import activity_log
 from metrics import log_event
 from user_profile_store import get_active_profile
 from profile_theme import with_profile_theme
-from nexus_auth import token_ok, ENFORCED
+from nexus_auth import is_auth_enforced, resolve_operator
+from layout_latency import consume_layout_ack, register_layout_trace
 from layout_store import save_layout
 from html_widget_state import validate_html_widget_state
 
@@ -23,9 +24,12 @@ def register_socket_handlers(sio, ctx):
   async def connect(sid, environ, auth=None):
     # Quando a auth está ativa, o cliente deve enviar io(url, { auth: { token } }).
     # Sem token válido, recusa o handshake (return False).
-    if ENFORCED and not token_ok((auth or {}).get('token')):
+    operator_id = resolve_operator((auth or {}).get('token'))
+    if is_auth_enforced() and operator_id is None:
       ctx.logger.warning('Socket rejeitado — token inválido/ausente. SID: %s', sid)
       return False
+    async with sio.session(sid) as session:
+      session['operator_id'] = operator_id or 'local-dev'
     ctx.logger.info('Client connected. Awaiting registration. SID: %s', sid)
 
   @sio.event
@@ -46,7 +50,12 @@ def register_socket_handlers(sio, ctx):
       if ctx.current_layout:
         ctx.logger.info('Enviando layout atual para %s (SID: %s)', client_type, sid)
         themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
-        await sio.emit('config_update', {'layout': themed}, to=sid)
+        trace = register_layout_trace(
+          ctx,
+          operation='register_sync',
+          widget_count=len(ctx.current_layout.get('widgets', [])),
+        )
+        await sio.emit('config_update', {'layout': themed, **trace}, to=sid)
 
       # Envia o estado de perfis ativos (badge na sidebar precisa ao conectar)
       if ctx.user_profile_state:
@@ -198,7 +207,12 @@ def register_socket_handlers(sio, ctx):
                     with activity_log.acting_as('device'):
                       save_layout(ctx.current_layout, summary=f"Botão atualizou widget {updated_widget['id']}", operation="button_press")
                     themed = with_profile_theme(ctx.current_layout, get_active_profile(ctx.user_profile_state))
-                    await sio.emit('config_update', {'layout': themed})
+                    trace = register_layout_trace(
+                      ctx,
+                      operation='button_press',
+                      widget_count=len(ctx.current_layout.get('widgets', [])),
+                    )
+                    await sio.emit('config_update', {'layout': themed, **trace})
                     break
         elif result and result.get('message'):
           # Toast só quando o toque NÃO tem feedback visual próprio:
@@ -234,6 +248,19 @@ def register_socket_handlers(sio, ctx):
                   error=str(e))
     else:
       ctx.logger.warning('No plugin found for namespace: %s', namespace)
+
+  @sio.event
+  async def layout_render_ack(sid, data):
+    """Confirmação pós-paint emitida pelo Device para medir latência ponta a ponta."""
+    async with sio.session(sid) as session:
+      role = session.get('role')
+    if role != 'device':
+      return {'status': 'ignored', 'reason': 'non-device'}
+    record = consume_layout_ack(ctx, data, device_sid=sid)
+    if record is None:
+      return {'status': 'ignored'}
+    log_event('layout_render_e2e', **record)
+    return {'status': 'ok', 'e2e_render_ms': record['e2e_render_ms']}
 
   @sio.event
   async def disconnect(sid):

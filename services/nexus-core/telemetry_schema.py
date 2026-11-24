@@ -189,6 +189,17 @@ class WidgetDecisionData(StrictModel):
     binding_id: str | None = None
     reason_code: str | None = None
     decision_latency_ms: int = Field(ge=0)
+    operator_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class LayoutRenderE2EData(StrictModel):
+    trace_id: str = Field(min_length=1, max_length=64)
+    t_server_emit_ms: float = Field(ge=0)
+    t_server_ack_ms: float = Field(ge=0)
+    e2e_render_ms: float = Field(ge=0)
+    operation: str | None = Field(default=None, max_length=64)
+    widget_count: int | None = Field(default=None, ge=0)
+    device_sid: str | None = Field(default=None, max_length=128)
 
 
 class PluginSpecValidationErrorData(StrictModel):
@@ -438,6 +449,7 @@ ACTIVE_EVENT_MODELS: dict[str, type[BaseModel]] = {
     "assurance_scenario_completed": AssuranceScenarioCompletedData,
     "evidence_manifest_emitted": EvidenceManifestEmittedData,
     "evidence_manifest_rejected": EvidenceManifestRejectedData,
+    "layout_render_e2e": LayoutRenderE2EData,
 }
 
 # Tipos reservados para #23–#31. Eles fazem parte do catálogo/documentação, mas

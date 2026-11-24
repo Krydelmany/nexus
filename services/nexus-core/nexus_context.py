@@ -39,6 +39,11 @@ class NexusContext:
     # Nexus Agent do PC (agent_link.AgentHub); None em testes e scripts.
     agent_hub: object | None = None
 
+    # Rastreamento em relógio único (monotônico do Core) da latência até o paint no Device.
+    pending_layout_traces: dict[str, dict] = field(default_factory=dict)
+    last_layout_trace: dict | None = None
+    recent_e2e_latencies: list[dict] = field(default_factory=list)
+
     def get_widgets(self) -> list[dict]:
         """Retorna a lista de widgets do layout atual. Nunca levanta exceção."""
         if not self.current_layout:

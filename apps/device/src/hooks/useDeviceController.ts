@@ -20,6 +20,7 @@ import {
   type ActivityView,
 } from '../utils/activityController'
 import { DEFAULT_DISPLAY, displayFromPayload, isDeviceSettingsPayload, type DeviceDisplay } from '../utils/deviceDisplay'
+import { extractRenderAckPayload, scheduleRenderAck } from '../utils/layoutRenderAck'
 
 // Token compartilhado com o backend (igual ao NEXUS_API_TOKEN). Vazio = sem auth.
 const NEXUS_TOKEN = (import.meta.env.VITE_NEXUS_TOKEN ?? '').trim()
@@ -196,10 +197,23 @@ export function useDeviceController() {
       if (!hasConnected) setConnection('offline')
     })
 
+    const pendingRenderAckCancels = new Set<() => void>()
+
     s.on('config_update', (payload: ConfigUpdatePayload) => {
       if (payload && payload.layout) {
         applyServerLayout(payload.layout)
         clearPending() // o widget real chegou (ou o layout mudou) — skeleton sai
+        const ackPayload = extractRenderAckPayload(payload)
+        if (ackPayload) {
+          let cancel: (() => void) | null = null
+          cancel = scheduleRenderAck(ackPayload, ack => {
+            if (cancel) pendingRenderAckCancels.delete(cancel)
+            if (s.connected) {
+              s.emit('layout_render_ack', ack)
+            }
+          })
+          pendingRenderAckCancels.add(cancel)
+        }
       }
     })
 
@@ -243,6 +257,8 @@ export function useDeviceController() {
     })
 
     return () => {
+      pendingRenderAckCancels.forEach(cancel => cancel())
+      pendingRenderAckCancels.clear()
       activityController.dispose()
       clearTimeout(feedbackTimerRef.current)
       clearTimeout(pendingTimerRef.current)

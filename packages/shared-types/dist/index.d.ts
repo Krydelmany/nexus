@@ -3,6 +3,12 @@ export interface ConfigUpdatePayload {
     version: string;
     layout: DeviceLayout;
     expected_layout_signature?: string;
+    trace_id?: string;
+    t_server_emit_ms?: number;
+}
+export interface LayoutRenderAckPayload {
+    trace_id: string;
+    t_server_emit_ms: number;
 }
 export type DeviceActivityKind = 'chat' | 'skin' | 'layout';
 export interface DeviceActivityPayload {
