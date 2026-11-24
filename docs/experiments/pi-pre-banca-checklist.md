@@ -62,11 +62,11 @@ npm run build --workspace=device
 ## 2. Medir latência **`Core → Device`** (Pi + smartphone, sem LLM)
 
 > **Avisos antes de rodar a sonda:**
-> - **Backup automático do layout:** o script salva o layout original em disco antes de iniciar
->   o aquecimento (por padrão em `<output>.layout-backup.json`, ex.:
->   `services/nexus-core/runs/2026-11-e2e/e2e-wifi.layout-backup.json`, ou no caminho passado em
->   `--backup-layout`) e imprime o caminho em `stderr` e no JSON final, garantindo recuperação
->   mesmo em `Ctrl+C` ou queda abrupta de energia.
+> - **Backup automático e proteção contra sobrescrita:** o script salva o layout original em disco
+>   antes do aquecimento (por padrão em `<output>.layout-backup.json`, ex.:
+>   `services/nexus-core/runs/2026-11-e2e/e2e-wifi.layout-backup.json`, ou em `--backup-layout`),
+>   imprime o caminho em `stderr` e no JSON final, **recusa sobrescrever** um arquivo de backup já
+>   existente e **recusa iniciar** se o painel já estiver em modo sonda (`__e2e_probe_text__`).
 > - **Timers e widgets ativos:** enquanto a sonda substitui temporariamente o painel pelo widget
 >   de teste, **timers ativos (timer/pomodoro/cronômetro) param** até o layout original ser
 >   restaurado ao final. Não rode com um timer importante em andamento.
@@ -92,7 +92,19 @@ services/nexus-core/.venv/bin/python services/nexus-core/scripts/measure_e2e_lat
 > - O script aplica uma sonda visual limpa com `skip_history=True` (não polui o undo) e valida
 >   explicitamente a restauração do layout original ao terminar.
 > - Se também houver teste em cabo/USB, repetir trocando `--label pi4-cabo` e
->   `--output services/nexus-core/runs/2026-11-e2e/e2e-cabo.json`.
+>   `--output services/nexus-core/runs/2026-11-e2e/e2e-cabo.json` (cada `--output` usa um arquivo
+>   de backup distinto; se quiser repetir o mesmo `--output` depois de conferir o painel, informe
+>   outro `--backup-layout` ou mova o backup anterior).
+
+**Restauração manual em caso de queda ou `Ctrl+C` no meio da medição** (da raiz do repositório):
+
+```bash
+services/nexus-core/.venv/bin/python services/nexus-core/scripts/measure_e2e_latency.py \
+  --base-url http://127.0.0.1:8000 \
+  --restore-backup services/nexus-core/runs/2026-11-e2e/e2e-wifi.layout-backup.json
+```
+
+*(Se a autenticação estiver ativa, acrescente `--token "<token>"`.)*
 
 ---
 

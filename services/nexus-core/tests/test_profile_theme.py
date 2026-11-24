@@ -276,9 +276,9 @@ def test_wcag_22_light_mode_passing_pairs_and_documented_exceptions():
 def test_wcag_22_light_mode_with_profiles_known_failures_outside_rt_scope():
     """A3 (escopo mínimo sem alterar paleta): audita modo claro + perfis e documenta reprovações reais.
 
-    A conformidade WCAG 2.2 AA/AAA validada no Relatório Técnico (p. 41 e 63) e no Artigo (p. 7)
-    aplica-se exclusivamente ao tema escuro padrão combinado com os perfis de usuário.
-    O modo claro combinado com `derive_theme_tokens()` possui reprovações conhecidas registradas abaixo:
+    Este teste mede contraste objetivo (WCAG 2.2) nos temas escuro e claro com perfis e registra
+    exceções conhecidas. O RT (p. 63) e o Artigo relatam apenas verificação visual e não alegam
+    conformidade WCAG.
     """
     # 1) high_contrast sobre modo claro: injeta texto branco (#ffffff) sem escurecer --bg (#EEEFF2) nem --surface-1 (#FFFFFF).
     hc_light = _resolved_light_tokens(_profile(visual_needs="high_contrast"))

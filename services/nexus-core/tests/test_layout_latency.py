@@ -18,7 +18,14 @@ from nexus_context import NexusContext
 import pytest
 import socketio
 import uvicorn
-from scripts.measure_e2e_latency import _default_backup_path, run_benchmark, summarize_samples
+from scripts.measure_e2e_latency import (
+    PROBE_WIDGET_ID,
+    _default_backup_path,
+    main as measure_e2e_main,
+    restore_from_backup,
+    run_benchmark,
+    summarize_samples,
+)
 import socket_handlers
 from telemetry_schema import validate_event_payload
 
@@ -251,3 +258,104 @@ def test_default_backup_path_places_sibling_beside_output(tmp_path):
     """A6: sem --backup-layout, o backup fica ao lado de --output como <stem>.layout-backup.json."""
     out = tmp_path / "e2e-wifi.json"
     assert _default_backup_path(out) == tmp_path / "e2e-wifi.layout-backup.json"
+
+
+def test_measure_e2e_latency_refuses_overwrite_probe_panel_and_supports_restore_backup(monkeypatch, tmp_path):
+    """R1: não sobrescreve backup existente, recusa iniciar sobre painel em sonda e restaura via --restore-backup."""
+    monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
+    monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
+    monkeypatch.setattr(socket_handlers, "log_event", lambda *_a, **_kw: True)
+
+    sio_server = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
+    original_layout = {
+        "columns": 2,
+        "rows": 4,
+        "widgets": [{"id": "orig-clock", "type": "clock", "size": "small", "gridColumn": 0, "gridRow": 0}],
+    }
+    probe_layout = {
+        "columns": 2,
+        "rows": 4,
+        "widgets": [{"id": PROBE_WIDGET_ID, "type": "text", "content": "Sonda interrompida"}],
+    }
+    ctx = NexusContext(logger=logging.getLogger("test-r1"), plugins={}, current_layout=original_layout)
+    app = FastAPI()
+    socket_handlers.register_socket_handlers(sio_server, ctx)
+    api_routes.register_api_routes(app, sio_server, ctx)
+    asgi_app = socketio.ASGIApp(sio_server, other_asgi_app=app)
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+
+    server = uvicorn.Server(uvicorn.Config(asgi_app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+
+    device_client = socketio.Client(logger=False, engineio_logger=False)
+    registered = threading.Event()
+    config_updates = []
+
+    @device_client.on("config_update")
+    def _on_config(payload):
+        config_updates.append(payload)
+
+    try:
+        device_client.connect(base_url, wait_timeout=5)
+        device_client.emit("register", {"type": "device"}, callback=lambda _res: registered.set())
+        assert registered.wait(timeout=3.0)
+        config_updates.clear()
+
+        # (a) Backup existente nunca é sobrescrito e nenhum POST /api/update_config é disparado
+        existing_backup = tmp_path / "e2e-wifi.layout-backup.json"
+        good_json = json.dumps(original_layout, ensure_ascii=False, indent=2) + "\n"
+        existing_backup.write_text(good_json, encoding="utf-8")
+
+        with pytest.raises(FileExistsError, match="não será sobrescrito"):
+            run_benchmark(
+                base_url,
+                runs=2,
+                warmup=0,
+                interval_ms=0,
+                timeout_s=2.0,
+                backup_layout_path=existing_backup,
+            )
+        assert existing_backup.read_text(encoding="utf-8") == good_json
+        assert config_updates == []
+
+        # (b) Painel já em modo sonda -> recusa iniciar sem gravar novo backup nem emitir update
+        ctx.current_layout = probe_layout
+        fresh_backup = tmp_path / "fresh.layout-backup.json"
+        with pytest.raises(RuntimeError, match=PROBE_WIDGET_ID):
+            run_benchmark(
+                base_url,
+                runs=2,
+                warmup=0,
+                interval_ms=0,
+                timeout_s=2.0,
+                backup_layout_path=fresh_backup,
+            )
+        assert not fresh_backup.exists()
+        assert config_updates == []
+
+        # (c) Restauração direta via restore_from_backup e via CLI --restore-backup devolve o layout original
+        res = restore_from_backup(base_url, existing_backup)
+        assert res["status"] == "ok"
+        assert res["widget_count"] == 1
+        assert ctx.current_layout["widgets"][0]["id"] == "orig-clock"
+
+        ctx.current_layout = probe_layout
+        rc = measure_e2e_main(["--base-url", base_url, "--restore-backup", str(existing_backup)])
+        assert rc == 0
+        assert ctx.current_layout["widgets"][0]["id"] == "orig-clock"
+    finally:
+        if device_client.connected:
+            device_client.disconnect()
+        server.should_exit = True
+        thread.join(timeout=3.0)

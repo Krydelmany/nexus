@@ -59,6 +59,9 @@ def _headers(token: str | None) -> dict[str, str]:
     return {"X-Nexus-Token": token} if token else {}
 
 
+PROBE_WIDGET_ID = "__e2e_probe_text__"
+
+
 def _probe_layout(iteration: int, total: int) -> dict[str, Any]:
     """Layout mínimo com mudança visual real a cada iteração (força DOM + paint no Device)."""
     return {
@@ -66,7 +69,7 @@ def _probe_layout(iteration: int, total: int) -> dict[str, Any]:
         "rows": 4,
         "widgets": [
             {
-                "id": "__e2e_probe_text__",
+                "id": PROBE_WIDGET_ID,
                 "type": "text",
                 "label": "Sonda Core -> Device",
                 "content": f"Medição visual {iteration}/{total}",
@@ -76,6 +79,17 @@ def _probe_layout(iteration: int, total: int) -> dict[str, Any]:
             }
         ],
     }
+
+
+def _contains_probe_widget(layout: dict[str, Any]) -> bool:
+    """Retorna True se o layout já contiver o widget temporário da sonda E2E."""
+    widgets = layout.get("widgets")
+    if not isinstance(widgets, list):
+        return False
+    return any(
+        isinstance(widget, dict) and widget.get("id") == PROBE_WIDGET_ID
+        for widget in widgets
+    )
 
 
 def _wait_for_ack(
@@ -112,13 +126,63 @@ def _default_backup_path(output: Path | None) -> Path:
     return Path(tempfile.gettempdir()) / f"nexus-e2e-layout-backup-{stamp}-{os.getpid()}.json"
 
 
+def _backup_exists_error(path: Path) -> FileExistsError:
+    return FileExistsError(
+        f"Arquivo de backup já existe e não será sobrescrito: {path}. "
+        f'Se uma execução anterior foi interrompida, restaure primeiro com: '
+        f'measure_e2e_latency.py --restore-backup "{path}" '
+        f"(ou informe outro --backup-layout / --output após confirmar que o painel está íntegro)."
+    )
+
+
 def _write_layout_backup(path: Path, layout: dict[str, Any]) -> Path:
-    """Grava o layout original em disco de forma atômica antes de iniciar a sonda."""
+    """Grava o layout original em disco com criação exclusiva (nunca sobrescreve backup existente)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f"{path.name}.tmp")
-    tmp_path.write_text(json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
+    payload = json.dumps(layout, ensure_ascii=False, indent=2) + "\n"
+    try:
+        with path.open("x", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except FileExistsError as exc:
+        raise _backup_exists_error(path) from exc
     return path
+
+
+def restore_from_backup(
+    base_url: str,
+    backup_path: Path,
+    *,
+    token: str | None = None,
+) -> dict[str, Any]:
+    """Carrega um backup JSON do disco e restaura no Core via POST /api/update_config."""
+    if not backup_path.exists():
+        raise FileNotFoundError(f"Arquivo de backup não encontrado: {backup_path}")
+    raw = json.loads(backup_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and isinstance(raw.get("layout"), dict):
+        layout = raw["layout"]
+    elif isinstance(raw, dict):
+        layout = raw
+    else:
+        raise ValueError(f"Backup inválido em {backup_path}: esperado objeto JSON de layout.")
+
+    if not isinstance(layout.get("widgets"), list):
+        raise ValueError(f"Backup inválido em {backup_path}: campo 'widgets' ausente ou inválido.")
+    if _contains_probe_widget(layout):
+        raise RuntimeError(
+            f"O arquivo {backup_path} contém o widget de sonda ({PROBE_WIDGET_ID}); "
+            "restauração recusada para não gravar a sonda como layout definitivo."
+        )
+
+    base_url = base_url.rstrip("/")
+    headers = _headers(token)
+    session = requests.Session()
+    _restore_layout(session, base_url, layout, headers=headers)
+    return {
+        "status": "ok",
+        "restored_from": str(backup_path),
+        "widget_count": len(layout["widgets"]),
+    }
 
 
 def _restore_layout(
@@ -163,6 +227,10 @@ def run_benchmark(
     headers = _headers(token)
     session = requests.Session()
 
+    target_backup_path = backup_layout_path if backup_layout_path is not None else _default_backup_path(None)
+    if target_backup_path.exists():
+        raise _backup_exists_error(target_backup_path)
+
     health = session.get(f"{base_url}/health", headers=headers, timeout=5)
     health.raise_for_status()
 
@@ -180,12 +248,15 @@ def run_benchmark(
     original_layout = layout_resp.json().get("layout")
     if not isinstance(original_layout, dict):
         raise RuntimeError("GET /api/layout não retornou um objeto 'layout' válido.")
+    if _contains_probe_widget(original_layout):
+        raise RuntimeError(
+            f"O painel atual já contém o widget da sonda E2E ({PROBE_WIDGET_ID}). "
+            "Medição recusada para não gravar a sonda como backup do layout real. "
+            "Restaure primeiro o layout anterior com --restore-backup <arquivo.layout-backup.json>."
+        )
 
-    # A6: salva backup em disco ANTES de qualquer sonda (recuperação garantida em Ctrl+C / queda de energia).
-    resolved_backup_path = _write_layout_backup(
-        backup_layout_path if backup_layout_path is not None else _default_backup_path(None),
-        original_layout,
-    )
+    # A6 + R1: grava backup com criação exclusiva ANTES de qualquer sonda (nunca sobrescreve backup existente).
+    resolved_backup_path = _write_layout_backup(target_backup_path, original_layout)
     print(f"[backup] Layout original salvo em: {resolved_backup_path}", file=sys.stderr)
 
     e2e_samples: list[float] = []
@@ -301,9 +372,24 @@ def main(argv: list[str] | None = None) -> int:
         "--backup-layout",
         type=Path,
         default=None,
-        help="Arquivo JSON para backup do layout original antes da sonda (padrão: <output>.layout-backup.json ou pasta temporária)",
+        help="Arquivo JSON para backup do layout original antes da sonda (padrão: <output>.layout-backup.json ou pasta temporária; nunca sobrescreve arquivo existente)",
+    )
+    parser.add_argument(
+        "--restore-backup",
+        type=Path,
+        default=None,
+        help="Restaura um arquivo de backup de layout no Core via POST /api/update_config e encerra",
     )
     args = parser.parse_args(argv)
+
+    if args.restore_backup is not None:
+        restored = restore_from_backup(
+            args.base_url,
+            args.restore_backup,
+            token=args.token or None,
+        )
+        print(json.dumps(restored, ensure_ascii=False, indent=2))
+        return 0
 
     backup_path = args.backup_layout if args.backup_layout is not None else _default_backup_path(args.output)
     result = run_benchmark(
