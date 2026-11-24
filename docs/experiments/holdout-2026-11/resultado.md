@@ -114,11 +114,12 @@ Core desligado (porta 8000 sem resposta), ambiente a ~26 °C. Brutos em
 de CPU do sistema (0%, 25% e 40% nas três repetições); com uma amostra não há média, e esse
 bloco não usa hardware, então não entra na N3. Tentativas de leitura do DHT22 que falharam:
 10 de 18, 13 de 21 e 10 de 18 nas três repetições (33 de 57), contra 14 de 20 em 08/11.
-Depois das novas tentativas, ficaram sem leitura 1 de 7 leituras por repetição (3 de 21),
-contra 3 em 08/11. *(Corrigido em 2026-11-10: a versão anterior comparava leituras finais de
-09/11 com tentativas de 08/11. Fonte: `physical_sensor_read_stats` e
-`physical_sensor_read_failures` em `runs/2026-11-08-dht22/benchmark.json` e
-`runs/2026-11-09-n3/benchmark-r*.json`.)*
+Depois das novas tentativas, ficaram sem leitura 1 de 8 leituras por repetição (3 de 24:
+7 amostras válidas + 1 falha por repetição em `--dht-samples 8`), contra 3 de 8 em 08/11
+(5 amostras válidas + 3 falhas). *(Corrigido em 2026-11-10 para não misturar tentativas com
+leituras finais, e em 2026-11-24 para corrigir o denominador de `7`/`21` para `8`/`24`,
+somando `samples + physical_sensor_read_failures` nos JSONs brutos:
+`runs/2026-11-08-dht22/benchmark.json` e `runs/2026-11-09-n3/benchmark-r*.json`.)*
 
 A medição não separa B1 e B2: com as regras corretas, o mediador executa as mesmas
 verificações com os mesmos valores nas duas condições (equivalência nominal); a diferença
