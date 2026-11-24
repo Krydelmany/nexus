@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Measure end-to-end layout broadcast -> Device paint latency against a live Core + Device.
+"""Mede a latência ponta a ponta Core -> Device (renderização na tela, sem inferência LLM).
 
-Triggers N harmless layout updates via ``POST /api/update_config``, waits for the
-connected Device to emit ``layout_render_ack`` after double ``requestAnimationFrame``,
-reads the single-clock server measurement from ``GET /api/metrics/e2e``, and restores
-the original layout on exit.
+Fluxo:
+  1. Confirma ``GET /health`` e exige **exatamente 1 Device conectado** via ``GET /api/metrics/e2e``.
+  2. Lê o layout bruto atual via ``GET /api/layout``.
+  3. Envia ``warmup + runs`` atualizações com mudança visual real (widget ``text`` temporário
+     cujo conteúdo muda a cada iteração) usando ``skip_history=True`` (não polui o undo).
+  4. Aguarda o ``layout_render_ack`` (após duplo ``requestAnimationFrame``) especificamente do
+     ``device_sid`` conectado e coleta o tempo em relógio monotônico único do Core.
+  5. Restaura o layout original com ``skip_history=True`` e valida explicitamente o sucesso da
+     restauração (falha com erro claro se 400/409/5xx ou erro de rede).
 """
 from __future__ import annotations
 
@@ -17,7 +22,6 @@ import os
 from pathlib import Path
 import platform
 import statistics
-import sys
 import time
 from typing import Any
 
@@ -25,7 +29,7 @@ import requests
 
 
 def summarize_samples(samples_ms: list[float]) -> dict[str, Any]:
-    """Compute P50, P95, mean, min, and max in milliseconds."""
+    """Calcula P50, P95, média, mínimo e máximo em milissegundos."""
     if not samples_ms:
         return {
             "count": 0,
@@ -53,10 +57,30 @@ def _headers(token: str | None) -> dict[str, str]:
     return {"X-Nexus-Token": token} if token else {}
 
 
+def _probe_layout(iteration: int, total: int) -> dict[str, Any]:
+    """Layout mínimo com mudança visual real a cada iteração (força DOM + paint no Device)."""
+    return {
+        "columns": 2,
+        "rows": 4,
+        "widgets": [
+            {
+                "id": "__e2e_probe_text__",
+                "type": "text",
+                "label": "Sonda Core -> Device",
+                "content": f"Medição visual {iteration}/{total}",
+                "size": "small",
+                "gridColumn": 0,
+                "gridRow": 0,
+            }
+        ],
+    }
+
+
 def _wait_for_ack(
     session: requests.Session,
     base_url: str,
     trace_id: str,
+    device_sid: str,
     *,
     headers: dict[str, str],
     timeout_s: float,
@@ -66,7 +90,7 @@ def _wait_for_ack(
     while time.monotonic() < deadline:
         resp = session.get(
             f"{base_url}/api/metrics/e2e",
-            params={"trace_id": trace_id},
+            params={"trace_id": trace_id, "device_sid": device_sid},
             headers=headers,
             timeout=5,
         )
@@ -76,6 +100,33 @@ def _wait_for_ack(
             return measurement
         time.sleep(poll_interval_s)
     return None
+
+
+def _restore_layout(
+    session: requests.Session,
+    base_url: str,
+    original_layout: dict[str, Any],
+    *,
+    headers: dict[str, str],
+) -> None:
+    resp = session.post(
+        f"{base_url}/api/update_config",
+        json={
+            "layout": original_layout,
+            "_operation": "e2e_latency_restore",
+            "_operation_summary": "Restauração após medição Core -> Device",
+            "skip_history": True,
+        },
+        headers=headers,
+        timeout=10,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"Falha ao restaurar layout original (HTTP {resp.status_code}): {resp.text[:200]}"
+        )
+    body = resp.json()
+    if body.get("status") != "ok":
+        raise RuntimeError(f"Core recusou restauração do layout original: {body}")
 
 
 def run_benchmark(
@@ -95,30 +146,41 @@ def run_benchmark(
     health = session.get(f"{base_url}/health", headers=headers, timeout=5)
     health.raise_for_status()
 
+    e2e_status = session.get(f"{base_url}/api/metrics/e2e", headers=headers, timeout=5)
+    e2e_status.raise_for_status()
+    connected_devices = e2e_status.json().get("connected_devices") or []
+    if len(connected_devices) != 1:
+        raise RuntimeError(
+            f"A medição Core -> Device exige exatamente 1 Device conectado; encontrados: {len(connected_devices)} ({connected_devices})."
+        )
+    target_device_sid = connected_devices[0]
+
     layout_resp = session.get(f"{base_url}/api/layout", headers=headers, timeout=5)
     layout_resp.raise_for_status()
-    original_layout = layout_resp.json()
+    original_layout = layout_resp.json().get("layout")
     if not isinstance(original_layout, dict):
-        original_layout = {"columns": 2, "rows": 4, "widgets": []}
+        raise RuntimeError("GET /api/layout não retornou um objeto 'layout' válido.")
 
     e2e_samples: list[float] = []
     client_samples: list[float] = []
     timeouts = 0
     total_iterations = warmup + runs
+    restore_error: str | None = None
+    run_error: Exception | None = None
 
     try:
         for idx in range(total_iterations):
             is_warmup = idx < warmup
-            working = copy.deepcopy(original_layout)
-            working["_e2e_probe_seq"] = idx + 1
+            probe = _probe_layout(idx + 1, total_iterations)
 
             t0 = time.monotonic()
             resp = session.post(
                 f"{base_url}/api/update_config",
                 json={
-                    "layout": working,
+                    "layout": probe,
                     "_operation": "e2e_latency_probe",
-                    "_operation_summary": f"Sonda E2E {idx + 1}/{total_iterations}",
+                    "_operation_summary": f"Sonda Core -> Device {idx + 1}/{total_iterations}",
+                    "skip_history": True,
                 },
                 headers=headers,
                 timeout=10,
@@ -133,6 +195,7 @@ def run_benchmark(
                 session,
                 base_url,
                 trace_id,
+                target_device_sid,
                 headers=headers,
                 timeout_s=timeout_s,
             )
@@ -147,34 +210,43 @@ def run_benchmark(
 
             if interval_ms > 0 and idx + 1 < total_iterations:
                 time.sleep(interval_ms / 1000.0)
+    except Exception as exc:  # noqa: BLE001
+        run_error = exc
     finally:
-        # Restaura o layout original sem deixar marcador de sonda.
-        restored = copy.deepcopy(original_layout)
-        restored.pop("_e2e_probe_seq", None)
         try:
-            session.post(
-                f"{base_url}/api/update_config",
-                json={
-                    "layout": restored,
-                    "_operation": "e2e_latency_restore",
-                    "_operation_summary": "Restauração após medição E2E",
-                },
+            _restore_layout(
+                session,
+                base_url,
+                copy.deepcopy(original_layout),
                 headers=headers,
-                timeout=10,
             )
-        except requests.RequestException:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            restore_error = str(exc)
+
+    if run_error is not None:
+        if restore_error is not None:
+            raise RuntimeError(
+                f"Erro durante a medição ({run_error}) E falha ao restaurar layout ({restore_error})"
+            ) from run_error
+        raise run_error
+
+    if restore_error is not None:
+        raise RuntimeError(restore_error)
 
     return {
-        "benchmark": "nexus-e2e-layout-render-v1",
+        "benchmark": "nexus-core-to-device-render-v1",
+        "scope": "core_to_device_render_only_no_llm",
+        "description": "Latência ponta a ponta Core -> Device até o paint na tela (sem inferência LLM)",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "environment_label": label,
         "base_url": base_url,
+        "device_sid": target_device_sid,
         "platform": platform.platform(),
         "runs": runs,
         "warmup": warmup,
         "acked": len(e2e_samples),
         "timeouts": timeouts,
+        "layout_restored": True,
         "core_to_device_paint_ms": summarize_samples(e2e_samples),
         "client_roundtrip_to_paint_ms": summarize_samples(client_samples),
         "samples_core_to_device_paint_ms": e2e_samples,
@@ -182,7 +254,9 @@ def run_benchmark(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Mede latência ponta a ponta Core -> Device (paint).")
+    parser = argparse.ArgumentParser(
+        description="Mede latência Core -> Device até o paint na tela (sem inferência LLM)."
+    )
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="URL do Nexus Core")
     parser.add_argument("--runs", type=int, default=25, help="Número de medições (padrão: 25)")
     parser.add_argument("--warmup", type=int, default=3, help="Aquecimento descartado (padrão: 3)")

@@ -1,4 +1,14 @@
-"""Testes do profile_theme (tokens de acessibilidade derivados do perfil ativo + WCAG 2.2)."""
+"""Testes do profile_theme e auditoria objetiva W3C WCAG 2.2 (modos escuro e claro).
+
+Sem alterar a paleta visual global do produto, este arquivo:
+  1. Valida matematicamente luminância relativa e contraste WCAG 2.2 (limiar 0,04045)
+     diretamente sobre ``DEVICE_THEME_TOKENS`` (escuro) e ``DEVICE_THEME_TOKENS_LIGHT`` (claro)
+     em ``packages/shared-types``.
+  2. Confere AA (>= 4,5:1 texto normal / >= 3,0:1 gráfico) e AAA (>= 7,0:1) nos pares aprovados.
+  3. Registra e testa explicitamente as exceções conhecidas hoje (ex.: ``--text-tertiary`` no
+     modo escuro, acentos/status no modo claro sobre ``--bg`` e bordas decorativas isentas),
+     sem mascarar reprovações.
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -25,18 +35,18 @@ def _profile(**over) -> dict:
     return {**_NEUTRAL, **over}
 
 
-def _load_base_device_tokens() -> dict[str, str]:
-    """Lê os tokens base reais de packages/shared-types para evitar divergência com o Device."""
+def _load_device_tokens(export_name: str) -> dict[str, str]:
+    """Lê os tokens hex reais de ``packages/shared-types`` (dark ou light)."""
     branding_text = _SHARED_BRANDING.read_text(encoding="utf-8")
     constants = dict(re.findall(r"export const (NEXUS_[A-Z0-9_]+)\s*=\s*'([^']+)'", branding_text))
 
     index_text = _SHARED_INDEX.read_text(encoding="utf-8")
     match = re.search(
-        r"export const DEVICE_THEME_TOKENS:\s*Record<string,\s*string>\s*=\s*\{(.*?)\n\}",
+        rf"export const {export_name}:\s*Record<string,\s*string>\s*=\s*\{{(.*?)\n\}}",
         index_text,
         re.S,
     )
-    assert match is not None, "DEVICE_THEME_TOKENS não encontrado em shared-types"
+    assert match is not None, f"{export_name} não encontrado em shared-types"
     block = match.group(1)
 
     tokens: dict[str, str] = {}
@@ -49,7 +59,7 @@ def _load_base_device_tokens() -> dict[str, str]:
 
 
 def relative_luminance(hex_color: str) -> float:
-    """Luminância relativa conforme W3C WCAG 2.2 (Seção Relative Luminance)."""
+    """Luminância relativa conforme W3C WCAG 2.2."""
     cleaned = hex_color.strip().lstrip("#")
     assert len(cleaned) == 6, f"Cor hex inválida: {hex_color}"
     channels = []
@@ -68,9 +78,13 @@ def wcag_contrast_ratio(color_a: str, color_b: str) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def _resolved_tokens(profile: dict) -> dict[str, str]:
-    return {**_load_base_device_tokens(), **derive_theme_tokens(profile)}
+def _resolved_dark_tokens(profile: dict) -> dict[str, str]:
+    return {**_load_device_tokens("DEVICE_THEME_TOKENS"), **derive_theme_tokens(profile)}
 
+
+# ---------------------------------------------------------------------------
+# Testes unitários originais de derivação
+# ---------------------------------------------------------------------------
 
 def test_neutral_profile_yields_no_tokens():
     assert derive_theme_tokens(_NEUTRAL) == {}
@@ -88,7 +102,7 @@ def test_low_vision_sets_high_contrast_and_black_bg():
 def test_high_contrast_strengthens_text_but_not_black_bg():
     t = derive_theme_tokens(_profile(visual_needs="high_contrast"))
     assert t["--text-primary"] == "#ffffff"
-    assert "--bg" not in t  # bg preto é exclusivo de low_vision
+    assert "--bg" not in t
 
 
 def test_child_uses_vibrant_accent():
@@ -105,15 +119,13 @@ def test_minimal_uses_neutral_accent():
 def test_with_profile_theme_neutral_returns_layout_unchanged():
     layout = {"columns": 2, "widgets": []}
     out = with_profile_theme(layout, _NEUTRAL)
-    assert out is layout  # sem tokens → mesmo objeto, sem custo
+    assert out is layout
 
 
 def test_with_profile_theme_injects_without_mutating_original():
     layout = {"columns": 2, "widgets": [{"id": "a"}]}
     out = with_profile_theme(layout, _profile(visual_needs="low_vision"))
-    # não muta o original (não persiste tema no layout.json)
     assert "theme" not in layout
-    # cópia traz o tema
     assert out is not layout
     assert out["theme"]["--bg"] == "#000000"
     assert out["widgets"] == layout["widgets"]
@@ -122,7 +134,6 @@ def test_with_profile_theme_injects_without_mutating_original():
 def test_with_profile_theme_merges_existing_layout_theme_profile_wins():
     layout = {"columns": 2, "widgets": [], "theme": {"--accent": "#123456", "--foo": "bar"}}
     out = with_profile_theme(layout, _profile(visual_needs="low_vision"))
-    # token do perfil sobrescreve o do layout; tokens não-conflitantes do layout permanecem
     assert out["theme"]["--accent"] == "#5ac8fa"
     assert out["theme"]["--foo"] == "bar"
 
@@ -130,6 +141,10 @@ def test_with_profile_theme_merges_existing_layout_theme_profile_wins():
 def test_with_profile_theme_none_layout():
     assert with_profile_theme(None, _profile(visual_needs="low_vision")) is None
 
+
+# ---------------------------------------------------------------------------
+# Auditoria objetiva W3C WCAG 2.2 — tema escuro (DEVICE_THEME_TOKENS + perfis)
+# ---------------------------------------------------------------------------
 
 def test_wcag_formula_reference_values():
     assert wcag_contrast_ratio("#ffffff", "#000000") == pytest.approx(21.0, abs=0.01)
@@ -146,41 +161,93 @@ def test_wcag_formula_reference_values():
         ("minimal", _profile(interaction_style="minimal"), None),
     ],
 )
-def test_wcag_22_contrast_and_scale_for_all_profiles(name, profile, expected_scale):
-    tokens = _resolved_tokens(profile)
+def test_wcag_22_dark_mode_passing_pairs_and_scale(name, profile, expected_scale):
+    tokens = _resolved_dark_tokens(profile)
     bg = tokens["--bg"]
     surface = tokens["--surface-1"]
 
-    # SC 1.4.3 (WCAG 2.2 AA): texto normal >= 4.5:1 sobre fundo e superfície de card.
+    # SC 1.4.3 (AA): texto primário, secundário e texto sobre acento >= 4,5:1.
     assert wcag_contrast_ratio(tokens["--text-primary"], bg) >= 4.5
     assert wcag_contrast_ratio(tokens["--text-primary"], surface) >= 4.5
     assert wcag_contrast_ratio(tokens["--text-secondary"], bg) >= 4.5
     assert wcag_contrast_ratio(tokens["--text-secondary"], surface) >= 4.5
     assert wcag_contrast_ratio(tokens["--on-accent"], tokens["--accent"]) >= 4.5
 
-    # SC 1.4.11 (WCAG 2.2 AA): componentes gráficos/interativos relevantes >= 3.0:1.
+    # SC 1.4.11 (AA): componentes gráficos/indicadores de estado >= 3,0:1 (na prática >= 6,7:1).
     for graphical_token in ("--accent", "--success", "--timer-orange"):
         assert wcag_contrast_ratio(tokens[graphical_token], bg) >= 3.0
         assert wcag_contrast_ratio(tokens[graphical_token], surface) >= 3.0
 
-    # Escala derivada do perfil (--ui-scale).
+    # Escala derivada (--ui-scale).
     assert tokens.get("--ui-scale") == expected_scale
 
 
-def test_wcag_22_aaa_and_border_contrast_for_visual_accessibility_profiles():
-    default_tokens = _resolved_tokens(_profile())
-    hc_tokens = _resolved_tokens(_profile(visual_needs="high_contrast"))
-    lv_tokens = _resolved_tokens(_profile(visual_needs="low_vision"))
-
-    # SC 1.4.6 (WCAG 2.2 AAA): >= 7.0:1 para textos primário, secundário e terciário.
-    for tokens in (hc_tokens, lv_tokens):
+def test_wcag_22_dark_mode_aaa_profiles_and_documented_exceptions():
+    # Perfis de acessibilidade visual atingem AAA (>= 7,0:1) em TODOS os níveis de texto,
+    # inclusive --text-tertiary.
+    for profile in (_profile(visual_needs="high_contrast"), _profile(visual_needs="low_vision")):
+        tokens = _resolved_dark_tokens(profile)
         for text_token in ("--text-primary", "--text-secondary", "--text-tertiary"):
             assert wcag_contrast_ratio(tokens[text_token], tokens["--bg"]) >= 7.0
             assert wcag_contrast_ratio(tokens[text_token], tokens["--surface-1"]) >= 7.0
 
-    # Baixa visão atinge 21:1 em texto primário e >= 3.0:1 na borda sobre fundo preto.
+    lv_tokens = _resolved_dark_tokens(_profile(visual_needs="low_vision"))
+    hc_tokens = _resolved_dark_tokens(_profile(visual_needs="high_contrast"))
     assert wcag_contrast_ratio(lv_tokens["--text-primary"], lv_tokens["--bg"]) == pytest.approx(21.0, abs=0.01)
+    # Baixa visão atinge >= 3,0:1 na borda sobre --bg (#000000 -> 3,08:1).
     assert wcag_contrast_ratio(lv_tokens["--border"], lv_tokens["--bg"]) >= 3.0
-    assert wcag_contrast_ratio(hc_tokens["--border"], hc_tokens["--bg"]) > wcag_contrast_ratio(
-        default_tokens["--border"], default_tokens["--bg"]
-    )
+
+    # EXCEÇÕES CONHECIDAS DOCUMENTADAS (modo escuro — sem mascarar reprovação):
+    # 1) --text-tertiary (#6b6b73) em default/child/minimal fica abaixo de 4,5:1 (3,70 no fundo / 3,29 no card),
+    #    atendendo apenas texto grande (>= 3,0:1). É usado em texto auxiliar (ex.: DeviceIdlePanel.tsx).
+    for profile in (_profile(), _profile(age_range="child"), _profile(interaction_style="minimal")):
+        tokens = _resolved_dark_tokens(profile)
+        ter_bg = wcag_contrast_ratio(tokens["--text-tertiary"], tokens["--bg"])
+        ter_card = wcag_contrast_ratio(tokens["--text-tertiary"], tokens["--surface-1"])
+        assert 3.0 <= ter_bg < 4.5
+        assert 3.0 <= ter_card < 4.5
+
+    # 2) Bordas de card são decorativas (isentas de SC 1.4.11 quando não são único indicador
+    #    de estado/foco); abaixo de 3,0:1 em default (1,43/1,27), high_contrast (2,87/2,55)
+    #    e sobre --surface-1 em low_vision (2,55).
+    default_tokens = _resolved_dark_tokens(_profile())
+    assert wcag_contrast_ratio(default_tokens["--border"], default_tokens["--bg"]) < 3.0
+    assert wcag_contrast_ratio(hc_tokens["--border"], hc_tokens["--bg"]) == pytest.approx(2.87, abs=0.02)
+    assert wcag_contrast_ratio(hc_tokens["--border"], hc_tokens["--surface-1"]) == pytest.approx(2.55, abs=0.02)
+    assert wcag_contrast_ratio(lv_tokens["--border"], lv_tokens["--surface-1"]) == pytest.approx(2.55, abs=0.02)
+
+
+# ---------------------------------------------------------------------------
+# Auditoria objetiva W3C WCAG 2.2 — tema claro (DEVICE_THEME_TOKENS_LIGHT)
+# ---------------------------------------------------------------------------
+
+def test_wcag_22_light_mode_passing_pairs_and_documented_exceptions():
+    light = _load_device_tokens("DEVICE_THEME_TOKENS_LIGHT")
+    bg = light["--bg"]
+    surface = light["--surface-1"]
+
+    # Textos primário e secundário atingem AAA (>= 7,0:1); terciário atinge AA (>= 4,5:1).
+    assert wcag_contrast_ratio(light["--text-primary"], bg) >= 7.0
+    assert wcag_contrast_ratio(light["--text-primary"], surface) >= 7.0
+    assert wcag_contrast_ratio(light["--text-secondary"], bg) >= 7.0
+    assert wcag_contrast_ratio(light["--text-secondary"], surface) >= 7.0
+    assert wcag_contrast_ratio(light["--text-tertiary"], bg) >= 4.5
+    assert wcag_contrast_ratio(light["--text-tertiary"], surface) >= 4.5
+
+    # Texto sobre acento (--on-accent sobre --accent) e acento/status sobre card (--surface-1):
+    assert wcag_contrast_ratio(light["--on-accent"], light["--accent"]) >= 4.5
+    assert wcag_contrast_ratio(light["--accent"], surface) >= 4.5
+    assert wcag_contrast_ratio(light["--success"], surface) >= 3.0
+    assert wcag_contrast_ratio(light["--timer-orange"], surface) >= 3.0
+
+    # EXCEÇÕES CONHECIDAS DOCUMENTADAS (modo claro — registradas transparentemente):
+    # - --accent (#2F72BA) sobre --bg (#EEEFF2) = 4,31:1 (passa >= 3,0:1 gráfico, abaixo de 4,5:1 texto normal).
+    accent_bg = wcag_contrast_ratio(light["--accent"], bg)
+    assert 3.0 <= accent_bg < 4.5
+    assert accent_bg == pytest.approx(4.31, abs=0.02)
+    # - --success (#16A34A) sobre --bg = 2,87:1 e --timer-orange (#D97706) sobre --bg = 2,77:1 (< 3,0:1 fora de card).
+    assert wcag_contrast_ratio(light["--success"], bg) == pytest.approx(2.87, abs=0.02)
+    assert wcag_contrast_ratio(light["--timer-orange"], bg) == pytest.approx(2.77, abs=0.02)
+    # - Borda decorativa --border (#E2E3E8) abaixo de 3,0:1 (1,11 no fundo / 1,28 no card).
+    assert wcag_contrast_ratio(light["--border"], bg) < 3.0
+    assert wcag_contrast_ratio(light["--border"], surface) < 3.0

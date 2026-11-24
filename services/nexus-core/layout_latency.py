@@ -59,7 +59,6 @@ def register_layout_trace(
         "widget_count": widget_count if isinstance(widget_count, int) and widget_count >= 0 else None,
         "acked_sids": set(),
     }
-    ctx.last_layout_trace = {"trace_id": trace_id, "t_server_emit_ms": emit_ms}
     return {"trace_id": trace_id, "t_server_emit_ms": emit_ms}
 
 

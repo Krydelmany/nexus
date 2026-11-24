@@ -6,6 +6,7 @@ import asyncio
 import urllib.parse
 from datetime import datetime
 from metrics import log_event
+from safe_http import RedirectBlockedError, UnsafeUrlError, safe_get_sync
 
 # WMO weather code (retornado por current_weather.weathercode e daily.weathercode
 # do Open-Meteo) → categoria visual. Cobre as faixas documentadas em
@@ -104,7 +105,7 @@ def _fetch_weather_payload(city: str) -> tuple[dict, dict | None, str | None]:
         'https://geocoding-api.open-meteo.com/v1/search?'
         f'name={urllib.parse.quote(city)}&count=10&language=pt&format=json'
     )
-    geo_response = requests.get(geocode_url, timeout=5)
+    geo_response = safe_get_sync(geocode_url, timeout=5, requester=requests.get)
     geo_response.raise_for_status()
     geo_data = geo_response.json()
     if not geo_data.get('results'):
@@ -116,7 +117,7 @@ def _fetch_weather_payload(city: str) -> tuple[dict, dict | None, str | None]:
         f"&longitude={selected['longitude']}&current_weather=true"
         '&daily=temperature_2m_max&timezone=auto&forecast_days=4&past_days=1'
     )
-    weather_response = requests.get(weather_url, timeout=5)
+    weather_response = safe_get_sync(weather_url, timeout=5, requester=requests.get)
     weather_response.raise_for_status()
     return geo_data, weather_response.json(), weather_url
 
@@ -250,6 +251,9 @@ class WeatherPlugin(BasePlugin):
                 )
                 return {"status": "success", "widget": widget}
 
+            except UnsafeUrlError as e:
+                self.logger.warning('WeatherPlugin bloqueou URL insegura: %s', e)
+                return {"status": "error", "message": str(e)}
             except requests.exceptions.RequestException as e:
                 self.logger.error(f"Erro ao buscar clima: {str(e)}")
                 return {
@@ -286,7 +290,9 @@ class WeatherPlugin(BasePlugin):
 
         try:
             _t0 = time.perf_counter()
-            response = await asyncio.to_thread(requests.get, url, timeout=5)
+            response = await asyncio.to_thread(
+                safe_get_sync, url, timeout=5, requester=requests.get
+            )
             t_response_ms = int((time.perf_counter() - _t0) * 1000)
             response.raise_for_status()
             data = response.json()
@@ -318,6 +324,12 @@ class WeatherPlugin(BasePlugin):
                 new_widget['forecast'] = new_forecast
                 new_widget['last_updated'] = datetime.now().strftime('%H:%M:%S')
                 self.logger.info('Weather widget %s updated: %s°C (%s)', new_widget['id'], new_value, new_condition)
+        except RedirectBlockedError as e:
+            self.logger.warning('WeatherPlugin bloqueou redirect em %s: %s', url, e)
+            log_event('api_health', url=str(url), t_response_ms=0, success=False, error='redirect_blocked')
+        except UnsafeUrlError as e:
+            self.logger.warning('WeatherPlugin bloqueou URL insegura em %s: %s', url, e)
+            log_event('api_health', url=str(url), t_response_ms=0, success=False, error='ssrf_blocked')
         except Exception as e:
             self.logger.warning(f"Falha ao atualizar weather widget: {str(e)}")
             log_event('api_health', url=url or 'unknown', t_response_ms=0, success=False, error=str(e)[:80])

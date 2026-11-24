@@ -1,4 +1,4 @@
-"""Testes de autenticação individual de operador (NEXUS_OPERATOR_TOKENS) e propagação no HITL."""
+"""Testes de autenticação fail-closed, UTF-8, agent_link (C1) e propagação HITL (C3)."""
 from __future__ import annotations
 
 import asyncio
@@ -10,13 +10,17 @@ from pathlib import Path
 
 import action_routes
 import activity_log
+import agent_link
 import api_routes
 from action_packages.candidates import ActionCandidateStore
-from fastapi import Depends, FastAPI
+from action_packages.spec import parse_action_spec
+import httpx
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from layout_grid import layout_structure_signature
 import nexus_auth
 from nexus_context import NexusContext
+import pytest
 from widget_decisions import store_pending_widget_decision
 
 
@@ -35,27 +39,72 @@ def _set_auth(monkeypatch, *, api_token: str = "", operator_tokens: dict[str, st
     monkeypatch.setattr(nexus_auth, "ENFORCED", bool(api_token or ops))
 
 
-def test_parse_operator_tokens_parses_multiple_entries_safely():
-    parsed = nexus_auth.parse_operator_tokens("giovani:tok-1, gabriel:tok:with:colon , invalid , :empty ")
-    assert parsed == {
-        "giovani": "tok-1",
-        "gabriel": "tok:with:colon",
-    }
+def test_parse_operator_tokens_valid_and_fail_closed_on_malformed():
+    parsed = nexus_auth.parse_operator_tokens("giovani:tok-1, gabriel:tok:with:colon")
+    assert parsed == {"giovani": "tok-1", "gabriel": "tok:with:colon"}
+    assert nexus_auth.parse_operator_tokens("") == {}
+    assert nexus_auth.parse_operator_tokens(None) == {}
+
+    # C3: entradas malformadas, vazias, duplicadas ou reservadas falham fechado com ValueError
+    for bad in (
+        "semDoisPontos",
+        "giovani:",
+        ":sem-operador",
+        "giovani:tok1,",
+        "giovani:tok1,giovani:tok2",
+        "giovani:mesmo-tok,gabriel:mesmo-tok",
+        "shared-token:tok1",
+        "local-dev:tok1",
+        "unknown-operator:tok1",
+    ):
+        with pytest.raises(ValueError):
+            nexus_auth.parse_operator_tokens(bad)
+
+
+def test_reload_auth_config_fails_closed_on_collision_with_api_token(monkeypatch):
+    monkeypatch.setenv("NEXUS_API_TOKEN", "shared-secret")
+    monkeypatch.setenv("NEXUS_OPERATOR_TOKENS", "giovani:shared-secret")
+    with pytest.raises(ValueError, match="colide"):
+        nexus_auth.reload_auth_config()
+    monkeypatch.delenv("NEXUS_API_TOKEN", raising=False)
+    monkeypatch.delenv("NEXUS_OPERATOR_TOKENS", raising=False)
+    nexus_auth.reload_auth_config()
+
+
+def test_resolve_operator_handles_non_ascii_without_500(monkeypatch):
+    """C3: cabeçalho não-ASCII (ex.: 'é' via latin-1 HTTP) retorna None/401, nunca TypeError (500)."""
+    _set_auth(monkeypatch, api_token="legacy-secret", operator_tokens={"giovani": "tok-gio"})
+    assert nexus_auth.resolve_operator("café") is None
+    assert nexus_auth.resolve_operator("é") is None
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(nexus_auth.require_token("é"))
+    assert exc_info.value.status_code == 401
+
+    app = FastAPI(dependencies=[Depends(nexus_auth.require_token)])
+
+    @app.get("/ping")
+    async def ping():
+        return {"ok": True}
+
+    client = TestClient(app)
+    # Simula byte bruto 0xe9 (latin-1 -> 'é' no ASGI/Starlette), sem falhar no encoder ASCII do cliente
+    resp = client.get("/ping", headers=httpx.Headers([(b"x-nexus-token", b"\xe9")]))
+    assert resp.status_code == 401
+    resp2 = client.get("/ping", headers=httpx.Headers([(b"x-nexus-token", b"caf\xe9")]))
+    assert resp2.status_code == 401
 
 
 def test_resolve_operator_dev_legacy_and_named_tokens(monkeypatch):
-    # Modo dev sem token
     _set_auth(monkeypatch)
     assert nexus_auth.resolve_operator(None) == "local-dev"
     assert nexus_auth.token_ok(None) is True
 
-    # Token único legado
     _set_auth(monkeypatch, api_token="legacy-secret")
     assert nexus_auth.resolve_operator("legacy-secret") == "shared-token"
     assert nexus_auth.resolve_operator("wrong") is None
     assert nexus_auth.resolve_operator(None) is None
 
-    # Múltiplos operadores nomeados
     _set_auth(
         monkeypatch,
         api_token="legacy-secret",
@@ -67,7 +116,7 @@ def test_resolve_operator_dev_legacy_and_named_tokens(monkeypatch):
     assert nexus_auth.resolve_operator("invalid-token") is None
 
 
-def test_resolve_operator_uses_hmac_compare_digest(monkeypatch):
+def test_resolve_operator_uses_utf8_bytes_in_hmac_compare_digest(monkeypatch):
     _set_auth(monkeypatch, operator_tokens={"giovani": "tok-gio"})
     calls = []
     real_compare = hmac.compare_digest
@@ -78,7 +127,29 @@ def test_resolve_operator_uses_hmac_compare_digest(monkeypatch):
 
     monkeypatch.setattr(nexus_auth.hmac, "compare_digest", _spy_compare)
     assert nexus_auth.resolve_operator("tok-gio") == "giovani"
-    assert calls == [("tok-gio", "tok-gio")]
+    assert calls == [(b"tok-gio", b"tok-gio")]
+
+
+def test_agent_link_fails_closed_when_only_operator_tokens_are_active(monkeypatch):
+    """C1: com apenas NEXUS_OPERATOR_TOKENS ativo, agente do PC sem token é recusado."""
+    monkeypatch.delenv("NEXUS_AGENT_TOKEN", raising=False)
+    monkeypatch.delenv("NEXUS_API_TOKEN", raising=False)
+    _set_auth(monkeypatch, operator_tokens={"giovani": "tok-gio"})
+
+    assert agent_link.agent_token_ok(None) is False
+    assert agent_link.agent_token_ok("") is False
+    assert agent_link.agent_token_ok("tok-gio") is False
+
+    # Definindo NEXUS_AGENT_TOKEN explícito, exige esse token (e aceita não-ASCII sem 500)
+    monkeypatch.setenv("NEXUS_AGENT_TOKEN", "agent-secret")
+    assert agent_link.agent_token_ok("agent-secret") is True
+    assert agent_link.agent_token_ok("tok-gio") is False
+    assert agent_link.agent_token_ok("é") is False
+
+    # Sem nenhuma autenticação no Core (modo dev), agente sem token continua permitido
+    monkeypatch.delenv("NEXUS_AGENT_TOKEN", raising=False)
+    _set_auth(monkeypatch)
+    assert agent_link.agent_token_ok(None) is True
 
 
 def test_hitl_widget_decision_records_operator_id_and_enforces_401(monkeypatch):
@@ -116,19 +187,13 @@ def test_hitl_widget_decision_records_operator_id_and_enforces_401(monkeypatch):
         correlation_id="00000000-0000-4000-8000-000000000002",
     ))
 
-    # Sem token -> 401
-    unauth = client.post(f"/api/widget-decisions/{proposal_id}", json={"decision": "approved"})
-    assert unauth.status_code == 401
-
-    # Token inválido -> 401
-    bad = client.post(
+    assert client.post(f"/api/widget-decisions/{proposal_id}", json={"decision": "approved"}).status_code == 401
+    assert client.post(
         f"/api/widget-decisions/{proposal_id}",
         headers={"X-Nexus-Token": "wrong"},
         json={"decision": "approved"},
-    )
-    assert bad.status_code == 401
+    ).status_code == 401
 
-    # Token nomeado -> 200 e operator_id propagado em resposta, telemetria e activity_log
     ok = client.post(
         f"/api/widget-decisions/{proposal_id}",
         headers={"X-Nexus-Token": "tok-gab"},
@@ -160,8 +225,9 @@ def test_action_candidate_approval_records_operator_id_in_approval_json(monkeypa
         / "plugin"
         / "backend.py"
     ).read_bytes()
-    from action_packages.spec import parse_action_spec
-    spec_sha = parse_action_spec((store.contract_dir("focus-light") / "plugin-spec.json").read_bytes()).spec_sha256.value
+    spec_sha = parse_action_spec(
+        (store.contract_dir("focus-light") / "plugin-spec.json").read_bytes()
+    ).spec_sha256.value
     run_id = "run-operator-test"
     run_dir = tmp_path / "candidates" / run_id
     (run_dir / "attempt-0" / "plugin").mkdir(parents=True)
@@ -186,8 +252,7 @@ def test_action_candidate_approval_records_operator_id_in_approval_json(monkeypa
     action_routes.register_action_routes(app, registry, sio, ctx, store=store)
     client = TestClient(app)
 
-    unauth = client.post(f"/api/actions/candidates/{run_id}/approve", json={"sha256": backend_sha})
-    assert unauth.status_code == 401
+    assert client.post(f"/api/actions/candidates/{run_id}/approve", json={"sha256": backend_sha}).status_code == 401
 
     resp = client.post(
         f"/api/actions/candidates/{run_id}/approve",

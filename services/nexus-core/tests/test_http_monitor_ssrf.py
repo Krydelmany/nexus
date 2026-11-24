@@ -1,22 +1,30 @@
-"""Testes unitários de bloqueio de SSRF no HttpMonitorPlugin e em /api/update_config."""
+"""Testes de regressão SSRF, runtime on_tick, campo interval, DNS offline e weather/rollback."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import socket
+import time
 from types import SimpleNamespace
 
 import api_routes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from nexus_context import NexusContext
-from plugins.http_monitor import (
-    HttpMonitorPlugin,
-    validate_layout_http_monitor_urls,
-    validate_public_url,
-)
+from plugins.http_monitor import HttpMonitorPlugin
+from plugins.weather import WeatherPlugin
 import pytest
 import requests
+import runtime
+from safe_http import (
+    RedirectBlockedError,
+    UnsafeUrlError,
+    UrlResolutionError,
+    resolve_public_ips_sync,
+    validate_layout_urls_syntax,
+    validate_public_url,
+    validate_url_syntax,
+)
 
 
 def _fake_getaddrinfo_factory(mapping: dict[str, list[str]]):
@@ -47,17 +55,26 @@ def _fake_getaddrinfo_factory(mapping: dict[str, list[str]]):
         "http://[::ffff:127.0.0.1]/health",
         "http://[fe80::1]/link-local",
         "http://[fc00::1]/ula",
+        "http://2130706433/decimal-loopback",
+        "http://0x7f000001/hex-loopback",
         "file:///etc/passwd",
         "ftp://example.com/data.json",
+        # B2: bypass com barra invertida e credenciais (@ / userinfo)
+        "http://127.0.0.1:8000\\@1.1.1.1/x",
+        "https://127.0.0.1\\@api.public.test/x",
+        "http://user:pass@1.1.1.1/secret",
+        "https://1.1.1.1@127.0.0.1/secret",
+        "http://api.public.test\\path",
     ],
 )
-def test_validate_public_url_blocks_internal_non_global_and_bad_schemes(blocked_url):
-    with pytest.raises(ValueError):
+def test_validate_url_syntax_blocks_internal_schemes_backslash_and_credentials(blocked_url):
+    with pytest.raises(UnsafeUrlError):
+        validate_url_syntax(blocked_url)
+    with pytest.raises(UnsafeUrlError):
         validate_public_url(blocked_url)
 
 
 def test_validate_public_url_blocks_dns_resolving_to_any_non_global_ip(monkeypatch):
-    # Mesmo com um IP público na resposta DNS, qualquer IP não global deve bloquear.
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
@@ -66,66 +83,75 @@ def test_validate_public_url_blocks_dns_resolving_to_any_non_global_ip(monkeypat
             "rebind.example.com": ["127.0.0.1"],
         }),
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(UnsafeUrlError):
         validate_public_url("https://mixed.example.com/data.json")
-    with pytest.raises(ValueError):
+    with pytest.raises(UnsafeUrlError):
         validate_public_url("https://rebind.example.com/data.json")
 
 
-def test_http_monitor_create_blocks_ssrf_without_calling_requests(monkeypatch):
+def test_dns_lookup_enforces_timeout_without_hanging(monkeypatch):
+    def _slow_dns(*_args, **_kwargs):
+        time.sleep(0.5)
+        return []
+
+    monkeypatch.setattr(socket, "getaddrinfo", _slow_dns)
+    t0 = time.monotonic()
+    with pytest.raises(UrlResolutionError, match="Timeout"):
+        resolve_public_ips_sync("slow.example.test", 443, dns_timeout=0.05)
+    assert (time.monotonic() - t0) < 0.35
+
+
+def test_http_monitor_create_blocks_ssrf_and_backslash_bypass_without_fetching(monkeypatch):
     called = []
     monkeypatch.setattr(requests, "get", lambda *a, **kw: called.append((a, kw)))
     plugin = HttpMonitorPlugin()
 
-    result = asyncio.run(plugin.execute("create", {
-        "url": "http://127.0.0.1:8000/api/layout",
-        "json_path": "columns",
-        "label": "Local Leak",
-    }))
-
-    assert result["status"] == "error"
+    for bad_url in (
+        "http://127.0.0.1:8000/api/layout",
+        "http://127.0.0.1:8000\\@1.1.1.1/x",
+        "http://user@1.1.1.1/x",
+        "http://example.com:0/x",
+    ):
+        result = asyncio.run(plugin.execute("create", {
+            "url": bad_url,
+            "json_path": "columns",
+            "label": "Probe",
+        }))
+        assert result["status"] == "error"
     assert called == []
 
 
-def test_http_monitor_create_blocks_redirect_to_internal_ip(monkeypatch):
+def test_http_monitor_create_blocks_redirect_and_preserves_interval_field(monkeypatch):
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
         _fake_getaddrinfo_factory({"api.public.test": ["93.184.216.34"]}),
     )
-    calls = []
+    plugin = HttpMonitorPlugin()
 
-    def _fake_get(url, timeout=8, allow_redirects=True):
-        calls.append({"url": url, "allow_redirects": allow_redirects})
+    # Redirect 302 bloqueado
+    redirect_calls = []
+
+    def _redirect_get(url, timeout=8, allow_redirects=True):
+        redirect_calls.append({"url": url, "allow_redirects": allow_redirects})
         return SimpleNamespace(
             status_code=302,
             is_redirect=True,
             is_permanent_redirect=False,
-            headers={"Location": "http://127.0.0.1:8000/api/layout"},
+            headers={"Location": "http://127.0.0.1:8000/health"},
         )
 
-    monkeypatch.setattr(requests, "get", _fake_get)
-    plugin = HttpMonitorPlugin()
-
-    result = asyncio.run(plugin.execute("create", {
+    monkeypatch.setattr(requests, "get", _redirect_get)
+    blocked = asyncio.run(plugin.execute("create", {
         "url": "https://api.public.test/redirect",
         "json_path": "price",
         "label": "Redirect Probe",
     }))
+    assert blocked["status"] == "error"
+    assert "Redirecionamentos" in blocked["message"]
+    assert redirect_calls == [{"url": "https://api.public.test/redirect", "allow_redirects": False}]
 
-    assert result["status"] == "error"
-    assert "Redirecionamentos" in result["message"]
-    assert calls == [{"url": "https://api.public.test/redirect", "allow_redirects": False}]
-
-
-def test_http_monitor_create_accepts_valid_public_url(monkeypatch):
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        _fake_getaddrinfo_factory({"api.public.test": ["93.184.216.34"]}),
-    )
-    calls = []
-
+    # URL pública válida grava 'interval' (B3) e não '_interval'
     class _OkResponse:
         status_code = 200
         is_redirect = False
@@ -137,44 +163,64 @@ def test_http_monitor_create_accepts_valid_public_url(monkeypatch):
         def json(self):
             return {"bitcoin": {"usd": 95000}}
 
-    def _fake_get(url, timeout=8, allow_redirects=True):
-        calls.append({"url": url, "allow_redirects": allow_redirects})
-        return _OkResponse()
-
-    monkeypatch.setattr(requests, "get", _fake_get)
-    plugin = HttpMonitorPlugin()
-
-    result = asyncio.run(plugin.execute("create", {
+    monkeypatch.setattr(requests, "get", lambda url, timeout=8, allow_redirects=False: _OkResponse())
+    ok = asyncio.run(plugin.execute("create", {
         "url": "https://api.public.test/ticker",
         "json_path": "bitcoin.usd",
         "label": "Bitcoin",
         "unit": "USD",
+        "interval": 45,
     }))
+    assert ok["status"] == "success"
+    widget = ok["widget"]
+    assert widget["value"] == "95000"
+    assert widget["interval"] == 45
+    assert "_interval" not in widget
 
-    assert result["status"] == "success"
-    assert result["widget"]["value"] == "95000"
-    assert calls == [{"url": "https://api.public.test/ticker", "allow_redirects": False}]
 
-
-def test_http_monitor_tick_blocks_internal_url_and_redirects(monkeypatch):
+def test_http_monitor_on_tick_enforces_ssrf_through_runtime_cycle(monkeypatch):
+    """B1: runtime._run_tick_cycle chama on_tick e aplica proteção SSRF e bloqueio de redirect."""
     called = []
     monkeypatch.setattr(requests, "get", lambda *a, **kw: called.append((a, kw)))
     plugin = HttpMonitorPlugin()
 
-    state = {
+    class _SilentLogger:
+        def info(self, *a, **k): pass
+        def warning(self, *a, **k): pass
+        def error(self, *a, **k): pass
+        def exception(self, *a, **k): pass
+        def debug(self, *a, **k): pass
+
+    class _FakeSocket:
+        def __init__(self):
+            self.emitted = []
+
+        async def emit(self, event, data, to=None):
+            self.emitted.append((event, data, to))
+
+    widget = {
+        "id": "hm-rt-1",
         "type": "stat",
-        "id": "hm-1",
-        "_source_plugin": "http_monitor",
-        "_url": "http://169.254.169.254/latest/meta-data/",
-        "_json_path": "value",
-        "_interval": 1,
+        "value": "old",
+        "interval": 1,
         "_tick_counter": 0,
+        "_url": "http://127.0.0.1:8000\\@1.1.1.1/secret",
+        "_json_path": "value",
     }
-    updated = asyncio.run(plugin.tick(state))
-    assert updated["value"] == "URL bloqueada"
+    ctx = NexusContext(
+        logger=_SilentLogger(),
+        plugins={"http_monitor": plugin},
+        current_layout={"columns": 2, "widgets": [widget]},
+    )
+    ctx.widget_type_to_plugin = {"stat": "http_monitor"}
+    monkeypatch.setattr(runtime, "save_layout", lambda *_a, **_kw: True)
+
+    res = asyncio.run(runtime._run_tick_cycle(ctx, _FakeSocket(), runtime._TickLoopState()))
+    assert res["errors"] == []
+    assert ctx.current_layout["widgets"][0]["value"] == "URL bloqueada"
     assert called == []
 
-    # Agora com URL pública cujo servidor responde 302 para IP interno:
+    # Agora testa redirect no ciclo do runtime
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
@@ -186,17 +232,57 @@ def test_http_monitor_tick_blocks_internal_url_and_redirects(monkeypatch):
         return SimpleNamespace(status_code=302, is_redirect=True, is_permanent_redirect=False)
 
     monkeypatch.setattr(requests, "get", _redirect_get)
-    state_public = {**state, "_url": "https://api.public.test/r", "_tick_counter": 0}
-    updated_redirect = asyncio.run(plugin.tick(state_public))
-    assert updated_redirect["value"] == "Redirect bloqueado"
+    ctx.current_layout["widgets"][0]["_url"] = "https://api.public.test/r"
+    ctx.current_layout["widgets"][0]["_tick_counter"] = 0
+    asyncio.run(runtime._run_tick_cycle(ctx, _FakeSocket(), runtime._TickLoopState()))
+    assert ctx.current_layout["widgets"][0]["value"] == "Redirect bloqueado"
 
 
-def test_update_config_rejects_injected_internal_stat_url_and_accepts_public(monkeypatch):
+def test_weather_on_tick_blocks_ssrf_and_redirects(monkeypatch):
+    """C5: WeatherPlugin usa o mesmo cliente HTTP seguro no on_tick."""
+    called = []
+    monkeypatch.setattr("plugins.weather.requests.get", lambda *a, **kw: called.append((a, kw)))
+    plugin = WeatherPlugin()
+
+    base_weather = {
+        "id": "weather_1",
+        "type": "weather",
+        "label": "Clima",
+        "value": "22.0",
+        "condition": "clear",
+        "is_day": True,
+        "temp_trend": "same",
+        "forecast": [],
+        "interval": 1,
+        "_tick_counter": 0,
+        "_url": "http://127.0.0.1:8000/internal",
+    }
+    res = asyncio.run(plugin.on_tick(base_weather))
+    assert res["value"] == "22.0"
+    assert called == []
+
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        _fake_getaddrinfo_factory({"api.public.test": ["93.184.216.34"]}),
+        _fake_getaddrinfo_factory({"api.open-meteo.com": ["93.184.216.34"]}),
     )
+
+    def _redirect_get(url, timeout=5, allow_redirects=True):
+        assert allow_redirects is False
+        return SimpleNamespace(status_code=301, is_redirect=True, is_permanent_redirect=True)
+
+    monkeypatch.setattr("plugins.weather.requests.get", _redirect_get)
+    w_redir = {**base_weather, "_url": "https://api.open-meteo.com/v1/forecast?x=1"}
+    res2 = asyncio.run(plugin.on_tick(w_redir))
+    assert res2["value"] == "22.0"
+
+
+def test_update_config_and_rollback_redo_block_forbidden_urls_but_allow_offline_public_hostname(monkeypatch):
+    """C4 + C5: salvar/editar/restaurar offline não quebra se DNS falhar, mas rejeita URLs proibidas."""
+    def _offline_dns(*_args, **_kwargs):
+        raise socket.gaierror("offline")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _offline_dns)
     monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
     monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
 
@@ -213,40 +299,52 @@ def test_update_config_rejects_injected_internal_stat_url_and_accepts_public(mon
     api_routes.register_api_routes(app, sio, ctx)
     client = TestClient(app)
 
-    bad = client.post("/api/update_config", json={
-        "layout": {
-            "columns": 2,
-            "widgets": [{
-                "id": "injected-1",
-                "type": "stat",
-                "_source_plugin": "http_monitor",
-                "_url": "http://127.0.0.1:8000/api/layout",
-                "_json_path": "columns",
-            }],
-        },
-    })
-    assert bad.status_code == 400
+    # URL interna ou com bypass \@ -> 400 mesmo offline
+    for bad_url in ("http://127.0.0.1:8000/api/layout", "http://127.0.0.1:8000\\@1.1.1.1/x"):
+        bad = client.post("/api/update_config", json={
+            "layout": {
+                "columns": 2,
+                "widgets": [{
+                    "id": "injected-1",
+                    "type": "stat",
+                    "_url": bad_url,
+                    "_json_path": "columns",
+                }],
+            },
+        })
+        assert bad.status_code == 400
     assert sio.events == []
 
-    good = client.post("/api/update_config", json={
+    # Hostname público legítimo (ex.: widget de clima) pode ser editado offline sem depender de DNS
+    offline_ok = client.post("/api/update_config", json={
         "layout": {
             "columns": 2,
             "widgets": [{
-                "id": "valid-1",
-                "type": "stat",
-                "_source_plugin": "http_monitor",
-                "_url": "https://api.public.test/ticker",
-                "_json_path": "bitcoin.usd",
+                "id": "weather-1",
+                "type": "weather",
+                "_url": "https://api.open-meteo.com/v1/forecast?latitude=-21.2&longitude=-50.4",
             }],
         },
     })
-    assert good.status_code == 200
-    assert good.json()["status"] == "ok"
-    assert any(ev == "config_update" for ev, _ in sio.events)
+    assert offline_ok.status_code == 200
+    assert offline_ok.json()["status"] == "ok"
+
+    # Rollback / Redo rejeitam layout histórico contendo URL interna (C5)
+    poisoned = {
+        "columns": 2,
+        "widgets": [{"id": "old-bad", "type": "weather", "_url": "http://169.254.169.254/latest/meta-data/"}],
+    }
+    monkeypatch.setattr(api_routes, "rollback_layout", lambda steps: poisoned)
+    monkeypatch.setattr(api_routes, "redo_layout", lambda: poisoned)
+
+    rb = client.post("/api/layout/rollback", json={"steps": 1})
+    assert rb.status_code == 400
+    rd = client.post("/api/layout/redo")
+    assert rd.status_code == 400
 
 
 def test_validate_layout_helper_ignores_non_url_widgets():
-    validate_layout_http_monitor_urls({
+    validate_layout_urls_syntax({
         "columns": 2,
         "widgets": [{"id": "clock-1", "type": "clock"}],
     })

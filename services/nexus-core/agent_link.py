@@ -15,6 +15,7 @@ import hmac
 import os
 
 import app_discovery
+import nexus_auth
 from logger import setup_logger
 from metrics import log_event
 
@@ -37,9 +38,17 @@ def agent_token() -> str:
 
 def agent_token_ok(provided) -> bool:
     expected = agent_token()
-    if not expected:
-        return True
-    return isinstance(provided, str) and hmac.compare_digest(provided, expected)
+    if expected:
+        return isinstance(provided, str) and hmac.compare_digest(
+            provided.encode('utf-8'),
+            expected.encode('utf-8'),
+        )
+    # Fail-closed: quando a autenticação do Core está ativa (ex.: apenas
+    # NEXUS_OPERATOR_TOKENS), o agente do PC nunca pode conectar sem
+    # NEXUS_AGENT_TOKEN (ou NEXUS_API_TOKEN) configurado.
+    if nexus_auth.is_auth_enforced():
+        return False
+    return True
 
 
 class AgentHub:

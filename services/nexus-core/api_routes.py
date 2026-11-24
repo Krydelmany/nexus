@@ -17,7 +17,7 @@ import activity_log
 import app_icons
 from app_discovery import has_remote_catalog, list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
-from layout_store import save_layout, load_history, redo_count, redo_layout, rollback_layout
+from layout_store import load_layout, save_layout, load_history, redo_count, redo_layout, rollback_layout
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from device_activity import device_activity
@@ -43,8 +43,37 @@ from profile_events import broadcast_profile_state
 from html_widget_state import preserve_server_widget_states
 from layout_latency import register_layout_trace
 from nexus_auth import get_current_operator, normalize_operator
-from plugins.http_monitor import validate_layout_http_monitor_urls, validate_public_url
+from safe_http import validate_layout_urls_syntax, validate_url_syntax
 from widget_decisions import begin_widget_decision, complete_widget_decision
+
+
+async def _apply_layout_locked_with_trace(
+  ctx,
+  sio,
+  layout: dict,
+  summary: str = '',
+  operation: str = '',
+  _skip_history: bool = False,
+  expected_layout_signature: str | None = None,
+) -> tuple[bool, dict | None]:
+  """Aplica layout sob layout_lock e devolve ``(applied, trace)`` sem estado global mutável."""
+  if (
+    expected_layout_signature is not None
+    and layout_structure_signature(ctx.current_layout) != expected_layout_signature
+  ):
+    return False, None
+  layout = preserve_server_widget_states(ctx.current_layout, layout)
+  ctx.current_layout = layout
+  # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
+  # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
+  save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
+  # O broadcast compartilha a ordem do estado: nenhum tick antigo pode ser
+  # emitido depois deste layout e fazer os clientes regredirem visualmente.
+  # Tema do perfil ativo é injetado só no payload (nunca persistido).
+  themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
+  trace = register_layout_trace(ctx, operation=operation, widget_count=len(layout.get('widgets', [])))
+  await sio.emit('config_update', {'layout': themed, **trace})
+  return True, trace
 
 
 async def _apply_layout_locked(
@@ -57,23 +86,38 @@ async def _apply_layout_locked(
   expected_layout_signature: str | None = None,
 ) -> bool:
   """Versão de _apply_layout para chamadas que já detêm layout_lock."""
-  if (
-    expected_layout_signature is not None
-    and layout_structure_signature(ctx.current_layout) != expected_layout_signature
-  ):
-    return False
-  layout = preserve_server_widget_states(ctx.current_layout, layout)
-  ctx.current_layout = layout
-  # O runtime também persiste checkpoints de ticks. Manter a escrita sob o
-  # mesmo lock evita disputa pelo arquivo atômico layout.json.tmp.
-  save_layout(layout, summary=summary, operation=operation, _skip_history=_skip_history)
-  # O broadcast compartilha a ordem do estado: nenhum tick antigo pode ser
-  # emitido depois deste layout e fazer os clientes regredirem visualmente.
-  # Tema do perfil ativo é injetado só no payload (nunca persistido).
-  themed = with_profile_theme(layout, get_active_profile(ctx.user_profile_state))
-  trace = register_layout_trace(ctx, operation=operation, widget_count=len(layout.get('widgets', [])))
-  await sio.emit('config_update', {'layout': themed, **trace})
-  return True
+  applied, _ = await _apply_layout_locked_with_trace(
+    ctx,
+    sio,
+    layout,
+    summary=summary,
+    operation=operation,
+    _skip_history=_skip_history,
+    expected_layout_signature=expected_layout_signature,
+  )
+  return applied
+
+
+async def _apply_layout_with_trace(
+  ctx,
+  sio,
+  layout: dict,
+  summary: str = '',
+  operation: str = '',
+  _skip_history: bool = False,
+  expected_layout_signature: str | None = None,
+) -> tuple[bool, dict | None]:
+  """Persiste o layout no disco e transmite para todos os clientes devolvendo o trace."""
+  async with ctx.layout_lock:
+    return await _apply_layout_locked_with_trace(
+      ctx,
+      sio,
+      layout,
+      summary=summary,
+      operation=operation,
+      _skip_history=_skip_history,
+      expected_layout_signature=expected_layout_signature,
+    )
 
 
 async def _apply_layout(
@@ -86,16 +130,16 @@ async def _apply_layout(
   expected_layout_signature: str | None = None,
 ) -> bool:
   """Persiste o layout no disco e transmite para todos os clientes."""
-  async with ctx.layout_lock:
-    return await _apply_layout_locked(
-      ctx,
-      sio,
-      layout,
-      summary=summary,
-      operation=operation,
-      _skip_history=_skip_history,
-      expected_layout_signature=expected_layout_signature,
-    )
+  applied, _ = await _apply_layout_with_trace(
+    ctx,
+    sio,
+    layout,
+    summary=summary,
+    operation=operation,
+    _skip_history=_skip_history,
+    expected_layout_signature=expected_layout_signature,
+  )
+  return applied
 
 
 
@@ -150,6 +194,7 @@ class UpdateConfigRequest(BaseModel):
   # Metadados opcionais — passados pelo frontend para contextualizar o histórico
   _operation_summary: str = ''
   _operation: str = ''
+  skip_history: bool = False
 
 
 class RollbackRequest(BaseModel):
@@ -223,14 +268,39 @@ def register_api_routes(app: FastAPI, sio, ctx):
     """
     return {'status': 'ok'}
 
+  @app.get('/api/layout')
+  async def get_current_layout():
+    """Retorna o layout bruto persistido/em memória (sem tema derivado de perfil)."""
+    raw = ctx.current_layout if ctx and ctx.current_layout is not None else load_layout()
+    layout = copy.deepcopy(raw) if isinstance(raw, dict) else {'columns': 2, 'rows': 4, 'widgets': []}
+    return {'status': 'ok', 'layout': layout}
+
   @app.get('/api/metrics/e2e')
-  async def get_e2e_metrics(trace_id: str | None = None):
-    """Retorna medições recentes de latência ponta a ponta até o paint no Device."""
+  async def get_e2e_metrics(trace_id: str | None = None, device_sid: str | None = None):
+    """Retorna medições Core -> Device até o paint e os devices conectados."""
     recent = list(getattr(ctx, 'recent_e2e_latencies', []) or [])
+    devices = sorted(getattr(ctx, 'connected_device_sids', set()) or set())
     if trace_id:
-      matches = [item for item in recent if item.get('trace_id') == trace_id]
-      return {'status': 'ok', 'trace_id': trace_id, 'measurement': matches[-1] if matches else None}
-    return {'status': 'ok', 'measurements': recent}
+      matches = [
+        item for item in recent
+        if item.get('trace_id') == trace_id
+        and (device_sid is None or item.get('device_sid') == device_sid)
+      ]
+      return {
+        'status': 'ok',
+        'scope': 'core_to_device_render_only_no_llm',
+        'trace_id': trace_id,
+        'connected_devices': devices,
+        'connected_device_count': len(devices),
+        'measurement': matches[-1] if matches else None,
+      }
+    return {
+      'status': 'ok',
+      'scope': 'core_to_device_render_only_no_llm',
+      'connected_devices': devices,
+      'connected_device_count': len(devices),
+      'measurements': recent,
+    }
 
   @app.get("/api/plugins")
   async def plugins_catalog():
@@ -531,15 +601,16 @@ def register_api_routes(app: FastAPI, sio, ctx):
     ctx.logger.info('Broadcasting config_update to devices...')
     layout = payload.layout
     try:
-      validate_layout_http_monitor_urls(layout)
+      validate_layout_urls_syntax(layout)
     except ValueError as exc:
       raise HTTPException(status_code=400, detail=str(exc)) from exc
-    applied = await _apply_layout(
+    applied, trace = await _apply_layout_with_trace(
       ctx,
       sio,
       layout,
       summary=payload._operation_summary,
       operation=payload._operation,
+      _skip_history=payload.skip_history,
       expected_layout_signature=payload.expected_layout_signature,
     )
     if not applied:
@@ -554,12 +625,11 @@ def register_api_routes(app: FastAPI, sio, ctx):
       )
     log_event('layout_applied',
               widget_count=len(layout.get('widgets', [])))
-    trace = getattr(ctx, 'last_layout_trace', None) or {}
     return {
       'status': 'ok',
       'message': 'Broadcast sent',
-      'trace_id': trace.get('trace_id'),
-      't_server_emit_ms': trace.get('t_server_emit_ms'),
+      'trace_id': (trace or {}).get('trace_id'),
+      't_server_emit_ms': (trace or {}).get('t_server_emit_ms'),
     }
 
   @app.get('/api/layout/history')
@@ -576,6 +646,10 @@ def register_api_routes(app: FastAPI, sio, ctx):
       restored = rollback_layout(steps)
       if restored is None:
         return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
+      try:
+        validate_layout_urls_syntax(restored)
+      except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
       summary_text = 'Última operação desfeita' if steps == 1 else f'Últimas {steps} operações desfeitas'
       await _apply_layout_locked(ctx, sio, restored, summary=summary_text, operation='rollback', _skip_history=True)
@@ -591,6 +665,10 @@ def register_api_routes(app: FastAPI, sio, ctx):
       restored = redo_layout()
       if restored is None:
         return {'status': 'error', 'message': 'Não há operação para refazer.'}
+      try:
+        validate_layout_urls_syntax(restored)
+      except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
       await _apply_layout_locked(ctx, sio, restored, summary='Última operação refeita', operation='redo', _skip_history=True)
     log_event('layout_applied', widget_count=len(restored.get('widgets', [])), redo=True)
@@ -885,7 +963,7 @@ def register_api_routes(app: FastAPI, sio, ctx):
       for url_key in ('_url', 'url'):
         if url_key in req.config and req.config[url_key] is not None:
           try:
-            validate_public_url(req.config[url_key])
+            validate_url_syntax(req.config[url_key])
           except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     async with ctx.layout_lock:

@@ -16,6 +16,7 @@ _FEEDBACK_SUCCESS_NAMESPACES = {'app', 'system'}
 
 def register_socket_handlers(sio, ctx):
   device_sids: set[str] = set()
+  ctx.connected_device_sids = device_sids
 
   async def emit_device_presence(to: str | None = None):
     await sio.emit('device_presence', {'connected': bool(device_sids)}, to=to)

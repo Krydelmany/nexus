@@ -1,16 +1,24 @@
 """
-Nexus Core — Autenticação leve (token individual de operador ou compartilhado) + origens CORS.
+Nexus Core — Autenticação leve (token de estação/operador ou compartilhado) + origens CORS.
 
-Design retrocompatível:
-  - Sem NEXUS_OPERATOR_TOKENS e sem NEXUS_API_TOKEN → modo dev local ("local-dev"), sem bloqueio.
+Design retrocompatível e fail-closed:
+  - Sem NEXUS_OPERATOR_TOKENS e sem NEXUS_API_TOKEN → modo dev local ("local-dev").
   - NEXUS_API_TOKEN (legado) → token único compartilhado, resolvido como "shared-token".
   - NEXUS_OPERATOR_TOKENS="giovani:tok1,gabriel:tok2" → tokens individuais nomeados,
     resolvendo o operator_id autenticado para auditoria de aprovações HITL.
-  - Todas as comparações de token usam hmac.compare_digest.
+    Configuração malformada (sem ':', vazio, ID reservado ou duplicado) falha fechado
+    com ValueError na carga.
+  - Todas as comparações de token usam ``hmac.compare_digest`` em bytes UTF-8
+    (cabeçalhos não-ASCII retornam 401, nunca 500).
+
+Escopo honesto no Desktop:
+  No app Desktop (``apps/desktop/src/config.ts``), ``VITE_NEXUS_TOKEN`` é definido no
+  build/ambiente da instalação. Portanto, o ``operator_id`` registrado em aprovações
+  vindas do Desktop identifica a instalação/estação configurada com aquele token, e
+  não um login interativo por sessão/pessoa.
 """
 from __future__ import annotations
 
-from contextvars import ContextVar
 import hmac
 import os
 from typing import Any
@@ -21,29 +29,62 @@ from logger import setup_logger
 
 logger = setup_logger()
 
+RESERVED_OPERATOR_IDS = frozenset({'shared-token', 'local-dev', 'unknown-operator'})
+
+
+def _const_eq(left: str, right: str) -> bool:
+    """Comparação em tempo constante em bytes UTF-8 (aceita qualquer str sem TypeError)."""
+    return hmac.compare_digest(left.encode('utf-8'), right.encode('utf-8'))
+
 
 def parse_operator_tokens(raw: str | None) -> dict[str, str]:
-    """Parse ``operador:token,outro:token`` into ``{operator_id: token}``."""
+    """Parseia ``operador:token,outro:token`` com validação estrita (fail-closed)."""
+    if raw is None or not raw.strip():
+        return {}
     tokens: dict[str, str] = {}
-    if not raw:
-        return tokens
-    for entry in raw.split(','):
-        item = entry.strip()
-        if not item or ':' not in item:
-            continue
+    seen_tokens: set[str] = set()
+    for part in raw.split(','):
+        item = part.strip()
+        if not item:
+            raise ValueError('NEXUS_OPERATOR_TOKENS malformado: entrada vazia.')
+        if ':' not in item:
+            raise ValueError(
+                f"NEXUS_OPERATOR_TOKENS malformado (esperado 'operador:token'): {item!r}"
+            )
         operator_id, token = item.split(':', 1)
         operator_id = operator_id.strip()
         token = token.strip()
-        if operator_id and token:
-            tokens[operator_id] = token
+        if not operator_id or not token:
+            raise ValueError('NEXUS_OPERATOR_TOKENS malformado: operador ou token vazio.')
+        if operator_id in RESERVED_OPERATOR_IDS:
+            raise ValueError(
+                f"NEXUS_OPERATOR_TOKENS inválido: identificador reservado '{operator_id}'."
+            )
+        if operator_id in tokens:
+            raise ValueError(
+                f"NEXUS_OPERATOR_TOKENS inválido: operador duplicado '{operator_id}'."
+            )
+        if token in seen_tokens:
+            raise ValueError(
+                'NEXUS_OPERATOR_TOKENS inválido: token duplicado entre operadores.'
+            )
+        tokens[operator_id] = token
+        seen_tokens.add(token)
     return tokens
 
 
-API_TOKEN = (os.getenv('NEXUS_API_TOKEN') or '').strip()
-OPERATOR_TOKENS = parse_operator_tokens(os.getenv('NEXUS_OPERATOR_TOKENS'))
-ENFORCED = bool(API_TOKEN or OPERATOR_TOKENS)
+def _load_env_tokens() -> tuple[str, dict[str, str], bool]:
+    api_token = (os.getenv('NEXUS_API_TOKEN') or '').strip()
+    operator_tokens = parse_operator_tokens(os.getenv('NEXUS_OPERATOR_TOKENS'))
+    if api_token and any(_const_eq(api_token, tok) for tok in operator_tokens.values()):
+        raise ValueError(
+            'NEXUS_OPERATOR_TOKENS inválido: token de operador colide com NEXUS_API_TOKEN.'
+        )
+    enforced = bool(api_token or operator_tokens)
+    return api_token, operator_tokens, enforced
 
-_current_operator: ContextVar[str | None] = ContextVar('nexus_current_operator', default=None)
+
+API_TOKEN, OPERATOR_TOKENS, ENFORCED = _load_env_tokens()
 
 # Origens de dev na mesma máquina (device 5173, desktop 5174).
 _DEFAULT_ORIGINS = [
@@ -53,11 +94,9 @@ _DEFAULT_ORIGINS = [
 
 
 def reload_auth_config() -> None:
-    """Re-read auth settings from environment variables (primarily for tests)."""
+    """Re-lê variáveis de ambiente com validação estrita (fail-closed)."""
     global API_TOKEN, OPERATOR_TOKENS, ENFORCED
-    API_TOKEN = (os.getenv('NEXUS_API_TOKEN') or '').strip()
-    OPERATOR_TOKENS = parse_operator_tokens(os.getenv('NEXUS_OPERATOR_TOKENS'))
-    ENFORCED = bool(API_TOKEN or OPERATOR_TOKENS)
+    API_TOKEN, OPERATOR_TOKENS, ENFORCED = _load_env_tokens()
 
 
 def allowed_origins():
@@ -76,19 +115,19 @@ def allowed_origins():
 
 
 def is_auth_enforced() -> bool:
-    """True when either legacy shared token or named operator tokens are active."""
+    """True quando token legado ou tokens nomeados de operador estão ativos."""
     return bool(ENFORCED or OPERATOR_TOKENS)
 
 
 def resolve_operator(provided: Any) -> str | None:
     """
-    Resolve the authenticated operator_id using constant-time comparisons.
+    Resolve o operator_id autenticado usando comparação em tempo constante (UTF-8).
 
-    Returns:
-      - "local-dev" when authentication is disabled;
-      - named operator_id when token matches NEXUS_OPERATOR_TOKENS;
-      - "shared-token" when token matches legacy NEXUS_API_TOKEN;
-      - None when authentication is enabled and the token is missing/invalid.
+    Retorna:
+      - "local-dev" quando a autenticação está desligada;
+      - nome do operador quando bate com NEXUS_OPERATOR_TOKENS;
+      - "shared-token" quando bate com NEXUS_API_TOKEN legado;
+      - None quando a autenticação está ativa e o token é ausente ou inválido.
     """
     if not is_auth_enforced():
         return 'local-dev'
@@ -97,14 +136,14 @@ def resolve_operator(provided: Any) -> str | None:
 
     matched_operator: str | None = None
     for operator_id, expected_token in OPERATOR_TOKENS.items():
-        if expected_token and hmac.compare_digest(provided, expected_token):
+        if expected_token and _const_eq(provided, expected_token):
             if matched_operator is None:
                 matched_operator = operator_id
 
     if matched_operator is not None:
         return matched_operator
 
-    if API_TOKEN and hmac.compare_digest(provided, API_TOKEN):
+    if API_TOKEN and _const_eq(provided, API_TOKEN):
         return 'shared-token'
 
     return None
@@ -116,26 +155,21 @@ def token_ok(provided: Any) -> bool:
 
 
 def default_operator_id() -> str:
-    """Fallback operator identifier outside HTTP requests (e.g. direct unit calls)."""
+    """Fallback para chamadas diretas fora do pipeline HTTP (ex.: testes unitários)."""
     return 'local-dev' if not is_auth_enforced() else 'unknown-operator'
 
 
-def current_operator_id() -> str:
-    """Return the operator_id bound to the active request context, if any."""
-    return _current_operator.get() or default_operator_id()
-
-
 def normalize_operator(value: Any) -> str:
-    """Resolve an endpoint operator_id argument safely for both FastAPI DI and direct unit calls."""
+    """Normaliza o parâmetro operator_id para FastAPI Depends e chamadas diretas em testes."""
     if isinstance(value, str) and value.strip():
         return value.strip()
-    return current_operator_id()
+    return default_operator_id()
 
 
 async def get_current_operator(
     x_nexus_token: str | None = Header(default=None, alias='X-Nexus-Token'),
 ) -> str:
-    """FastAPI dependency returning the authenticated operator_id (or raising 401)."""
+    """Dependency da FastAPI que retorna o operator_id autenticado (ou 401)."""
     operator_id = resolve_operator(x_nexus_token)
     if operator_id is None:
         raise HTTPException(status_code=401, detail='Token inválido ou ausente.')
@@ -144,19 +178,9 @@ async def get_current_operator(
 
 async def require_token(
     x_nexus_token: str | None = Header(default=None, alias='X-Nexus-Token'),
-):
-    """
-    Dependency global da FastAPI (aplicada a todas as rotas via FastAPI(dependencies=[...])).
-    Valida o token e disponibiliza o operator_id autenticado no contexto da requisição.
-    """
-    operator_id = resolve_operator(x_nexus_token)
-    if operator_id is None:
-        raise HTTPException(status_code=401, detail='Token inválido ou ausente.')
-    token = _current_operator.set(operator_id)
-    try:
-        yield operator_id
-    finally:
-        _current_operator.reset(token)
+) -> str:
+    """Dependency global da FastAPI (aplicada em FastAPI(dependencies=[...]))."""
+    return await get_current_operator(x_nexus_token)
 
 
 if OPERATOR_TOKENS:

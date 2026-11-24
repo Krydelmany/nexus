@@ -1,16 +1,22 @@
-"""Testes da instrumentação de latência ponta a ponta (Core -> Device -> layout_render_ack)."""
+"""Testes da instrumentação de latência Core -> Device (layout_render_ack + measure_e2e_latency)."""
 from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import socket
+import threading
+import time
 
 import api_routes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from layout_latency import consume_layout_ack, register_layout_trace
 from nexus_context import NexusContext
-from scripts.measure_e2e_latency import summarize_samples
+import pytest
+import socketio
+import uvicorn
+from scripts.measure_e2e_latency import run_benchmark, summarize_samples
 import socket_handlers
 from telemetry_schema import validate_event_payload
 
@@ -36,6 +42,7 @@ class _FakeSio:
 def test_register_and_consume_layout_ack_single_clock():
     ctx = NexusContext(logger=logging.getLogger("test"), plugins={}, current_layout={"columns": 2, "widgets": []})
     trace = register_layout_trace(ctx, operation="add_widget", widget_count=3, now_ms=1000.0)
+    assert not hasattr(ctx, "last_layout_trace")
 
     record = consume_layout_ack(ctx, trace, device_sid="dev-1", now_ms=1042.5)
     assert record is not None
@@ -47,7 +54,6 @@ def test_register_and_consume_layout_ack_single_clock():
     assert record["widget_count"] == 3
     assert record["device_sid"] == "dev-1"
 
-    # Valida no contrato estrito da telemetria
     validated = validate_event_payload("layout_render_e2e", record)
     assert validated["e2e_render_ms"] == 42.5
 
@@ -63,28 +69,42 @@ def test_consume_layout_ack_rejects_invalid_and_tampered_payloads():
     assert consume_layout_ack(ctx, {"trace_id": "unknown", "t_server_emit_ms": 5000.0}, device_sid="dev-1", now_ms=5010.0) is None
     assert consume_layout_ack(ctx, {"trace_id": trace["trace_id"], "t_server_emit_ms": 4990.0}, device_sid="dev-1", now_ms=5010.0) is None
     assert consume_layout_ack(ctx, {"trace_id": trace["trace_id"], "t_server_emit_ms": True}, device_sid="dev-1", now_ms=5010.0) is None
-    # Timestamp anterior ao emit (delta negativo) é rejeitado
     assert consume_layout_ack(ctx, trace, device_sid="dev-1", now_ms=4999.0) is None
 
 
-def test_socket_handler_layout_render_ack_records_metric_and_ignores_non_device(monkeypatch):
+def test_get_layout_skip_history_and_socket_ack_filtering(monkeypatch):
     sio = _FakeSio()
-    ctx = NexusContext(logger=logging.getLogger("test"), plugins={}, current_layout={"columns": 2, "widgets": []})
+    initial = {"columns": 2, "rows": 4, "widgets": [{"id": "clock-1", "type": "clock"}]}
+    ctx = NexusContext(logger=logging.getLogger("test"), plugins={}, current_layout=initial)
     logged = []
+    saved_calls = []
+
     monkeypatch.setattr(socket_handlers, "log_event", lambda event, **data: logged.append((event, data)))
-    monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
+    monkeypatch.setattr(
+        api_routes,
+        "save_layout",
+        lambda layout, **kwargs: saved_calls.append(kwargs) or True,
+    )
     monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
 
     socket_handlers.register_socket_handlers(sio, ctx)
     sio.sessions["dev-sid"] = {"role": "device"}
     sio.sessions["desk-sid"] = {"role": "desktop"}
+    ctx.connected_device_sids.add("dev-sid")
 
     app = FastAPI()
     api_routes.register_api_routes(app, sio, ctx)
     client = TestClient(app)
 
-    resp = client.post("/api/update_config", json={"layout": {"columns": 2, "widgets": []}})
+    # B4: GET /api/layout existe e devolve o layout bruto atual
+    got = client.get("/api/layout")
+    assert got.status_code == 200
+    assert got.json()["layout"]["widgets"][0]["id"] == "clock-1"
+
+    # C6: skip_history=True é repassado para save_layout (não polui o histórico de undo)
+    resp = client.post("/api/update_config", json={"layout": {"columns": 2, "widgets": []}, "skip_history": True})
     assert resp.status_code == 200
+    assert saved_calls[-1]["_skip_history"] is True
     body = resp.json()
     trace_id = body["trace_id"]
     t_emit = body["t_server_emit_ms"]
@@ -107,12 +127,17 @@ def test_socket_handler_layout_render_ack_records_metric_and_ignores_non_device(
     assert len(logged) == 1
     assert logged[0][0] == "layout_render_e2e"
 
-    # Consulta via /api/metrics/e2e devolve a medição pelo trace_id
-    m_resp = client.get("/api/metrics/e2e", params={"trace_id": trace_id})
-    assert m_resp.status_code == 200
-    assert m_resp.json()["measurement"]["trace_id"] == trace_id
+    # Consulta filtrada por trace_id + device_sid devolve apenas o device esperado
+    m_ok = client.get("/api/metrics/e2e", params={"trace_id": trace_id, "device_sid": "dev-sid"})
+    assert m_ok.status_code == 200
+    assert m_ok.json()["measurement"]["device_sid"] == "dev-sid"
+    assert m_ok.json()["connected_device_count"] == 1
 
-    # Segundo ACK duplicado do mesmo Device é ignorado
+    m_other = client.get("/api/metrics/e2e", params={"trace_id": trace_id, "device_sid": "other-sid"})
+    assert m_other.status_code == 200
+    assert m_other.json()["measurement"] is None
+
+    # Duplicado do mesmo device é ignorado
     dup = asyncio.run(
         sio.handlers["layout_render_ack"]("dev-sid", {"trace_id": trace_id, "t_server_emit_ms": t_emit})
     )
@@ -128,3 +153,86 @@ def test_measure_e2e_latency_summary_statistics():
     assert summary["min_ms"] == 10.0
     assert summary["max_ms"] == 100.0
     assert summarize_samples([])["count"] == 0
+
+
+def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch):
+    """B4 + C6: executa measure_e2e_latency.run_benchmark contra um Core ASGI vivo + Device Socket.IO."""
+    monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
+    monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
+    monkeypatch.setattr(socket_handlers, "log_event", lambda *_a, **_kw: True)
+
+    sio_server = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
+    initial_layout = {
+        "columns": 2,
+        "rows": 4,
+        "widgets": [{"id": "orig-clock", "type": "clock", "size": "small", "gridColumn": 0, "gridRow": 0}],
+    }
+    ctx = NexusContext(logger=logging.getLogger("test-live"), plugins={}, current_layout=initial_layout)
+    app = FastAPI()
+    socket_handlers.register_socket_handlers(sio_server, ctx)
+    api_routes.register_api_routes(app, sio_server, ctx)
+    asgi_app = socketio.ASGIApp(sio_server, other_asgi_app=app)
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+
+    server = uvicorn.Server(uvicorn.Config(asgi_app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started, "Servidor de teste não iniciou"
+
+    # Sem device conectado -> falha explicitamente (C6)
+    with pytest.raises(RuntimeError, match="exatamente 1 Device conectado"):
+        run_benchmark(base_url, runs=2, warmup=0, interval_ms=0, timeout_s=2.0)
+
+    # Conecta 1 Device simulado via Socket.IO que devolve layout_render_ack
+    device_client = socketio.Client(logger=False, engineio_logger=False)
+    observed_contents = []
+    registered = threading.Event()
+
+    @device_client.on("config_update")
+    def _on_config(payload):
+        widgets = (payload.get("layout") or {}).get("widgets") or []
+        if widgets and widgets[0].get("id") == "__e2e_probe_text__":
+            observed_contents.append(widgets[0].get("content"))
+        if payload.get("trace_id") and payload.get("t_server_emit_ms") is not None:
+            device_client.emit(
+                "layout_render_ack",
+                {"trace_id": payload["trace_id"], "t_server_emit_ms": payload["t_server_emit_ms"]},
+            )
+
+    try:
+        device_client.connect(base_url, wait_timeout=5)
+        device_client.emit("register", {"type": "device"}, callback=lambda _res: registered.set())
+        assert registered.wait(timeout=3.0)
+
+        result = run_benchmark(
+            base_url,
+            runs=5,
+            warmup=1,
+            interval_ms=10,
+            timeout_s=3.0,
+            label="pytest-live-core",
+        )
+        assert result["scope"] == "core_to_device_render_only_no_llm"
+        assert result["acked"] == 5
+        assert result["timeouts"] == 0
+        assert result["layout_restored"] is True
+        assert result["core_to_device_paint_ms"]["count"] == 5
+        assert result["core_to_device_paint_ms"]["p50_ms"] >= 0
+        # Mudança visual distinta observada em cada iteração (1 warmup + 5 runs = 6 textos distintos)
+        assert len(set(observed_contents)) == 6
+        # Layout original restaurado intacto
+        assert ctx.current_layout["widgets"][0]["id"] == "orig-clock"
+    finally:
+        if device_client.connected:
+            device_client.disconnect()
+        server.should_exit = True
+        thread.join(timeout=3.0)
