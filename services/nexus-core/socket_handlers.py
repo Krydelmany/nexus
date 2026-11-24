@@ -4,7 +4,7 @@ import activity_log
 from metrics import log_event
 from user_profile_store import get_active_profile
 from profile_theme import with_profile_theme
-from nexus_auth import is_auth_enforced, resolve_operator
+from nexus_auth import extract_auth_token, is_auth_enforced, resolve_operator
 from layout_latency import consume_layout_ack, register_layout_trace
 from layout_store import save_layout
 from html_widget_state import validate_html_widget_state
@@ -24,10 +24,15 @@ def register_socket_handlers(sio, ctx):
   @sio.event
   async def connect(sid, environ, auth=None):
     # Quando a auth está ativa, o cliente deve enviar io(url, { auth: { token } }).
-    # Sem token válido, recusa o handshake (return False).
-    operator_id = resolve_operator((auth or {}).get('token'))
-    if is_auth_enforced() and operator_id is None:
-      ctx.logger.warning('Socket rejeitado — token inválido/ausente. SID: %s', sid)
+    # Fail-closed: payload inválido ou qualquer exceção recusa o handshake (return False).
+    try:
+      token = extract_auth_token(auth)
+      operator_id = resolve_operator(token)
+      if is_auth_enforced() and operator_id is None:
+        ctx.logger.warning('Socket rejeitado — token inválido/ausente. SID: %s', sid)
+        return False
+    except Exception as exc:
+      ctx.logger.warning('Socket rejeitado por erro na validação de auth (SID: %s): %s', sid, type(exc).__name__)
       return False
     async with sio.session(sid) as session:
       session['operator_id'] = operator_id or 'local-dev'

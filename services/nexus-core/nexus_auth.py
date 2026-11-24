@@ -33,40 +33,61 @@ RESERVED_OPERATOR_IDS = frozenset({'shared-token', 'local-dev', 'unknown-operato
 
 
 def _const_eq(left: str, right: str) -> bool:
-    """Comparação em tempo constante em bytes UTF-8 (aceita qualquer str sem TypeError)."""
-    return hmac.compare_digest(left.encode('utf-8'), right.encode('utf-8'))
+    """Comparação em tempo constante em bytes UTF-8; surrogates inválidos retornam False."""
+    try:
+        left_bytes = left.encode('utf-8')
+        right_bytes = right.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(left_bytes, right_bytes)
+
+
+def extract_auth_token(auth: Any) -> str | None:
+    """Extrai o token de handshake Socket.IO apenas se auth for dict e token str UTF-8 válida."""
+    if not isinstance(auth, dict):
+        return None
+    token = auth.get('token')
+    if not isinstance(token, str) or not token:
+        return None
+    try:
+        token.encode('utf-8')
+    except UnicodeEncodeError:
+        return None
+    return token
 
 
 def parse_operator_tokens(raw: str | None) -> dict[str, str]:
-    """Parseia ``operador:token,outro:token`` com validação estrita (fail-closed)."""
+    """Parseia ``operador:token,outro:token`` com validação estrita (fail-closed) sem expor segredos."""
     if raw is None or not raw.strip():
         return {}
     tokens: dict[str, str] = {}
     seen_tokens: set[str] = set()
-    for part in raw.split(','):
+    for idx, part in enumerate(raw.split(','), start=1):
         item = part.strip()
         if not item:
-            raise ValueError('NEXUS_OPERATOR_TOKENS malformado: entrada vazia.')
+            raise ValueError(f'NEXUS_OPERATOR_TOKENS malformado: entrada #{idx} vazia.')
         if ':' not in item:
             raise ValueError(
-                f"NEXUS_OPERATOR_TOKENS malformado (esperado 'operador:token'): {item!r}"
+                f"NEXUS_OPERATOR_TOKENS malformado: entrada #{idx} sem separador ':' (esperado 'operador:token')."
             )
         operator_id, token = item.split(':', 1)
         operator_id = operator_id.strip()
         token = token.strip()
         if not operator_id or not token:
-            raise ValueError('NEXUS_OPERATOR_TOKENS malformado: operador ou token vazio.')
+            raise ValueError(
+                f'NEXUS_OPERATOR_TOKENS malformado: entrada #{idx} com operador ou token vazio.'
+            )
         if operator_id in RESERVED_OPERATOR_IDS:
             raise ValueError(
-                f"NEXUS_OPERATOR_TOKENS inválido: identificador reservado '{operator_id}'."
+                f'NEXUS_OPERATOR_TOKENS inválido: entrada #{idx} usa identificador reservado.'
             )
         if operator_id in tokens:
             raise ValueError(
-                f"NEXUS_OPERATOR_TOKENS inválido: operador duplicado '{operator_id}'."
+                f'NEXUS_OPERATOR_TOKENS inválido: entrada #{idx} repete identificador de operador.'
             )
         if token in seen_tokens:
             raise ValueError(
-                'NEXUS_OPERATOR_TOKENS inválido: token duplicado entre operadores.'
+                f'NEXUS_OPERATOR_TOKENS inválido: entrada #{idx} repete token já atribuído.'
             )
         tokens[operator_id] = token
         seen_tokens.add(token)
@@ -132,6 +153,10 @@ def resolve_operator(provided: Any) -> str | None:
     if not is_auth_enforced():
         return 'local-dev'
     if not isinstance(provided, str) or not provided:
+        return None
+    try:
+        provided.encode('utf-8')
+    except UnicodeEncodeError:
         return None
 
     matched_operator: str | None = None

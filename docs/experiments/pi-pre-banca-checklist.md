@@ -3,6 +3,10 @@
 Roteiro enxuto para executar no Raspberry Pi 4 usando a branch `fix/pre-banca-local`,
 sem alterar nenhum artefato congelado do holdout de 2026-11-09.
 
+> **Regra de execução dos comandos:** todos os blocos abaixo assumem que o terminal está
+> na **raiz do repositório** (`~/nexus` ou pasta equivalente). Nenhum bloco depende de um
+> `cd` executado no bloco anterior.
+>
 > **Escopo honesto da autenticação e da latência:**
 > - **Latência medida aqui:** cobre **`Core → Device`** (do broadcast `config_update` no Core
 >   até a confirmação pós-paint `layout_render_ack` no Device, **sem inferência de LLM**).
@@ -17,7 +21,7 @@ sem alterar nenhum artefato congelado do holdout de 2026-11-09.
 > o `git push` (ou enviar um `git bundle`/patch). Só execute os comandos abaixo **após** o
 > usuário confirmar que a branch foi publicada no remoto ou transferida ao Pi.
 
-No Raspberry Pi (`ssh nexus@<ip-do-pi>`), dentro da pasta do repositório:
+No Raspberry Pi (`ssh nexus@<ip-do-pi>`), a partir da **raiz do repositório**:
 
 ```bash
 # Se enviada ao remoto após aprovação do usuário:
@@ -29,7 +33,7 @@ git checkout -B fix/pre-banca-local origin/fix/pre-banca-local
 # git checkout fix/pre-banca-local
 ```
 
-Conferir que **nada congelado foi alterado**:
+Conferir que **nada congelado foi alterado** (da raiz do repositório):
 
 ```bash
 sha256sum services/nexus-core/reference_packages/thermal_guardian_llm/thermal_guardian/backend.py
@@ -46,7 +50,7 @@ git status --short \
 # Esperado: saída vazia
 ```
 
-Reconstruir tipos compartilhados e o app Device:
+Reconstruir tipos compartilhados e o app Device (da raiz do repositório):
 
 ```bash
 npm run build --workspace=shared-types
@@ -57,28 +61,38 @@ npm run build --workspace=device
 
 ## 2. Medir latência **`Core → Device`** (Pi + smartphone, sem LLM)
 
+> **Avisos antes de rodar a sonda:**
+> - **Backup automático do layout:** o script salva o layout original em disco antes de iniciar
+>   o aquecimento (por padrão em `<output>.layout-backup.json`, ex.:
+>   `services/nexus-core/runs/2026-11-e2e/e2e-wifi.layout-backup.json`, ou no caminho passado em
+>   `--backup-layout`) e imprime o caminho em `stderr` e no JSON final, garantindo recuperação
+>   mesmo em `Ctrl+C` ou queda abrupta de energia.
+> - **Timers e widgets ativos:** enquanto a sonda substitui temporariamente o painel pelo widget
+>   de teste, **timers ativos (timer/pomodoro/cronômetro) param** até o layout original ser
+>   restaurado ao final. Não rode com um timer importante em andamento.
+
 1. Subir o Core e o Device no Pi (`nexus-tcc` ou `npm run start:pair`).
 2. Conectar **exatamente 1 Device** (`http://<ip-do-pi>:5173` no smartphone; fechar qualquer
    outra aba de Device aberta, pois o script exige exatamente 1 Device conectado).
-3. Confirmar na barra superior que o status é **Conectado** e rodar **25 iterações** (Wi-Fi):
+3. Confirmar na barra superior que o status é **Conectado** e rodar **25 iterações** (Wi-Fi),
+   a partir da **raiz do repositório**:
 
 ```bash
 mkdir -p services/nexus-core/runs/2026-11-e2e
 
-cd services/nexus-core
-.venv/bin/python scripts/measure_e2e_latency.py \
+services/nexus-core/.venv/bin/python services/nexus-core/scripts/measure_e2e_latency.py \
   --base-url http://127.0.0.1:8000 \
   --runs 25 \
   --warmup 3 \
   --label pi4-smartphone-wifi \
-  --output runs/2026-11-e2e/e2e-wifi.json
+  --output services/nexus-core/runs/2026-11-e2e/e2e-wifi.json
 ```
 
 > - Se `NEXUS_OPERATOR_TOKENS` ou `NEXUS_API_TOKEN` estiver ativo no `.env`, passar `--token "<token>"`.
 > - O script aplica uma sonda visual limpa com `skip_history=True` (não polui o undo) e valida
 >   explicitamente a restauração do layout original ao terminar.
 > - Se também houver teste em cabo/USB, repetir trocando `--label pi4-cabo` e
->   `--output runs/2026-11-e2e/e2e-cabo.json`.
+>   `--output services/nexus-core/runs/2026-11-e2e/e2e-cabo.json`.
 
 ---
 
@@ -88,8 +102,10 @@ cd services/nexus-core
 > - **Não alterar** `retries=3`, `interval=2,1 s` nem `read_timeout_ms=3000` em `plugin-spec.json`.
 > - **Segurança elétrica:** antes de tocar em qualquer fio ou resistor na protoboard, execute
 >   **`sudo poweroff`**, aguarde os LEDs de atividade apagarem e **tire o Raspberry Pi da tomada**.
+> - **Log do kernel (`dmesg`):** salve o `dmesg` de cada condição em arquivo próprio **antes**
+>   de executar `sudo poweroff`, pois o buffer de `dmesg` é apagado ao reiniciar.
 
-### 3.1 Preparação de ambiente (parar Core e conferir `/tmp/gpio-stage`)
+### 3.1 Preparação de ambiente (parar Core e conferir `/tmp/gpio-stage`, da raiz do repositório)
 
 1. Parar o Nexus Core para liberar o GPIO17:
 
@@ -119,61 +135,62 @@ PYTHONPATH=/tmp/gpio-stage services/nexus-core/.venv/bin/python -c "import RPi.G
 
 ### 3.2 Protocolo controlado (3 condições, 1 variável física por vez, 3 repetições cada)
 
-Criar a pasta de saída:
-
-```bash
-mkdir -p services/nexus-core/runs/2026-11-dht22-check
-```
+Todos os blocos abaixo rodam diretamente a partir da **raiz do repositório**:
 
 1. **Condição A — Baseline atual** (montagem atual: fios atuais + pull-up `10 kΩ`):
    ```bash
-   cd services/nexus-core
+   mkdir -p services/nexus-core/runs/2026-11-dht22-check
    for r in 1 2 3; do
-     PYTHONPATH=/tmp/gpio-stage .venv/bin/python scripts/benchmark_physical_adapters.py \
+     PYTHONPATH=/tmp/gpio-stage services/nexus-core/.venv/bin/python \
+       services/nexus-core/scripts/benchmark_physical_adapters.py \
        --sensor dht22 --threshold 25 --environment-label "pi4-dht22-baseline-r${r}" \
-       > "runs/2026-11-dht22-check/A-baseline-r${r}.json" \
-       2> "runs/2026-11-dht22-check/A-baseline-r${r}.err"
+       > "services/nexus-core/runs/2026-11-dht22-check/A-baseline-r${r}.json" \
+       2> "services/nexus-core/runs/2026-11-dht22-check/A-baseline-r${r}.err"
    done
+   dmesg | grep -i dht | tail -n 30 > services/nexus-core/runs/2026-11-dht22-check/A-baseline-dmesg.txt
    ```
+
 2. **Condição B — Somente fios mais curtos** (manter pull-up `10 kΩ`):
-   - Executar `sudo poweroff` e **tirar o Pi da tomada**.
+   - Depois de salvar `A-baseline-dmesg.txt`, executar `sudo poweroff` e **tirar o Pi da tomada**.
    - Trocar apenas os jumpers do DHT22 (GPIO4 / pino 7, VCC 3,3 V, GND) por fios mais curtos.
-   - Religar o Pi, refazer o passo **3.1** (parar Core se iniciou + recriar `/tmp/gpio-stage`) e rodar:
+   - Religar o Pi, entrar na **raiz do repositório**, refazer o passo **3.1** (parar Core se iniciou + recriar `/tmp/gpio-stage`) e rodar:
    ```bash
-   cd services/nexus-core
+   mkdir -p services/nexus-core/runs/2026-11-dht22-check
    for r in 1 2 3; do
-     PYTHONPATH=/tmp/gpio-stage .venv/bin/python scripts/benchmark_physical_adapters.py \
+     PYTHONPATH=/tmp/gpio-stage services/nexus-core/.venv/bin/python \
+       services/nexus-core/scripts/benchmark_physical_adapters.py \
        --sensor dht22 --threshold 25 --environment-label "pi4-dht22-fios-curtos-r${r}" \
-       > "runs/2026-11-dht22-check/B-fios-curtos-r${r}.json" \
-       2> "runs/2026-11-dht22-check/B-fios-curtos-r${r}.err"
+       > "services/nexus-core/runs/2026-11-dht22-check/B-fios-curtos-r${r}.json" \
+       2> "services/nexus-core/runs/2026-11-dht22-check/B-fios-curtos-r${r}.err"
    done
+   dmesg | grep -i dht | tail -n 30 > services/nexus-core/runs/2026-11-dht22-check/B-fios-curtos-dmesg.txt
    ```
+
 3. **Condição C — Somente troca do pull-up para `4,7 kΩ`** (ou dois de `10 kΩ` em paralelo = `5 kΩ`, mantendo os mesmos fios da Condição B):
-   - Executar `sudo poweroff` e **tirar o Pi da tomada**.
+   - Depois de salvar `B-fios-curtos-dmesg.txt`, executar `sudo poweroff` e **tirar o Pi da tomada**.
    - Trocar apenas o resistor pull-up entre VCC (3,3 V) e DATA.
-   - Religar o Pi, refazer o passo **3.1** e rodar:
+   - Religar o Pi, entrar na **raiz do repositório**, refazer o passo **3.1** e rodar:
    ```bash
-   cd services/nexus-core
+   mkdir -p services/nexus-core/runs/2026-11-dht22-check
    for r in 1 2 3; do
-     PYTHONPATH=/tmp/gpio-stage .venv/bin/python scripts/benchmark_physical_adapters.py \
+     PYTHONPATH=/tmp/gpio-stage services/nexus-core/.venv/bin/python \
+       services/nexus-core/scripts/benchmark_physical_adapters.py \
        --sensor dht22 --threshold 25 --environment-label "pi4-dht22-pullup-4k7-r${r}" \
-       > "runs/2026-11-dht22-check/C-pullup-4k7-r${r}.json" \
-       2> "runs/2026-11-dht22-check/C-pullup-4k7-r${r}.err"
+       > "services/nexus-core/runs/2026-11-dht22-check/C-pullup-4k7-r${r}.json" \
+       2> "services/nexus-core/runs/2026-11-dht22-check/C-pullup-4k7-r${r}.err"
    done
+   dmesg | grep -i dht | tail -n 30 > services/nexus-core/runs/2026-11-dht22-check/C-pullup-4k7-dmesg.txt
    ```
-4. Salvar diagnóstico do kernel e anotações físicas:
-   ```bash
-   dmesg | grep -i dht | tail -n 30 > services/nexus-core/runs/2026-11-dht22-check/dmesg-dht.txt
-   ```
-   Anotar em `runs/2026-11-dht22-check/notas.txt`: comprimento dos fios em A vs B, valor exato do resistor em C e temperatura ambiente aproximada.
+
+4. Anotar em `services/nexus-core/runs/2026-11-dht22-check/notas.txt`: comprimento dos fios em A vs B, valor exato do resistor em C e temperatura ambiente aproximada.
 
 ---
 
 ## 4. Arquivos para devolver ao grupo (RT e Artigo)
 
-- `services/nexus-core/runs/2026-11-e2e/e2e-wifi.json` (e `e2e-cabo.json`, se executado)
-- `services/nexus-core/runs/2026-11-dht22-check/A-baseline-r*.json` / `.err`
-- `services/nexus-core/runs/2026-11-dht22-check/B-fios-curtos-r*.json` / `.err`
-- `services/nexus-core/runs/2026-11-dht22-check/C-pullup-4k7-r*.json` / `.err`
-- `services/nexus-core/runs/2026-11-dht22-check/dmesg-dht.txt` e `notas.txt`
+- `services/nexus-core/runs/2026-11-e2e/e2e-wifi.json` (e `e2e-cabo.json`, se executado; os arquivos `*.layout-backup.json` ficam como segurança local)
+- `services/nexus-core/runs/2026-11-dht22-check/A-baseline-r*.json` / `.err` e `A-baseline-dmesg.txt`
+- `services/nexus-core/runs/2026-11-dht22-check/B-fios-curtos-r*.json` / `.err` e `B-fios-curtos-dmesg.txt`
+- `services/nexus-core/runs/2026-11-dht22-check/C-pullup-4k7-r*.json` / `.err` e `C-pullup-4k7-dmesg.txt`
+- `services/nexus-core/runs/2026-11-dht22-check/notas.txt`
 - O commit SHA exato da execução (`git rev-parse HEAD`)

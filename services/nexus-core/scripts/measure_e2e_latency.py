@@ -22,6 +22,8 @@ import os
 from pathlib import Path
 import platform
 import statistics
+import sys
+import tempfile
 import time
 from typing import Any
 
@@ -102,6 +104,23 @@ def _wait_for_ack(
     return None
 
 
+def _default_backup_path(output: Path | None) -> Path:
+    """Define o caminho do backup do layout original (ao lado de --output ou em pasta temporária)."""
+    if output is not None:
+        return output.with_name(f"{output.stem}.layout-backup.json")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Path(tempfile.gettempdir()) / f"nexus-e2e-layout-backup-{stamp}-{os.getpid()}.json"
+
+
+def _write_layout_backup(path: Path, layout: dict[str, Any]) -> Path:
+    """Grava o layout original em disco de forma atômica antes de iniciar a sonda."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f"{path.name}.tmp")
+    tmp_path.write_text(json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, path)
+    return path
+
+
 def _restore_layout(
     session: requests.Session,
     base_url: str,
@@ -138,6 +157,7 @@ def run_benchmark(
     timeout_s: float = 5.0,
     token: str | None = None,
     label: str = "local",
+    backup_layout_path: Path | None = None,
 ) -> dict[str, Any]:
     base_url = base_url.rstrip("/")
     headers = _headers(token)
@@ -160,6 +180,13 @@ def run_benchmark(
     original_layout = layout_resp.json().get("layout")
     if not isinstance(original_layout, dict):
         raise RuntimeError("GET /api/layout não retornou um objeto 'layout' válido.")
+
+    # A6: salva backup em disco ANTES de qualquer sonda (recuperação garantida em Ctrl+C / queda de energia).
+    resolved_backup_path = _write_layout_backup(
+        backup_layout_path if backup_layout_path is not None else _default_backup_path(None),
+        original_layout,
+    )
+    print(f"[backup] Layout original salvo em: {resolved_backup_path}", file=sys.stderr)
 
     e2e_samples: list[float] = []
     client_samples: list[float] = []
@@ -221,7 +248,7 @@ def run_benchmark(
                 headers=headers,
             )
         except Exception as exc:  # noqa: BLE001
-            restore_error = str(exc)
+            restore_error = f"{exc} (backup salvo em: {resolved_backup_path})"
 
     if run_error is not None:
         if restore_error is not None:
@@ -247,6 +274,7 @@ def run_benchmark(
         "acked": len(e2e_samples),
         "timeouts": timeouts,
         "layout_restored": True,
+        "layout_backup_path": str(resolved_backup_path),
         "core_to_device_paint_ms": summarize_samples(e2e_samples),
         "client_roundtrip_to_paint_ms": summarize_samples(client_samples),
         "samples_core_to_device_paint_ms": e2e_samples,
@@ -269,8 +297,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--label", default="local", help="Rótulo do ambiente (ex.: pi4-smartphone-wifi)")
     parser.add_argument("--output", type=Path, default=None, help="Arquivo JSON opcional para salvar o resumo")
+    parser.add_argument(
+        "--backup-layout",
+        type=Path,
+        default=None,
+        help="Arquivo JSON para backup do layout original antes da sonda (padrão: <output>.layout-backup.json ou pasta temporária)",
+    )
     args = parser.parse_args(argv)
 
+    backup_path = args.backup_layout if args.backup_layout is not None else _default_backup_path(args.output)
     result = run_benchmark(
         args.base_url,
         runs=args.runs,
@@ -279,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout_s=args.timeout,
         token=args.token or None,
         label=args.label,
+        backup_layout_path=backup_path,
     )
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output is not None:

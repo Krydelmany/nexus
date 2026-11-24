@@ -348,3 +348,87 @@ def test_validate_layout_helper_ignores_non_url_widgets():
         "columns": 2,
         "widgets": [{"id": "clock-1", "type": "clock"}],
     })
+
+
+def test_validate_url_syntax_raises_unsafe_url_error_on_malformed_ipv6():
+    """A5: URL malformada (ex.: http://[::1) lança UnsafeUrlError, nunca ValueError cru."""
+    for malformed in ("http://[::1", "http://[::1:80/", "http://example.com:99999/"):
+        with pytest.raises(UnsafeUrlError) as exc_info:
+            validate_url_syntax(malformed)
+        assert type(exc_info.value) is UnsafeUrlError
+
+
+def test_widget_config_allows_empty_or_local_url_for_iframe_while_server_url_stays_blocked(monkeypatch):
+    """A4: _config.url alimenta apenas o iframe (aceita vazio/local); _url no layout segue protegido."""
+    monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
+    monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
+
+    class _Socket:
+        async def emit(self, *_a, **_kw):
+            return None
+
+    ctx = NexusContext(
+        logger=logging.getLogger("test"),
+        plugins={},
+        current_layout={
+            "columns": 2,
+            "widgets": [{"id": "html-1", "type": "html", "html": "<div>ok</div>", "_config": {}}],
+        },
+    )
+    app = FastAPI()
+    api_routes.register_api_routes(app, _Socket(), ctx)
+    client = TestClient(app)
+
+    for cfg in ({"url": ""}, {"url": "http://127.0.0.1:3000/embed"}):
+        resp = client.post("/api/widget/config", json={"widget_id": "html-1", "config": cfg})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ok"
+        assert ctx.current_layout["widgets"][0]["_config"] == cfg
+
+
+def test_rollback_and_redo_validate_before_mutating_disk_history(monkeypatch, tmp_path):
+    """A5: HTTP 400 em rollback/redo preserva layout_history.json e layout_redo.json intactos."""
+    import json
+    import layout_store
+
+    layout_file = tmp_path / "layout.json"
+    history_file = tmp_path / "layout_history.json"
+    redo_file = tmp_path / "layout_redo.json"
+
+    safe_layout = {"columns": 2, "widgets": [{"id": "clock-1", "type": "clock", "gridColumn": 0, "gridRow": 0}]}
+    poisoned_layout = {
+        "columns": 2,
+        "widgets": [{"id": "bad-1", "type": "weather", "_url": "http://169.254.169.254/latest/meta-data/"}],
+    }
+
+    layout_file.write_text(json.dumps({"version": "1.0", "layout": safe_layout}), encoding="utf-8")
+    initial_history = json.dumps({"version": "1.0", "entries": [{"seq": 1, "summary": "old", "layout": poisoned_layout}]})
+    initial_redo = json.dumps({"version": "1.0", "entries": [{"layout": poisoned_layout}]})
+    history_file.write_text(initial_history, encoding="utf-8")
+    redo_file.write_text(initial_redo, encoding="utf-8")
+
+    monkeypatch.setattr(layout_store, "LAYOUT_FILE", str(layout_file))
+    monkeypatch.setattr(layout_store, "LAYOUT_HISTORY_FILE", str(history_file))
+    monkeypatch.setattr(layout_store, "LAYOUT_REDO_FILE", str(redo_file))
+    monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
+
+    class _Socket:
+        async def emit(self, *_a, **_kw):
+            return None
+
+    ctx = NexusContext(logger=logging.getLogger("test"), plugins={}, current_layout=safe_layout)
+    app = FastAPI()
+    api_routes.register_api_routes(app, _Socket(), ctx)
+    client = TestClient(app)
+
+    rb = client.post("/api/layout/rollback", json={"steps": 1})
+    assert rb.status_code == 400
+    assert history_file.read_text(encoding="utf-8") == initial_history
+    assert redo_file.read_text(encoding="utf-8") == initial_redo
+    assert ctx.current_layout == safe_layout
+
+    rd = client.post("/api/layout/redo")
+    assert rd.status_code == 400
+    assert history_file.read_text(encoding="utf-8") == initial_history
+    assert redo_file.read_text(encoding="utf-8") == initial_redo
+    assert ctx.current_layout == safe_layout

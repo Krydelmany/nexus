@@ -87,6 +87,31 @@ def clear_redo_history() -> None:
     _write_redo([])
 
 
+def peek_rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
+    """Retorna o layout alvo de rollback sem alterar os arquivos de histórico/redo."""
+    steps = max(1, min(steps, MAX_HISTORY_ENTRIES))
+    try:
+        entries = _load_history_raw()
+        if len(entries) < steps:
+            return None
+        return entries[-steps].get('layout')
+    except Exception:
+        logger.exception('Erro ao inspecionar histórico para rollback')
+        return None
+
+
+def peek_redo_layout() -> Optional[Dict[str, Any]]:
+    """Retorna o layout alvo de redo sem alterar os arquivos de histórico/redo."""
+    try:
+        entries = _load_redo_raw()
+        if not entries:
+            return None
+        return entries[-1].get('layout')
+    except Exception:
+        logger.exception('Erro ao inspecionar pilha de redo')
+        return None
+
+
 def rollback_layout(steps: int = 1) -> Optional[Dict[str, Any]]:
     """
     Desfaz as últimas `steps` operações restaurando o snapshot correspondente.

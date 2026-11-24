@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import json
 import logging
+from pathlib import Path
 import socket
 import threading
 import time
@@ -16,7 +18,7 @@ from nexus_context import NexusContext
 import pytest
 import socketio
 import uvicorn
-from scripts.measure_e2e_latency import run_benchmark, summarize_samples
+from scripts.measure_e2e_latency import _default_backup_path, run_benchmark, summarize_samples
 import socket_handlers
 from telemetry_schema import validate_event_payload
 
@@ -155,8 +157,8 @@ def test_measure_e2e_latency_summary_statistics():
     assert summarize_samples([])["count"] == 0
 
 
-def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch):
-    """B4 + C6: executa measure_e2e_latency.run_benchmark contra um Core ASGI vivo + Device Socket.IO."""
+def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch, tmp_path):
+    """B4 + C6 + A6: executa measure_e2e_latency.run_benchmark contra Core ASGI vivo + Device Socket.IO e salva backup."""
     monkeypatch.setattr(api_routes, "save_layout", lambda *_a, **_kw: True)
     monkeypatch.setattr(api_routes, "log_event", lambda *_a, **_kw: True)
     monkeypatch.setattr(socket_handlers, "log_event", lambda *_a, **_kw: True)
@@ -196,12 +198,15 @@ def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch):
     device_client = socketio.Client(logger=False, engineio_logger=False)
     observed_contents = []
     registered = threading.Event()
+    backup_file = tmp_path / "e2e-wifi.layout-backup.json"
+    backup_existed_before_first_probe = []
 
     @device_client.on("config_update")
     def _on_config(payload):
         widgets = (payload.get("layout") or {}).get("widgets") or []
         if widgets and widgets[0].get("id") == "__e2e_probe_text__":
             observed_contents.append(widgets[0].get("content"))
+            backup_existed_before_first_probe.append(backup_file.exists())
         if payload.get("trace_id") and payload.get("t_server_emit_ms") is not None:
             device_client.emit(
                 "layout_render_ack",
@@ -220,11 +225,15 @@ def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch):
             interval_ms=10,
             timeout_s=3.0,
             label="pytest-live-core",
+            backup_layout_path=backup_file,
         )
         assert result["scope"] == "core_to_device_render_only_no_llm"
         assert result["acked"] == 5
         assert result["timeouts"] == 0
         assert result["layout_restored"] is True
+        assert result["layout_backup_path"] == str(backup_file)
+        assert backup_existed_before_first_probe and all(backup_existed_before_first_probe)
+        assert json.loads(backup_file.read_text(encoding="utf-8")) == initial_layout
         assert result["core_to_device_paint_ms"]["count"] == 5
         assert result["core_to_device_paint_ms"]["p50_ms"] >= 0
         # Mudança visual distinta observada em cada iteração (1 warmup + 5 runs = 6 textos distintos)
@@ -236,3 +245,9 @@ def test_measure_e2e_latency_live_core_and_simulated_device(monkeypatch):
             device_client.disconnect()
         server.should_exit = True
         thread.join(timeout=3.0)
+
+
+def test_default_backup_path_places_sibling_beside_output(tmp_path):
+    """A6: sem --backup-layout, o backup fica ao lado de --output como <stem>.layout-backup.json."""
+    out = tmp_path / "e2e-wifi.json"
+    assert _default_backup_path(out) == tmp_path / "e2e-wifi.layout-backup.json"

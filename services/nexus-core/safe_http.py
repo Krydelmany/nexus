@@ -90,10 +90,10 @@ def validate_url_syntax(url: str) -> tuple[str, str, int]:
     if "\\" in cleaned:
         raise UnsafeUrlError("URL bloqueada: barra invertida ('\\') não é permitida.")
 
-    parsed = urllib.parse.urlsplit(cleaned)
     try:
+        parsed = urllib.parse.urlsplit(cleaned)
         u3 = urllib3_parse_url(cleaned)
-    except LocationParseError as exc:
+    except (ValueError, LocationParseError) as exc:
         raise UnsafeUrlError("URL malformada.") from exc
 
     scheme = (parsed.scheme or "").lower()

@@ -17,7 +17,16 @@ import activity_log
 import app_icons
 from app_discovery import has_remote_catalog, list_apps, list_catalog
 from chat_service import process_chat_request, stream_chat_request
-from layout_store import load_layout, save_layout, load_history, redo_count, redo_layout, rollback_layout
+from layout_store import (
+  load_layout,
+  save_layout,
+  load_history,
+  peek_redo_layout,
+  peek_rollback_layout,
+  redo_count,
+  redo_layout,
+  rollback_layout,
+)
 from layout_grid import SIZE_DIMENSIONS, layout_structure_signature
 from layout_ops import check_duplicate_in, auto_position_widget, apply_layout_operation, GridFullError
 from device_activity import device_activity
@@ -43,7 +52,7 @@ from profile_events import broadcast_profile_state
 from html_widget_state import preserve_server_widget_states
 from layout_latency import register_layout_trace
 from nexus_auth import get_current_operator, normalize_operator
-from safe_http import validate_layout_urls_syntax, validate_url_syntax
+from safe_http import validate_layout_urls_syntax
 from widget_decisions import begin_widget_decision, complete_widget_decision
 
 
@@ -643,6 +652,14 @@ def register_api_routes(app: FastAPI, sio, ctx):
     """Desfaz as últimas N operações de layout."""
     steps = max(1, min(req.steps, 20))
     async with device_activity(sio, 'layout'), ctx.layout_lock:
+      # A5: valida o layout alvo ANTES de mutar o histórico em disco.
+      candidate = peek_rollback_layout(steps)
+      if candidate is not None:
+        try:
+          validate_layout_urls_syntax(candidate)
+        except ValueError as exc:
+          raise HTTPException(status_code=400, detail=str(exc)) from exc
+
       restored = rollback_layout(steps)
       if restored is None:
         return {'status': 'error', 'message': f'Histórico insuficiente para desfazer {steps} passo(s).'}
@@ -662,6 +679,14 @@ def register_api_routes(app: FastAPI, sio, ctx):
   async def post_layout_redo():
     """Refaz a última operação desfeita."""
     async with device_activity(sio, 'layout'), ctx.layout_lock:
+      # A5: valida o layout alvo ANTES de mutar a pilha de redo/histórico em disco.
+      candidate = peek_redo_layout()
+      if candidate is not None:
+        try:
+          validate_layout_urls_syntax(candidate)
+        except ValueError as exc:
+          raise HTTPException(status_code=400, detail=str(exc)) from exc
+
       restored = redo_layout()
       if restored is None:
         return {'status': 'error', 'message': 'Não há operação para refazer.'}
@@ -959,13 +984,6 @@ def register_api_routes(app: FastAPI, sio, ctx):
   @app.post('/api/widget/config')
   async def update_widget_config(req: UpdateWidgetConfigRequest):
     """Atualiza a configuração de uma instância sem reenviar um layout possivelmente antigo."""
-    if isinstance(req.config, dict):
-      for url_key in ('_url', 'url'):
-        if url_key in req.config and req.config[url_key] is not None:
-          try:
-            validate_url_syntax(req.config[url_key])
-          except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
     async with ctx.layout_lock:
       layout = ctx.current_layout or {'columns': 2, 'rows': 4, 'widgets': []}
       result = apply_layout_operation(

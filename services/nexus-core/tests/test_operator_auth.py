@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 from pathlib import Path
+import socket
 
 import action_routes
 import activity_log
@@ -21,6 +22,9 @@ from layout_grid import layout_structure_signature
 import nexus_auth
 from nexus_context import NexusContext
 import pytest
+import socketio
+import socket_handlers
+import uvicorn
 from widget_decisions import store_pending_widget_decision
 
 
@@ -265,3 +269,177 @@ def test_action_candidate_approval_records_operator_id_in_approval_json(monkeypa
     approval = json.loads((tmp_path / "installed" / "focus-light" / "approval.json").read_text(encoding="utf-8"))
     assert approval["operator_id"] == "giovani"
     assert approval["by"] == "giovani"
+
+
+def test_parse_operator_tokens_never_leaks_secret_in_error_message():
+    """A2: erros de configuração citam apenas o índice da entrada, nunca o valor/segredo."""
+    cases = [
+        ("gio:abc,SEGREDO2", "#2", ("SEGREDO2", "abc")),
+        (":SEGREDO3", "#1", ("SEGREDO3",)),
+        ("SEGREDO4:", "#1", ("SEGREDO4",)),
+        ("gio:SEGREDO5,gab:SEGREDO5", "#2", ("SEGREDO5",)),
+    ]
+    for raw, expected_index, forbidden_values in cases:
+        with pytest.raises(ValueError) as exc_info:
+            nexus_auth.parse_operator_tokens(raw)
+        message = str(exc_info.value)
+        assert expected_index in message
+        for secret in forbidden_values:
+            assert secret not in message
+
+
+def test_extract_auth_token_and_surrogates_fail_closed(monkeypatch):
+    """A1: auth não-dict, token não-str e surrogate UTF-16 ('\\ud800') são recusados sem exceção."""
+    _set_auth(monkeypatch, api_token="legacy-secret", operator_tokens={"giovani": "tok-gio"})
+    monkeypatch.setenv("NEXUS_AGENT_TOKEN", "tok-agent")
+
+    for bad_auth in (None, "texto", 123, ["tok-gio"], {}, {"token": ""}, {"token": 123}, {"token": "\ud800"}):
+        assert nexus_auth.extract_auth_token(bad_auth) is None
+
+    assert nexus_auth.extract_auth_token({"token": "tok-gio"}) == "tok-gio"
+    assert nexus_auth.resolve_operator("\ud800") is None
+    assert nexus_auth.token_ok("\ud800") is False
+    assert agent_link.agent_token_ok("\ud800") is False
+    assert agent_link.agent_token_ok(123) is False
+
+
+def test_socketio_connect_handlers_fail_closed_on_unexpected_exception(monkeypatch):
+    """A1: exceção inesperada dentro da validação de auth recusa handshake (return False)."""
+    _set_auth(monkeypatch, operator_tokens={"giovani": "tok-gio"})
+
+    class _FakeSio:
+        def __init__(self):
+            self.events = {}
+
+        def event(self, fn):
+            self.events[("/", fn.__name__)] = fn
+            return fn
+
+        def on(self, name, namespace="/"):
+            def _dec(fn):
+                self.events[(namespace, name)] = fn
+                return fn
+            return _dec
+
+    sio = _FakeSio()
+    ctx = NexusContext(logger=logging.getLogger("test-sio"), plugins={})
+    hub = agent_link.AgentHub()
+    socket_handlers.register_socket_handlers(sio, ctx)
+    agent_link.register_agent_namespace(sio, hub)
+
+    monkeypatch.setattr(socket_handlers, "resolve_operator", lambda _tok: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(agent_link, "agent_token_ok", lambda _tok: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    assert asyncio.run(sio.events[("/", "connect")]("sid-1", {}, {"token": "tok-gio"})) is False
+    assert asyncio.run(sio.events[("/agent", "connect")]("sid-2", {}, {"token": "tok-agent"})) is False
+
+
+def test_socketio_real_core_and_agent_refuse_invalid_auth_and_block_events(monkeypatch):
+    """A1: servidor Socket.IO real (Core '/' e Agente '/agent') recusa payloads inválidos e impede eventos subsequentes."""
+    _set_auth(monkeypatch, operator_tokens={"giovani": "tok-gio"})
+    monkeypatch.setenv("NEXUS_AGENT_TOKEN", "tok-agent")
+    monkeypatch.setattr(socket_handlers, "log_event", lambda *_a, **_kw: True)
+    monkeypatch.setattr(agent_link, "log_event", lambda *_a, **_kw: True)
+
+    async def _exercise():
+        sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
+        ctx = NexusContext(
+            logger=logging.getLogger("test-real-sio"),
+            plugins={},
+            current_layout={"columns": 2, "widgets": [{"id": "secret-widget", "type": "clock"}]},
+        )
+        hub = agent_link.AgentHub()
+        socket_handlers.register_socket_handlers(sio, ctx)
+        agent_link.register_agent_namespace(sio, hub)
+
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+
+        server = uvicorn.Server(
+            uvicorn.Config(socketio.ASGIApp(sio), host="127.0.0.1", port=port, log_level="error")
+        )
+        serve_task = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.02)
+
+        url = f"http://127.0.0.1:{port}"
+        invalid_payloads = [
+            {"token": "wrong"},
+            "texto",
+            {"token": "\ud800"},
+            {"token": 123},
+            None,
+        ]
+        try:
+            # 1) Core namespace ('/'): todos os auth inválidos são recusados e não conseguem registrar nem ler layout
+            for bad_auth in invalid_payloads:
+                received = []
+                intruder = socketio.AsyncClient(reconnection=False)
+                intruder.on("config_update", lambda data, bucket=received: bucket.append(data))
+                intruder.on("hello", lambda data, bucket=received: bucket.append(data))
+                with pytest.raises(socketio.exceptions.ConnectionError):
+                    await intruder.connect(url, auth=bad_auth, transports=["websocket"], wait_timeout=5)
+                assert not intruder.connected
+                with pytest.raises(socketio.exceptions.BadNamespaceError):
+                    await intruder.call("register", {"type": "device"}, timeout=2)
+                assert received == []
+                assert len(ctx.connected_device_sids) == 0
+
+            # 2) Agent namespace ('/agent'): todos os auth inválidos são recusados e não conseguem enviar hello
+            for bad_auth in invalid_payloads:
+                intruder = socketio.AsyncClient(reconnection=False)
+                with pytest.raises(socketio.exceptions.ConnectionError):
+                    await intruder.connect(
+                        url,
+                        auth=bad_auth,
+                        namespaces=["/agent"],
+                        transports=["websocket"],
+                        wait_timeout=5,
+                    )
+                assert not intruder.connected
+                with pytest.raises(socketio.exceptions.BadNamespaceError):
+                    await intruder.call(
+                        "hello",
+                        {"v": 1, "hostname": "INTRUSO", "namespaces": ["media"]},
+                        namespace="/agent",
+                        timeout=2,
+                    )
+                assert not hub.connected
+                assert not hub.seen
+
+            # 3) Conexão legítima no Core ('/') funciona normalmente
+            got_layout = asyncio.Event()
+            valid_dev = socketio.AsyncClient(reconnection=False)
+            valid_dev.on("config_update", lambda _data: got_layout.set())
+            await valid_dev.connect(url, auth={"token": "tok-gio"}, transports=["websocket"], wait_timeout=5)
+            reg = await valid_dev.call("register", {"type": "device"}, timeout=5)
+            assert reg == {"status": "ok"}
+            await asyncio.wait_for(got_layout.wait(), timeout=3.0)
+            assert len(ctx.connected_device_sids) == 1
+            await valid_dev.disconnect()
+
+            # 4) Conexão legítima no Agent ('/agent') funciona normalmente
+            valid_agent = socketio.AsyncClient(reconnection=False)
+            await valid_agent.connect(
+                url,
+                auth={"token": "tok-agent"},
+                namespaces=["/agent"],
+                transports=["websocket"],
+                wait_timeout=5,
+            )
+            hello_res = await valid_agent.call(
+                "hello",
+                {"v": 1, "hostname": "pc-legit", "platform": "win32", "namespaces": ["media"]},
+                namespace="/agent",
+                timeout=5,
+            )
+            assert hello_res == {"ok": True}
+            assert hub.connected and hub.info["hostname"] == "pc-legit"
+            await valid_agent.disconnect()
+        finally:
+            server.should_exit = True
+            await serve_task
+
+    asyncio.run(_exercise())

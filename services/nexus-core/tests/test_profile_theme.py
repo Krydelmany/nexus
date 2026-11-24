@@ -82,6 +82,15 @@ def _resolved_dark_tokens(profile: dict) -> dict[str, str]:
     return {**_load_device_tokens("DEVICE_THEME_TOKENS"), **derive_theme_tokens(profile)}
 
 
+def _resolved_light_tokens(profile: dict) -> dict[str, str]:
+    """Espelha a cascata do DeviceScreen no modo claro: escuro -> claro -> perfil."""
+    return {
+        **_load_device_tokens("DEVICE_THEME_TOKENS"),
+        **_load_device_tokens("DEVICE_THEME_TOKENS_LIGHT"),
+        **derive_theme_tokens(profile),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Testes unitários originais de derivação
 # ---------------------------------------------------------------------------
@@ -173,10 +182,16 @@ def test_wcag_22_dark_mode_passing_pairs_and_scale(name, profile, expected_scale
     assert wcag_contrast_ratio(tokens["--text-secondary"], surface) >= 4.5
     assert wcag_contrast_ratio(tokens["--on-accent"], tokens["--accent"]) >= 4.5
 
-    # SC 1.4.11 (AA): componentes gráficos/indicadores de estado >= 3,0:1 (na prática >= 6,7:1).
-    for graphical_token in ("--accent", "--success", "--timer-orange"):
+    # SC 1.4.11 (AA): componentes gráficos/indicadores de estado >= 3,0:1 (na prática >= 4,6:1).
+    for graphical_token in ("--accent", "--success", "--timer-orange", "--error", "--stat-cyan"):
         assert wcag_contrast_ratio(tokens[graphical_token], bg) >= 3.0
         assert wcag_contrast_ratio(tokens[graphical_token], surface) >= 3.0
+
+    # Tokens adicionais auditados em A3: --error atinge AA (>= 4,5:1) e --stat-cyan atinge AAA (>= 7,0:1).
+    assert wcag_contrast_ratio(tokens["--error"], bg) >= 4.5
+    assert wcag_contrast_ratio(tokens["--error"], surface) >= 4.5
+    assert wcag_contrast_ratio(tokens["--stat-cyan"], bg) >= 7.0
+    assert wcag_contrast_ratio(tokens["--stat-cyan"], surface) >= 7.0
 
     # Escala derivada (--ui-scale).
     assert tokens.get("--ui-scale") == expected_scale
@@ -237,17 +252,59 @@ def test_wcag_22_light_mode_passing_pairs_and_documented_exceptions():
     # Texto sobre acento (--on-accent sobre --accent) e acento/status sobre card (--surface-1):
     assert wcag_contrast_ratio(light["--on-accent"], light["--accent"]) >= 4.5
     assert wcag_contrast_ratio(light["--accent"], surface) >= 4.5
+    assert wcag_contrast_ratio(light["--error"], surface) >= 4.5
     assert wcag_contrast_ratio(light["--success"], surface) >= 3.0
     assert wcag_contrast_ratio(light["--timer-orange"], surface) >= 3.0
+    assert wcag_contrast_ratio(light["--stat-cyan"], surface) >= 3.0
 
     # EXCEÇÕES CONHECIDAS DOCUMENTADAS (modo claro — registradas transparentemente):
     # - --accent (#2F72BA) sobre --bg (#EEEFF2) = 4,31:1 (passa >= 3,0:1 gráfico, abaixo de 4,5:1 texto normal).
     accent_bg = wcag_contrast_ratio(light["--accent"], bg)
     assert 3.0 <= accent_bg < 4.5
     assert accent_bg == pytest.approx(4.31, abs=0.02)
-    # - --success (#16A34A) sobre --bg = 2,87:1 e --timer-orange (#D97706) sobre --bg = 2,77:1 (< 3,0:1 fora de card).
+    # - --error (#DC2626) sobre --bg = 4,20:1 (passa >= 3,0:1 gráfico, abaixo de 4,5:1 texto normal).
+    assert wcag_contrast_ratio(light["--error"], bg) == pytest.approx(4.20, abs=0.02)
+    # - --success (#16A34A) sobre --bg = 2,87:1, --timer-orange (#D97706) = 2,77:1 e --stat-cyan (#0E9FB8) = 2,74:1 (< 3,0:1 fora de card).
     assert wcag_contrast_ratio(light["--success"], bg) == pytest.approx(2.87, abs=0.02)
     assert wcag_contrast_ratio(light["--timer-orange"], bg) == pytest.approx(2.77, abs=0.02)
+    assert wcag_contrast_ratio(light["--stat-cyan"], bg) == pytest.approx(2.74, abs=0.02)
     # - Borda decorativa --border (#E2E3E8) abaixo de 3,0:1 (1,11 no fundo / 1,28 no card).
     assert wcag_contrast_ratio(light["--border"], bg) < 3.0
     assert wcag_contrast_ratio(light["--border"], surface) < 3.0
+
+
+def test_wcag_22_light_mode_with_profiles_known_failures_outside_rt_scope():
+    """A3 (escopo mínimo sem alterar paleta): audita modo claro + perfis e documenta reprovações reais.
+
+    A conformidade WCAG 2.2 AA/AAA validada no Relatório Técnico (p. 41 e 63) e no Artigo (p. 7)
+    aplica-se exclusivamente ao tema escuro padrão combinado com os perfis de usuário.
+    O modo claro combinado com `derive_theme_tokens()` possui reprovações conhecidas registradas abaixo:
+    """
+    # 1) high_contrast sobre modo claro: injeta texto branco (#ffffff) sem escurecer --bg (#EEEFF2) nem --surface-1 (#FFFFFF).
+    hc_light = _resolved_light_tokens(_profile(visual_needs="high_contrast"))
+    assert wcag_contrast_ratio(hc_light["--text-primary"], hc_light["--bg"]) == pytest.approx(1.15, abs=0.02)
+    assert wcag_contrast_ratio(hc_light["--text-primary"], hc_light["--surface-1"]) == pytest.approx(1.00, abs=0.01)
+    assert wcag_contrast_ratio(hc_light["--text-secondary"], hc_light["--surface-1"]) == pytest.approx(1.45, abs=0.02)
+    assert wcag_contrast_ratio(hc_light["--text-tertiary"], hc_light["--surface-1"]) == pytest.approx(2.06, abs=0.02)
+
+    # 2) low_vision sobre modo claro: escurece --bg (#000000 -> 21,00:1), mas mantém --surface-1 (#FFFFFF -> branco no branco 1,00:1)
+    #    e --on-accent (#FFFFFF) sobre --accent (#5ac8fa -> 1,90:1).
+    lv_light = _resolved_light_tokens(_profile(visual_needs="low_vision"))
+    assert wcag_contrast_ratio(lv_light["--text-primary"], lv_light["--bg"]) == pytest.approx(21.00, abs=0.02)
+    assert wcag_contrast_ratio(lv_light["--text-primary"], lv_light["--surface-1"]) == pytest.approx(1.00, abs=0.01)
+    assert wcag_contrast_ratio(lv_light["--on-accent"], lv_light["--accent"]) == pytest.approx(1.90, abs=0.02)
+    assert wcag_contrast_ratio(lv_light["--accent"], lv_light["--surface-1"]) == pytest.approx(1.90, abs=0.02)
+
+    # 3) child sobre modo claro: texto principal segue AAA, mas paleta vibrante sobre fundo claro e --on-accent branco reprova (< 3,0:1 / < 4,5:1).
+    child_light = _resolved_light_tokens(_profile(age_range="child"))
+    assert wcag_contrast_ratio(child_light["--text-primary"], child_light["--surface-1"]) >= 7.0
+    assert wcag_contrast_ratio(child_light["--on-accent"], child_light["--accent"]) == pytest.approx(2.57, abs=0.02)
+    assert wcag_contrast_ratio(child_light["--accent"], child_light["--surface-1"]) == pytest.approx(2.57, abs=0.02)
+    assert wcag_contrast_ratio(child_light["--success"], child_light["--surface-1"]) == pytest.approx(1.97, abs=0.02)
+    assert wcag_contrast_ratio(child_light["--timer-orange"], child_light["--surface-1"]) == pytest.approx(1.83, abs=0.02)
+
+    # 4) minimal sobre modo claro: acento cinza claro (#c8c8d0) com --on-accent branco e sobre card branco fica em 1,66:1.
+    min_light = _resolved_light_tokens(_profile(interaction_style="minimal"))
+    assert wcag_contrast_ratio(min_light["--text-primary"], min_light["--surface-1"]) >= 7.0
+    assert wcag_contrast_ratio(min_light["--on-accent"], min_light["--accent"]) == pytest.approx(1.66, abs=0.02)
+    assert wcag_contrast_ratio(min_light["--accent"], min_light["--surface-1"]) == pytest.approx(1.66, abs=0.02)

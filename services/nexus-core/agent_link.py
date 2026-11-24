@@ -39,10 +39,15 @@ def agent_token() -> str:
 def agent_token_ok(provided) -> bool:
     expected = agent_token()
     if expected:
-        return isinstance(provided, str) and hmac.compare_digest(
-            provided.encode('utf-8'),
-            expected.encode('utf-8'),
-        )
+        if not isinstance(provided, str):
+            return False
+        try:
+            return hmac.compare_digest(
+                provided.encode('utf-8'),
+                expected.encode('utf-8'),
+            )
+        except UnicodeEncodeError:
+            return False
     # Fail-closed: quando a autenticação do Core está ativa (ex.: apenas
     # NEXUS_OPERATOR_TOKENS), o agente do PC nunca pode conectar sem
     # NEXUS_AGENT_TOKEN (ou NEXUS_API_TOKEN) configurado.
@@ -216,8 +221,17 @@ def register_agent_namespace(sio, hub: AgentHub) -> None:
 
     @sio.on('connect', namespace=NAMESPACE)
     async def agent_connect(sid, environ, auth=None):
-        if not agent_token_ok((auth or {}).get('token')):
-            logger.warning('Agente recusado: token inválido/ausente (sid=%s)', sid)
+        try:
+            token = nexus_auth.extract_auth_token(auth)
+            if not agent_token_ok(token):
+                logger.warning('Agente recusado: token inválido/ausente (sid=%s)', sid)
+                return False
+        except Exception as exc:
+            logger.warning(
+                'Agente recusado por erro na validação de auth (sid=%s): %s',
+                sid,
+                type(exc).__name__,
+            )
             return False
         logger.info('Agente conectando (sid=%s)', sid)
         return True
